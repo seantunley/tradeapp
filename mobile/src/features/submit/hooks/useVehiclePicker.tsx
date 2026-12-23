@@ -52,6 +52,8 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     options,
     setOptions,
     setVariantYearRange,
+    pendingScannedMake,
+    setPendingScannedMake,
     params,
     bumpForm,
   } = prev;
@@ -143,7 +145,6 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   // canonical form once `options.makes` populates. Without this, the
   // Fuel Type picker returns zero options for every scan performed
   // before the dealer opens Make / Fuel / Year themselves.
-  const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
   // The disc on the form until now, read when the next one arrives (the focus effect keeps an old callback).
   const discBefore = useRef({ info: licenseDiskInfo, text: licenseDisk });
   useEffect(() => { discBefore.current = { info: licenseDiskInfo, text: licenseDisk }; }, [licenseDiskInfo, licenseDisk]);
@@ -322,8 +323,6 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setYearPick,
     setTransPick,
     setModelPick,
-    pendingScannedMake,
-    setPendingScannedMake,
     applyLicenseDiskParsed,
     webScanning,
     setWebScanning,

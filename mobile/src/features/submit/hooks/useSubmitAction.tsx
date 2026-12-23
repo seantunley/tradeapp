@@ -83,7 +83,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     setTransPick,
     setModelPick,
     updateReconItem,
-    resetForm,
+    resetAll,
     validate,
   } = prev;
   useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
@@ -261,9 +261,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // time the dealer opens it. Also fire a native confirmation
       // Alert with the newly-issued submission reference so the
       // dealer sees an explicit "success" before the app whisks them
-      // back to Home. Extracted into `resetForm()` for reuse from
-      // the "Clear form" affordance elsewhere in the file.
-      resetForm();
+      // back to Home.
+      resetAll();
       const submittedRef =
         resp?.submission?.reference || resp?.reference || null;
       // Nov 2026 iteration 2 fix (P1): the previous version opened the

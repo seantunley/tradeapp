@@ -79,6 +79,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     bumpForm,
     setLicenseDiskInfo,
     setManualLicenseNumber,
+    setPendingScannedMake,
     resubmitFromId,
     resubmitFromRef,
     resubmitDealershipId,
@@ -89,6 +90,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     bumpForm();
     setRecordingIds(Array.isArray(d.inspection_recording_ids)
       ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
+    setPendingScannedMake(null);
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);

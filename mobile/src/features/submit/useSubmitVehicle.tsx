@@ -22,7 +22,7 @@ export function useSubmitVehicle({ seekingCover = false, dealershipId = null }: 
     if (!s4.writer.opened) {
       void s4.writer.remove().catch(() => toast.warning("Form cleared", "Check Saved drafts for a remaining copy."));
     }
-    s4.resetForm();
+    s4.resetAll();
   };
   return { ...s4, resetForm, inspectionAudio };
 }

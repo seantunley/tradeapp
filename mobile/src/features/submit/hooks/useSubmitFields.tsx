@@ -150,6 +150,8 @@ export function useSubmitFields() {
   // (`FREETEXT`) on the backend and skip the Kredo variant-range
   // discontinuation notice entirely.
   const [manualEntry, setManualEntry] = useState(false);
+  // A disc's make, read before the catalogue's own spelling is known (useVehiclePicker).
+  const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
   // 3-option modal replacement for Alert.alert (which is single-button-only
   // on React Native Web — the multi-button variant is silently ignored).
   const [resetPromptOpen, setResetPromptOpen] = useState(false);
@@ -166,9 +168,9 @@ export function useSubmitFields() {
     }
   }, []);
   /**
-   * Wipe every editable field back to its initial state. Called after either
-   * confirming a hard reset OR after successfully saving-as-draft (so the form
-   * is fresh for the next vehicle).
+   * Wipe every editable field back to its initial state: after Reset, Save draft and a submission, so the form is
+   * fresh for the next vehicle. The one list of the form's fields for all three (#1499): a field missing here would
+   * go out with the next car, and would save a draft of its own.
    */
   const resetAll = useCallback(() => {
     bumpForm();
@@ -186,6 +188,7 @@ export function useSubmitFields() {
     setUnseen(false);
     setManualEntry(false);
     setManualLicenseNumber("");
+    setPendingScannedMake(null);
     setColour(null);
     setVin("TBC");
     setEngineNo("TBC");
@@ -212,6 +215,7 @@ export function useSubmitFields() {
     setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
+    setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     clearDraft();
   }, [clearDraft, bumpForm]);
   /** Collect current form state into a plain object for draft persistence. */
@@ -382,6 +386,8 @@ export function useSubmitFields() {
     setResubmitLoading,
     manualEntry,
     setManualEntry,
+    pendingScannedMake,
+    setPendingScannedMake,
     resetPromptOpen,
     setResetPromptOpen,
     drafts,
