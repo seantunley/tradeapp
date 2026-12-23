@@ -442,10 +442,16 @@ async def admin_get_makes_catalogue(current: dict = Depends(require_admin)):
     }
 
 
+class CatalogueChange(BaseModel):
+    make: str
+    model: Optional[str] = None  # none: the whole make
+    enabled: bool
+
+
 class MakesCataloguePatch(BaseModel):
-    # Full replace semantics — the client sends the complete current
-    # disabled sets. This makes multi-toggle UX trivial and avoids
-    # accidental drift from partial updates.
+    # What was switched, applied to the stored sets: two admins, or two quick ticks, never undo each other (#1499).
+    changes: Optional[list[CatalogueChange]] = None
+    # Without `changes` (an older cockpit) the complete sets, which replace the stored ones.
     disabled_makes: list[str] = []
     disabled_models: dict[str, list[str]] = {}
 
@@ -454,7 +460,7 @@ class MakesCataloguePatch(BaseModel):
 async def admin_patch_makes_catalogue(
     payload: MakesCataloguePatch, current: dict = Depends(require_admin)
 ):
-    """Admin-only. Replaces the disabled makes / models sets."""
+    """Admin-only. Switches makes and models on or off for dealers, and answers with everything hidden now."""
 
     # Sanitise: drop empties, dedupe, and drop entries for makes that
     # aren't in the flatfile any more (so a Kredo refresh doesn't leave
@@ -462,30 +468,40 @@ async def admin_patch_makes_catalogue(
     known = {(p.get("make"), p.get("model")) for p, _ in await db.vehicle_specs.distinct_rows(["make", "model"])}
     known_makes_set = {m for m, _ in known if m}
 
-    disabled_makes = sorted({m.strip() for m in (payload.disabled_makes or []) if m and m.strip() in known_makes_set})
+    await docstore.prepare(db, ("catalogue_settings",))
+    async with docstore.transaction(db, lock="makes-catalogue"):  # one save at a time, each on what the last one stored
+        hidden_makes, hidden_models = payload.disabled_makes, payload.disabled_models
+        if payload.changes is not None:
+            stored = await _load_catalogue_settings()
+            hidden_makes, hidden_models = set(stored["disabled_makes"]), {k: set(v) for k, v in stored["disabled_models"].items()}
+            for c in payload.changes:
+                hidden = hidden_makes if c.model is None else hidden_models.setdefault(c.make, set())
+                (hidden.discard if c.enabled else hidden.add)(c.make if c.model is None else c.model)
 
-    disabled_models_clean: dict[str, list[str]] = {}
-    for mk, mds in (payload.disabled_models or {}).items():
-        mk_clean = (mk or "").strip()
-        if not mk_clean or mk_clean not in known_makes_set:
-            continue
-        # Only keep model names that still exist for that make.
-        known_models_set = {md for m, md in known if m == mk_clean and md}
-        cleaned = sorted({m.strip() for m in (mds or []) if m and m.strip() in known_models_set})
-        if cleaned:
-            disabled_models_clean[mk_clean] = cleaned
+        disabled_makes = sorted({m.strip() for m in (hidden_makes or []) if m and m.strip() in known_makes_set})
 
-    await db.catalogue_settings.update_one(
-        {"_id": CATALOGUE_SETTINGS_ID},
-        {"$set": {
-            "disabled_makes": disabled_makes,
-            "disabled_models": disabled_models_clean,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "updated_by": current.get("id"),
-        }},
-        upsert=True,
-    )
-    docstore.after_commit(_forget_options)
+        disabled_models_clean: dict[str, list[str]] = {}
+        for mk, mds in (hidden_models or {}).items():
+            mk_clean = (mk or "").strip()
+            if not mk_clean or mk_clean not in known_makes_set:
+                continue
+            # Only keep model names that still exist for that make.
+            known_models_set = {md for m, md in known if m == mk_clean and md}
+            cleaned = sorted({m.strip() for m in (mds or []) if m and m.strip() in known_models_set})
+            if cleaned:
+                disabled_models_clean[mk_clean] = cleaned
+
+        await db.catalogue_settings.update_one(
+            {"_id": CATALOGUE_SETTINGS_ID},
+            {"$set": {
+                "disabled_makes": disabled_makes,
+                "disabled_models": disabled_models_clean,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "updated_by": current.get("id"),
+            }},
+            upsert=True,
+        )
+        docstore.after_commit(_forget_options)
     return {
         "status": "ok",
         "disabled_makes": disabled_makes,

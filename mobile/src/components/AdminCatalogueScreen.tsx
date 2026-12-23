@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
@@ -58,6 +58,18 @@ function applied(data: CataloguePayload, changes: Change[]): CataloguePayload {
       models: mk.models.map((md) => (models.has(md.name) ? { ...md, enabled: models.get(md.name)! } : md)),
     };
   });
+  return { ...data, makes, enabled_makes: makes.filter((m) => m.enabled).length };
+}
+
+/** What the server says is hidden after a save. */
+type Hidden = { disabled_makes: string[]; disabled_models: Record<string, string[]> };
+
+function withHidden(data: CataloguePayload, hidden: Hidden): CataloguePayload {
+  const makes = data.makes.map((mk) => ({
+    ...mk,
+    enabled: !hidden.disabled_makes.includes(mk.name),
+    models: mk.models.map((md) => ({ ...md, enabled: !hidden.disabled_models[mk.name]?.includes(md.name) })),
+  }));
   return { ...data, makes, enabled_makes: makes.filter((m) => m.enabled).length };
 }
 
@@ -127,7 +139,7 @@ function bulkQuestion({ makes, models }: ReturnType<typeof bulkChanges>, enabled
  *  - Search filter narrows makes AND their models
  *  - Expanding a make row loads the inline model checklist
  *  - Bulk actions: Offer or hide what the list shows, asked first
- *  - Debounced auto-save on every toggle (patch is idempotent)
+ *  - Every tick is saved at once, one save after another
  *  - Warning icon on makes with live submissions
  */
 export default function AdminCatalogueScreen() {
@@ -163,11 +175,12 @@ export default function AdminCatalogueScreen() {
   const loading = refreshing || opening;
 
   /**
-   * Push the current disabled-sets to the backend. `nextData` is the
-   * optimistic in-memory catalogue AFTER the toggle — we recompute the
-   * disabled sets from it so the patch is trivially idempotent.
+   * Save what was switched, one save at a time and in the order it was pressed (#1499). The page then shows what the
+   * last answer says is hidden, another admin's changes too. `nextData` is the catalogue after the switch: the complete
+   * sets go along for a server that doesn't take `changes` yet.
    */
-  const persist = useCallback(async (nextData: CataloguePayload) => {
+  const saves = useRef({ queue: Promise.resolve(), waiting: 0, failed: false });
+  const persist = (changes: Change[], nextData: CataloguePayload) => {
     const disabled_makes: string[] = [];
     const disabled_models: Record<string, string[]> = {};
     for (const mk of nextData.makes) {
@@ -177,28 +190,36 @@ export default function AdminCatalogueScreen() {
         disabled_models[mk.name] = disabledModelNames;
       }
     }
+    const s = saves.current;
+    s.waiting++;
     setSaving(true);
-    try {
-      await apiFetch("/api/admin/makes-catalogue", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ disabled_makes, disabled_models }),
-      });
-      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
-    } catch (e: any) {
-      // Roll back the optimistic view on failure
-      toast.error("Couldn't save the catalogue", e);
-      load();
-    } finally {
+    s.queue = s.queue.then(async () => {
+      let hidden: Hidden | undefined;
+      try {
+        hidden = await apiFetch("/api/admin/makes-catalogue", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ changes, disabled_makes, disabled_models }),
+        });
+      } catch (e: any) {
+        s.failed = true;
+        toast.error("Couldn't save the catalogue", e);
+      }
+      if (--s.waiting) return; // the next one says how it ends
       setSaving(false);
-    }
-  }, [load]);
+      const failed = s.failed;
+      s.failed = false;
+      if (failed) { void load(); return; } // roll back the optimistic view
+      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
+      if (hidden?.disabled_makes) setData((d) => d && withHidden(d, hidden));
+    });
+  };
 
   const change = (changes: Change[]) => {
     if (!data) return;
     const next = applied(data, changes);
     setData(next);
-    persist(next);
+    persist(changes, next);
   };
   const toggleMake = (mk: CatalogueMake) => change([{ make: mk.name, enabled: !mk.enabled }]);
   const toggleModel = (makeName: string, md: CatalogueModel) =>
