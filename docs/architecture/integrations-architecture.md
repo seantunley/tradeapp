@@ -333,7 +333,7 @@ Both the original and replacement callbacks can supply ownership outside normal 
 
 ## Live listings read the car's own year first (#1483)
 
-A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The market estimate's ±3-year comparison and the daily recheck still use the production years.
+A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate's ±3-year comparison still uses the production years.
 
 ## Revision history
 

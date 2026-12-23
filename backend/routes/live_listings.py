@@ -76,7 +76,9 @@ async def get_live_listings(
     async def save():
         try:
             with live_listings.timed("remember_search"):
-                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c, derivative)
+                # The search the screens read first (#1483), so the recheck keeps that one fresh.
+                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(),
+                                                      live_listings.own_year(c, car_year or card_year) or c, derivative)
         except Exception:
             logger.exception("Live listings: the search for re-checking was not saved")
 

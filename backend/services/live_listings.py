@@ -948,6 +948,14 @@ def _own_year_exact(res: dict, year: int) -> bool:
     return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
 
 
+def own_year(c: Criteria, car_year: Optional[int]) -> Optional[Criteria]:
+    """The criteria search_own_year_first reads first, or None when it searches `c` as it is. The daily recheck keeps
+    this one fresh, since the screens read it first."""
+    if not car_year or c.year_from == c.year_to or not c.year_from <= car_year <= c.year_to:
+        return None
+    return c._replace(year_from=car_year, year_to=car_year)
+
+
 async def search_own_year_first(source: str, make: str, model: str, c: Criteria, car_year: Optional[int],
                                 **kw) -> dict:
     """search() for the car's own year first, then its production years only when that year has no exact advert (owner,
@@ -955,9 +963,10 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
     Raptor's 2023-2026 search had 615 adverts, and only 7 of AutoTrader's 63 2023 Raptors were among the 75 read. The
     second read keeps "exact in other years" (#718) for a car whose own year has none. A car year outside the range,
     or a range of one year, is searched as before."""
-    if not car_year or c.year_from == c.year_to or not c.year_from <= car_year <= c.year_to:
+    first = own_year(c, car_year)
+    if not first:
         return await search(source, make, model, c, **kw)
-    own = await search(source, make, model, c._replace(year_from=car_year, year_to=car_year), **kw)
+    own = await search(source, make, model, first, **kw)
     if own.get("status") != "ok" or _own_year_exact(own, car_year):
         return own
     # A poll of the first read starts (or joins) the second: it was never requested before (market_queue.dispatch).

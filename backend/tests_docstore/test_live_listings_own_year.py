@@ -77,3 +77,25 @@ def test_endpoint_searches_the_car_year_and_the_tile_year(monkeypatch):
     assert [c for c, _ in calls] == [ll.Criteria(2023, 2023, "Petrol", "Automatic"),
                                      ll.Criteria(2024, 2024, "Petrol", "Automatic"),
                                      RANGE]  # an older app build that sends no car year searches as before
+
+
+def test_the_daily_recheck_keeps_the_own_year_search_fresh(monkeypatch):
+    from services import market_listings
+    monkeypatch.setenv("MARKET_LISTINGS_STORE", "true")
+    _fake(monkeypatch, own_exact=True)
+    saved = []
+
+    async def remember(submission_id, source, make, model, c, derivative=""):
+        saved.append(c)
+    monkeypatch.setattr(market_listings, "remember_search", remember)
+
+    async def scenario(api, tokens, db):
+        q = {"source": "autotrader", "make": "Ford", "model": "Ranger", "year": 2023, "year_to": 2026,
+             "fuel": "Petrol", "transmission": "Automatic", "submission_id": "sub-b"}
+        for extra in ({"car_year": 2024}, {}):
+            assert (await api.get("/api/live-listings", params={**q, **extra}, headers=auth(tokens["b"]))).status_code == 200
+            await asyncio.sleep(0)  # the save runs beside the search
+
+    run(monkeypatch, scenario)
+    # What the screens read first is what the recheck reads again; an older build's range stays the range.
+    assert saved == [ll.Criteria(2024, 2024, "Petrol", "Automatic"), RANGE]
