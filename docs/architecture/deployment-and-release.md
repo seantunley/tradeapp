@@ -641,6 +641,10 @@ Release the API before the web app. This adds no table, index, setting or secret
 
 Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
 
+### Releasing the https-only gateway (#1503)
+
+This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`); a GitHub web publish doesn't include them. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check, on each address: `http:` page gives 308 to https, an `http:` API call gives 403, TLS 1.1 gives 403, and sign-in over https still works. To undo it, redeploy the previous worker version; there is no data to restore.
+
 ## Revision history
 
 | Date | Version | Change |

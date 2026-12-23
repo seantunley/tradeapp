@@ -311,6 +311,10 @@ A NOC alert carries the path `/status`, which is now on the app's list of paths 
 
 On an iPhone the app must first be added to the Home Screen, as for every other push. The status page says so and offers **Turn on** where the browser allows it.
 
+### The app opens over https only (#1503)
+
+An address typed without https goes to https with a 308 from the gateway, path and query kept. The installed app and its service worker already ran on https only.
+
 ## Revision history
 
 | Date | Version | Change |

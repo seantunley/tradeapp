@@ -125,3 +125,7 @@ The buyer's reply push ([guest](../../backend/routes/outside_guest.py)) carries 
 
 ### Directory and outside-sales controls (#1381)
 Directory and outside-sales selectors use the shared dealer control palette on desktop and phone. Filter selection uses mint blocks and inactive options use gunmetal; longer labels can wrap. Existing query values, dealership scope, confirmation links, sale and audit semantics are unchanged.
+
+### The buyer's page is https only (#1503)
+
+The buyer-confirmation worker sends a page opened over `http:` to https, and refuses a step sent over `http:` or over TLS older than 1.2. Links in SMS and email already use https.
