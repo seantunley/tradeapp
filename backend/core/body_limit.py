@@ -2,7 +2,8 @@
 
 FastAPI reads and parses a whole body before it asks who sent it, and the API runs one worker: while a large body is
 parsed, everyone waits. So the size allowed depends on what the endpoint is for and on whether the caller holds a
-session. Only its signature is checked here, which costs no database read. The endpoint still makes every real check.
+session. Only its signature, expiry and purpose are checked here, which costs no database read. The endpoint still
+makes every real check.
 """
 from __future__ import annotations
 
@@ -52,9 +53,10 @@ _UPLOADS, _OPEN, _PUBLIC = _pattern(UPLOADS), _pattern(OPEN), _pattern(PUBLIC_VA
 
 
 def _signed_in(headers: dict) -> bool:
+    from core.auth import is_session
     scheme, _, token = headers.get(b"authorization", b"").decode("latin-1").partition(" ")
     try:
-        return scheme == "Bearer" and bool(jwt_keys.decode(token))
+        return scheme == "Bearer" and is_session(jwt_keys.decode(token))
     except Exception:  # any fault in the token: not a session
         return False
 

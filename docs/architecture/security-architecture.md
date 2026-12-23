@@ -502,7 +502,7 @@ In shared mode the database confirms the session family on each protected read. 
 
 ## Request size before sign-in (#1508)
 
-[SessionBodyLimit](../../backend/core/body_limit.py) decides from the headers how much of a request may be read, before anything parses it. Without a session token the limit is 64 KB. With one it is 1 MB, and `MAX_REQUEST_BYTES` on the photo and file endpoints listed in `UPLOADS`. Only the token's signature and expiry are checked here, so the check never reads the database. It grants nothing: every endpoint still validates the session family, the role and the dealership.
+[SessionBodyLimit](../../backend/core/body_limit.py) decides from the headers how much of a request may be read, before anything parses it. Without a session token the limit is 64 KB. With one it is 1 MB, and `MAX_REQUEST_BYTES` on the photo and file endpoints listed in `UPLOADS`. Only the token's signature, expiry and purpose are checked here, so the check never reads the database. A download link, a renewal credential or a password link counts as no session, by the same rule `core/auth.py` admits one with (`is_session`). It grants nothing: every endpoint still validates the session family, the role and the dealership.
 
 A large upload without a session is answered 401, so an app whose session has ended asks the person to sign in. Everything else over the limit is answered 413. The endpoints in `OPEN` take a secret in the request instead of a session and stop at their own limits. A new endpoint that takes photos or files must be added to `UPLOADS`, or it refuses them over 1 MB. `test_request_size.py` fails when a listed endpoint no longer exists.
 

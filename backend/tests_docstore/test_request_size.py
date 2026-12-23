@@ -32,6 +32,20 @@ def test_size_is_decided_before_the_body_is_read(monkeypatch):
             return r.status_code, bool(read)
 
         forged = {"Authorization": "Bearer " + tokens["a"][:-6] + "AAAAAA"}
+        # Signed by us, but for something else: never the larger sizes, and nothing of the request is read.
+        from core import jwt_keys, session_access
+        claims = {**jwt_keys.decode(tokens["a"]), "fid": "f1"}
+        other = {"download": {**claims, "typ": "download", "path": "/api/submissions"},
+                 "refresh": {**claims, "typ": "refresh"},
+                 "password reset": {**claims, "type": "pwreset"},
+                 "account set-up": {**claims, "type": "pwsetup"}}
+        for name, body_ in other.items():
+            tokens[name] = jwt_keys.encode(body_)
+            assert await send("POST", "/api/submissions", 100, name) == (401, False), name
+            assert await send("PATCH", "/api/my-dealership", 100, name) == (413, False), name
+        # The access half of a split sign-in is a session: past the size check, the endpoint decides.
+        tokens["access"] = session_access.access_from_refresh(other["refresh"])["access_token"]
+        assert (await send("PATCH", "/api/my-dealership", 100, "access"))[0] != 413
         return {
             "signed out, form": await send("POST", "/api/auth/login", 100),
             "signed out, form that fits": (await send("POST", "/api/auth/login", 10))[0],
