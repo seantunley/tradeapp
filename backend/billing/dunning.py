@@ -276,11 +276,19 @@ async def issue_credit_invoices(lago: Lago) -> None:
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "issuing", "lago_id": str(inv["lago_id"])}})
 
 
+async def _credit_invoice_due() -> bool:
+    """A credit request that can go to Lago now. One whose payer Lago doesn't know yet waits for the sync, which wakes the
+    loop once it has set that payer up (sync._provision), so it never wakes the database every RETRY_S meanwhile."""
+    asked = await db[credits.REQUESTS].find({"state": {"$in": list(credits.WAITING)}}, {"_id": 0, "payer": 1}).to_list(1000)
+    return bool(asked and await db[clients.COLL].find_one({"synced": {"$in": sorted({r["payer"] for r in asked})}},
+                                                          {"_id": 0, "id": 1}))
+
+
 async def pending_lago() -> bool:
     return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}},
                                                           {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
-                or await db[credits.REQUESTS].find_one({"state": {"$in": list(credits.WAITING)}}, {"_id": 1})
+                or await _credit_invoice_due()
                 or await db[capture.CHARGES].find_one({"late.state": "pending", "payer": {"$in": sorted(await clients.running())}},
                                                       {"_id": 1})
                 or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))

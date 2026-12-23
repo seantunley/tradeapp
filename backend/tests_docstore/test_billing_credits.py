@@ -288,13 +288,18 @@ def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_cr
             async with docstore.transaction(db):
                 await invoices.apply("invoice.payment_status_updated", {**fake.invoices[inv["id"]], "payment_status": "succeeded",
                                                                         "updated_at": "2026-12-24T08:00:00Z"})
+        await dunning.run_checks()  # what the loop does first with a new invoice
+        pending = [await dunning.pending_lago()]
+        await db.billing_clients.update_one({"id": "dlr-DB"}, {"$set": {"synced": ["dlr-DB"]}})  # the sync set it up
+        pending.append(await dunning.pending_lago())
         return (fake, await rows(db, credits.REQUESTS), mine, waits, await credits.balance("dlr-DA"),
-                await rows(db, credits.LEDGER), await dunning.pending_lago())
+                await rows(db, credits.LEDGER), pending)
 
     fake, reqs, mine, waits, balance, ledger, pending = with_app(monkeypatch, scenario)
     assert [p for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")] == ["/invoices"]  # created once
     assert len(fake.invoices) == 1 and reqs[mine["id"]]["state"] == "paid"
-    assert reqs[waits["id"]]["state"] == "requested" and pending is True  # waits for the sync, then is issued
+    # The other waits for the sync without waking the loop every RETRY_S; once Lago knows its payer it is due.
+    assert reqs[waits["id"]]["state"] == "requested" and pending == [False, True]
     assert balance == 10 and [k for k, r in ledger.items() if r["kind"] == "purchase"] == [f"purchase:{reqs[mine['id']]['invoice_id']}"]
 
 
