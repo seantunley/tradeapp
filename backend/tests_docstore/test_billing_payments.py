@@ -2,6 +2,7 @@
 invoice kept small, the month-end check, manual payments, the reminders on the 7th and the 14th once each, the hold on
 the 21st for group and dealership payers, what a held dealership can and can't do, billing off, admin-only routes and
 dealer tenancy. Lago is faked at the HTTP layer; nothing leaves the machine."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -598,6 +599,44 @@ def test_voiding_the_overdue_invoice_lifts_its_hold(monkeypatch):
 
     held, mails = with_app(monkeypatch, scenario)
     assert held == [True, False, True] and [m["to"] for m in mails] == ["pay@a.example"]
+
+
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_two_overdue_invoices_settled_at_the_same_moment_lift_the_hold(monkeypatch, how):
+    """Each looks at the payer's other open invoices before the other's transaction has committed."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await open_invoice(db, "inv-2")
+        await dunning.daily(sast("2026-12-21"))
+        held = await suspension.on_hold("DA")
+        await webhooks.docstore.prepare(db, (webhooks.DELIVERIES, *invoices.TABLES))  # set up first, so nothing else makes them queue
+        real, reads, both = invoices.overdue_for_hold, [], asyncio.Event()
+
+        async def overdue(*a, **k):
+            found = await real(*a, **k)
+            reads.append(found)
+            if len(reads) == 2:
+                both.set()
+            try:  # the first waits for the second to read too, as long as nothing makes that one queue
+                await asyncio.wait_for(both.wait(), 1)
+            except asyncio.TimeoutError:
+                pass
+            return found
+        monkeypatch.setattr(invoices, "overdue_for_hold", overdue)
+
+        async def settle(iid):
+            if how == "paid":
+                await invoices.record_payment(iid, 11500, "2026-12-21", f"EFT {iid}", {"id": "adm"})
+            else:
+                await post(api, "invoice.voided", lago_invoice(iid, status="voided", updated="2026-12-21T10:00:00Z"))
+        await asyncio.gather(settle("inv-1"), settle("inv-2"))
+        suspension.forget()
+        states = [r["state"] for r in await db.billing_invoices.find({}, {"_id": 0, "state": 1}).to_list(None)]
+        return held, await suspension.on_hold("DA"), states, len(await outbox(db, "billing:reinstated"))
+
+    state = {"paid": "paid", "voided": "void"}[how]
+    assert with_app(monkeypatch, scenario) == (True, False, [state, state], 1)
 
 
 def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):

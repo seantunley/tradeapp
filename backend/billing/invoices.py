@@ -181,7 +181,9 @@ async def _paid(inv: dict, paid_now: int, by: str) -> None:
 
 async def _release(inv: dict, by: str) -> None:
     """An invoice is no longer owed (paid, or voided in Lago): the payer's hold for an unpaid invoice is lifted, unless
-    another invoice of theirs is also past the hold date. A hold an admin set stays."""
+    another invoice of theirs is also past the hold date. A hold an admin set stays. One of the payer's invoices at a
+    time: of two settled at the same moment, the second sees the first's as settled and lifts the hold (#1499)."""
+    await docstore.lock(f"billing-payer:{inv['payer']}")
     hold = await suspension.state(inv["payer"])
     if hold and hold.get("reason") == "unpaid" and not await overdue_for_hold(inv["payer"], exclude=inv["id"]):
         if await suspension.lift(inv["payer"], by):
