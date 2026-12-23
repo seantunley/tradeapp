@@ -140,24 +140,42 @@ async def run_checks() -> None:
 
 
 async def send_late(lago: Lago) -> None:
-    while True:
-        rows = await db[capture.CHARGES].find({"late.state": "pending"}, {"_id": 0, "id": 1, "item": 1, "payer": 1,
-                                                                          "dealership_id": 1, "late": 1}).to_list(BATCH_MAX)
-        if not rows:
-            return
-        at = datetime.now(timezone.utc)
-        events = [{"transaction_id": f"{r['id']}:late", "code": r["item"], "external_subscription_id": clients.sub_id(r["payer"]),
-                   "timestamp": round(at.timestamp(), 3), "properties": {"dealership_id": r.get("dealership_id")}} for r in rows]
-        _, _, rejected = await lago.send_events(events)
-        bad = {e["transaction_id"][:-len(":late")]: reason for e, reason in rejected}
-        for r in rows:
-            late = {**r["late"], "state": "refused", "reason": bad[r["id"]]} if r["id"] in bad \
-                else {**r["late"], "state": "sent", "at": at.isoformat()}
-            await db[capture.CHARGES].update_one({"_id": r["id"]}, {"$set": {"late": late}})
+    """The charges an invoice missed (invoices.check_missed), as new events dated now, for the next invoice. Lago takes an
+    event for a subscription that has ended without a word and never bills it, so a charge whose payer it no longer runs
+    is not sent: the owner is told to invoice it by hand. A payer that is started but not set up yet waits for the sync."""
+    rows = await db[capture.CHARGES].find({"late.state": "pending"}, {"_id": 0, "id": 1, "item": 1, "payer": 1, "status": 1,
+                                                                      "dealership_id": 1, "late": 1}).to_list(5000)
+    if not rows:
+        return
+    running = await clients.running()
+    ended = {p for p in {r["payer"] for r in rows} - running if not await clients.billed_by(p)}
+    bad = {r["id"]: "the client is no longer billed" for r in rows if r["payer"] in ended}
+    await _late_done([r for r in rows if r["payer"] in ended], bad, None)
+    send = [r for r in rows if r["payer"] in running]
+    try:
+        for i in range(0, len(send), BATCH_MAX):
+            batch, at = send[i:i + BATCH_MAX], datetime.now(timezone.utc)
+            _, _, rejected = await lago.send_events([
+                {"transaction_id": f"{r['id']}:late", "code": r["item"], "external_subscription_id": clients.sub_id(r["payer"]),
+                 "timestamp": round(at.timestamp(), 3), "properties": {"dealership_id": r.get("dealership_id")}} for r in batch])
+            bad.update({e["transaction_id"][:-len(":late")]: reason for e, reason in rejected})
+            await _late_done(batch, bad, at.isoformat())
+    finally:  # also when a later batch gets no answer
         if bad:
             await notices.to_owner("late-refused", sorted(bad)[0], "Charges that could not be carried to a next invoice",
                                    [f"{len(bad)} charge(s) missed by an invoice could not be billed on the next one "
                                     "(the client may no longer be billed). Invoice them by hand: " + ", ".join(sorted(bad)[:20])])
+
+
+async def _late_done(rows: list[dict], bad: dict, at: str | None) -> None:
+    """Keep what became of each: sent, so billed on the next invoice, or refused with the reason (`bad`)."""
+    for r in rows:
+        if r["id"] in bad:
+            sets = {"late": {**r["late"], "state": "refused", "reason": bad[r["id"]]},
+                    **({} if r["status"] == "sent" else {"status": "rejected"})}
+        else:
+            sets = {"late": {**r["late"], "state": "sent", "at": at}, "status": "sent"}
+        await db[capture.CHARGES].update_one({"_id": r["id"]}, {"$set": sets})
 
 
 async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
@@ -263,7 +281,8 @@ async def pending_lago() -> bool:
                                                           {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
                 or await db[credits.REQUESTS].find_one({"state": {"$in": list(credits.WAITING)}}, {"_id": 1})
-                or await db[capture.CHARGES].find_one({"late.state": "pending"}, {"_id": 1})
+                or await db[capture.CHARGES].find_one({"late.state": "pending", "payer": {"$in": sorted(await clients.running())}},
+                                                      {"_id": 1})
                 or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))
                 or (config.webhook_url() and (await db[STATE].find_one({"id": "webhook"}, {"_id": 0, "url": 1}) or {}).get("url")
                     != config.webhook_url()))

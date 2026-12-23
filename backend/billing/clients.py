@@ -92,6 +92,18 @@ async def billed_by(payer: str) -> dict | None:
     return rec if payer_in(cid, rec, payer[4:]) == payer else None
 
 
+def ending(rec: dict, payer: str) -> dict | None:
+    """The recorded ending of this payer's current subscription at a client (sync._retire), or None while it runs."""
+    last, began = ((rec.get("ended") or {}).get(payer) or [None])[-1], (rec.get("started") or {}).get(payer)
+    return None if not last or (began and last["asked"] < began) else last
+
+
+async def running() -> set[str]:
+    """The payers Lago runs a subscription for: set up, and not being ended."""
+    recs = await db[COLL].find({"synced.0": {"$exists": True}}, {"_id": 0, "synced": 1, "started": 1, "ended": 1}).to_list(5000)
+    return {p for r in recs for p in r["synced"] if not ending(r, p)}
+
+
 async def payers(rec: dict) -> list[str]:
     """The payers of a client, as who pays is set now."""
     cid = rec["id"]

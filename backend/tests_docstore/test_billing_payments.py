@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from billing import api as _api, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
 from billing import client as lago_client
 from test_api_core import RECENT, URL, auth, run
-from test_billing_core import FakeLago, bill
+from test_billing_core import FakeLago, _pass, _seed_prices, bill
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 KEY = "whk-test-key"
@@ -321,7 +321,7 @@ def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told
         rows = {r["id"]: r for r in await db.billing_charges.find({}, {"_id": 0}).to_list(None)}
         inv = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1, "missed": 1})
         # December's invoice carries them: the check counts them in December, so it finds nothing missing.
-        dec_inv = lago_invoice("inv-2", issuing="2027-01-01", units={"vin_report": 2, "trust_report": 1})
+        dec_inv = lago_invoice("inv-2", issuing="2027-01-01", units={"vin_report": 3, "trust_report": 1})
         dec_inv["billing_periods"][0].update(charges_from_datetime="2026-11-30T22:00:00Z", charges_to_datetime="2099-12-31T21:59:59Z")
         await post(api, "invoice.created", dec_inv)
         await dunning.run_checks()
@@ -329,14 +329,15 @@ def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told
         return rows, inv, later, await outbox(db, "billing:owner:missed")
 
     rows, inv, later, owner = with_app(monkeypatch, scenario)
-    assert inv == {"check": "done", "missed": {"vin_report": 1, "trust_report": 1}}
+    assert inv == {"check": "done", "missed": {"vin_report": 2, "trust_report": 1}}
     late = {k: r["late"] for k, r in rows.items() if r.get("late")}
-    assert sorted(late) == ["report:v2", "trust:s1"]                        # the newest VIN report, and the one never sent
+    # The VIN report Lago refused, the newest of the others, and the one never sent (#1499: a refused one is carried too).
+    assert sorted(late) == ["report:bad", "report:v2", "trust:s1"] and {rows[k]["status"] for k in late} == {"sent"}
     assert {v["state"] for v in late.values()} == {"sent"} and all(v["from_invoice"] == "inv-1" for v in late.values())
-    assert sorted(fake.events) == ["report:v2:late", "trust:s1:late"] and fake.paths("POST").count("/events/batch") == 1
+    assert sorted(fake.events) == ["report:bad:late", "report:v2:late", "trust:s1:late"] and fake.paths("POST").count("/events/batch") == 1
     e = fake.events["trust:s1:late"]
     assert (e["code"], e["external_subscription_id"]) == ("trust_report", "sub-dlr-DA") and e["timestamp"] > 1_790_000_000
-    assert "late" not in rows["report:dec"] and "late" not in rows["report:bad"]  # December's own and a refused one: untouched
+    assert "late" not in rows["report:dec"]  # December's own: untouched
     assert len(owner) == 1 and "Spec data report" in owner[0]["payload"]["html"] and owner[0]["to"] == "owner@tradeapp.example"
     assert later == {"missed": None, "check": "done"}
 
@@ -358,6 +359,83 @@ def test_a_charge_that_cant_be_carried_is_kept_and_the_owner_told(monkeypatch):
 
     late, owner = with_app(monkeypatch, scenario)
     assert late["state"] == "refused" and late["reason"] and len(owner) == 1
+
+
+def _month_end_charge(db, key="report:bad", **extra):
+    return db.billing_charges.insert_one({"_id": key, "id": key, "item": "vin_report", "payer": "dlr-DA", "dealership_id": "DA",
+                                          "at": "2026-11-30T20:00:00+00:00", "status": "rejected", "attempts": 1,
+                                          "reason": "code: does_not_exist", **extra})
+
+
+def test_a_charge_refused_at_month_end_goes_on_the_next_invoice_once(monkeypatch):
+    """Refused on the month's last day, invoiced without it. It is sent once, dated now; never again under its own date,
+    which Lago would take without a word and never bill."""
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db)
+        await _month_end_charge(db)
+        await _month_end_charge(db, "report:never", status="pending", attempts=0)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        await db.billing_state.update_one({"id": "reconcile"}, {"$set": {"at": old}}, upsert=True)
+        await _pass(fake)  # the daily sync, with its reconciliation, before the late charges went
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+            await dunning.send_late(lago)
+        await db.billing_state.update_one({"id": "reconcile"}, {"$set": {"at": old}}, upsert=True)
+        await _pass(fake)
+        rows = await db.billing_charges.find({}, {"_id": 0, "id": 1, "status": 1, "late.state": 1}).sort("id", 1).to_list(None)
+        return rows, await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "missed": 1}), await dunning.pending_lago()
+
+    rows, inv, waiting = with_app(monkeypatch, scenario)
+    assert inv == {"missed": {"vin_report": 2}}
+    assert sorted(fake.events) == ["report:bad:late", "report:never:late"]  # each once, and only as a late one
+    assert rows == [{"id": i, "status": "sent", "late": {"state": "sent"}} for i in ("report:bad", "report:never")]
+    assert waiting is False
+
+
+@pytest.mark.parametrize("ended", ["left", "ending"])
+def test_a_missed_charge_of_an_ended_subscription_is_never_sent_and_the_owner_invoices_it_by_hand(monkeypatch, ended):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, active=False, synced=[] if ended == "left" else ["dlr-DA"],
+                   ended={"dlr-DA": [{"asked": "2026-11-30T21:00:00+00:00", "at": "2026-11-30T21:00:01Z"}]})
+        await _month_end_charge(db, attempts=5)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+        return await db.billing_charges.find_one({"id": "report:bad"}, {"_id": 0}), await outbox(db, "billing:owner:late-refused")
+
+    row, owner = with_app(monkeypatch, scenario)
+    assert fake.events == {} and row["status"] == "rejected" and row["late"]["state"] == "refused"
+    assert len(owner) == 1 and "report:bad" in owner[0]["payload"]["html"] and "by hand" in owner[0]["payload"]["html"]
+
+
+def test_a_stopped_client_is_ended_only_once_its_missed_charges_went(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db, synced=[], sync_pending=True)
+        await _pass(fake)
+        await _month_end_charge(db, attempts=5)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False, "sync_pending": True}})
+        await _pass(fake)
+        before = list(fake.subs)
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+        await _pass(fake)
+        return before, list(fake.subs)
+
+    before, after = with_app(monkeypatch, scenario)
+    assert before == ["sub-dlr-DA"] and after == [] and list(fake.events) == ["report:bad:late"]
 
 
 # ---------------------------------------------------------------- payments

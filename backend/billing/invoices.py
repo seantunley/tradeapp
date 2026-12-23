@@ -236,7 +236,9 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
 
 async def check_missed(inv: dict) -> dict:
     """Compare TradeAPP's charges for this invoice's payer and period with the invoice's units, item by item; mark any
-    missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}."""
+    missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}. A
+    charge Lago refused is missing too: sent again under its own date it would be accepted, and never billed, since its
+    month is invoiced. One marked before it reached Lago is `rejected` until it goes, so only the late event is sent."""
     missed: dict[str, int] = {}
     if inv.get("type") == "subscription" and inv.get("period_from") and inv.get("period_to") and inv.get("state") != "void":
         # Lago's period ends on its last second (…T21:59:59Z): everything before the next second is in it.
@@ -248,7 +250,7 @@ async def check_missed(inv: dict) -> dict:
         for code in items.ITEMS:
             base = {"payer": inv["payer"], "item": code}
             # A charge paid with credits never went to Lago, so the invoice doesn't carry it (#1479).
-            mine = {**base, "at": span, "status": {"$nin": ["rejected", capture.PAID_WITH_CREDITS]}, "late": None}
+            mine = {**base, "at": span, "status": {"$ne": capture.PAID_WITH_CREDITS}, "late": None}
             own = await db[capture.CHARGES].count_documents(mine)
             carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
             short = own + carried - int(round(billed.get(code, 0)))
@@ -257,10 +259,11 @@ async def check_missed(inv: dict) -> dict:
             # The likeliest late ones: those not yet sent, then the newest.
             rows = await db[capture.CHARGES].find(mine, {"_id": 0, "id": 1, "status": 1, "at": 1}) \
                 .sort("at", -1).to_list(5000)
-            rows.sort(key=lambda r: r["status"] != "pending")
+            rows.sort(key=lambda r: r["status"] == "sent")
             for r in rows[:short]:
-                await db[capture.CHARGES].update_one({"_id": r["id"], "late": None},
-                                                     {"$set": {"late": {"state": "pending", "from_invoice": inv["id"], "at": None}}})
+                await db[capture.CHARGES].update_one({"_id": r["id"], "late": None}, {"$set": {
+                    "late": {"state": "pending", "from_invoice": inv["id"], "at": None},
+                    **({} if r["status"] == "sent" else {"status": "rejected"})}})
             missed[code] = min(short, len(rows))
     await docstore.prepare(db, TABLES)
     async with docstore.transaction(db):
@@ -268,8 +271,8 @@ async def check_missed(inv: dict) -> dict:
         if missed:
             names = ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in missed.items())
             await notices.to_owner("missed", inv["id"], f"Charges carried to the next invoice ({inv['payer']})",
-                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {names}: they "
-                                    "reached the billing system after the month was invoiced.",
+                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {names}: the "
+                                    "billing system refused them, or got them after the month was invoiced.",
                                     "They are being billed on this client's next invoice. Check the client is still "
                                     "billed; if not, they have to be invoiced by hand."])
     return missed
