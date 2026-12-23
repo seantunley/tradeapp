@@ -259,7 +259,20 @@ async def _source(conn, db, name, start, end, replay, operator):
     return ("limited" if partial else "available"), result
 
 
-async def _local(db, start, end, replay, operator):
+async def _still_open(conn, db):
+    """Serious security findings nobody has acknowledged, however old. The wall lists only the last 15 minutes, so
+    without this an open critical finding dropped off it (#1465). Counts and one date, never a finding."""
+    async with conn.transaction(readonly=True):
+        await conn.execute("SET LOCAL statement_timeout = '1250ms'")
+        row = await conn.fetchrow(f"""SELECT count(*) FILTER (WHERE doc->>'severity' = 'critical') AS critical,
+            count(*) FILTER (WHERE doc->>'severity' = 'high') AS high, min(doc->>'first_seen') AS oldest
+            FROM {db[log_scans.FINDINGS]._tbl}
+            WHERE doc->>'status' = 'open' AND doc->>'category' = 'security'
+              AND doc->>'severity' IN ('critical', 'high')""")
+    return dict(row)
+
+
+async def _local(db, start, end, replay, operator, still_open=None):
     result = []
     status = {"audit": "unavailable", "threats": "unavailable", "findings": "unavailable"}
     try:
@@ -274,6 +287,11 @@ async def _local(db, start, end, replay, operator):
                         # Never log query text, row content, handles or third-party exceptions.
                         _log.warning("Security wall source unavailable: %s", name)
                         continue
+                if still_open is not None:
+                    try:
+                        still_open.update(await _still_open(conn, db))
+                    except Exception:
+                        _log.warning("Security wall source unavailable: open findings")
     except Exception:
         _log.warning("Security wall local read interrupted")
     return status, sorted(result, key=lambda e: e["at"])
@@ -323,12 +341,13 @@ async def analytics():
 async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False):
     end = int(datetime.now(timezone.utc).timestamp())
     start = end - (86400 if replay else 900)
+    still_open = None if replay else {}
     if local_only:
-        sources, records = await _local(db, start, end, replay, operator)
+        sources, records = await _local(db, start, end, replay, operator, still_open)
         edge, worker = {"status": "loading"}, None
     else:
         (sources, records), edge, worker = await asyncio.gather(
-            _local(db, start, end, replay, operator), _edge(replay, end), _worker(replay, end))
+            _local(db, start, end, replay, operator, still_open), _edge(replay, end), _worker(replay, end))
     data = {"start": start, "end": end, "replay": replay, "sources": sources, "records": records, "edge": edge}
     if worker and not replay and edge["status"] == "not_configured":
         data["worker"] = worker
@@ -341,6 +360,7 @@ async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False
             "mfa_exception": config.MFA_TEST_OFF,
             "mfa_scope": len(config.MFA_TEST_OFF_EMAILS) if config.MFA_TEST_OFF else None,
             "scan": _scan_reading(),
+            "still_open": still_open or None,  # None: not read, never "nothing open"
             "missing_edge": security_edge.missing_inputs(),
             "scan_at": log_scans.COUNTS.get("last_pass_at"),
             "notice_failures": log_scans.COUNTS.get("notice_failures"),

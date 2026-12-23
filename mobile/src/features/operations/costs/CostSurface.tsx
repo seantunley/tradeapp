@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Asset } from "expo-asset";
 import type { DOMProps } from "expo/dom";
 import { styles } from "./styles";
-import { type CostBook, type Preferences, csv, fmt, usd } from "./model";
+import { type CostBook, type Preferences, csv, fmt, sast, usd } from "./model";
 import Overview, { type Pane } from "./Overview";
 import Inspector from "./Inspector";
 
@@ -15,6 +15,8 @@ const css =
 type Props = {
   data: CostBook | null;
   failed: boolean;
+  readAt: number | null;
+  manual: boolean;
   web: boolean;
   dom?: DOMProps;
   onExit: () => Promise<void>;
@@ -43,7 +45,7 @@ function Toggle({
     </div>
   );
 }
-export default function CostSurface({ data: b, failed, web, onSave, onExit, onRefresh }: Props) {
+export default function CostSurface({ data: b, failed, readAt, manual, web, onSave, onExit, onRefresh }: Props) {
   const [prod, production] = useState(false),
     [trial, include] = useState(false),
     [dollars, currency] = useState(false);
@@ -117,6 +119,12 @@ export default function CostSurface({ data: b, failed, web, onSave, onExit, onRe
             </>
           )}
         </div>
+        {b && failed && (
+          <p role="status" className="notice gold">
+            Refresh failed. Showing the figures read at {sast(readAt)}.{" "}
+            {manual ? "Refresh to try again." : "Trying again every five minutes."}
+          </p>
+        )}
         {b ? (
           <>
             <Overview {...{ b, prod, trial, money, open }} />

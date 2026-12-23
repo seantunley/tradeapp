@@ -38,14 +38,14 @@ The billing wall shows VIN reports for vin_report charges, separate from Trust R
 | --- | --- |
 | Invoiced | Open and paid ZAR `billing_invoices` by `issuing_date`. The displayed gross includes VAT. Voids are excluded. All monetary calculations use integer cents. |
 | Collected | A paid invoice contributes its full total even if a provider confirmation has no local receipt. An open invoice contributes only `paid_cents`. Collection rate divides that value by gross. A zero denominator displays a dash. The ring separates collected money from the remaining balances on part-paid and unpaid invoices. |
-| History | Six issue months ending in the chosen month, using settlement information available now. The percentage compares with the previous issue month where it has a nonzero base. A partial month is compared with the prior full month. |
+| History | Six issue months ending in the chosen month, using settlement information available now. A finished month is compared with the full month before it. The running month is compared with the previous month as it stood on the same day (see [Fair comparisons and recovery](#fair-comparisons-and-recovery-1465)). |
 | Daily receipts | `billing_payments.paid_on` joined to eligible invoices from any issue month. The view never assigns a cash date to an external status update. Daily receipts and collected invoice value must never be added together. |
 | Outstanding | Open balances across every cycle. Due today or later, 1–7, 8–30, 31–60, 61+ days overdue and missing or invalid dates are separate groups. The buckets sum to the current debt. |
 | Exposure | `billing_holds` identifies actual holds and trigger invoice IDs. Count distinct linked dealerships once. Overdue balances without an active payer hold are at risk. Eligibility is due date plus `SUSPEND_AFTER_DUE_DAYS`. It predicts no action. |
 | Recurring fees | Active `billing_clients`, `dealer_groups.dealership_ids` and `billing_settings` plan. One group payer or one payer per branch according to payer mode. A specific subscription override wins, including zero. Fees exclude VAT. The annual figure is twelve times current fees. |
 | Report volume | Sum stored invoice line units for recognised report codes. Subscriptions and other fees are separate. Sum net amounts per code. Show any difference from the stored subtotal. |
 | Pipeline | `billing_charges` by capture timestamp and current state, with the pending, refused, retry and carry-over backlog across months. PDF, reconciliation and settlement marks follow the invoice cycle. |
-| Services | `billing_webhook_deliveries` counts recorded deliveries in the month. A missing first-delivery table is unavailable. `notify_outbox` is restricted to billing keys. Sent and reminder counts follow the month, failures and unsent notices span months. The local workers supply health and run times. |
+| Services | `billing_webhook_deliveries` counts recorded deliveries in the month. A missing first-delivery table is unavailable. `notify_outbox` is restricted to billing keys. Sent and reminder counts follow the month. Unsent notices span months. Failed notices count for 30 days, with older ones shown separately. The local workers supply health and run times. |
 
 ## API and events
 
@@ -74,13 +74,13 @@ A web CSV contains every matching row, including rows beyond the first 50. Field
 
 ## Performance and scale
 
-On an enabled wall in normal mode, one summary request follows a successful reading after 60 seconds. Manual mode, a paused wall, a register, a failed reading and billing off stop the timer. Hidden readers defer the request. Refresh and register opening are deliberate reads. The host records size and latency only if the existing in-memory read meter is enabled.
+On an enabled wall in normal mode, one summary request follows a successful reading after 60 seconds. Manual mode, a paused wall, a register and billing off stop the timer. A failed reading is retried on the next 60 second tick. Hidden readers defer the request. Refresh and register opening are deliberate reads. The host records size and latency only if the existing in-memory read meter is enabled.
 
 Projections use one pooled business database connection, a 1.5 second statement timeout and a 5.5 second request work budget. Result sets have a 4,000 row limit each. Group membership totals are capped at 4,000. Details allow up to 20,000 projected invoice lines. Aggregations can inspect more underlying rows. Check query plans at realistic ledger volumes before increasing the limits. The separate Operations database does not receive any financial data from this feature.
 
 ## Reliability and failure
 
-Treat an unavailable reading as unknown. Check access, refresh once, inspect the API and database, then reconcile the selected invoice count, total and amount collected against Billing. Missing required tables, an invalid open payment or a cycle mismatch prevent display. On a 503 the server logs a warning with the exception class only. The response stays generic. The first missing webhook register alone leaves the rest visible. A failed read hides the last register. A retained reading is labelled stale after two minutes, or five minutes in manual mode. A deliberately paused view is marked paused.
+Treat an unavailable reading as unknown. Check access, refresh once, inspect the API and database, then reconcile the selected invoice count, total and amount collected against Billing. Missing required tables, an invalid open payment or a cycle mismatch prevent display. On a 503 the server logs a warning with the exception class only. The response stays generic. The first missing webhook register alone leaves the rest visible. A failed read hides the last register and keeps the last summary on screen, marked **Refresh failed** with its reading time. A retained reading is labelled stale after two minutes, or five minutes in manual mode. A deliberately paused view is marked paused.
 
 ## Monitoring and operations
 
@@ -149,6 +149,25 @@ The register builds CSV cells and lower-case search text once per snapshot and p
 ## Snapshot freshness (#1444)
 
 The [billing wall](../../mobile/src/features/operations/billingWall/BillingSurface.tsx) tracks the time when a reading becomes stale. The clock can tick without rebuilding all billing panels. New readings and changes between manual and automatic updates recalculate the deadline. The billing records and alert thresholds are unchanged.
+
+## Fair comparisons and recovery (#1465)
+
+**Speed.** The receipts query used to search the payments again for every invoice, so its cost grew with invoices times payments. It now adds up the payments once, then joins. Measured on a local PostgreSQL with synthetic data, not on Neon. `main` is `9235ec5`.
+
+| Ledger | Response before | Response after | Database time | Blocks touched |
+| --- | ---: | ---: | --- | --- |
+| 1,920 invoices | 453 ms | 78 ms | 415 → 59 ms | 153,315 → 19,499 |
+| 3,840 invoices | 1.5 s, with some 503 responses at the 1.5 second limit | 89 ms | over the limit → 68 ms | 164,947 → 22,045 |
+
+**Same day last month.** On the 22nd, the running month is compared with what the previous issue month showed on its own 22nd. Local receipts use `paid_on` and external settlements use `paid_at`. A settlement with no date cannot be placed on a day, so the collected comparison then reads **No prior base** instead of a wrong percentage.
+
+**Failed mail.** A failed notice raises the alert for 30 days. Older failures stay in the outbox and in the mail panel's own row, so one old failure cannot hold the alert on for good.
+
+**After a restart.** The sync worker restores the time of its last good pass from the stored sync state. Until the next pass at 15:00 SAST the panel shows that time instead of an unknown worker. A restored time says when the last pass succeeded. It does not prove that the next one will.
+
+**After a failed read.** The wall keeps its last figures, names the time they were read and tries again every 60 seconds. It used to blank until someone pressed Retry. Refresh still reads at once. The cost of the retry is one request a minute while the wall is open and visible.
+
+**Fit.** With the performance strip closed, the wall fits the window from 1280 × 720 to 2560 × 1440. The service strip was cut off by 39 to 58 pixels at every size measured except 1440 × 900.
 
 ## Revision history
 

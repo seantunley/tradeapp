@@ -312,7 +312,7 @@ export function DatabasePanel({ w, open }: { w: Wall; open: Open }) {
           <Gauge
             title="Cache hit"
             value={hit == null ? null : Number((hit * 100).toFixed(1))}
-            note={hit == null ? label : "Buffer cache"}
+            note={hit == null ? label : "Since reset"}
             tone={risk("db_cache_hit", hit)}
           />
         </span>
@@ -328,7 +328,7 @@ export function DatabasePanel({ w, open }: { w: Wall; open: Open }) {
             </b>
           </span>
           <span>
-            <small>Deadlocks</small>
+            <small title="Counted since PostgreSQL last reset its statistics">Deadlocks, total</small>
             <b>{count(s?.deadlocks)}</b>
           </span>
         </span>

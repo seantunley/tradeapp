@@ -1,4 +1,7 @@
-"""Process-local scheduler outcomes. Not durable job history; a restart resets readings."""
+"""Process-local scheduler outcomes. Not durable job history; a restart resets readings.
+
+A daily job that keeps its own durable record of the last good run can hand it back with `restored`.
+"""
 from datetime import datetime, timedelta, timezone
 
 _readings: dict[str, dict] = {}
@@ -23,6 +26,15 @@ def finish(name, interval, *, error=None, backlog=None):
                in_progress=False, last_error=error, backlog=backlog, interval_seconds=interval)
     if error is None:
         row["last_success"] = now.isoformat()
+
+
+def restored(name, last_success, wait):
+    """The last good run a job recorded before this process started, and when it runs next. Only at start-up, and only
+    when that run covers the latest slot. It is older than any incident handed over since, so it never closes one."""
+    if name in _readings:
+        return
+    _readings[name] = {"last_success": last_success, "next_run": (_now() + timedelta(seconds=wait)).isoformat(),
+                       "in_progress": False, "interval_seconds": wait}
 
 
 def reading(name):
