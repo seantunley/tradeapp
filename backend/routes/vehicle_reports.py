@@ -1,6 +1,7 @@
 """Paid vehicle reports on a submission: the catalogue, ordering, listing and their PDFs."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Literal, Optional
 
@@ -20,7 +21,7 @@ from core.db import db
 # owner-only (core.tenancy.owns).
 from core.dealerships import _can_access_submission, _get_user_dealership_id
 from core.report_carry import refuse_replaced
-from core.report_catalog import REPORT_CATALOG, call_cutoff, shown_orders, vendor_result_has_data
+from core.report_catalog import NOT_SAVED, REPORT_CATALOG, call_cutoff, shown_orders, vendor_result_has_data
 from core.util import now_utc
 from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns, write_guard
@@ -35,7 +36,6 @@ REPORT_PDF_VERSION = "2026-12-16"  # bump when _build_report_pdf changes what it
 _LIVE_SUBMISSION_REPORTS = {"bmw_options": "bimmer_spec", "mb_options": "mb_spec", "outvin_spec": "outvin_spec",
                             "landrover_osh": "landrover_osh", "porsche_vin": "porsche_vin_decode",
                             "ferrari_vin": "ferrari_vin_decode"}
-NOT_SAVED = "The report came back but couldn't be saved. Please order it again: it won't be charged twice."
 
 
 class ReportOrderCreate(BaseModel):
@@ -395,18 +395,22 @@ async def order_submission_report(
         raise
     except Exception:
         logger.exception("the %s report for %s was answered but could not be delivered; its answer is kept", payload.type, sub_id)
-        await _keep_answer(mine, {"result_data": result_data, "note": note})
+        await keep_answer(db.report_orders, mine, {"result_data": result_data, "note": note})
         raise HTTPException(503, NOT_SAVED) from None
     return {"order": order}
 
 
-async def _keep_answer(mine: dict, answer: dict) -> None:
+async def keep_answer(orders, mine: dict, answer: dict) -> None:
     """A paid answer whose delivery failed stays on its order (#1499): not shown and not charged, and used by the next
-    order instead of a second call. If even this fails, the order is taken for cut off after CALL_OVER."""
-    try:
-        await db.report_orders.update_one(mine, {"$set": {"status": "interrupted", "answer": answer}})
-    except Exception:  # noqa: BLE001  silent-ok: logged; the order can be placed again once its call is over
-        logger.exception("report order %s: its answer could not be kept", mine["id"])
+    order instead of a second call. `orders` is the order's table (a car's own, or the VIN Reports page's). Tried three
+    times, as the database may be away for a moment; if even this fails, the order is taken for cut off after CALL_OVER."""
+    for attempt in range(3):
+        try:
+            await orders.update_one(mine, {"$set": {"status": "interrupted", "answer": answer}})
+            return
+        except Exception:  # noqa: BLE001  silent-ok: logged; the order can be placed again once its call is over
+            logger.exception("report order %s: its answer could not be kept (attempt %d)", mine["id"], attempt + 1)
+            await asyncio.sleep(0.2 * (attempt + 1))
 
 
 @router.get("/submissions/{sub_id}/reports/{report_type}.pdf")

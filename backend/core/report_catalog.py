@@ -8,6 +8,7 @@ from core.pdf_support import _fmt_zar
 # Longer than any report's call to its supplier (90 seconds at most): an order still "processing" after it was cut off
 # (the server stopped, the database was away), so it is no order and may be placed again (#1499).
 CALL_OVER = timedelta(minutes=10)
+NOT_SAVED = "The report came back but couldn't be saved. Please order it again: it won't be charged twice."
 
 
 def call_cutoff() -> str:

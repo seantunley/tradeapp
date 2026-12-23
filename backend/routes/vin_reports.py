@@ -58,6 +58,7 @@ from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
+from core.report_catalog import NOT_SAVED, call_cutoff
 from core.util import now_utc, parse_iso
 from services.ownership_calendar import read_calendar
 from services.vin_ownership import active_order_start, progress, start_of_wait
@@ -66,6 +67,7 @@ from services.vin_ownership import active_order_start, progress, start_of_wait
 # so the shape stored on the order matches what the app already knows
 # how to render.
 from routes.kredo_vin_history import _normalise_vin_history
+from routes.vehicle_reports import keep_answer
 
 
 router = APIRouter()
@@ -219,6 +221,7 @@ class VinReportOrderRequest(BaseModel):
     request_id: Optional[str] = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
 
 
+_ROW = {"_id": 0, "answer": 0}  # an order as it is read: an answer kept for the next order is never part of it
 _SUMMARY_ACCEPT = "application/json; view=summary"
 _SUMMARY_FIELDS = {"_id": 0, "id": 1, "make": 1, "vin": 1, "report_type": 1, "report_label": 1,
                    "ordered_at": 1, "status": 1, "failure": 1, "result_data.ownership_status": 1,
@@ -241,7 +244,7 @@ async def order_vin_report(
     """Order a VIN-linked report. Failed vendor calls are stored as `status=failed`."""
     # The order form only needs confirmation. Keep the full result for audited detail reads.
     compact = accept == _SUMMARY_ACCEPT
-    projection = {**_SUMMARY_FIELDS, "dealership_id": 1} if compact else {"_id": 0}
+    projection = {**_SUMMARY_FIELDS, "dealership_id": 1} if compact else _ROW
     present = _summary if compact else _for
     make = payload.make.strip()
     vin = typed_vin(payload.vin)
@@ -262,9 +265,17 @@ async def order_vin_report(
     if entry["id"] == "outvin" and not outvin_configured():  # no account on this server: say so, order nothing (#368)
         raise HTTPException(503, OUTVIN_NOT_SET_UP)
 
-    order_id = str(uuid.uuid4())
     now = now_utc()
     dealer_id = current.get("dealership_id")
+    ownership = entry["id"] == "kredo_cartrust"
+    # The caller's own order for this report that ended without it (_ended) is finished by this one, with the answer it
+    # has or a new call (#1499). It keeps its id, which its charge is keyed by. One with an answer comes first.
+    left = None if ownership else await db.vin_report_orders.find_one(
+        {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
+         "$or": [{"status": "interrupted"}, {"status": "pending", "ordered_at": {"$lt": call_cutoff()}}]},
+        {"_id": 0, "id": 1, "status": 1, "ordered_at": 1, "answer": 1}, sort=[("status", 1), ("ordered_at", -1)])
+    as_read = {k: left.get(k) for k in ("id", "status", "ordered_at")} if left else None
+    order_id = left["id"] if left else str(uuid.uuid4())
 
     # Create the order row immediately in `pending` so we can always
     # look it up later even if the vendor call blows up mid-way.
@@ -285,11 +296,14 @@ async def order_vin_report(
         "completed_at": None,
         "request_id": payload.request_id,
     }
-    ownership = entry["id"] == "kredo_cartrust"
+    mine = {"id": order_id, "status": "pending", "ordered_at": now}  # this order, not one that took it over
     if ownership:
         # Our reference is stored before the call: an order whose answer is lost is still found by its report (#1499).
         base_row["kredo_client_guid"] = str(uuid.uuid4())
         await docstore.prepare(db, ("operations_settings",))
+    # Every table the stored answer, its charge and its event touch, opened before the order is written and the supplier
+    # paid (#326 review 3, #1499).
+    await business_events.prepare("vin_report_orders", *billing_capture.tables())
     # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
     # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
     replay = None
@@ -297,6 +311,8 @@ async def order_vin_report(
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
             replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, projection)
+            if replay and {k: replay.get(k) for k in ("id", "status", "ordered_at")} == as_read:
+                replay = None  # the same press again, and its report never came: finished now
         if ownership and not replay:
             # Different presses (including from a second device) must not buy another report during the same wait.
             await docstore.lock(f"vin-ownership:{current['id']}:{vin}")
@@ -310,7 +326,10 @@ async def order_vin_report(
             calendar, revision = await read_calendar(db)
             base_row["ownership_starts_at"] = start_of_wait(calendar, parse_iso(now)).isoformat()
             base_row["ownership_calendar_revision"] = revision
-        if not replay:
+        if not replay and left:
+            if not (await db.vin_report_orders.update_one(as_read, {"$set": base_row})).matched_count:
+                raise HTTPException(409, "This report was already ordered again. Open My reports to check it.")
+        elif not replay:
             await db.vin_report_orders.insert_one(base_row)
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
@@ -318,14 +337,14 @@ async def order_vin_report(
         order = present(current, replay)
         return {"order": order, "async_pending": order.get("status") == "pending", "replayed": True}
 
-    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
-    await business_events.prepare("vin_report_orders", *billing_capture.tables())
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
     error: Optional[str] = None
     is_async_pending = False   # Set true for cartrust — completed on callback
     try:
-        if entry["id"] == "vin_history":
+        if left and left.get("answer"):  # paid for already: only its delivery failed
+            result = left["answer"]["result_data"]
+        elif entry["id"] == "vin_history":
             raw = await get_kredo_client().vin_history(vin)
             result = _normalise_vin_history(raw)
         elif entry["id"] == "kredo_service_history":
@@ -426,7 +445,7 @@ async def order_vin_report(
             # Mark the order as failed so it doesn't linger in `pending`
             # forever, then re-raise the original 4xx verbatim.
             await db.vin_report_orders.update_one(
-                {"id": order_id},
+                mine,
                 {"$set": {
                     "status": "failed",
                     "error": str(getattr(e, "detail", e)),
@@ -442,7 +461,7 @@ async def order_vin_report(
 
     if error is not None:
         failed = {"status": "failed", "error": error, "failure": "unavailable", "completed_at": now_utc()}
-        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
+        await db.vin_report_orders.update_one(mine, {"$set": failed})
         # 502 so the client can distinguish "we couldn't deliver" from
         # "you're not allowed" (403) or "bad request" (400). The dealer reads the plain message, never the
         # supplier's words (#509); admins find the stored error on the order.
@@ -482,25 +501,30 @@ async def order_vin_report(
         transient = isinstance(result, dict) and (_vendor_status == "error" or bool(result.get("transient")))
         reason = "unavailable" if transient else "no_records"
         failed = {"status": "failed", "error": err_msg, "failure": reason, "completed_at": now_utc()}
-        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
+        await db.vin_report_orders.update_one(mine, {"$set": failed})
         # In our words (#509): 404 for no records, 502 for a supplier that couldn't answer.
         raise HTTPException(502 if transient else 404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
     # The delivery, its charge (billing, #863) and its named event (#326) commit together.
-    async with business_events.change("vin_report_orders", *billing_capture.tables()), billing_capture.atomic():
-        done = await db.vin_report_orders.update_one(
-            {"id": order_id, "status": "pending"},
-            {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}},
-        )
-        if not done.matched_count:
-            # Cancelled while the vendor was answering: a stale completion is dropped.
-            raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
-        await billing_capture.report(entry["id"], order_id, dealer_id, current)
-        row = await db.vin_report_orders.find_one({"id": order_id}, projection)
-        await business_events.emit_paid("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
-                                        dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
-                                        status=(row or {}).get("status"))
+    try:
+        async with business_events.change("vin_report_orders", *billing_capture.tables()), billing_capture.atomic():
+            done = await db.vin_report_orders.update_one(
+                mine, {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}, "$unset": {"answer": ""}})
+            if not done.matched_count:
+                # Cancelled or taken over while the vendor was answering: a stale completion is dropped.
+                raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+            await billing_capture.report(entry["id"], order_id, dealer_id, current)
+            row = await db.vin_report_orders.find_one({"id": order_id}, projection)
+            await business_events.emit_paid("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
+                                            dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
+                                            status=(row or {}).get("status"))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("vin_reports: order %s (%s) was answered but could not be delivered; its answer is kept", order_id, entry["id"])
+        await keep_answer(db.vin_report_orders, mine, {"result_data": result})
+        raise HTTPException(503, NOT_SAVED) from None
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
     return {"order": present(current, row)}
 
@@ -533,11 +557,29 @@ def _supplier_failed(report_id: str, order_id: str, status: Optional[int]) -> st
             f"see the server log for order {order_id}")
 
 
+def _ended(row: Any) -> Any:
+    """An order that ended without its report, as anyone reads it (#1499): failed, with why, so it is ordered again and
+    never "Processing" for good. Its answer couldn't be saved ("interrupted"), or its call was cut off (the server
+    stopped) longer ago than any call takes. An ownership order waits for its report instead (services/vin_ownership)."""
+    if not isinstance(row, dict):
+        return row
+    if row.get("status") == "interrupted":
+        why = "not_saved"
+    elif row.get("status") == "pending" and row.get("report_type") != "kredo_cartrust" \
+            and (row.get("ordered_at") or "") < call_cutoff():
+        why = "cut_off"
+    else:
+        return row
+    row = {**row, "status": "failed", "failure": why}
+    return {**row, "error": failed_message(row)}
+
+
 def _for(current: dict, row: Any) -> Any:
     """An order as the caller may see it: a dealer's ownership report order without the vendor's PDF, callback,
     links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored.
     A failed order from before #509 has no stored reason: one for a make its report doesn't cover (the Suzuki
     Service History orders of 7 December 2026, #496) is shown as not covered."""
+    row = _ended(row)
     if current.get("role") == "admin":
         return row
     if isinstance(row, dict) and row.get("status") == "failed" and not row.get("failure"):
@@ -572,7 +614,7 @@ async def my_orders(
     if accept == _SUMMARY_ACCEPT:
         cursor = db.vin_report_orders.find(q, _SUMMARY_FIELDS).sort("ordered_at", -1).limit(limit)
         return {"orders": [_summary(current, r) async for r in cursor]}
-    cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
+    cursor = db.vin_report_orders.find(q, _ROW).sort("ordered_at", -1).limit(limit)
     return {"orders": [_for(current, r) async for r in cursor]}
 
 
@@ -585,7 +627,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
     compact = accept == _SUMMARY_ACCEPT
     fields = _SUMMARY_FIELDS if compact else {**_SUMMARY_FIELDS, "request_id": 1, "completed_at": 1}
     if not compact and current.get("role") == "admin":
-        fields = {"_id": 0, "result_data": 0}
+        fields = {**_ROW, "result_data": 0}
     row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
     if not row:
         raise HTTPException(404, "No order for this request")
@@ -603,7 +645,7 @@ async def get_order(
     order_id: str,
     current: dict = Depends(get_current_user),
 ):
-    row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
+    row = await db.vin_report_orders.find_one({"id": order_id}, _ROW)
     if not row:
         raise HTTPException(404, "Order not found")
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:

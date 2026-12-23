@@ -45,6 +45,7 @@ from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 
+from core.report_catalog import NOT_SAVED
 from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
@@ -534,6 +535,9 @@ FAILED_BECAUSE = {
                "then order it again.",
     "unavailable": "{label} couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; "
                    "if it keeps failing, contact TradeAPP.",
+    # An order that ended without its report (#1499, routes/vin_reports._ended): the next order finishes it.
+    "not_saved": NOT_SAVED,
+    "cut_off": "{label} was cut off before it came back. Nothing was charged. Please order it again.",
 }
 
 

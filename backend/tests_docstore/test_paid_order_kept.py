@@ -601,3 +601,158 @@ def test_an_unanswered_order_from_the_vin_reports_page_is_kept_and_never_paid_fo
     assert arrived["status"] == "completed" and [o["status"] for o in done] == ["completed"]
     assert "ownership_unconfirmed" not in done[0]
     assert unsaved["order"]["ownership_unconfirmed"] is True and late["status"] == "completed"
+
+
+def _refuse_once_ready(monkeypatch, coll, field: str, value):
+    """The write that would deliver a report fails, as when the database goes away; the others go through."""
+    real = coll.update_one
+
+    async def refuse(match, change, *args, **kw):
+        if (change.get("$set") or {}).get(field) == value:
+            raise ConnectionError("database hiccup")
+        return await real(match, change, *args, **kw)
+    monkeypatch.setattr(coll, "update_one", refuse)
+    return lambda: monkeypatch.setattr(coll, "update_one", real)
+
+
+def test_a_vin_report_that_couldnt_be_saved_is_delivered_by_the_next_order_and_charged_once(monkeypatch):
+    """#1499: the supplier was paid, storing the answer failed, and the order stayed "Processing" for good on the VIN
+    Reports page. Ordering again paid again. M4's fault, on the other page."""
+    from billing import capture
+    from routes import vin_reports
+    calls: list = []
+    charged: list = []
+    answers = {
+        "vin_history": {"claim-history": {"result": {"claim": [{"@id": "1", "vehicle": {"mileage": 91000}}]}}},
+        "kredo_service_history": {"reports": {"history": {"title": "Service history", "sections": [
+            {"title": "Services", "rows": [{"label": "Service at", "value": "45 000 km"}]}]}}},
+        "outvin": {"status": "ok", "make": "BMW", "model": "330i", "options": [{"code": "A1", "description": "Tow bar"}]}}
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append("vin_history")
+            return answers["vin_history"]
+
+        async def service_history(self, vin, **kw):
+            calls.append("kredo_service_history")
+            return answers["kredo_service_history"]
+
+    async def spec(vin):
+        calls.append("outvin")
+        return answers["outvin"]
+
+    async def charge(kind, order_id, *args):
+        charged.append((kind, order_id))
+        return True
+    monkeypatch.setattr(vin_reports, "get_kredo_client", Supplier)
+    monkeypatch.setattr(vin_reports, "outvin_configured", lambda: True)
+    monkeypatch.setattr(vin_reports, "fetch_outvin_spec", spec)
+    monkeypatch.setattr(capture, "report", charge)
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        short = {**a, "Accept": "application/json; view=summary"}
+
+        def order(kind, press, headers=short):
+            return api.post("/api/vin-reports/order", headers=headers, json={
+                "make": "BMW", "vin": VIN, "report_type": kind, "request_id": press})
+        for kind in answers:
+            calls.clear()
+            charged.clear()
+            restore = _refuse_once_ready(monkeypatch, db.vin_report_orders, "status", "completed")
+            lost = await order(kind, f"{kind[:5].replace('_', '-')}-press-1")
+            restore()
+            assert lost.status_code == 503 and "order it again" in lost.text and "hiccup" not in lost.text, lost.text
+            assert charged == []
+
+            # Read by anyone, in the list, on its own and by its press, it failed and says why. Never "Processing".
+            row = await db.vin_report_orders.find_one({"report_type": kind}, {"_id": 0})
+            seen = [next(o for o in (await api.get("/api/vin-reports/mine", headers=h)).json()["orders"] if o["id"] == row["id"])
+                    for h in (short, a, admin)]
+            seen += [(await api.get(f"/api/vin-reports/{row['id']}", headers=h)).json()["order"] for h in (a, admin)]
+            seen.append((await api.get(f"/api/vin-reports/request/{kind[:5].replace('_', '-')}-press-1", headers=short)).json()["order"])
+            for o in seen:
+                assert o["status"] == "failed" and "couldn't be saved" in o["error"] and "won't be charged twice" in o["error"], o
+                assert "answer" not in o and not o.get("result_data"), o
+            assert (await api.get(f"/api/vin-reports/{row['id']}/pdf", headers=a)).status_code == 400
+
+            # Someone else's order for that VIN is their own: never this answer.
+            theirs = await order(kind, f"{kind[:5].replace('_', '-')}-press-1", auth(tokens["b"]))
+            assert theirs.status_code == 200 and theirs.json()["order"]["id"] != row["id"] and calls == [kind, kind]
+
+            again = await order(kind, f"{kind[:5].replace('_', '-')}-press-2")
+            assert again.status_code == 200 and calls == [kind, kind], (again.text, calls)
+            assert again.json()["order"]["id"] == row["id"] and again.json()["order"]["status"] == "completed"
+            assert charged == [(kind, theirs.json()["order"]["id"]), (kind, row["id"])]
+            rows = await db.vin_report_orders.find({"user_id": "ua", "report_type": kind}, {"_id": 0}).to_list(None)
+            assert len(rows) == 1 and rows[0]["result_data"] and "answer" not in rows[0]
+            assert (await api.get(f"/api/vin-reports/{row['id']}", headers=a)).json()["order"]["result_data"]
+    run(monkeypatch, scenario)
+
+
+def test_trying_the_same_press_again_delivers_the_vin_report_that_couldnt_be_saved(monkeypatch):
+    """#1499: "Try again" sends the same press. Its order is finished with the answer it has, not only read back."""
+    from routes import vin_reports
+    calls: list = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+    monkeypatch.setattr(vin_reports, "get_kredo_client", Supplier)
+
+    async def scenario(api, tokens, db):
+        order = lambda vin=VIN: api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json={  # noqa: E731
+            "make": "BMW", "vin": vin, "report_type": "vin_history", "request_id": "press-0001"})
+        restore = _refuse_once_ready(monkeypatch, db.vin_report_orders, "status", "completed")
+        lost = await order()
+        restore()
+        other = await order(VIN[:-1] + "2")
+        done = await order()
+        repeat = await order()
+        return lost.status_code, other.status_code, done.json(), repeat.json()
+
+    lost, other, done, repeat = run(monkeypatch, scenario)
+    assert lost == 503 and other == 409  # the press still belongs to its own VIN
+    assert done["order"]["status"] == "completed" and "replayed" not in done
+    assert repeat["replayed"] is True and repeat["order"]["id"] == done["order"]["id"]
+    assert calls == [VIN]
+
+
+def test_a_vin_report_cut_off_mid_call_stops_processing_and_can_be_ordered_again(monkeypatch):
+    """#1499: the server stopped while the supplier was answering. The order isn't "Processing" for ever, and one
+    request takes it over. An ownership order waits for its report as before."""
+    import asyncio
+    from routes import vin_reports
+    calls: list = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            await asyncio.sleep(0.1)
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+    monkeypatch.setattr(vin_reports, "get_kredo_client", Supplier)
+
+    async def scenario(api, tokens, db):
+        short = {**auth(tokens["a"]), "Accept": "application/json; view=summary"}
+        base = {"user_id": "ua", "dealership_id": "DA", "make": "BMW", "vin": VIN, "status": "pending", "result_data": None}
+        await db.vin_report_orders.insert_many([
+            {**base, "id": "cut", "report_type": "vin_history", "report_label": "Accident & Claim History", "ordered_at": _ago(minutes=2)},
+            {**base, "id": "owners", "report_type": "kredo_cartrust", "report_label": "Ownership", "ordered_at": _ago(minutes=20)}])
+
+        async def listed():
+            rows = (await api.get("/api/vin-reports/mine", headers=short)).json()["orders"]
+            return {o["id"]: (o["status"], o.get("error")) for o in rows}
+        during = await listed()
+        await db.vin_report_orders.update_one({"id": "cut"}, {"$set": {"ordered_at": _ago(minutes=11)}})
+        after = await listed()
+        two = await asyncio.gather(*(api.post("/api/vin-reports/order", headers=short, json={
+            "make": "BMW", "vin": VIN, "report_type": "vin_history", "request_id": f"press-000{n}"}) for n in (1, 2)))
+        return during, after, two, await listed()
+
+    during, after, two, done = run(monkeypatch, scenario)
+    assert during["cut"] == ("pending", None)
+    assert after["cut"][0] == "failed" and after["cut"][1].startswith("Accident & Claim History was cut off")
+    assert "Nothing was charged" in after["cut"][1] and after["owners"][0] == "pending"
+    assert sorted(r.status_code for r in two) == [200, 409] and calls == [VIN]
+    assert set(done) == {"cut", "owners"} and done["cut"][0] == "completed"
