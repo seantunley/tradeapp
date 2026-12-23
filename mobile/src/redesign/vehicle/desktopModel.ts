@@ -10,7 +10,7 @@ export function detailTime(value?: string | null) {
   return `${pad(d.day)} ${months[d.month]} ${d.year}, ${pad(d.hours)}:${pad(d.minutes)}`;
 }
 /** "10:11" today, "9 Dec, 10:11" on any other day: covers stay open for days. */
-export function coverTime(c: Cover, now: number) {
+export function coverTime(c: Pick<Cover, "updated_at" | "created_at">, now: number) {
   const value = c.updated_at || c.created_at;
   const date = parseTime(value);
   if (!date || !Number.isFinite(date.getTime())) return "—";

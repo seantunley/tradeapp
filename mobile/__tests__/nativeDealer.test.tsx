@@ -1029,6 +1029,7 @@ it("shows only the highest open amount and gates the outcome workflow by editing
     sub: { id: "v" },
     v: { carouselIdx: null },
     coverCount: 1,
+    external: { items: [], open: false },
     highest: 200000,
     coverActivity: null,
     stage: "decide",
