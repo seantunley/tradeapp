@@ -83,7 +83,7 @@ flowchart TD
  F -->|Scroll or Load more| N[Check first response and next offset]
  N --> T
 ```
-returnTo accepts only /scan?link with 32 hex ID; TTL 30 min, clears on signout/when signed-in app shows. Do not turn it into arbitrary return URL. Root owns redirect; sign-in screens do not independently navigate. A refresh keeps `?view=`: the Worklist and My Covers for a dealer, any cockpit section for an admin (#1499). Server still checks scan-link owner.
+returnTo accepts only /scan?link with 32 hex ID; TTL 30 min, clears on signout/when signed-in app shows. Do not turn it into arbitrary return URL. Root owns redirect; sign-in screens do not independently navigate. Server still checks scan-link owner.
 
 authGeneration increases on login, logout, 401 and acting dealership changes. Returning to the original dealership still invalidates old requests. apiFetch checks the generation before and after async token acquisition. UI consumers must also discard late responses. `personGeneration` in the same [module](../../mobile/src/context/authGeneration.ts) stays the same while the person's own sign-in is renewed: after a security check or a change to their sign-in methods, or when they sign in again in another window. The form's draft writer follows it (#1499). Everything else belongs to authGeneration. useScopedLoad keys the reload gate by user, acting dealership and requested filter. It aborts superseded loads, preserves same-scope prior data on transient failures and never shows another scope's data. useLoadOnOpen handles request identity changes and close.
 
