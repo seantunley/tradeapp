@@ -50,7 +50,7 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     reports = await db.report_orders.find(
-        {"submission_id": sub_id}, {"_id": 0}
+        {"submission_id": sub_id}, {"_id": 0, "cost_zar": 0}  # older orders hold a supplier cost: never sent
     ).sort("ordered_at", -1).to_list(50)
     # Which paid reports the answer carries, by type and order (a report ordered again is another view, #372 review).
     delivered = sorted({f"{r.get('type')}:{r.get('id') or ''}" for r in reports
@@ -347,7 +347,6 @@ async def order_submission_report(
         "vin": vin,
         "type": payload.type,
         "name": catalog["name"],
-        "cost_zar": catalog["cost_zar"],  # what the vendor lookup costs TradeAPP (dealers aren't charged)
         "status": "delivered",
         "ordered_at": now_ts,
         "ordered_by": current["id"],

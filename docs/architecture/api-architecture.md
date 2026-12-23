@@ -958,6 +958,10 @@ The admin-only `GET /api/operations/database` details include the migration prep
 
 `GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
 
+### Report answers carry no supplier cost (#1500)
+
+`GET /api/submissions/{id}`, `GET /api/submissions/{id}/reports` and the answer to ordering a car report no longer hold `cost_zar`, what TradeAPP paid the supplier. Orders placed before 23 December 2026 may still store it; the reads leave it out in the database. The app never showed the field.
+
 ## VIN match warning (#1044)
 
 `POST /api/vehicles/vin-check` takes `vin`, `make`, `model`, `year_of_production` and `manual_entry` from a signed-in user and answers `{"problems": []}`, or one entry per difference with `field` (`make`, `year` or `model`), `vin_says`, `picked` and `text`. The VIN is in the body so that no access log keeps it. [vin_match.py](../../backend/core/vin_match.py) reads the catalogue and the caller's own TransUnion lookups; it never makes a lookup. The model is compared only with the caller's fresh lookup for the acting dealership that TransUnion answered from the VIN alone: a lookup asked by a vehicle code (`mm_used` set, #1120), one made before that was recorded, or an older one when a newer VIN lookup found no car, gives no model verdict. A lookup log or catalogue read that fails or takes over 3 seconds also gives none; the make and year answers stand and the route still answers 200.
