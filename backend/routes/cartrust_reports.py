@@ -92,7 +92,7 @@ _POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
 _POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
     "status", "sections", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
     "ownership_summary", "ownership_derivation", "hold.open", "hold.due_at", "hold.deadline_at",
-    "hold.resumes_at", "ownership_received_at")}}
+    "hold.resumes_at", "ownership_received_at", "reconcile.at", "dispatched_at")}}  # the last two: is it confirmed?
 
 
 def _poll_fields(user: dict) -> dict:

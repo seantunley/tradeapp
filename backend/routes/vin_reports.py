@@ -673,14 +673,3 @@ async def get_order_pdf(
         headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
     )
 
-
-# ---------------------------------------------------------------------------
-# Admin · platform-wide report-orders ledger (added 2026-10-20)
-# ---------------------------------------------------------------------------
-# This endpoint reads directly from the source collections — `vin_report_orders`
-# for standalone orders + `report_orders` for submission-attached ones —
-# so the ledger finally covers HISTORICAL months as well.
-#
-# No existing collections, schemas or queries are touched.
-
-

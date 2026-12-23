@@ -22,7 +22,7 @@ def _suppliers(monkeypatch, calls):
     from routes import cartrust, kredo_vin_history
     from services import bimmervin_client, outvin_client
 
-    async def ownership(current, sub, vin, before_send=None):
+    async def ownership(current, sub, vin, before_send=None, client_guid=None):
         calls.append("ownership")
         if before_send:
             await before_send()
@@ -527,3 +527,30 @@ def test_only_the_cars_own_dealer_may_order(monkeypatch):
 
     codes, orders = run(monkeypatch, scenario)
     assert codes == [403, 403] and orders == 0 and calls == []
+
+
+def test_a_picked_ownership_order_the_supplier_never_answered_is_told_as_it_is(monkeypatch):
+    """#1499: sent and never answered isn't "couldn't be ordered" (the dealer would try again) nor "on its way"."""
+    from fastapi import HTTPException
+    from routes import cartrust
+    from services.kredo_client import KredoAPIError
+    calls: list = []
+
+    async def lost(current, sub, vin, before_send=None, client_guid=None):
+        await before_send()
+        calls.append(client_guid)
+        raise HTTPException(502, "x") from KredoAPIError("timed out")
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(cartrust, "_kredo_order", lost)
+        await db.submissions.insert_one(dict(BMW))
+        url, a = "/api/submissions/sub-x/trust-report/sections", auth(tokens["a"])
+        first = (await api.post(url, headers=a, json={"sections": ["ownership"]})).json()
+        again = (await api.post(url, headers=a, json={"sections": ["ownership"]})).json()
+        return first, again
+
+    first, again = run(monkeypatch, scenario)
+    assert first["errors"] == {"ownership": cartrust.NOT_CONFIRMED}
+    row = next(s for s in first["sections"] if s["code"] == "ownership")
+    assert row["state"] == "arriving" and "not confirmed" in row["reason"]
+    assert again["errors"] == {} and len(calls) == 1  # never sent again on its own

@@ -456,6 +456,8 @@ export function VinLinkedReportsCard({
                       <Text style={styles.reportStatusMeta}>
                         {cartrust.status === "pending"
                           ? "Preparing your report…"
+                          : cartrust.status === "ordering"
+                            ? "Sent, but not confirmed yet"
                           : cartrust.status === "completed"
                             ? "Ready to view"
                             : withoutSource(cartrust.error, "Please try again")}

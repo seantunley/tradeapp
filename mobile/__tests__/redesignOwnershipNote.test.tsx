@@ -23,6 +23,9 @@ describe("the ownership report's row", () => {
     expect(ownershipNote(done("populated"))).toBeNull();
     expect(ownershipNote({ status: "pending", ownership_status: "not_included" })).toBeNull(); // not delivered yet
     expect(ownershipNote(null)).toBeNull();
+    // An order the supplier never answered is told as it is; one that failed says what to do (#1499).
+    expect(ownershipNote({ status: "ordering", ownership_unconfirmed: true })).toMatch(/isn't confirmed yet.*don't need to order it again/);
+    expect(ownershipNote({ status: "failed" })).toMatch(/couldn't be completed. You can order it again/);
   });
 
   it("shows the outcome on the rendered row", async () => {

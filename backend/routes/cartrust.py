@@ -5,6 +5,7 @@ import asyncio
 import base64 as _base64
 import hashlib as _hashlib
 import hmac as _hmac
+import html
 import json as _json
 import math
 import os
@@ -33,7 +34,7 @@ from services import cartrust_files
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
 from core.auth import get_current_user
 from core.car_fields import car_fields
-from core.config import IS_PRODUCTION, logger
+from core.config import IS_PRODUCTION, SUPPORT_EMAIL, logger
 from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
@@ -50,6 +51,9 @@ CARTRUST_VIN_FEE_ZAR = 100  # standalone CarTrust VIN report, flat fee (vin_repo
 OWNERSHIP_FAILED = "The ownership report couldn't be completed. Try ordering it again later."
 OTHER_CARS_DISC = ("The licence disc on this car shows a different VIN, so the ownership report wasn't ordered. "
                    "Edit the car, scan its own licence disc, then order again.")
+# The order was sent and its answer never came: it may have been accepted, so it is never said to have failed (#1499).
+NOT_CONFIRMED = ("Your order was sent, but it isn't confirmed yet. We are checking it, and the report will appear here "
+                 "if it went through. You don't need to order it again.")
 
 
 # Kredo/Whozhoo callback signature header — captured from a real callback
@@ -151,6 +155,9 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
         sections = tuple(dict.fromkeys((*(existing.get("sections") or ()), *sections)))
     now_dt = datetime.now(timezone.utc)
     claimed_at = now_utc()
+    # Our own reference, stored with the claim before the supplier is called (#1499): a report whose order was never
+    # answered still finds its car when it arrives.
+    guid = str(uuid.uuid4())
     claim = await db.submissions.update_one(
         {"id": payload.submission_id, "$or": [
             {"reports.kredo_cartrust": {"$exists": False}},
@@ -165,7 +172,8 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
         ]},
         {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": claimed_at, "ordered_by_id": current["id"],
-                                                  "ordered_by_role": current.get("role"), "sections": list(sections)}}},
+                                                  "ordered_by_role": current.get("role"), "sections": list(sections),
+                                                  "vin": vin, "ack": {"client_guid": guid}}}},
     )
     if claim.matched_count == 0:
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
@@ -179,7 +187,7 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report), **ownership_progress(report or {})}
     # This claim, and nothing that replaced it: every later write is fenced on it.
     fence = {"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering",
-             "reports.kredo_cartrust.ordered_at": claimed_at}
+             "reports.kredo_cartrust.ack.client_guid": guid}
     sent: list = []
 
     async def mark_sent() -> None:
@@ -192,16 +200,18 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
     try:
         # Every table storing the order and its event touches, opened before the supplier is paid (#326 review 3).
         await business_events.prepare("submissions")
-        return await _place_cartrust_order(payload, current, sub, vin, mark_sent, sections)
+        return await _place_cartrust_order(payload, current, sub, vin, mark_sent, sections, guid, fence)
     except _AcceptedNotStored as kept:
         # The supplier accepted the order (and will bill it), but storing it failed. Never put the previous state
         # back: that would let it be paid for again. Kept as pending, marked for staff to reconcile (#326 review).
         return await _keep_for_reconciliation(payload.submission_id, sub, kept, fence)
     except BaseException as exc:
-        if sent and not _refused_by_supplier(exc):
+        if sent and not never_accepted(exc):
             # It reached the supplier and we don't know the outcome (a timeout, a dropped connection, a server error
             # on their side): it may have been accepted, so it is never released or sent again on its own.
-            await _keep_unknown(payload.submission_id, fence, exc)
+            await _keep_unknown(payload.submission_id, sub, vin, guid, fence, exc)
+            if isinstance(exc, HTTPException):
+                raise HTTPException(502, NOT_CONFIRMED) from exc
             raise
         # The order wasn't placed (refused before sending, or refused by the supplier): put the previous report state
         # back so it can be retried.
@@ -212,23 +222,49 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
         raise
 
 
-def _refused_by_supplier(exc: BaseException) -> bool:
-    """The supplier answered and refused (a 4xx): the order provably wasn't accepted, so it may be placed again."""
-    cause = exc.__cause__
-    status = getattr(cause, "upstream_status", 0) if isinstance(cause, KredoAPIError) else 0
-    return 400 <= int(status or 0) < 500
+def never_accepted(exc: BaseException) -> bool:
+    """The order provably wasn't accepted, so it may be placed again: the supplier answered and refused it (a 4xx), or
+    it never left (the sign-in failed or no connection was made, #1499)."""
+    cause = exc if isinstance(exc, KredoAPIError) else exc.__cause__
+    if not isinstance(cause, KredoAPIError):
+        return False
+    return cause.not_sent or 400 <= int(cause.upstream_status or 0) < 500
 
 
-async def _keep_unknown(sub_id: str, fence: dict, exc: BaseException) -> None:
+async def _keep_unknown(sub_id: str, sub: dict, vin: str, guid: str, fence: dict, exc: BaseException) -> None:
     """A sent order whose outcome is unknown: kept as "ordering" with its `dispatched_at` (never released) and a
-    `reconcile` mark for staff, who check with the supplier before anything is ordered again."""
+    `reconcile` mark for staff, who are told and check with the supplier before anything is ordered again
+    (Operations, Ownership History)."""
     logger.error("cartrust_order: the order for %s was sent but its outcome is unknown (%s); kept for staff to "
                  "reconcile, never ordered again on its own", sub_id, type(exc).__name__)
     try:
-        await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust.reconcile": {
-            "reason": "sent, outcome unknown", "at": now_utc(), "error": type(exc).__name__}}})
+        await docstore.prepare(db, ("submissions", *STAFF_TABLES))
+        async with docstore.transaction(db):
+            await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust.reconcile": {
+                "reason": "sent, outcome unknown", "at": now_utc(), "error": type(exc).__name__}}})
+            await tell_staff("ownership_order_unknown", guid, f"Ownership order not confirmed: {sub.get('reference') or sub_id}",
+                             "A dealer's ownership order was sent, but the supplier's answer never came. It may have been "
+                             "accepted. Ask the supplier for an order with this reference, then release or keep it in "
+                             "Operations, Ownership History. Nothing is ordered again until then.",
+                             submission_id=sub_id, Car=sub.get("reference") or sub_id, VIN=vin,
+                             **{"Order reference": guid})
     except Exception:  # noqa: BLE001  dispatched_at already keeps it from being released; logged for staff
         logger.exception("cartrust_order: could not mark the sent order for %s to reconcile", sub_id)
+
+
+STAFF_TABLES = (docstore.AUDIT_COLLECTION, "audit_findings", "notify_outbox")  # what tell_staff writes: opened before its transaction
+
+
+async def tell_staff(kind: str, key: str, title: str, text: str, **facts) -> None:
+    """Staff have an ownership order or report to sort out (#1499): one finding in the cockpit and one email to support
+    for each `key`, inside the caller's transaction (as cartrust_reorder._alert)."""
+    from core import log_scans, notify_outbox
+    await log_scans.raise_finding(db, log_scans._finding(kind, "system", "medium", key, title, text, **facts),
+                                  datetime.now(timezone.utc))
+    rows = "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(str(v))}</td></tr>"
+                   for k, v in facts.items() if k != "submission_id")
+    await notify_outbox.enqueue(f"{kind.replace('_', '-')}:{key}", "email", SUPPORT_EMAIL, {
+        "subject": title, "html": f"<p>{html.escape(text)}</p><table>{rows}</table>"})
 
 
 async def _disc_photo(sub_id: str) -> Optional[str]:
@@ -242,10 +278,10 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
     return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
 
 
-async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send=None,
-                                sections: tuple = ("ownership",)) -> dict:
+async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send, sections: tuple,
+                                guid: str, fence: dict) -> dict:
     calendar, revision = await read_calendar(db)
-    raw = await _kredo_order(current, sub, vin, before_send)
+    raw = await _kredo_order(current, sub, vin, before_send, guid)
     now = now_utc()
     record = {
         "status": "pending",
@@ -255,25 +291,35 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, bef
         "ordered_by_role": current.get("role"),
         "sections": list(sections),  # what the callback charges (#1479)
         "ordered_by_email": current.get("email"),
-        "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
+        # Kredo's acknowledgement: only the client_guid the callback is matched by (#472); ours when it names none.
+        "ack": trimmed_ack(raw) or {"client_guid": guid},
         "vin": vin,
         "cost_zar": CARTRUST_COST_ZAR,
     }
+    stored = record
     # From here the supplier has accepted the order: a failure no longer means "not placed" (#326 review). The event
     # can't undo the order (emit_paid keeps the order and writes the event after the commit), and a failed write of
     # the order itself is raised as _AcceptedNotStored, which the caller keeps for staff instead of releasing.
     try:
         async with business_events.change("submissions"):  # the placed order and its named event commit together (#326)
-            await db.submissions.update_one(
-                {"id": payload.submission_id},
-                {"$set": {"reports.kredo_cartrust": record}},
-            )
+            done = await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust": record}})
+            if not done.matched_count:
+                # Its report arrived before the supplier's answer did (#1499): nothing is written over it.
+                stored = await _ordered_report(guid)
+                if stored is None:
+                    raise RuntimeError("the order's claim was replaced")
             await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
                                             "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
                                             kind="kredo_cartrust", status="pending")
     except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001  any failure after the supplier accepted, a dropped request too
         raise _AcceptedNotStored(record) from exc
-    return {"status": "pending", "report": ownership_report_view(record), **ownership_progress(record or {})}  # never the vendor's acknowledgement
+    return {"status": stored.get("status"), "report": ownership_report_view(stored), **ownership_progress(stored)}  # never the vendor's acknowledgement
+
+
+async def _ordered_report(guid: str) -> Optional[dict]:
+    """The car's report that holds this order now, found by the order's reference."""
+    row = await db.submissions.find_one({"reports.kredo_cartrust.ack.client_guid": guid}, {"_id": 0, "reports.kredo_cartrust": 1})
+    return ((row or {}).get("reports") or {}).get("kredo_cartrust")
 
 
 class _AcceptedNotStored(Exception):
@@ -338,11 +384,12 @@ ORDER_FIELDS = ("vin", "reports.kredo_cartrust", "license_number", "license_plat
                 "model_name", "derivative_name", "engine_number", "colour", "year")
 
 
-async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> dict:
+async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None, client_guid: Optional[str] = None) -> dict:
     """The supplier call itself, as `current` (the dealer who orders): the plate, recovered from the disc photo when
     needed, and the order. Kredo's raw acknowledgement. Reached from the dealer's order route and from the one
     automatic re-order (routes/cartrust_reorder, #1114), nothing else. `before_send` runs just before the supplier is
-    called, after every check that can refuse the order here (#326 review 2): what it records means "sent"."""
+    called, after every check that can refuse the order here (#326 review 2): what it records means "sent".
+    `client_guid`: our reference for it, stored by the caller before the call (#1499)."""
     dealer_info = current.get("dealer_info") or {}
     try:
         licence_no = _extract_plate_from_license_disk(sub, vin)
@@ -425,6 +472,7 @@ async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> 
             engine_number=str(sub.get("engine_number") or ""),
             colour=str(sub.get("colour") or ""),
             year_of_registration=str(sub.get("year") or ""),
+            client_guid=client_guid,
         )
     except KredoAPIError as e:
         raise _kredo_502(e, "ownership_order", sub["id"]) from e
@@ -953,15 +1001,97 @@ def _newest_so_far(field: str, signed_at: Optional[float]) -> dict:
     return {"$or": [{field: {"$exists": False}}, {field: {"$lte": signed_at}}]}
 
 
-async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: Optional[float]) -> dict:
+async def _fetch_report(ref: Optional[str], url: Optional[str]) -> tuple[Optional[dict], Optional[str]]:
+    """(the callback's report, why it was refused for good). Raises the 503 that has Kredo send the callback again when
+    the download may pass next time: nothing is kept."""
+    if not url:
+        return None, None
+    try:
+        return await _fetch_and_host_cartrust_pdf(ref, url), None
+    except CartrustPdfRefused as e:  # the link or its answer refused for good (#186): our plain reason
+        logger.warning("cartrust_callback: report download refused (ref=%s): %s", ref, e)
+        return None, str(e)
+    except Exception as e:  # may pass (CartrustPdfUnavailable) or unexpected: nothing kept, Kredo retries
+        logger.warning("cartrust_callback: report download failed, not applied, retry asked (ref=%s): %s", ref,
+                       e if isinstance(e, CartrustPdfUnavailable) else type(e).__name__)
+        raise _retry_later() from None
+
+
+# A report that matches no order keeps its PDF inside the sealed content of its quarantine row (#1499): the link lapses
+# in 15 minutes, long before a person looks. Small enough for that content to be opened again (MAX_SEALED, 2 MB).
+KEPT_PDF = "report_pdf_b64"
+KEPT_PDF_MAX = 1024 * 1024
+
+
+async def _quarantine(payload: dict, delivery: tuple[str, str], signed_at: Optional[float], reason: str, vin: str,
+                      client_guid: Optional[str], status: str, url: Optional[str]) -> dict:
+    """A callback that matches no order: kept whole with its report, listed in Operations, Ownership History, and staff
+    are told once. A person attaches it to its order or dismisses it (routes/operations_ownership), never a guess."""
+    fetched, refused = await _fetch_report("unmatched", url)
+    if fetched and fetched["size_bytes"] > KEPT_PDF_MAX:
+        fetched, refused = None, "The report is too large to keep."
+    kept = seal_payload({**payload, KEPT_PDF: fetched["pdf_b64"] if fetched else None})
+    row_id = str(uuid.uuid4())
+    async with docstore.transaction(db):
+        await _mark_applied(delivery)
+        await db.cartrust_unmatched_callbacks.insert_one({
+            "id": row_id, "received_at": now_utc(), "reason": reason, "vin": vin, "client_guid": client_guid,
+            "status": status, "payload": kept, "resolved": False, "signed_at": signed_at, "has_report": bool(fetched),
+            "fetch_error": refused})
+        await tell_staff("ownership_report_unmatched", str(client_guid or row_id), "An ownership report matches no order",
+                         "The supplier sent an ownership report that matches no order. It is kept in Operations, "
+                         "Ownership History: attach it to its order there, or dismiss it.",
+                         VIN=vin or "unknown", Reason=reason, **{"Order reference": client_guid or "none"})
+    logger.warning("cartrust_callback quarantined (%s) vin=%s", reason, vin)
+    return {"ok": True, "matched": False, "quarantined": True}
+
+
+async def attach_kept(row: dict, client_guid: str, settle) -> dict:
+    """A kept report put on the order a person chose for it (#1499), by exactly the writes of that order's own callback:
+    completed and charged once, under the order's reference. `settle` runs first inside the same transaction (the
+    row is settled, the person checked again)."""
+    content = payload_content(row.get("payload"))
+    pdf = content.get(KEPT_PDF)
+    if not isinstance(pdf, str) or not pdf:
+        raise HTTPException(409, "No copy of this report was kept, so it can't be attached.")
+    fetched = {"pdf_b64": pdf, "size_bytes": len(_base64.b64decode(pdf))}
+    payload = {k: v for k, v in content.items() if k not in (KEPT_PDF, "clientGuid")}
+    return await _apply_callback({**payload, "client_guid": client_guid}, None, row.get("signed_at"),
+                                 attach=(fetched, settle))
+
+
+class _OrderMoved(Exception):
+    """The order left the car it was matched on while its report was being fetched (#1499): it was replaced by a new
+    order, or the car was edited. Nothing was written."""
+
+
+async def _apply_callback(payload: dict, delivery: Optional[tuple[str, str]], signed_at: Optional[float],
+                          attach: Optional[tuple] = None) -> dict:
+    """_apply_once, matched again when the order moved meanwhile: a report that was paid for is put where its order is
+    now, or kept for staff when no car holds that order any more. It is never marked applied and dropped."""
+    for _attempt in range(3):
+        try:
+            return await _apply_once(payload, delivery, signed_at, attach)
+        except _OrderMoved:
+            logger.warning("cartrust_callback: the order moved while its report was applied; matching it again")
+    raise _retry_later()
+
+
+async def _apply_once(payload: dict, delivery: Optional[tuple[str, str]], signed_at: Optional[float],
+                      attach: Optional[tuple]) -> dict:
     """Apply a verified, claimed callback: match it to its order and record the report (or quarantine it). Every
     outcome is written in one transaction with _mark_applied; a failure that may pass raises a 503 with nothing kept.
     The certificate (#471) is written on its own fences in the same transaction; one that may still come is asked for
-    again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
+    again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate).
+    `attach` (attach_kept): (the report as it was kept, what settles it in place of the delivery). It must land on its
+    order, or nothing is written."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
                                 "cartrust_unmatched_callbacks", *ownership_notifications.TABLES, *cartrust_files.TABLES,
-                                *billing_capture.tables()))
+                                *STAFF_TABLES, *billing_capture.tables()))
+
+    async def settled() -> None:
+        await (attach[1]() if attach else _mark_applied(delivery))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -973,8 +1103,6 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         or payload.get("url")
     )
     kredo_status = (payload.get("status") or "completed").lower()
-    # What is kept (#466, services/cartrust_store): plain metadata, the rest sealed; no link, no ID number.
-    kept = seal_payload(payload)
 
     # Locate the order by the client_guid we sent with it: it identifies one order exactly. A callback without
     # one, or whose id matches nothing, is quarantined for an admin to resolve, never matched by VIN (two
@@ -1008,15 +1136,12 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         reason = "no client_guid" if not client_guid else "no order with this client_guid"
     elif vin and order_vin and vin != order_vin:
         reason = "the VIN differs from the order's"
+    if reason and attach:
+        raise HTTPException(409, "That order has changed. Refresh and choose again.")
     if reason:
-        async with docstore.transaction(db):
-            await _mark_applied(delivery)
-            await db.cartrust_unmatched_callbacks.insert_one({
-                "id": str(uuid.uuid4()), "received_at": now_utc(), "reason": reason, "vin": vin,
-                "client_guid": client_guid, "status": kredo_status, "payload": kept, "resolved": False,
-            })
-        logger.warning("cartrust_callback quarantined (%s) vin=%s", reason, vin)
-        return {"ok": True, "matched": False, "quarantined": True}
+        return await _quarantine(payload, delivery, signed_at, reason, vin, client_guid, kredo_status, download_url)
+    # What is kept (#466, services/cartrust_store): plain metadata, the rest sealed; no link, no ID number.
+    kept = seal_payload(payload)
 
     sub_id = sub["id"] if sub else None
     vin_order_id = vin_order["id"] if vin_order else None
@@ -1043,6 +1168,11 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     sub_stamp = {} if signed_at is None else {stamp_field: signed_at}
     order_stamp = {} if signed_at is None else {"callback_signed_at": signed_at}
 
+    async def still_its_car() -> None:
+        """Inside the transaction, when nothing was written: only because a later callback came first."""
+        if sub_id and not await db.submissions.find_one({"id": sub_id, **attempt}, {"_id": 0, "id": 1}):
+            raise _OrderMoved
+
     if kredo_status in ("failed", "error", "rejected"):
         # A failure never touches a completed (delivered) report, even one completed a moment ago. Dealers see our
         # own message; the vendor's text goes to the log only (#386).
@@ -1050,7 +1180,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                        vin_order_id, kredo_status, "given" if payload.get("error") or payload.get("message") else "none")
         changed = 0
         async with docstore.transaction(db):
-            await _mark_applied(delivery)
+            await settled()
             if sub_id:
                 changed += (await db.submissions.update_one(
                     sub_open,
@@ -1070,24 +1200,15 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                     {**order_open, "status": {"$nin": ["completed", "expired"]}},
                     {"$set": {"status": "failed", "error": OWNERSHIP_FAILED, "completed_at": now, **order_stamp}},
                 )).matched_count
+            if not changed:
+                await still_its_car()
         if not changed:
             logger.warning("cartrust_callback: failure ignored: report completed, re-ordered or a later callback "
                            "applied (sub=%s order=%s)", sub_id, vin_order_id)
             return {"ok": True, "matched": True, "ignored": True}
         return {"ok": True, "matched": True, "status": "failed"}
 
-    fetched: Optional[dict] = None
-    fetch_error: Optional[str] = None
-    if download_url:
-        try:
-            fetched = await _fetch_and_host_cartrust_pdf(sub_id or vin_order_id, download_url)
-        except CartrustPdfRefused as e:  # the link or its answer refused for good (#186): our plain reason
-            fetch_error = str(e)
-            logger.warning("cartrust_callback: report download refused (sub=%s order=%s): %s", sub_id, vin_order_id, e)
-        except Exception as e:  # may pass (CartrustPdfUnavailable) or unexpected: nothing kept, Kredo retries
-            logger.warning("cartrust_callback: report download failed, not applied, retry asked (sub=%s order=%s): %s",
-                           sub_id, vin_order_id, e if isinstance(e, CartrustPdfUnavailable) else type(e).__name__)
-            raise _retry_later() from None
+    fetched, fetch_error = (attach[0], None) if attach else await _fetch_report(sub_id or vin_order_id, download_url)
 
     # The certificate Kredo sends beside the report (#471): fetched the same safe way, within the delivery's lease,
     # stored sealed, for admins only. One that can't be fetched doesn't hold the report up.
@@ -1106,7 +1227,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                        sub_id, vin_order_id, fetch_error or "no download_url")
         files: dict = {}
         async with docstore.transaction(db):
-            await _mark_applied(delivery)
+            await settled()
             await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)
             if certificate_may_pass:
                 await _certificate_pending(delivery, certificate_target)
@@ -1161,7 +1282,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     delivered = False  # a car's report delivered for the first time by this callback
     files: dict = {}  # sealed files the records written here name, stored after the row writes (#588)
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
-        await _mark_applied(delivery)
+        await settled()
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
             applied += first.matched_count
@@ -1220,6 +1341,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 if fetched and ownership_status == "populated":
                     await ownership_notifications.mark_received(db, vin_order_id=vin_order_id)
                 files |= order_files
+        if not applied:
+            await still_its_car()
+            if attach:  # nothing is settled for a report that landed nowhere
+                raise HTTPException(409, "That order has changed. Refresh and choose again.")
         if applied:
             await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)
             if certificate_may_pass:

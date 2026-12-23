@@ -374,6 +374,7 @@ async def order_trust_report_sections(sub_id: str, payload: TrustReportPicks,
 
 
 async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
+    from routes.cartrust import NOT_CONFIRMED
     sub, orders, job = await _pick_state(sub_id, current)
     states = {r["code"]: r for r in trust_sections.view(sub, orders, job)["sections"]}
     errors: dict = {}
@@ -407,7 +408,9 @@ async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
         if isinstance(result, BaseException):
             status = getattr(result, "status_code", None)
             logger.warning("Trust Report pick %s on %s failed (%s)", code, sub_id, status or type(result).__name__)
-            errors.update(dict.fromkeys(codes, _PICK_FAILED.get(status, _PICK_FAILED_OTHER)))
+            detail = getattr(result, "detail", None)  # ours, when the order was sent but not confirmed (#1499)
+            errors.update(dict.fromkeys(codes, detail if detail == NOT_CONFIRMED
+                                        else _PICK_FAILED.get(status, _PICK_FAILED_OTHER)))
         else:
             delivered |= set(result.get("delivered", ()))
     if await _keep_picks(sub, reuse, delivered, current):

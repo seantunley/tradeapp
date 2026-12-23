@@ -13,10 +13,20 @@ const reading = {
   is_open: false, next_open: "2026-12-21T06:00:00Z", as_of: "2026-12-20T19:00:00Z",
   scheduled: 27, processing: 0, overdue: 0, reorders_today: 7, average_minutes: null, success_percent: 0,
 };
-beforeEach(() => { mockApiFetch.mockReset().mockResolvedValue(reading); });
+const LIST = "/api/operations/ownership/unresolved";
+const nothing = { orders: [], reports: [], can_change: true, change_needs: null };
+// The page's two reads: the queue (what these tests queue answers for) and the orders and reports to sort out.
+const mockQueue = jest.fn<(path: string, options?: RequestInit) => Promise<unknown>>();
+let unresolved: unknown = nothing;
+beforeEach(() => {
+  unresolved = nothing;
+  mockQueue.mockReset().mockResolvedValue(reading);
+  mockApiFetch.mockReset().mockImplementation((path, options) =>
+    path === LIST ? Promise.resolve(unresolved) : mockQueue(path, options));
+});
 
 test("shows SAST, distinguishes no sample from zero and limits edits to verified operators", async () => {
-  mockApiFetch.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "mfa" });
+  mockQueue.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "mfa" });
   await render(<OwnershipView />);
   expect(await screen.findByText("Service closed")).toBeTruthy();
   expect(screen.getByText("Next opening · 21 Dec, 08:00 SAST")).toBeTruthy();
@@ -37,17 +47,17 @@ test("validates hours and holidays and submits a reason against the original rev
   expect(screen.getByText(/Use valid/)).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText("Closed dates"), "2026-12-25");
   await fireEvent.press(screen.getByText("Save schedule"));
-  expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  expect(mockQueue).toHaveBeenCalledTimes(1);
   await fireEvent.changeText(screen.getByLabelText("Reason for change"), "Holiday hours");
   await fireEvent.press(screen.getByText("Save schedule"));
   expect(await screen.findByText("Service hours saved.")).toBeTruthy();
-  expect(mockApiFetch.mock.calls[1][0]).toBe("/api/operations/ownership");
-  expect(mockApiFetch.mock.calls[1][1]?.method).toBe("PATCH");
-  expect(JSON.parse(String(mockApiFetch.mock.calls[1][1]?.body))).toEqual({
+  expect(mockQueue.mock.calls[1][0]).toBe("/api/operations/ownership");
+  expect(mockQueue.mock.calls[1][1]?.method).toBe("PATCH");
+  expect(JSON.parse(String(mockQueue.mock.calls[1][1]?.body))).toEqual({
     calendar: { ...reading.calendar, saturday: { start: "08:00", end: "12:00" }, closed_dates: ["2026-12-25"] },
     revision: 2, reason: "Holiday hours",
   });
-  expect(mockApiFetch).toHaveBeenCalledTimes(3);
+  expect(mockQueue).toHaveBeenCalledTimes(3);
 });
 
 test("refreshes a conflicting revision and prevents stale edits from overwriting it", async () => {
@@ -55,11 +65,47 @@ test("refreshes a conflicting revision and prevents stale edits from overwriting
   await fireEvent.press(await screen.findByText("Edit schedule"));
   await fireEvent.press(screen.getByText("Open day"));
   await fireEvent.changeText(screen.getByLabelText("Reason for change"), "Open Sundays");
-  mockApiFetch.mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ ...reading, revision: 3 });
+  mockQueue.mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ ...reading, revision: 3 });
   await fireEvent.press(screen.getByText("Save schedule"));
   expect(await screen.findByText(/Schedule updated elsewhere/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Save schedule"));
-  expect(mockApiFetch).toHaveBeenCalledTimes(3);
+  expect(mockQueue).toHaveBeenCalledTimes(3);
   await fireEvent.press(screen.getByText("Discard edits"));
   expect(screen.getByText("Closed")).toBeTruthy();
+});
+
+test("lists unconfirmed orders and kept reports, and each action names what it does and carries its reason (#1499)", async () => {
+  const lost = { kind: "car", id: "s1", reference: "TA-1", vin: "WVWZZZ6RZEY000321", dealership: "A Motors",
+    status: "ordering", ordered_at: "2026-12-20T08:00:00Z", client_guid: "g-lost" };
+  unresolved = { ...nothing, orders: [lost], reports: [
+    { id: "r1", received_at: "2026-12-20T09:00:00Z", reason: "no order with this client_guid", vin: lost.vin,
+      client_guid: "g-x", has_report: true, orders: [lost] },
+    { id: "r2", received_at: "2026-12-20T09:00:00Z", reason: "no client_guid", vin: "", client_guid: null,
+      has_report: false, orders: [] }] };
+  await render(<OwnershipView />);
+  expect(await screen.findByText("TA-1 · A Motors")).toBeTruthy();
+  expect(screen.getByText("Order reference g-lost")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("own-release-s1"));
+  expect(screen.getByText(/Release it only when the supplier says it has no such order/)).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId("own-release-s1-reason"), "Supplier has no such order");
+  await fireEvent.press(screen.getByTestId("own-release-s1-go-0"));
+  expect(mockQueue).toHaveBeenCalledWith("/api/operations/ownership/orders/release", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ kind: "car", order_id: "s1", reason: "Supplier has no such order" }) }));
+
+  await fireEvent.press(screen.getByTestId("own-r1"));
+  expect(screen.getByText("Attach to TA-1 · A Motors, 20 Dec, 10:00 SAST")).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId("own-r1-reason"), "Same car, confirmed");
+  await fireEvent.press(screen.getByTestId("own-r1-go-0"));
+  expect(mockQueue).toHaveBeenCalledWith("/api/operations/ownership/reports/r1/attach", expect.objectContaining({
+    body: JSON.stringify({ kind: "car", order_id: "s1", reason: "Same car, confirmed" }) }));
+  expect(screen.getByText(/No copy of this report was kept/)).toBeTruthy();
+});
+
+test("shows the list without actions to an admin who isn't a verified operator", async () => {
+  unresolved = { orders: [{ kind: "vin", id: "v1", reference: null, vin: "X", dealership: null, status: "pending",
+    ordered_at: null, client_guid: "g" }], reports: [], can_change: false, change_needs: "operator" };
+  await render(<OwnershipView />);
+  expect(await screen.findByText("VIN report")).toBeTruthy();
+  expect(screen.queryByTestId("own-release-v1")).toBeNull();
+  expect(screen.getByText(/Operator access required/)).toBeTruthy();
 });

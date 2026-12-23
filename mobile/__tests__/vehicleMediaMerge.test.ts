@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
 
+import { toast } from "@/src/components/feedback/toast";
 import { sameCar, useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
 type Call = { path: string; signal?: AbortSignal; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -19,7 +20,7 @@ jest.mock("@/src/api", () => ({
 }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: mockScope.user } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockScope.acting }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 
 const noop = () => {};
 let rendered: any[] = []; // every record the screen committed (showed), to check nothing old shows at any point
@@ -61,6 +62,17 @@ beforeEach(() => {
 });
 
 describe("ownership on the vehicle page", () => {
+  it("never says an order the supplier hasn't confirmed went through (#1499)", async () => {
+    (toast.success as jest.Mock).mockClear();
+    const hook = await open();
+    await act(async () => { void hook.result.current.order(); });
+    await answer(last("/api/kredo/cartrust/order"), { status: "ordering", ownership_unconfirmed: true,
+      report: { status: "pending", ownership_unconfirmed: true } });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith("Ownership report not confirmed yet", expect.stringContaining("don't need to order it again"));
+    expect(hook.result.current.cartrust.ownership_unconfirmed).toBe(true);
+  });
+
   it("keeps an overnight order visible and retries an early reopening read just once", async () => {
     jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
     try {

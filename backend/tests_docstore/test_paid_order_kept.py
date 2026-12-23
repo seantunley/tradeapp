@@ -311,3 +311,126 @@ def test_the_watch_sees_a_cold_open_inside_a_transaction(monkeypatch):
         return seen
 
     assert run(monkeypatch, scenario) == ["billing_state"]
+
+
+# ---- #1499: an order that was never sent is released, and one that was never answered loses nothing ----
+
+def _real_client(monkeypatch, answer):
+    """The real supplier client over a pretend network: `answer(request)` answers or raises."""
+    import httpx
+    from routes import cartrust
+    from services.kredo_client import KredoClient
+    client = KredoClient(base_url="https://example.invalid", api_key="k", username="u", password="p")
+    client._http = httpx.AsyncClient(base_url="https://example.invalid", transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: client)
+
+
+def test_an_order_whose_sign_in_or_connection_failed_was_never_sent_and_is_released(monkeypatch):
+    import httpx
+    down, orders = {"at": "/auth"}, []
+
+    def answer(request):
+        path = request.url.path
+        if down["at"] and path.endswith(down["at"]):
+            raise httpx.ConnectError("no route", request=request)
+        if path.endswith("/auth"):
+            return httpx.Response(200, json={"authorizationToken": "t"})
+        orders.append(path)
+        return httpx.Response(200, json={"client_guid": "g-1"})
+    _real_client(monkeypatch, answer)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _car(db, "ct-auth")
+        out = []
+        for where in ("/auth", "/cartrust_pdf", None):
+            down["at"] = where
+            r = await _order(api, a, "ct-auth")
+            out.append((r.status_code, (await _report(db, "ct-auth")).get("status")))
+        return out, await db.audit_findings.count_documents({"rule": "ownership_order_unknown"})
+
+    out, findings = run(monkeypatch, _with_trail(scenario))
+    assert out == [(502, None), (502, None), (200, "pending")]
+    assert len(orders) == 1 and findings == 0
+
+
+def test_an_unanswered_order_is_told_as_it_is_and_its_report_still_finds_the_car_charged_once(monkeypatch):
+    """The supplier accepts, but its answer is lost. Our reference was stored first, so the dealer reads that it isn't
+    confirmed (never that it was ordered or failed), nothing is sent again, staff are told, and the report completes the
+    car when it arrives."""
+    import httpx
+    import json as _json
+    sent: list = []
+
+    def answer(request):
+        if request.url.path.endswith("/auth"):
+            return httpx.Response(200, json={"authorizationToken": "t"})
+        sent.append(_json.loads(request.content)["client_guid"])
+        raise httpx.ReadTimeout("no answer", request=request)
+    _real_client(monkeypatch, answer)
+    charged: list = []
+
+    async def scenario(api, tokens, db):
+        from routes import cartrust
+
+        async def charge(*args, **_k):
+            charged.append(args[:2])
+
+        async def pdf(_ref, _url):
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust.billing_capture, "report", charge)
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", pdf)
+        monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
+        monkeypatch.setenv("KREDO_API_KEY", "test-key")
+        a = auth(tokens["a"])
+        await _car(db, "ct-lostanswer")
+        first = await _order(api, a, "ct-lostanswer")
+        again = await _order(api, a, "ct-lostanswer")
+        status = (await api.get("/api/kredo/cartrust/status/ct-lostanswer", headers=a)).json()
+        told = (await db.audit_findings.count_documents({"rule": "ownership_order_unknown"}),
+                await db.notify_outbox.count_documents({"channel": "email"}))
+        done = []
+        for ts in ("2000", "2001"):
+            done.append((await api.post("/api/kredo/cartrust/callback", headers={
+                cartrust.CARTRUST_HMAC_HEADER: "s", cartrust.CARTRUST_TIMESTAMP_HEADER: ts}, json={
+                "vin": VIN, "client_guid": sent[0], "download_url": "https://k/r.pdf", "status": "completed"})).json())
+        after = (await api.get("/api/kredo/cartrust/status/ct-lostanswer", headers=a)).json()
+        return first, again.json(), status, told, done, await _report(db, "ct-lostanswer"), after
+
+    first, again, status, told, done, report, after = run(monkeypatch, _with_trail(scenario))
+    assert first.status_code == 502 and "isn't confirmed" in first.json()["detail"]
+    assert len(sent) == 1
+    assert again["ownership_unconfirmed"] is True and status["ownership_unconfirmed"] is True
+    assert "client_guid" not in str(again) + str(status) and "reconcile" not in str(again) + str(status)
+    assert told == (1, 1)
+    assert [d["status"] for d in done] == ["completed", "completed"]
+    assert report["status"] == "completed" and report["ack"]["client_guid"] == sent[0]
+    assert "ownership_unconfirmed" not in after and after["status"] == "completed"
+    assert charged == [("kredo_cartrust", sent[0])]
+
+
+def test_a_report_that_arrives_before_the_suppliers_answer_is_never_written_over(monkeypatch):
+    from routes import cartrust
+    monkeypatch.setenv("KREDO_API_KEY", "test-key")
+
+    async def scenario(api, tokens, db):
+        async def pdf(_ref, _url):
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", pdf)
+        monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
+
+        class Quick:
+            async def order_cartrust_pdf(self, **kw):
+                r = await api.post("/api/kredo/cartrust/callback", headers={
+                    cartrust.CARTRUST_HMAC_HEADER: "s", cartrust.CARTRUST_TIMESTAMP_HEADER: "2000"}, json={
+                    "vin": VIN, "client_guid": kw["client_guid"], "download_url": "https://k/r.pdf"})
+                assert r.json()["status"] == "completed", r.text
+                return {"client_guid": kw["client_guid"]}
+        monkeypatch.setattr(cartrust, "get_kredo_client", Quick)
+        await _car(db, "ct-quick")
+        r = await _order(api, auth(tokens["a"]), "ct-quick")
+        return r.json(), await _report(db, "ct-quick"), await _events(db, "ct-quick")
+
+    body, report, events = run(monkeypatch, _with_trail(scenario))
+    assert body["status"] == "completed" and report["status"] == "completed" and report["pdf_b64"]
+    assert len(events) == 1

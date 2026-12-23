@@ -43,7 +43,8 @@ PROJECTION = {"_id": 0, **dict.fromkeys((
     *(f"{k}.status" for k in _SPEC_COPIES),
     *(f"reports.kredo_cartrust.{k}" for k in ("status", "sections", "ownership_status", "ack.client_guid",
                                               "ordered_by_id", "ordered_by_role", "ordered_at", "hold.open",
-                                              "hold.deadline_at", "hold.resumes_at"))), 1)}
+                                              "hold.deadline_at", "hold.resumes_at",
+                                              "reconcile.at", "dispatched_at"))), 1)}  # is the order confirmed?
 TYRES_JOB = "{}:picked"  # routes/report_ai: the car's one on-demand tyres and recall job
 
 
@@ -145,11 +146,14 @@ def unavailable(code: str, sub: dict) -> Optional[str]:
     return None
 
 
+NOT_CONFIRMED = "Ordered, but not confirmed yet. We are checking it."
+
+
 def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
     """The pick list: each report, included (bought and on the car), arriving, available or unavailable (with why).
     No prices (no fees outside billing). `arriving`: the PDF waits, by the PDF route's own rule, so an ownership order
     that is never answered stops holding it when its wait ends."""
-    from services.cartrust_ownership import submission_report_arriving
+    from services.cartrust_ownership import ownership_progress, submission_report_arriving
     have = bought(sub, orders)
     kct = _kct(sub)
     processing = {SECTION_OF[o["type"]] for o in orders or [] if isinstance(o, dict) and o.get("type") in SECTION_OF
@@ -162,6 +166,8 @@ def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
         elif (code in OWNERSHIP and code in have and kct.get("status") in ("ordering", "pending")) \
                 or (code == "tyres" and tyres_job == "pending") or code in processing:
             state = "arriving"
+            if code in OWNERSHIP and ownership_progress(kct).get("ownership_unconfirmed"):
+                reason = NOT_CONFIRMED  # never "on its way" for an order the supplier hasn't answered (#1499)
         elif reason := unavailable(code, sub):
             state = "unavailable"
         else:
