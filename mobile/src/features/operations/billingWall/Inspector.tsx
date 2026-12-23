@@ -110,6 +110,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
     return <>
       {amount(monthLabel(d.cycle) + " captures · " + field, count(usage(d, field)))}
       {block("By report · selected month", d.charges.map(c => [labels[c.code] || "Other", c[field]]))}
+      {field === "total" && !!usage(d, "credits") && block("Never sent to Lago", [["Paid with credits", usage(d, "credits")]])}
       {block("Current queue · all months", [["Sync worker", j.sync.health, "schedule"],
         ["Running now", j.sync.running ? "Yes" : "No"], ["Next sync · SAST", stamp(j.sync.next)],
         ["Last successful run", stamp(j.sync.last)], ["Sending paused by errors", j.circuit_open ? "Yes" : "No"],

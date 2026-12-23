@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { followUp, oldestRefusal } from "@/src/features/operations/billingWall/followUp";
-import { change, conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, lineDifference, type Reading, share, stamp } from "@/src/features/operations/billingWall/model";
+import { change, conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, labels, lineDifference, type Reading, share, stamp, topItems, usage } from "@/src/features/operations/billingWall/model";
 
 type Props = React.ComponentProps<typeof import("@/src/features/operations/billingWall/BillingSurface").default>;
 let mockSurface: Props;
@@ -46,6 +46,12 @@ test("an unpaid credit bundle's invoice says it never leads to a hold", () => {
     data={{ people: [], receipts: [], invoices: [{ ...row, credit }] }} />);
   expect(html(true)).toContain("Never, a credit bundle");
   expect(html(false)).not.toContain("Never");
+});
+test("every item has a name, and the breakdown keeps the six that brought in most", () => {
+  const d = { mix: [{ code: "tyres_recall", units: 1, amount: 900 }, { code: "subscription", units: 1, amount: 500 }] } as unknown as Reading;
+  expect(labels.finance_history).toBe("Finance history");
+  expect(topItems(d)).toEqual(["tyres_recall", "subscription", "trust_report", "ownership_report", "vin_report", "accident_report"]);
+  expect(usage({ charges: [{ total: 1, credits: 2 }, { total: 1 }] } as unknown as Reading, "credits")).toBe(2);
 });
 const economy = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
 const base = "/api/operations/billing/wall?months_ago=";

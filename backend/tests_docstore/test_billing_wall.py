@@ -234,6 +234,31 @@ def test_an_unpaid_credit_bundle_is_owed_but_never_overdue_or_close_to_a_hold(mo
     assert "1 account close to a hold" in str(status)
 
 
+def test_charges_paid_with_credits_and_carried_ones_are_counted_once_and_apart(monkeypatch):
+    """Paid with credits, a charge never goes to Lago, so it isn't one Lago didn't accept; carried to the next invoice
+    after a refusal, it is a late one, not a refused one as well (#1499)."""
+    import docstore
+    import test_api_core
+    from core import billing_wall_store
+    from test_api_core import run
+
+    if not test_api_core.URL:
+        raise unittest.SkipTest("Postgres integration fixture required")
+
+    async def scenario(api, tokens, db):
+        await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
+                                    "billing_holds", "billing_charges", "notify_outbox"))
+        for n, extra in enumerate(({"status": "sent"}, {"status": "credits"}, {"status": "credits"},
+                                   {"status": "rejected", "attempts": 5}, {"status": "rejected", "attempts": 5, "late": {"state": "refused"}})):
+            await db.billing_charges.insert_one({"id": f"c{n}", "at": "2026-12-15T08:00:00+00:00", "item": "finance_history", **extra})
+        now, first = datetime(2026, 12, 23, 14, tzinfo=SAST), date(2026, 12, 1)
+        return summarise(await billing_wall_store.read(db, first, False, now), now.date(), first, False)
+
+    body = run(monkeypatch, scenario)
+    assert body["charges"] == [{"code": "finance_history", "total": 3, "credits": 2, "sent": 1, "pending": 0, "rejected": 2}]
+    assert {k: body["backlog"][k] for k in ("rejected", "exhausted", "late_failed")} == {"rejected": 1, "exhausted": 1, "late_failed": 1}
+
+
 def test_admin_route_on_real_store(monkeypatch, caplog):
     import docstore
     import test_api_core

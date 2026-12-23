@@ -22,7 +22,8 @@ export type Reading = {
     at_risk: number; risk_due: number; next_check: string | null; buckets: Record<string, { count: number; amount: number }> };
   daily: Counts; payments: Counts; mix: { code: string; units: number; amount: number }[];
   unallocated: number; marks: Counts; pdf: Counts; checks: Counts;
-  charges: { code: string; total: number; sent: number; rejected: number; pending: number }[];
+  /** `credits`: paid with prepaid credits, so never sent to Lago and not in `total`. */
+  charges: { code: string; total: number; sent: number; rejected: number; pending: number; credits?: number }[];
   backlog: { pending: number; rejected: number; oldest: string | null; oldest_rejected?: string | null; exhausted: number; late: number; carried: number; late_failed: number };
   hooks: { available: boolean; received: number; latest: string | null; created: number; changes: number };
   mail: Counts;
@@ -60,7 +61,13 @@ export const exact = (n = 0) => rand(n, true);
 export const share = (n = 0, total = 0) => total > 0 ? (100 * n / total).toFixed(1) + "%" : "—";
 export const labels: Record<string, string> = {
   subscription: "Subscriptions", trust_report: "Trust Report", ownership_report: "Ownership history",
-  vin_report: "VIN reports", accident_report: "Accident & claims", service_report: "Service history", other: "Other fees",
+  vin_report: "VIN reports", accident_report: "Accident & claims", service_report: "Service history",
+  finance_history: "Finance history", tyres_recall: "Tyres & recalls", other: "Other fees",
+};
+/** The invoice breakdown's rows: the six items that brought in most, in the usual order where they are equal. */
+export const topItems = (d: Reading) => {
+  const billed = (code: string) => d.mix.find(m => m.code === code)?.amount ?? 0;
+  return Object.keys(labels).filter(code => code !== "other").sort((a, b) => billed(b) - billed(a)).slice(0, 6);
 };
 export const bands: [string, string, Tone][] = [
   ["current", "Not past due", "mint"], ["week", "1–7 days", "sky"], ["month", "8–30 days", "aqua"],
@@ -75,8 +82,8 @@ export const conflictText = (payer: Payer) => payer.conflicts?.map(code => reaso
 export const stateName = { paid: "Paid", partial: "Part paid", unpaid: "Unpaid" };
 export const isReport = (key: string) => key !== "subscription" && key !== "other";
 export const units = (d: Reading) => d.mix.filter(r => isReport(r.code)).reduce((n, r) => n + r.units, 0);
-export const usage = (d: Reading, key: "total" | "sent" | "pending" | "rejected") =>
-  d.charges.reduce((n, r) => n + r[key], 0);
+export const usage = (d: Reading, key: "total" | "sent" | "pending" | "rejected" | "credits") =>
+  d.charges.reduce((n, r) => n + (r[key] ?? 0), 0);
 export const pendingMarks = (d: Reading) => (d.marks.pending || 0) + (d.marks.sending || 0);
 /** Change against the previous cycle. A running month is compared with the same day last month, never with all of it. */
 export function change(d: Reading, key: "gross" | "collected"): { by: number; label: string } | null {
