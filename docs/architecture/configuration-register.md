@@ -172,7 +172,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `OPS_EXTERNAL_MONITOR_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CLOUDFLARE_ZONE_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `FIELD_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Encrypts SA ID numbers and bank account numbers (SEC-03): base64 of 32 random bytes; comma-separated to rotate (the first encrypts). Required in production. Keep an offline escrow copy (SD-4): without it the values can't be read. |
-| `MAX_REQUEST_BYTES` | Review classification | Private | 50331648 | Request and upload limits (code review #157, #162). Defaults suit the app; raise only with a reason. Largest request body accepted, in bytes (default 48 MB). |
+| `MAX_REQUEST_BYTES` | Review classification | Private | 50331648 | Request and upload limits (code review #157, #162). Defaults suit the app; raise only with a reason. Largest request body accepted, in bytes (default 48 MB), and only on the endpoints that take photos and files. The rest take 1 MB, or 64 KB without a session (#1508). |
 | `MAX_IMAGE_CHARS` | Review classification | Private | 8388608 | Largest single photo, as base64 text (default 8 MB). |
 | `PHOTO_DISPLAY_EDGE` | Review classification | Private | 1000 | A car photo's display copy (#546, core/photo_store): WebP, this many px on the long edge, at this quality. |
 | `PHOTO_DISPLAY_QUALITY` | Review classification | Private | 80 | See source and feature-specific reference. |
