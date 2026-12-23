@@ -51,6 +51,12 @@ const open = () => renderHook(() => {
   const vm = useSubmitVehicle({ seekingCover: true });
   return { ...vm, status: useAutoDraft(vm, 1) };
 });
+/** Opens a saved draft in the form, as its link in Saved drafts does. */
+const openDraft = async (view: Awaited<ReturnType<typeof open>>, id: string) => {
+  mockParams = { draft: id };
+  await view.rerender({});
+  await wait(5);
+};
 const posted = (url: string) => mockApi.mock.calls.filter(([u, i]) => u === url && i?.method === "POST");
 const saves = () => posted("/api/drafts/checkpoint").map(([, i]) => JSON.parse(i.body));
 
@@ -156,17 +162,18 @@ describe("a submit whose answer was lost (S3)", () => {
   });
 
   test.each([
-    ["Reset", (f: any) => f.current.resetForm()],
-    ["Save draft", (f: any) => f.current.saveAsDraft()],
-    ["another saved draft", (f: any) => f.current.openDraft("b")],
+    ["Reset", (view: any) => act(async () => view.result.current.resetForm())],
+    ["Save draft", (view: any) => act(async () => { await view.result.current.saveAsDraft(); })],
+    ["another saved draft", (view: any) => openDraft(view, "b")],
   ])("after %s the next car has a key of its own and is saved", async (_name, replace) => {
     const cars = server(1);
-    const { result } = await open();
+    const view = await open();
+    const { result } = view;
     await act(async () => { result.current.applyDraft(FULL); });
     await submit(result);
     const other = mockApi.getMockImplementation()!;
     mockApi.mockImplementation(async (url, init) => (url === "/api/drafts/b" ? { draft: { id: "b", updated_at: "r7", data: CAR_B } } : other(url, init)));
-    await act(async () => { await replace(result); });
+    await replace(view);
     await act(async () => { result.current.applyDraft(CAR_B); });
     await submit(result);
     expect([...cars.values()].map((c) => c.vin)).toEqual([VIN_A, VIN_B]);
@@ -217,8 +224,9 @@ describe("a submit whose answer was lost (S3)", () => {
     await first.unmount();
     const other = mockApi.getMockImplementation()!;
     mockApi.mockImplementation(async (url, init) => (url === `/api/drafts/${id}` ? { draft: { id, updated_at: "r1", data: FULL } } : other(url, init)));
-    const { result } = await open();
-    await act(async () => { await result.current.openDraft(id); });
+    const view = await open();
+    const { result } = view;
+    await openDraft(view, id);
     await submit(result);
     expect(sent()[1].key).toBe(key);
     expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-1" });
@@ -291,19 +299,23 @@ describe("another car while one is unfinished (S2)", () => {
   });
 
   test("opening a saved draft over an unfinished car saves that car first", async () => {
-    const { result } = await open();
+    const view = await open();
+    const { result } = view;
     await scanned(disc("AAA111GP", VIN_A));
     mockApi.mockImplementation(async (url) => (url === "/api/drafts/other"
       ? { draft: { id: "other", updated_at: "r9", data: { ...FULL, license_number: "CCC333GP" } } } : { draft: { id: "d1", updated_at: "r1" } }));
-    await act(async () => { await result.current.openDraft("other"); });
+    await openDraft(view, "other");
     expect(result.current.manualLicenseNumber).toBe("CCC333GP");
     expect(saves().map((s) => s.data.license_number)).toEqual(["AAA111GP"]);
   });
 
-  test("the same draft opened again waits for its last changes", async () => {
+  test.each([
+    ["a form of its own", { scan: "1" }],
+    ["the form of the Submit tab, which stays open", {}],
+  ])("the same draft opened again from %s waits for its last changes", async (_name, at) => {
     mockApi.mockImplementation(async (url) => (url === "/api/drafts/d1"
       ? { draft: { id: "d1", updated_at: "r2", data: { ...FULL, mileage: "90000" } } } : { draft: { id: "d1", updated_at: "r1" } }));
-    mockParams = { scan: "1" };
+    mockParams = at as Record<string, string>;
     const page = await render(<SubmitRedesign />);
     await scanned(disc("AAA111GP", VIN_A));
     await wait(1700);
@@ -398,12 +410,14 @@ describe("spoken notes that have not filled the form (M24)", () => {
     say();
     await fireEvent.press(page.getByTestId("save-draft"));
     expect(asked).toHaveBeenCalledWith("Your spoken notes aren’t in the form yet", "A draft doesn’t keep them.", expect.anything(), expect.anything());
-    expect(posted("/api/drafts/checkpoint")).toHaveLength(0);
+    expect(mockForm.vin).toBe(VIN_A); // not saved and cleared
+    expect(saves().filter((s) => s.data.wizard_step === 1)).toEqual([]); // the move to step 3 may already have saved itself
     expect(page.getByText("Step 3 of 5")).toBeTruthy();
     expect(mockForm.inspectionNotes.get()).toBeTruthy();
     answer = "Save without them";
     await fireEvent.press(page.getByTestId("save-draft"));
     expect(posted("/api/drafts/checkpoint").length).toBeGreaterThan(0);
+    expect(mockForm.vin).toBe("TBC");
     expect(mockForm.inspectionNotes.get()).toBeNull(); // the next car starts without them
     await page.unmount();
     asked.mockRestore();

@@ -22,10 +22,11 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   if (initial.writer !== writer) setInitial({ writer, token: current?.token });
   const pristine = writer?.opened && !writer.interrupted && initial.token === current?.token;
   const last = useRef(step);
-  const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen
-    || (params?.draft && params.draft !== loadedDraftId));
+  const opening = params?.draft && params.draft !== loadedDraftId ? params.draft : null; // a saved draft being fetched
+  const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen || opening);
   const paused = blocked || vm.savingDraft || vm.submitting;
   // What this car's form holds now, for when it closes or takes another car: a new one started, a draft opened (#1499).
+  // A draft is asked for first and fills this same form later: the car here is saved as soon as it is asked for.
   const open = useRef<{ writer: DraftWriter; data: Parameters<DraftWriter["save"]>[0] } | null>(null);
   useEffect(() => {
     open.current = !current || blocked || pristine ? null : { writer, data: { ...current.data, wizard_step: step } };
@@ -33,7 +34,7 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   useEffect(() => () => {
     const left = open.current;
     if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data);
-  }, [writer]);
+  }, [writer, opening]);
   useEffect(() => {
     const changedStep = last.current !== step;
     last.current = step;
