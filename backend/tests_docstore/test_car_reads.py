@@ -162,7 +162,7 @@ def test_ownership_order_reads_the_disc_photo_only_to_recover_the_plate(monkeypa
             sent.append(kw["registration_number"])
             return {"client_guid": "g-1"}
 
-    async def read_plate(photo):
+    async def read_plate(photo, vin):
         ocr.append(photo)
         return "CA" + str(len(ocr))
 

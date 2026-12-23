@@ -1,0 +1,11 @@
+docs/architecture/integrations-architecture.md	| 2026-12-22 | {version} | The plate is read from the stored licence disc photo itself, and paid for once (#1459). |
+docs/architecture/configuration-register.md	| 2026-12-22 | {version} | Image hosts for disc links, and the https header on the web host (#1459). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Every workflow action is pinned to a commit; the stored disc photo test (#1459). |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | The API base image is pinned by digest (#1459). |
+docs/modules/development-recovery.md	| 2026-12-22 | {version} | The rehearsal checks out with a pinned action (#1459). |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | An ownership order without a plate reads the stored disc photo (#1459). |
+docs/architecture/billing.md	| 2026-12-22 | #1459 | Reading the plate from the disc photo adds no charge. |
+docs/architecture/integrations-architecture.md	| 2026-12-22 | {version} | A VIN the text reader writes with spaces is kept, so another car's disc is refused (#1459, review). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | The disc plate check runs through the real decoder (#1459, review). |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-22 | {version} | A VIN read from the printed text loses its spaces before the format check (#1459, review). Only this change was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | Ordering an ownership report without a plate (#1459, review). Only this section was checked. |
