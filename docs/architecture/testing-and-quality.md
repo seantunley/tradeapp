@@ -409,6 +409,8 @@ Every action in every workflow is now pinned to a commit (#1459, in review). `ch
 
 `test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address. It also orders through the endpoint with the disc's VIN matching, differing and unread. One test runs the real decoder with only the text reader stubbed, so a VIN written with spaces is checked end to end.
 
+It also orders with saved barcode text whose VIN is the car's, another car's or missing, and with a Registration kept beside another car's text (#1493, in review).
+
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
 Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.1, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22.12 and later load them through `require`, so the app now declares `>=22.12.0 <23` as its Node range. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.

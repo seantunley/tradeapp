@@ -289,3 +289,54 @@ def test_the_real_decoder_keeps_a_vin_read_with_spaces_so_another_cars_disc_is_r
     saved = {r["id"]: r for r in rows if r["id"] in discs}
     assert {n: r["license_plate"] for n, r in saved.items()} == {n: "CA123456" if n in own else "HNL275K" for n in discs}
     assert not any((r.get("reports") or {}).get("kredo_cartrust") for n, r in saved.items() if n not in own)
+
+
+def test_the_barcode_text_of_another_car_gives_the_order_no_plate():
+    """#1493: with the car's VIN given, text holding another whole VIN is refused, whatever plate would come from it."""
+    import pytest
+    text = _disc("DWAGAGP", "HNL275K")
+    read = ks._extract_plate_from_license_disk
+    for sub in ({"license_disk_data": text}, {"license_disk_data": text, "license_plate": "CA123456"},
+                {"license_disk_data": text, "license_number": "HNL275K"},  # the other car's register number
+                {"license_disk_data": f"%{OTHER_VIN}%ML37YVGP%"}):         # not the standard layout
+        with pytest.raises(ks.OtherCarsDisc):
+            read(sub, "WVWZZZ1KZAW000002")
+    assert read({"license_disk_data": text}, " aavzzz awzku063361 ") == "DWAGAGP"               # the same VIN, however written
+    assert read({"license_disk_data": text, "license_number": "CA 1"}, OTHER_VIN) == "CA1"      # Registration wins
+    assert read({"license_disk_data": "%ML37YVGP%AAVZZZAW%"}, OTHER_VIN) == "ML37YVGP"          # part of a VIN: no verdict
+    assert read({"license_disk_data": text}) == "DWAGAGP"                                       # lists and pages: as before
+
+
+def test_the_order_checks_the_vin_in_the_saved_barcode_text(monkeypatch):
+    """#1493, through the order endpoint: the text's VIN is this car's, another car's, or not there. The other car's
+    text stops the order before its photo is read, anything is saved or the supplier is called."""
+    from test_api_core import auth, run
+
+    from routes import cartrust
+    sent = []
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    given = _decoder(monkeypatch, [])
+    text = _disc("DWAGAGP", "HNL275K")
+    cars = {"own": {"vin": VIN, "license_disk_data": text},
+            "other": {"vin": OTHER_VIN, "license_disk_data": text, "license_disk_photo": _photo(b"disc")},
+            "typed": {"vin": OTHER_VIN, "license_disk_data": text, "license_number": "CA123456"},
+            "no-vin": {"vin": OTHER_VIN, "license_disk_data": "%ML37YVGP%AAVZZZAW%"}}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", **car}
+                                          for name, car in cars.items()])
+        answers = {name: await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in cars}
+        return answers, await db.submissions.find_one({"id": "other"}, {"_id": 0})
+
+    answers, other = run(monkeypatch, scenario)
+    assert {name: a.status_code for name, a in answers.items()} == {"own": 200, "other": 400, "typed": 200, "no-vin": 200}
+    assert answers["other"].json()["detail"] == cartrust.OTHER_CARS_DISC
+    assert sent == [(VIN, "DWAGAGP"), (OTHER_VIN, "CA123456"), (OTHER_VIN, "ML37YVGP")] and given == []
+    assert "license_plate" not in other
+    assert not (other.get("reports") or {}).get("kredo_cartrust")  # nothing pending: it can be ordered later

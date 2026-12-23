@@ -74,7 +74,7 @@ def _read_plate(plate, register=None) -> Optional[str]:
     return p
 
 
-def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
+def _extract_plate_from_license_disk(sub: dict, vin: Optional[str] = None) -> Optional[str]:
     """The car's SA number plate, for the paid ownership order (#656), or None (the caller then reads the disc photo
     or asks for a re-scan: no supplier call without a plate).
 
@@ -86,7 +86,10 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
     3. A plate saved on the record before (`license_plate` / `licence_no` / `plate`, the last of which an older
        server's photo re-read may have filled with the register number): only plate-shaped, not the register number
        and not shaped like one.
-    Each candidate is normalised on its own, so a blank field never hides the next."""
+    Each candidate is normalised on its own, so a blank field never hides the next.
+
+    With `vin`, the car's own (the paid order passes it), raises OtherCarsDisc when the order would rest on barcode text
+    that holds another car's whole VIN (#1493). Registration as the dealer kept it is still used: it isn't the disc's."""
     raw = sub.get("license_disk_data")
     parsed: dict = {}
     if isinstance(raw, str) and raw.strip():
@@ -96,6 +99,8 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
     canonical = _norm(sub.get("license_number"))
     if canonical and _PLATE_SHAPE.match(canonical) and canonical != register:
         return canonical
+    if vin and _other_cars(parsed.get("vin"), vin):
+        raise OtherCarsDisc
     from_disc = _norm(parsed.get("licenseNumber"))
     if from_disc and _PLATE_SHAPE.match(from_disc) and from_disc != register:
         return from_disc
@@ -106,7 +111,7 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
 
 
 class OtherCarsDisc(Exception):
-    """The licence disc on the stored photo is another car's, so its plate is too."""
+    """The licence disc saved on the car (its barcode text or its photo) is another car's, so its plate is too."""
 
 
 def _other_cars(disc_vin, vin: str) -> bool:

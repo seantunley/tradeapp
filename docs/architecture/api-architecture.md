@@ -953,6 +953,8 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 `POST /api/kredo/cartrust/order` keeps its request, response and errors. When the car has no plate and no readable barcode text, the order reads its stored licence disc photo after claiming the order, so two requests cannot both read it. A plate found is saved on the car and sent, unless the disc carries another whole VIN than the car's. Then the answer is 400 asking for the car's own disc, the saved plate stays as it was and the supplier is not called. The automatic re-order takes the same path and ends as failed, for staff. A disc whose VIN could not be read in full gives no verdict, so its plate is used. Without a plate the answer is still 400, asking for a new scan, and the supplier is not called. The log names the car and never the plate.
 
+The same 400 now answers an order whose saved barcode text holds another whole VIN than the car's (#1493, in review). It comes before the photo is read. A Registration on the car is still sent without this check.
+
 ## Reading API latency (#1255)
 
 `GET /api/operations/snapshot?wall=true` adds `sign_in_timings` for security operators. Each phase carries only a fixed key, count and approximate p95 in milliseconds for this server over five minutes. A missing phase has no samples. For the last complete API minute `over_limit` estimates the affected count using the same histogram as p95. `isolated_slow` flags one or two over-limit samples among fewer than 20 calls. Older clients can ignore both fields. The sign-in request and response formats are unchanged.

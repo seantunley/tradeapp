@@ -493,6 +493,8 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 `IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
 
+Checking the VIN in saved licence disc text before an ownership order is always on and has no setting (#1493, in review).
+
 The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
 
 ## The light copy has no setting (#1459, in review)
