@@ -423,7 +423,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, re
   const prompt = (desk ? "Click" : "Tap") + " a panel to record damage or a recon cost";
   return <View style={s.outer} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
     {!inSheet ? <View style={[s.section, { flexWrap: "wrap" }]}>
-      <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
+      <Text style={s.title} accessibilityRole="header">Damage and repairs</Text>
       <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
       {partsTotal > 0 ? (
         <Text style={[s.label, { color: C.green }]} testID="panel-map-total">Parts {rand(partsTotal)}</Text>

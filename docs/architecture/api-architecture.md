@@ -903,11 +903,13 @@ The optional `totals=1` flag on the plain owner dashboard returns `totals` and a
 the 40 newest open vehicles plus up to 25 each for largest gaps, longest waits and imminent
 deadlines. IDs are deduplicated and checked again against the caller's scope. The counters
 cover all eligible vehicles. The fields are `mine`, `calls`, `hasCover`, `needsCover`,
-`mineDue`, `waiting`, `oldest` (milliseconds), `gaps` and `gapTotal` (rand). More than 20,000
+`mineDue`, `waiting`, `oldest` (milliseconds), `gaps`, `gapTotal` (rand), `open` (still open for
+covers) and `listed` (in progress plus cars with an outcome that are not archived yet). More than 20,000
 candidate records or uncertain offer totals restore the ordinary bounded contract.
 
 With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
-`queueDue` and `today` (SAST) under `totals`. Its query uses the same eligible stock for
+`queueDue`, `today` (SAST) and `platform` under `totals`. `platform` counts every car open for
+cover, the caller's own included. It is a number only, held in memory for 60 seconds for all callers. Its query uses the same eligible stock for
 the counts and ordered keys. Views are limited to this user and visible dealerships.
 In either response `truncated` describes the rows. Missing or null totals mean that only
 the rows can be used. An unsuccessful membership recheck discards the aggregate.
@@ -1091,6 +1093,24 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 ## Change subscriptions (#1444)
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
+
+## Helpdesk staff accounts (#1472, in review)
+
+[Staff routes](../../backend/routes/helpdesk_staff.py) require an administrator with security operator permission. The helpdesk manager role alone cannot provision users. Every write requires an authenticator or passkey confirmation within ten minutes.
+
+| Request | Input and result |
+| --- | --- |
+| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, role, active, created_at and version. |
+| `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
+| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
+
+Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
+
+## Verification recovery and monitoring (#1470)
+
+The existing `POST /api/client-errors` endpoint accepts a strict second payload. It requires exactly `kind` set to `verification`, a `surface` of `login`, `forgot_password`, `access_request` or `onboarding`, and an `event` of `load`, `widget`, `timeout`, `retry`, `manual`, `exhausted` or `recovered`. Unknown fields or values return 422. Admission limits return 429. A 202 response acknowledges a diagnostic counter only. A report cannot authorise a form, create a session or increment a server verification outcome.
+
+The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
 
 ## NOC status and test alert (#1468)
 

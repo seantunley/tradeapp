@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from core import jwt_keys, live_changes, scale_store, session_family
 import docstore
 import governance
-from core.auth import SESSION_ENDED, check_continuation
+from core.auth import HELPDESK_ROLES, SESSION_ENDED, check_continuation
 
 router = APIRouter()
 
@@ -35,6 +35,8 @@ def _claims(authorization):
 
 
 async def _audience(claims, *, stream=False):
+    if claims.get("role") in HELPDESK_ROLES:
+        return None, None
     if scale_store.enabled():
         from core.auth import _user_for_claims
         # A different instance may have revoked this family or changed the caller's reach.
@@ -42,7 +44,7 @@ async def _audience(claims, *, stream=False):
             current = await _user_for_claims(claims, None, False)
         except HTTPException:
             return None, None
-        if current.get("role") == "regional_manager":
+        if current.get("role") in ("regional_manager", *HELPDESK_ROLES):
             return None, None
         return live_changes.scopes_of_user(current), current
     scopes = live_changes.session_scopes(claims)

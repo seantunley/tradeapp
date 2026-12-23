@@ -98,8 +98,12 @@ function Card({ children, style, route, onPress, label, id, tone, action, face, 
 
 type TileKey = keyof typeof HOME.tiles;
 
-function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
-  kind: TileKey; secondary?: boolean; compact: boolean; onPress: () => void; disabled?: boolean;
+/** A tile's count (owner, 23 Dec 2026). Null until its own figure is known: never a guess or a reassuring zero. */
+type TileCount = { value: string; unit: string } | null;
+const tileLabel = (title: string, count: TileCount) => count ? `${title}, ${count.value} ${count.unit}` : title;
+
+function DesktopAction({ kind, secondary, compact, onPress, count }: {
+  kind: TileKey; secondary?: boolean; compact: boolean; onPress: () => void; count: TileCount;
 }) {
   const { height } = useWindowDimensions();
   const get = kind === "get";
@@ -109,7 +113,7 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
   const tone = HOME.tiles[kind];
   const Icon = get ? Layers : ShieldCheck;
   const id = secondary ? (get ? "dashboard-link-submissions" : "dashboard-link-cover") : "dashboard-action-" + kind;
-  return <Card id={id} route={secondary ? (get ? "/submissions" : undefined) : get ? "/get-cover" : "/cover"} label={title} onPress={onPress} disabled={disabled} action={kind}
+  return <Card id={id} route={secondary ? (get ? "/submissions" : "/history") : get ? "/get-cover" : "/cover"} label={tileLabel(title, count)} onPress={onPress} action={kind}
     face={secondary ? tone.secondary : tone.face}
     style={{ flex: 1, justifyContent: "space-between", gap: 12, padding: compact ? 15 : 24,
       minHeight: compact ? 150 : clamp(182, height * .175, 222) }}>
@@ -126,9 +130,15 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
         <View><NavIcon name="proceed" size={20} color={secondary ? tone.light : C.void} /></View>
       </View>
     </View>
-    <View style={{ gap: 6 }}>
-      <Text style={[s.bold, { fontSize: compact ? 22 : 28 }]}>{title}</Text>
-      <Text style={s.muted}>{caption}</Text>
+    <View style={[s.row, { alignItems: "flex-end", gap: 10 }]}>
+      <View style={[s.flex, { gap: 6 }]}>
+        <Text style={[s.bold, { fontSize: compact ? 22 : 28 }]}>{title}</Text>
+        <Text style={s.muted}>{caption}</Text>
+      </View>
+      {count && <View style={{ alignItems: "flex-end" }} testID={id + "-count"}>
+        <Text style={[s.number, { fontSize: compact ? 28 : 36, lineHeight: compact ? 32 : 40, color: tone.light }]}>{count.value}</Text>
+        <Text style={s.muted}>{count.unit}</Text>
+      </View>}
     </View>
   </Card>;
 }
@@ -258,8 +268,18 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
+  // Get Cover: my cars open for covers. Give Cover: every car open for cover on the platform. My Valuations: every
+  // valuation its list shows. My Covers: the covers I gave that are still open.
+  const totals = data?.totals ?? { ...h.early?.mine?.totals, ...h.early?.queue };
+  const tile = (n: number | undefined, unit: string, more = false): TileCount =>
+    n == null ? null : { value: `${n}${more ? "+" : ""}`, unit };
+  const tiles = {
+    get: tile(totals.open, "open"), give: tile(totals.platform, "open"), tu: null,
+    submissions: tile(totals.listed, "total"), cover: tile(data?.standing.length, "open", data?.standingCut),
+  };
+
   const myValuations = () => router.push("/submissions" as never);
-  const myCovers = () => open("covered");
+  const myCovers = () => router.push({ pathname: "/history", params: { tab: "given" } } as never);
 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
@@ -391,14 +411,14 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </Pressable>}
     {desk ? <>
       <View style={[s.row, { gap }]}>
-        <DesktopAction kind="get" compact={compact} onPress={get} />
-        {agent ? <DesktopAction kind="give" compact={compact} onPress={give} />
-          : <DesktopAction kind="get" secondary compact={compact} onPress={myValuations} />}
+        <DesktopAction kind="get" compact={compact} onPress={get} count={tiles.get} />
+        {agent ? <DesktopAction kind="give" compact={compact} onPress={give} count={tiles.give} />
+          : <DesktopAction kind="get" secondary compact={compact} onPress={myValuations} count={tiles.submissions} />}
         {summary(cars.summaries[0])}
       </View>
       {agent && <View style={[s.row, { gap }]}>
-        <DesktopAction kind="get" secondary compact={compact} onPress={myValuations} />
-        <DesktopAction kind="give" secondary compact={compact} onPress={myCovers} disabled={!data || data.detailsPending} />
+        <DesktopAction kind="get" secondary compact={compact} onPress={myValuations} count={tiles.submissions} />
+        <DesktopAction kind="give" secondary compact={compact} onPress={myCovers} count={tiles.cover} />
         {summary(cars.summaries[1])}
       </View>}
       <View style={[s.row, { gap }]}>
@@ -420,24 +440,26 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       {agent ? <>{stats(metrics.slice(0, 2))}{stats(metrics.slice(2))}</> : stats(metrics.slice(0, 1))}
       <View style={[s.row, { gap }]}>
         {tasks.map(({ key, title }) => key === "give" && !agent ? null :
-          <Card key={key} action={key} route={key === "give" ? "/cover" : key === "get" ? "/get-cover" : undefined} label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
+          <Card key={key} action={key} route={key === "give" ? "/cover" : key === "get" ? "/get-cover" : undefined} label={tileLabel(title, tiles[key])} id={"dashboard-action-" + key} onPress={buttons[key]}
             style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 4, paddingVertical: 14 }}>
             <View style={{ filter: HOME.artShadow(HOME.actions[key].depth) }}>
               {key === "tu" ? <TransUnionMark size={iconSize * 106 / 112} color={C.white} /> : <ActionArt name={key} size={iconSize} />}
             </View>
-            <View style={{ minHeight: titleSize * 2.3, justifyContent: "center", marginTop: 9 }}>
+            <View style={{ minHeight: titleSize * 2.3, justifyContent: tiles[key] ? "flex-start" : "center", marginTop: 9 }}>
               <Text style={[s.bold, s.center, { fontSize: titleSize, lineHeight: Math.ceil(titleSize * 1.14) }]}>{key === "tu" ? "TransUnion\nvalue lookup" : title}</Text>
             </View>
+            {tiles[key] && <Text testID={`dashboard-action-${key}-count`} style={[s.number, s.phoneCount, { color: HOME.tiles[key as TileKey].light }]}>{tiles[key].value}</Text>}
           </Card>)}
       </View>
       <View style={[s.row, { gap }]}>
         {/* Styled like the Get and Give cover buttons above them (owner, 16 Dec 2026, #1219). */}
-        {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations, action: "get" as const },
-          ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers, action: "give" as const }] : [])].map(({ id, name, icon: Icon, go, action }) =>
-          <Card key={id} route={id === "submissions" ? "/submissions" : undefined} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
+        {[{ id: "submissions" as const, name: "My Valuations", icon: Layers, go: myValuations, action: "get" as const },
+          ...(agent ? [{ id: "cover" as const, name: "My Covers", icon: ShieldCheck, go: myCovers, action: "give" as const }] : [])].map(({ id, name, icon: Icon, go, action }) =>
+          <Card key={id} route={id === "submissions" ? "/submissions" : "/history"} label={tileLabel(name, tiles[id])} id={"dashboard-link-" + id} onPress={go}
             action={action} style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
             <Icon size={17} color={HOME.tiles[action].light} strokeWidth={1.7} />
             <Text style={[s.bold, s.flex, { fontSize: 14 }]}>{name}</Text>
+            {tiles[id] && <Text testID={`dashboard-link-${id}-count`} style={[s.number, { fontSize: 17, color: HOME.tiles[action].light }]}>{tiles[id].value}</Text>}
             {!small && <NavIcon name="proceed" size={17} color={mint} />}
           </Card>)}
       </View>
@@ -488,6 +510,7 @@ const s = StyleSheet.create({
   label: { ...body(500), color: C.paper, fontSize: 14, letterSpacing: -.25 },
   bold: { ...body(700), color: C.white, letterSpacing: -.65 },
   number: { ...body(700), color: C.white, letterSpacing: -.8, fontVariant: ["tabular-nums"] },
+  phoneCount: { position: "absolute", right: 6, bottom: -8, fontSize: 17, lineHeight: 20 },
   muted: { ...body(400), color: HOME.muted, fontSize: 14 },
   timeDivider: { marginLeft: 16, paddingLeft: 16, borderLeftWidth: 1, borderColor: HOME.divider },
   updated: { ...body(400), color: HOME.hint, fontSize: 13, lineHeight: 18, flexShrink: 1 },

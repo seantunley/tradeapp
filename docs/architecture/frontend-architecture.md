@@ -313,19 +313,19 @@ Dealer tabs follow visit history. On phones the wizard header returns to the pre
 
 Waiting follows the selected ID across refreshes. If it leaves the list, the card at its position takes over, or the last remaining card. The open car keeps its original list of IDs for navigation only. The current feed and vehicle still determine whether a price can be confirmed. Leaving Give cover dismisses the car and filters, including during loading or an error. The loading and error header offers Back. Covers received shows outcome descriptions and readable labels for inactive covers.
 
-The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/tokens.ts). Native iOS and Android share one phone layout with browser tabs and installed PWAs below 960 CSS pixels. At 960 and above, web keeps its sidebar, tables and five-step wizard. The admin shell has its own rules. Home keeps its dashboard. `nav.ts` and `TabBar.tsx` select Home, Get cover, Give cover, Valuations and More. History is under More alongside Reports and recon suppliers. The profile opens from the dealer card, separately from sign-out. Support & FAQs uses the existing support route. The rewards flag still applies and the phone menu omits Trading desk. Menu placement grants no additional access.
+The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/tokens.ts). Native iOS and Android share one phone layout with browser tabs and installed PWAs below 960 CSS pixels. At 960 and above, web keeps its sidebar, tables and six-step wizard. The admin shell has its own rules. Home keeps its dashboard. `nav.ts` and `TabBar.tsx` select Home, Get cover, Give cover, Valuations and More. History is under More alongside Reports and recon suppliers. The profile opens from the dealer card, separately from sign-out. Support & FAQs uses the existing support route. The rewards flag still applies and the phone menu omits Trading desk. Menu placement grants no additional access.
 
 | Surface | Read or action | State and failure handling |
 | --- | --- | --- |
 | Get cover | `GetCoverApp` reuses the scoped progress board and draft loader. Show up to three in-progress valuations and the link to the full list. | Loading, retry and empty states are independent of camera, photo and manual capture. Clear denied reads. |
-| Capture | `SubmitRedesign` keeps the four phone steps and saves the current wizard step. The phone maps desktop review step five to its final step. | Recheck all four steps and the catalogue before handing off to the existing submission flow. Photos precede the interactive panel editor. The panel subtotal uses the existing marks and pricing rules. |
+| Capture | `SubmitRedesign` runs Vehicle, Photos, Recon, Service history and Condition as five phone steps and saves the current one. Desktop adds Review as step six, which the phone maps to its final step. Recon holds the inspection, the panel editor and the repair costs. Condition holds the overall word, the ratings, paint and accident history. | Recheck all five steps and the catalogue before handing off to the existing submission flow. Photos precede the interactive panel editor. The panel subtotal uses the existing marks and pricing rules. |
 | Covers received | `VehicleMobile` and `ReceivedApp` use the owner vehicle screen model. Expand an offer to contact its dealer. The highest open figure excludes inactive covers. | Completed outcomes retain results and the edit permission gate. Deal actions open the existing outcome sheets. Keep history, reference figures, evidence, My offer and the Trust Report accessible. |
 | Give cover | `GiveMobile` pages through the existing Waiting list. Previous and Next stop at the ends. Horizontal swipes change vehicle. In economy mode, the refresh button sits beside the car count in [Pager](../../mobile/src/redesign/give/AppControls.tsx) so the Waiting card needs no warning row (#1409). Empty and list views keep a separate refresh action. [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) sizes every Waiting photo from the viewport after subtracting the measured [list notices](../../mobile/src/redesign/give/ListStatus.tsx), including pagination (#1413). The reference and any returned-price status sit on the photo without shifting the rows below. Make preference and Trust Report share a 44-point row, even when the report is absent. The card reserves two title lines, a mileage row and space for the figures and buttons. Pick reasons follow the buttons. The photo stops shrinking at 180 points without notices or 144 with them so longer cards and short screens can still scroll. Skip car lives in Vehicle actions and never declines or writes. | Keep the selected vehicle by ID. Saved combines the loaded lists once per ID. Filter edits and counts are local until Apply. Closing the sheet discards edits. Limits and refresh failures remain visible. |
 | Cover detail | `AppDetail` reuses `CoverCar`, the agent detail endpoint, protected report delivery, and the price confirmation. The price stays in the scroll view above Vehicle checks and the shared vehicle tabs. On phone web the full-screen detail shares the existing Sheet focus stack with dialogs, including price confirmation and the Trust Report. | A changed dealer or car gets a fresh opening. A car dropped from the loaded feed cannot be confirmed from that opening. A confirmed price uses the server revision when supplied. Refresh the feed after a write. |
 
 ### Covers received details (#1078)
 
-[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx). Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411).
+[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx), under Highest cover and My offer and directly above the covers received. Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411).
 
 Both phone pages use [VehicleDetailTabs](../../mobile/src/redesign/vehicle/VehicleDetailTabs.tsx) (#1411, #1412). The [tab bar](../../mobile/src/redesign/ui.tsx) shows Recon, Photos, Market and Reports with one panel visible. Each tab controls the same panel. The panel takes its accessible name from the selected tab, including after keyboard navigation. Recon opens first and uses the same item total as the list. Photos counts available vehicle slots and repair photos together. On Get cover, Reports keeps the existing order and view permissions and excludes the separate Trust Report. [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) starts the three marketplace summaries when Market is first selected for that car. Switching tabs keeps the search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately and retains Offer history (#1216).
 
@@ -413,8 +413,13 @@ To check the fit, expand Analytics at 1920 × 928 and 1440 × 900 with five make
 three deal categories. The entire ticker and its controls should be visible without scrolling.
 The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
 giving with blue. Each action has a text label, icon and visible keyboard focus.
-My Covers opens the current month's covered vehicles with access to Valuation History. The sidebar
-uses `/?view=covers` and highlights My Covers while that route is active. Home checks
+The Get Cover, Give Cover, My Valuations and My Covers tiles show a count at the bottom right:
+the dealer's cars open for covers, every car open for cover on the platform, all listed valuations,
+and the dealer's covers still open. A tile shows no figure until its own count is known. The first
+three come from the [totals](api-architecture.md) on Home's existing list reads.
+The My Covers tile opens History on Covers given (`/history?tab=given`). History uses the
+parameter once and removes it, so a later tab choice stays. The sidebar's My Covers opens the
+current month's covered vehicles with access to Valuation History. It uses `/?view=covers` and highlights My Covers while that route is active. Home checks
 cover-agent access and waits for the covered vehicles to load. A dealer can still open
 another list or dialog during that wait. Doing so clears the shortcut, as does closing
 the list, changing dealer scope or losing access. The link grants no permissions.
@@ -962,6 +967,16 @@ Vehicle, Give Cover and standalone Reports screens use the server stage. Schedul
 ## Returning to a session (#1444)
 
 On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
+
+## Support navigation (#1472, in review)
+
+The Support page offers signed-in dealers their own threads and entry points for a ticket, bug or feature. Signed-out visitors can request help signing in. A support role lands on the dedicated helpdesk with a split queue and detail panel on desktop and a single pane at phone widths. Switching accounts drops the draft and image state. Security operators manage staff separately under platform users. Manager issue drafts start empty and require a separate review. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Verification recovery and monitoring (#1470)
+
+Sign-in, password reset, access requests and both dealer application boundaries share one recovery policy. The UI shows “Verifying your connection…” after 1.5 seconds and during recovery. Retry remains available after the automatic attempts run out. Each retry uses a fresh widget and invalidates callbacks from the previous attempt. Expiry drops the token and requests another. No request carrying a password, draft or application is replayed.
+
+The widget script is shared across mounts. A failed load releases the shared promise and removes its script element so another attempt can start without a page reload. Native clients and the passkey-only view do not mount a widget.
 
 ## NOC overview and status page (#1468)
 

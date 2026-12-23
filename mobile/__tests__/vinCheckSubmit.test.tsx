@@ -27,6 +27,7 @@ jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null 
 jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
 jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
 jest.mock("@/src/redesign/submit/Frame", () => ({ ...jest.requireActual<object>("@/src/redesign/submit/Frame"), Summary: () => null }));
+jest.mock("@/src/redesign/submit/StepPhotos", () => ({ StepPhotos: () => null }));
 jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
 jest.mock("@/src/redesign/submit/vinCheck", () => ({ checkVin: (car: any, seen: Set<string>) => mockCheck(car, seen) }));
 jest.mock("@/src/features/submit/useSubmitVehicle", () => ({

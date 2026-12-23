@@ -296,6 +296,9 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
     async def scenario(api, tokens, db):
         before = await snapshot_b(db)
         body, results = bodies(), []
+        body["POST", "/api/helpdesk/tickets/{tid}"] = {"version": 1, "message": "Support follow-up"}
+        body["POST", "/api/helpdesk/tickets/{tid}/issue"] = {
+            "version": 1, "title": "Unexpected refresh", "description": "Refresh closes the preview."}
         body["PUT", "/api/external-dealers/{contact_id}"] = {
             "name": "West Motors", "person": "Test Buyer", "email": "buyer@example.org",
             "mobile": "0821234567", "permission": True, "version": "other"}

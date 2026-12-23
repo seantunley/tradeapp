@@ -69,6 +69,10 @@ def _account(id: str, name: str, purpose: str, *, confirmed: bool = True, unconf
 
 
 ENTRIES: tuple = (
+    _entry("helpdesk-issues", "operations", "Support issue integration",
+           "Lets support managers send reviewed bug and feature summaries and check issue status.",
+           ("railway",), "Issue a replacement limited to this repository with Issues read and write. Replace the variable, redeploy, verify an existing issue and revoke the old credential.",
+           variables=("HELPDESK_GITHUB_TOKEN",)),
     # ---- Sign-in and encryption keys -------------------------------------------------------------------------------
     _entry("jwt-signing", "core", "Session signing key",
            "Signs every sign-in session. Anyone holding it could forge a session for any account.",

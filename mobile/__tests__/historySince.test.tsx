@@ -26,7 +26,7 @@ jest.mock("expo-file-system/legacy", () => ({ cacheDirectory: "/cache/", writeAs
 jest.mock("expo-sharing", () => ({ shareAsync: mockShare }));
 jest.mock("expo-router", () => {
   const R = require("react");
-  return { useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
+  return { useRouter: () => ({}), useLocalSearchParams: () => ({}), useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
 });
 
 const { useHistory } = require("@/src/redesign/history/useHistory");

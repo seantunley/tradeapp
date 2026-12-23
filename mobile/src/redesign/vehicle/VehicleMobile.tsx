@@ -37,7 +37,7 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
       {trade == null && retail == null ? (
         <Text style={p.small}>Reference figures unavailable</Text>
       ) : (
-        <Figures items={[
+        <Figures bare items={[
           [estimate ? "Estimated trade" : "TransUnion trade", rand(trade)],
           [estimate ? "Estimated retail" : "TransUnion retail", rand(retail)],
         ]} tips={estimate ? undefined /* the estimate tag above explains the figures */ : { "TransUnion trade": valueTip("trade"), "TransUnion retail": valueTip("retail") }} />

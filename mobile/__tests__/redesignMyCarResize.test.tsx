@@ -115,12 +115,13 @@ describe("Covers received on phones", () => {
     expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
     // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
-    // TransUnion trade and retail straight under the four facts, above the covers figures (owner, 18 Dec 2026, #1339)
+    // TransUnion trade and retail in the block just above the covers, under Highest cover and My offer (owner, 23 Dec 2026)
     const tree = JSON.stringify(rendered.toJSON());
     const at = (needle: string) => tree.indexOf(needle);
     expect(at("vehicle-facts")).toBeGreaterThan(-1);
     expect(at("vehicle-facts")).toBeLessThan(at("covers-reference-figures"));
-    expect(at("covers-reference-figures")).toBeLessThan(at("Highest cover"));
+    expect(at("covers-reference-figures")).toBeGreaterThan(at("My offer"));
+    expect(at("covers-reference-figures")).toBeLessThan(at("No covers received"));
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)

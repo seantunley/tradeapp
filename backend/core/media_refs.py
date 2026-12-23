@@ -11,7 +11,7 @@ UPLOADS = "photo_uploads"
 # keeps its files, but they may not be stored yet, so recovery checks don't require them. Never an `upload:` ref.
 HOLD_PREFIX = "hold-"
 # Only server-controlled references on these rows. Draft text can contain arbitrary dictionaries.
-ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
+ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref", "helpdesk_images": "image_ref"}
 
 
 def open_file(sealed: bytes, field: str, keys: list[bytes], prefix: str = "fe1") -> bytes:

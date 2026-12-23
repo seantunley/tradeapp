@@ -27,6 +27,7 @@ can re-import them for the non-cover code path that also references
 from __future__ import annotations
 
 import json
+import time
 from core.car_name import car_name
 import uuid
 from collections import Counter
@@ -181,6 +182,19 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
         "deal.done": {"$nin": [True, False]},
         **in_feed_now(),  # no readable date: not in the feed (fail closed)
     }
+
+
+# Every car open for cover on the platform, own cars included: one number, the same for every dealer (owner, 23 Dec 2026).
+# Kept for a minute in the one API worker, so opening Home doesn't count the whole feed each time.
+PLATFORM_OPEN_SECONDS = 60
+_platform_open: dict = {}
+
+
+async def platform_open() -> int:
+    if time.monotonic() >= _platform_open.get("until", 0):
+        _platform_open["count"] = await db.submissions.count_documents(_open_for_cover_query([]))
+        _platform_open["until"] = time.monotonic() + PLATFORM_OPEN_SECONDS
+    return _platform_open["count"]
 
 
 # Each Give cover list reads at most this many rows (newest first) and says `truncated` when there were more, with
@@ -824,6 +838,8 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         dealers = reach["$in"] if isinstance(reach, dict) else [reach] if reach else []
         result = await _dashboard_window(current, "waiting", window, reach=dealers if totals else None, viewer=viewer,
                                          read=read if totals else None)
+        if result.get("totals"):
+            result["totals"] = {**result["totals"], "platform": await platform_open()}
     elif window:
         result = await _window(current, "waiting", window, start, visit=visit, saved_only=saved_only, browse=browse)
     else:

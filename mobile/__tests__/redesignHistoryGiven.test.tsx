@@ -6,6 +6,8 @@ import React from "react";
 
 const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
 const mockPush = jest.fn();
+const mockSetParams = jest.fn();
+let mockTab: string | undefined;
 let mockDesk = false;
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
 let mockAgent = true;
@@ -19,9 +21,10 @@ jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
+const mockRouter = { push: mockPush, setParams: mockSetParams };
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
-  return { useRouter: () => ({ push: mockPush }), useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); } };
+  return { useRouter: () => mockRouter, useLocalSearchParams: () => ({ tab: mockTab }), useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); } };
 });
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 
@@ -33,6 +36,8 @@ const cover = (id: string, daysAgo: number, status = "active") => ({ id, referen
 
 beforeEach(() => {
   mockAgent = true;
+  mockTab = undefined;
+  mockSetParams.mockClear();
   mockPush.mockClear();
   mockApiFetch.mockReset();
   mockApiFetch.mockImplementation(async (path: string) => {
@@ -68,6 +73,33 @@ it("labels the historical highest cover separately from the reference source and
 });
 
 describe("History: Covers given", () => {
+  it.each([false, true])("Home's My Covers tile opens this tab, every time, without holding a later choice (desktop %s)", async (desk) => {
+    mockDesk = desk;
+    mockTab = "given";
+    const page = await render(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.queryByTestId("history-export")).toBeNull();
+    expect(screen.getAllByText(/TA-a/).length).toBeGreaterThan(0);
+    expect(mockSetParams).toHaveBeenCalledWith({ tab: undefined });
+    mockTab = undefined;
+    await page.rerender(<HistoryRedesign />);
+    await fireEvent.press(screen.getByTestId("history-tab-mine"));
+    expect(screen.getByTestId("history-export")).toBeTruthy();
+    mockTab = "given"; // the tile again, with History still open behind Home
+    await page.rerender(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.queryByTestId("history-export")).toBeNull();
+  });
+
+  it("ignores the link for a dealer who does not give covers", async () => {
+    mockAgent = false;
+    mockTab = "given";
+    await render(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.queryByTestId("history-tab-given")).toBeNull();
+    expect(screen.getByTestId("history-export")).toBeTruthy();
+  });
+
   it("phone: this month's covers, then all time across pages, each car opens", async () => {
     mockDesk = false;
     await openGiven();

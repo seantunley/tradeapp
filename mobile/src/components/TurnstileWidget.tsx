@@ -34,28 +34,33 @@ declare global {
 const SCRIPT_ID = "cf-turnstile-script";
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
-function ensureScriptLoaded(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (typeof document === "undefined") return reject(new Error("no dom"));
-    const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
-    if (existing) {
-      if ((existing as any)._loaded) return resolve();
-      existing.addEventListener("load", () => resolve());
-      existing.addEventListener("error", () => reject(new Error("script error")));
-      return;
-    }
-    const s = document.createElement("script");
-    s.id = SCRIPT_ID;
-    s.src = SCRIPT_SRC;
-    s.async = true;
-    s.defer = true;
-    s.addEventListener("load", () => {
-      (s as any)._loaded = true;
-      resolve();
-    });
-    s.addEventListener("error", () => reject(new Error("script error")));
-    document.head.appendChild(s);
-  });
+let loading: Promise<void> | undefined;
+
+// A failed script has already fired its error event. Never attach a retry to that dead node.
+export function ensureScriptLoaded(): Promise<void> {
+  if (window.turnstile) return Promise.resolve();
+  if (loading) return loading;
+  document.getElementById(SCRIPT_ID)?.remove();
+  const script = document.createElement("script");
+  script.id = SCRIPT_ID;
+  script.src = SCRIPT_SRC + "?render=explicit";
+  script.async = true;
+  loading = new Promise<void>((resolve, reject) => {
+    const finish = () => {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      if (window.turnstile) resolve();
+      else {
+        script.remove();
+        reject(new Error("Verification unavailable"));
+      }
+    };
+    const timer = setTimeout(finish, 10000);
+    script.onload = finish;
+    script.onerror = finish;
+    document.head.appendChild(script);
+  }).finally(() => { loading = undefined; });
+  return loading;
 }
 
 type Props = {
@@ -91,29 +96,32 @@ export default function TurnstileWidget({
       try {
         await ensureScriptLoaded();
       } catch {
-        if (!cancelled) onError?.("Anti-abuse widget failed to load");
+        if (!cancelled) onError?.("load");
         return;
       }
-      // Wait a tick — the api.js exposes window.turnstile after eval.
-      const waitStart = Date.now();
-      while (!window.turnstile && Date.now() - waitStart < 5000) {
-        await new Promise((r) => setTimeout(r, 60));
+      if (cancelled) return;
+      if (!window.turnstile || !containerRef.current) {
+        onError?.("load");
+        return;
       }
-      if (cancelled || !window.turnstile || !containerRef.current) return;
       try {
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           action,
           theme,
+          retry: "never",
+          "refresh-expired": "manual",
+          "refresh-timeout": "manual",
+          "timeout-callback": () => { if (!cancelled) onError?.("timeout"); },
           appearance: "interaction-only",
           size: "flexible", // the width of its container (300 px at least)
-          "before-interactive-callback": () => onInteractive?.(),
-          callback: (token: string) => onVerify(token),
-          "expired-callback": () => onExpire?.(),
-          "error-callback": (err: any) => onError?.(String(err || "turnstile error")),
+          "before-interactive-callback": () => { if (!cancelled) onInteractive?.(); },
+          callback: (token: string) => { if (!cancelled) onVerify(token); },
+          "expired-callback": () => { if (!cancelled) onExpire?.(); },
+          "error-callback": () => { if (!cancelled) onError?.("widget"); return true; },
         });
-      } catch (e: any) {
-        onError?.(e?.message || "turnstile render failed");
+      } catch {
+        if (!cancelled) onError?.("widget");
       }
     })();
     return () => {

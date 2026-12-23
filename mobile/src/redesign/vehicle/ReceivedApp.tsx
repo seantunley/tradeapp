@@ -168,9 +168,8 @@ export function ReceivedApp({ x, now, figures, gallery }: {
         <FactRow testID="vehicle-facts-more" items={[["Colour", spec("Colour"), 1], ["Service history", spec("Service history"), 1.3],
           ...(mm ? [["M&M code", mm, 1, true] as Fact] : [])]} />
         {x.sub?.vin ? <FactRow testID="vehicle-vin" items={[["VIN", String(x.sub.vin), 1, true]]} /> : null}
-        {/* TransUnion trade and retail sit straight under the four facts (owner, 18 Dec 2026, #1339). */}
-        {figures}
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
+        {/* TransUnion trade and retail share this block, just above the covers (owner, 23 Dec 2026; was under the facts, #1339). */}
         <Figures
           items={[
             [
@@ -180,7 +179,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
             ],
             ["My offer", rand(x.offer.saved)],
           ]}
-        />
+        >{figures}</Figures>
         {/* Deal Done and No Deal sit in the bottom bar (owner, 20 Dec 2026, #1399). */}
         {x.committed && x.canEdit && x.outcome.outsideSale ?
           <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}

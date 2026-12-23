@@ -24,7 +24,6 @@ function Wizard() {
   const router = useRouter();
   const wide = useWide();
   const { width, height } = useWindowDimensions();
-  const check = useSecurityCheck("access_request");
   const [editing, setEditing] = useState(false);
   const [conflict, setConflict] = useState(false);
   const { ref } = useLocalSearchParams<{ ref?: string }>();
@@ -61,6 +60,9 @@ function Wizard() {
   const [purchase, setPurchase] = useState(() => readGrant("purchase"));
   const scroll = useRef<ScrollView>(null);
   const current = JSON.stringify({ form, step });
+  const check = useSecurityCheck("access_request",
+    loaded && !loadBlocked && !reference && !resumeChoice && (!token || step === STEPS.length - 1),
+    token ? "access_request" : "onboarding");
   const dirty = !!token && snapshot !== current;
   const problems = validate(form);
 
