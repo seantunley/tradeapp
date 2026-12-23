@@ -141,7 +141,7 @@ function UnresolvedCards() {
   const canAct = data.can_change || data.change_needs === "mfa";
   const start = (key: string, label: string) => canAct && open !== key
     ? <Button label={label} testID={"own-" + key} onPress={() => setOpen(key)} /> : null;
-  const block = [s.row, { flexDirection: "column", alignItems: "stretch", gap: 6 }] as const;
+  const block = { ...s.row, flexDirection: "column" as const, alignItems: "stretch" as const, gap: 6 };
   return <>
     <Card title="Orders not confirmed" right={<Button label="Refresh" onPress={reload} />}
       hint="Sent to the supplier and never answered. They are never sent again on their own.">

@@ -100,7 +100,7 @@ it("says in the list that an ownership order was sent but isn't confirmed (M6, #
   await waitFor(() => expect(screen.getAllByText(/Your order isn't confirmed yet/).length).toBeGreaterThan(0));
 });
 
-it.each([["phone", "ios", 390], ["desktop", "web", 1440]] as const)(
+it.each<["phone" | "desktop", "ios" | "web", number]>([["phone", "ios", 390], ["desktop", "web", 1440]])(
   "says on the %s that a report couldn't be saved and can be ordered again (#1499)", async (_where, os, width) => {
     const native = Platform.OS;
     const notSaved = "The report came back but couldn't be saved. Please order it again: it won't be charged twice.";
