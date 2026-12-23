@@ -303,7 +303,7 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | market_searches | checked_at |
 | security_events | One expression index on the whole second of `at` (#1465) |
 
-`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID, the index and statistics for `cover_relisted_at` (#1444, in review) and a GIN index there (#1459, in review).
+`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID, an index of the open cars (`submissions__l_open`, #1444, in review) and a GIN index there (#1459, in review).
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
@@ -685,7 +685,8 @@ A dealership's lists used to slow down with every car it had ever loaded, and so
 - **Unpack once.** PostgreSQL unpacks a compressed document again for every field read from it. A query that reads many fields first names its rows by an index, then copies each document once behind `OFFSET 0`, and reads its fields from the copy. [Home](../../backend/services/home_analytics.py) and [Give cover](../../backend/core/cover_browse.py) do this.
 - **Don't open the full record to leave a row out.** The check for text that JSONB can't hold read `raw`, photos included, for every row a list skipped. `Collection._nul` asks the row's `raw_only` flag first, where that flag can be trusted.
 - **Count rare rows, don't ask whether one exists.** Under `EXISTS`, PostgreSQL expects to meet the first match soon and reads the whole table to learn there is none. A count is planned for the whole answer, so it uses the index of the filter.
-- **Start from the feed.** Waiting in Give cover starts from the cars loaded or listed again in the last 31 days, through one index for each date. The exact end of each car's days still decides.
+- **Start from the open cars.** Waiting in Give cover reads only cars that are open: status `pending` or `priced`, with no outcome. The partial index `submissions__l_open` holds just those cars, so an archive of any size is never read. The exact end of each car's days still decides. The condition is written once, as `OPEN_CARS` in [query_indexes.py](../../backend/query_indexes.py), because PostgreSQL uses a partial index only when the query repeats its condition.
+- **One JSON path instead of several fields.** At each start the server looks for completed ownership reports that this version hasn't derived. The general filter opened every car in full: 15.4 seconds for 10,000 cars. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks one JSON path, which the car's own index answers. It took 1 ms with no completed report, and it grows with the completed reports only.
 - **"One of these, or not set" is judged in the database.** A `$in` list of strings and null on a plain field now leaves out rows with another string. Everything it can't judge is still checked in Python.
 - **Longer pages over a sparse list.** When few rows pass the Python check, each further page is as long as everything read so far, up to 5,000 rows. Equal pages cost the square of the table.
 

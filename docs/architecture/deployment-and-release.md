@@ -382,9 +382,9 @@ This change adds one generated column, `submissions.light`, with 19 indexes and 
 
 The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
 
-### Adding the relisting index (#1444, in review)
+### Adding the index of open cars (#1444, in review)
 
-This change adds two indexes and one statistics object on the light copy of `submissions`: `submissions__l_s_cover_relisted_at`, `submissions__l_o_cover_relisted_at` and `submissions__l_st_cover_relisted_at`. They are built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores them, and rolling the code back needs no database step.
+This change adds one index on the light copy of `submissions`: `submissions__l_open`, the cars that are still open. It is built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores it, and rolling the code back needs no database step.
 
 **Owner job results.**
 
@@ -757,7 +757,7 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 ## Releasing the dealer list pages (#1444)
 
 - Release the API before the app. The new app reads Deal outcomes and Cover deadlines from addresses an older API doesn't have.
-- No table, index, setting or stored data changes, so there is no owner job.
+- The list pages themselves change no table, index, setting or stored data. The same pull request adds one index, so the owner job comes first: see [Adding the index of open cars](#adding-the-index-of-open-cars-1444-in-review).
 - Installed older versions keep working: the addresses and parameters they use answer as before.
 - Rollback: put the app back first, then the API.
 

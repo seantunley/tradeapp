@@ -127,7 +127,7 @@ The three reward pushes mark themselves `personal: true`: the admins' new vouche
 
 ## Balances on the admin list (#1444)
 
-`GET /api/admin/rewards/users` lists at most 1,000 dealer accounts. PostgreSQL adds up the ledger for the people listed ([rewards](../../backend/routes/rewards.py)), so the ledger itself is not sent to the API. The sum covers a person's whole ledger, as before. The list reads only the account fields it shows. An entry whose points are not stored as a number counts as nothing.
+`GET /api/admin/rewards/users` lists every dealer account; it used to stop at 1,000. PostgreSQL adds up the ledger for the people listed ([rewards](../../backend/routes/rewards.py)), so the ledger itself is not sent to the API. The sum covers a person's whole ledger, as before. The list reads only the account fields it shows. An entry whose points are not stored as a number counts as nothing.
 
 ## Revision history
 

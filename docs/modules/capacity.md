@@ -121,7 +121,7 @@ Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies
 
 A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
 
-Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 (in review) the date screen has an index for each of its two dates, so archived cars are not read at all. The planner can still choose a sequential scan while most cars are in the feed. Check actual row counts and buffer reads in staging.
+Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 (in review) an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
 
 ## Round trips and look-ups (#1459, in review)
 

@@ -339,7 +339,7 @@ Reusing a report the Trust Report already includes charges nothing. The Trust Re
 
 The [client list](../../backend/billing/routes.py) reads the groups, the dealerships and the billing records in one statement, with the same order and limits. The [item prices](../../backend/billing/items.py) and the subscription price are read together. The billing status reads its last reconciliation and its charge counts at the same time, on two connections when two are free. Charges, holds, prices and the Trust Report's once-per-car rule are unchanged. The Trust Report [pick list](../../backend/routes/submission_pdfs.py) reads the car and its reports in one statement.
 
-The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and reads only the newest invoices up to its limit, so its cost no longer grows with every invoice ever issued. The billing wall groups its reads as described in [its own page](../modules/billing-noc.md#reading-the-ledger-in-fewer-trips-1444).
+The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and reads only the newest invoices up to its limit, so its cost no longer grows with every invoice ever issued. Overdue invoices, holds and balances have no fixed limit on the number of payers ([dunning](../../backend/billing/dunning.py)): a payer past an old limit could have been left out without anyone being told. The billing wall groups its reads as described in [its own page](../modules/billing-noc.md#reading-the-ledger-in-fewer-trips-1444).
 
 ## Revision history
 

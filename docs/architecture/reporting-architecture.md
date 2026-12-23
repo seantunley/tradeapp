@@ -334,6 +334,10 @@ Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_repo
 
 The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads the car, its reports and the state of its tyre check in one statement: two round trips instead of four, sign-in included. What may be picked, what is charged and the check when the report is made are the same.
 
+## Finding stored ownership reports to derive again (#1444, in review)
+
+Each server start derives again every completed ownership report that an older version derived. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks for a page of those car IDs through the car's index, and [`rederive_stored_ownership`](../../backend/routes/cartrust_reports.py) then reads and checks each report by itself, as before. The search used to open every car in full, photos and stored PDFs included. Its cost now follows the number of completed ownership reports, not the number of cars. Reports ordered on their own, without a car, use the general filter as before.
+
 ## Revision history
 
 | Date | Version | Change |

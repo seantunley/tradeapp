@@ -222,7 +222,7 @@ A standard photo lookup projects the submission access fields and the six sharea
 
 Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
 
-The light copy of `submissions` also has an index on `cover_relisted_at` (#1444, in review), which finds the cars listed again in the last 31 days. The field itself is not new. The index needs the owner job first.
+The light copy of `submissions` also has the index `submissions__l_open` (#1444, in review): the cars with status `pending` or `priced` and no outcome. It adds no field. The index needs the owner job first.
 
 ## Supplier counts and the threat index (#1465)
 
