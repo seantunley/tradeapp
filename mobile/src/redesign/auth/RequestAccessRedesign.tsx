@@ -60,7 +60,7 @@ function RequestAccess() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setError(null); };
-  const check = useSecurityCheck("access_request");
+  const check = useSecurityCheck("access_request", !done);
   const send = async () => {
     if (sending.current || !check.ready) return; // the security check's token is still to come (web)
     const first = Object.keys(requestProblems(f))[0] as Key | undefined;

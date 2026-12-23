@@ -959,6 +959,12 @@ Vehicle, Give Cover and standalone Reports screens use the server stage. Schedul
 
 On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
 
+## Verification recovery and monitoring (#1470)
+
+Sign-in, password reset, access requests and both dealer application boundaries share one recovery policy. The UI shows “Verifying your connection…” after 1.5 seconds and during recovery. Retry remains available after the automatic attempts run out. Each retry uses a fresh widget and invalidates callbacks from the previous attempt. Expiry drops the token and requests another. No request carrying a password, draft or application is replayed.
+
+The widget script is shared across mounts. A failed load releases the shared promise and removes its script element so another attempt can start without a page reload. Native clients and the passkey-only view do not mount a widget.
+
 ## NOC overview and status page (#1468)
 
 [`app/status.tsx`](../../mobile/app/status.tsx) is a root route for administrators, beside `/operations` and `/backups`. Unlike them it also works on a phone. [`StatusScreen`](../../mobile/src/features/noc-status/StatusScreen.tsx) picks a board (wide screens that may open the consoles) or a list from the same cards. The board's text unit follows the shorter side of the window, so it stays readable on a wall TV. `useInsight` does the polling, so hidden tabs wait and economy mode reads on demand.
