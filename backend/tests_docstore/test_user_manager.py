@@ -359,3 +359,20 @@ def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
     assert "A cover has closed" in alerts
     assert reopened == {"sold-leaver": "closed", "sold-stays": "active"}
     assert any(w.startswith("Cover from ") and w.endswith(" closed") for w in log), log
+
+
+def test_switching_a_dealership_on_leaves_a_user_suspended_on_their_own(monkeypatch):
+    """Review L31 (#1499). A user the dealership's switch had turned off kept its mark when an admin then switched them on
+    or off on their own, so switching the dealership on brought back someone the admin had suspended."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        await db.users.insert_many([{"id": u, "email": f"{u}@example.com", "role": "dealer", "dealership_id": "DB", "active": True}
+                                    for u in ("suspended", "left alone")])
+        switch = lambda on: api.patch("/api/admin/dealerships/DB", json={"active": on}, headers=adm)  # noqa: E731
+        await switch(False)
+        for on in (True, False):  # let in on their own, then suspended on their own
+            assert (await api.post("/api/admin/dealers/suspended/active", json={"active": on}, headers=adm)).status_code == 200
+        await switch(True)
+        return {u["id"]: u["active"] for u in await db.users.find({"dealership_id": "DB"}, {"_id": 0}).to_list(None)}
+
+    assert run(monkeypatch, scenario) == {"ub": True, "left alone": True, "suspended": False}

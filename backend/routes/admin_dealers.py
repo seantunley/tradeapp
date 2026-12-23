@@ -537,7 +537,8 @@ async def admin_toggle_dealer_active(
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
-    change = {"$set": {"active": bool(payload.active)}}
+    # Their own switch replaces the dealership's: switching the dealership on again leaves this choice alone (#1499).
+    change = {"$set": {"active": bool(payload.active)}, "$unset": {"disabled_by_dealership": ""}}
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
         await business_events.emit("user.activated" if payload.active else "user.deactivated",
