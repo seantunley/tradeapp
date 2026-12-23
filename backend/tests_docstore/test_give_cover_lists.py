@@ -991,3 +991,35 @@ def test_a_switched_off_dealerships_cars_leave_give_cover_until_it_is_on_again(m
                       "may change": False, "share": 410}
     assert refused == [409, 409] and others == 200  # a car whose dealership has no row is as before
     assert after == before
+
+
+def test_a_saved_search_and_the_browse_filter_read_a_cars_condition_alike(monkeypatch):
+    """Review M17 (#1499). The alert ignored the condition word the dealer had picked and rounded the average its own way,
+    so a search for "Good" cars missed some that Give Cover showed under Good, and alerted for others it didn't."""
+    from core.saved_searches import matches
+    words = ("Excellent", "Very good", "Good", "Fair", "Poor")
+    scores = lambda *v: dict(zip(("mechanical_condition", "cosmetic_condition", "interior_condition", "history_condition"), v))  # noqa: E731
+    cars = {
+        "picked over the scores": ({"overall_condition": "Fair", **scores(10, 10, 10, 9)}, "Fair"),
+        "8.5 is excellent": (scores(8, 9, 8, 9), "Excellent"), "just under": (scores(8, 8, 8, 9), "Very good"),
+        "6.5 is very good": (scores(6, 7, 6, 7), "Very good"), "4.5 is good": (scores(4, 5, 4, 5), "Good"),
+        "2.5 is fair": (scores(2, 3, 2, 3), "Fair"), "below is poor": (scores(2, 2, 2, 3), "Poor"),
+        "some scores": (scores(3, 6), "Good"), "out of range left out": (scores(99, 3, -5, 3), "Fair"),
+        "not a number": (scores(True, "9", 6, None), "Good"), "none": ({}, None)}
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([{**car, "id": name, "dealership_id": "DB", "status": "pending", "created_at": RECENT}
+                                          for name, (car, _) in cars.items()])
+        out = {}
+        for word in words:
+            got = await api.get("/api/cover/submissions", headers=auth(tokens["a"]),
+                                params={"worklist": 1, "window": 40, "filters": json.dumps({"cond": word})})
+            assert got.status_code == 200, got.text
+            out[word] = {s["id"] for s in got.json()["submissions"]}
+        return out
+
+    browsed = run(monkeypatch, scenario)
+    assert browsed == {w: {n for n, (_, is_) in cars.items() if is_ == w} for w in words}
+    assert {w: {n for n, (car, _) in cars.items() if matches(car, {"cond": w}, None)} for w in words} == browsed

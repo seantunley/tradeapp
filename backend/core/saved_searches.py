@@ -40,12 +40,16 @@ def _trans(v: str) -> str:
 
 
 def _condition(sub: dict) -> Optional[str]:
+    """The word Give Cover shows and filters by (core/cover_browse._condition): the one the dealer picked, else from the
+    average of the scores (#1499)."""
+    if sub.get("overall_condition") in ("Excellent", "Very good", "Good", "Fair"):
+        return sub["overall_condition"]
     scores = [sub.get(k) for k in ("mechanical_condition", "cosmetic_condition", "interior_condition", "history_condition")]
-    scores = [s for s in scores if isinstance(s, (int, float))]
+    scores = [s for s in scores if isinstance(s, (int, float)) and not isinstance(s, bool) and 0 <= s <= 10]
     if not scores:
         return None
-    s = round(sum(scores) / len(scores))
-    return "Excellent" if s >= 9 else "Very good" if s >= 7 else "Good" if s >= 5 else "Fair" if s >= 3 else "Poor"
+    s = sum(scores) / len(scores)
+    return "Excellent" if s >= 8.5 else "Very good" if s >= 6.5 else "Good" if s >= 4.5 else "Fair" if s >= 2.5 else "Poor"
 
 
 def _band(sub: dict, now: Optional[datetime] = None) -> int:
