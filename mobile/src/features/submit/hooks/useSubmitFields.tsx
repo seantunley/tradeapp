@@ -11,6 +11,7 @@ import { FEED_DAYS } from "@/src/redesign/carStatus";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
 import { draftWriter } from "../draftCheckpoint";
+import { notesHolder } from "../guidedInspection";
 
 /** Every field of the submission form, with its setter. */
 export function useSubmitFields() {
@@ -18,6 +19,7 @@ export function useSubmitFields() {
   // on the old form (the redesigned Submit's catalogue checks, #239) sees the change and drops its result.
   const formEpoch = useRef(0);
   const [recordingIds, setRecordingIds] = useState<string[]>([]);
+  const [inspectionNotes] = useState(notesHolder);
   // A disc scan or manual catalogue change invalidates lookups, not the inspection.
   const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
   const colors = useThemeColors();
@@ -175,6 +177,7 @@ export function useSubmitFields() {
    */
   const resetAll = useCallback(() => {
     bumpForm();
+    inspectionNotes.set(null);
     setRecordingIds([]);
     setMake(null);
     setFuelType(null);
@@ -218,7 +221,7 @@ export function useSubmitFields() {
     setError(null);
     setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     clearDraft();
-  }, [clearDraft, bumpForm]);
+  }, [clearDraft, bumpForm, inspectionNotes]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -266,6 +269,7 @@ export function useSubmitFields() {
 
   return {
     formEpoch,
+    inspectionNotes,
     recordingIds,
     setRecordingIds,
     bumpForm,

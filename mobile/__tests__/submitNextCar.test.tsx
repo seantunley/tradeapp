@@ -1,8 +1,8 @@
 /** #1499: one car's details never reach the next car. The app's own Submit form runs here; only the server, the router and
  *  the scan hand-over are stood in for. */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, render, renderHook } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
+import { Alert, AppState } from "react-native";
 
 const mockApi = jest.fn<(url: string, init?: any) => Promise<any>>();
 let mockFocus: (() => any) | null = null;
@@ -30,6 +30,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/src/features/scan/discScan", () => ({ takeScan: async () => { const s = mockScan; mockScan = null; return s; } }));
 
 /* eslint-disable import/first */
+import { holdUnfinished } from "@/src/features/session/unfinished";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import * as nav from "@/src/redesign/nav";
@@ -383,5 +384,40 @@ describe("the form keeps the page and the screens beside it (M22)", () => {
       expect(warm).toHaveBeenCalledTimes(1);
       await page.unmount();
     } finally { jest.useRealTimers(); warm.mockRestore(); }
+  });
+});
+
+describe("spoken notes that have not filled the form (M24)", () => {
+  const say = () => mockForm.inspectionNotes.set({ text: "Dealer: scratched bonnet", stage: 0, coverage: [], marks: [] });
+  test("Save draft asks first, and Go to notes opens their step with nothing cleared", async () => {
+    let answer = "Go to notes";
+    const asked = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, buttons) => { buttons!.find((b) => b.text === answer)!.onPress!(); });
+    mockApi.mockResolvedValue({ draft: { id: "d1", updated_at: "r1" } });
+    const page = await render(<SubmitRedesign />);
+    await act(async () => { mockForm.setVin(VIN_A); });
+    say();
+    await fireEvent.press(page.getByTestId("save-draft"));
+    expect(asked).toHaveBeenCalledWith("Your spoken notes aren’t in the form yet", "A draft doesn’t keep them.", expect.anything(), expect.anything());
+    expect(posted("/api/drafts/checkpoint")).toHaveLength(0);
+    expect(page.getByText("Step 3 of 5")).toBeTruthy();
+    expect(mockForm.inspectionNotes.get()).toBeTruthy();
+    answer = "Save without them";
+    await fireEvent.press(page.getByTestId("save-draft"));
+    expect(posted("/api/drafts/checkpoint").length).toBeGreaterThan(0);
+    expect(mockForm.inspectionNotes.get()).toBeNull(); // the next car starts without them
+    await page.unmount();
+    asked.mockRestore();
+  });
+
+  test("a session ended by the app keeps them with the unfinished form", async () => {
+    const first = await open();
+    await scanned(disc("AAA111GP", VIN_A));
+    first.result.current.inspectionNotes.set({ text: "Dealer: scratched bonnet", stage: 1, coverage: [], marks: [] });
+    expect(unsavedWork()).toBe(true);
+    expect(holdUnfinished()).toBe(true);
+    await act(async () => { await first.unmount(); });
+    const again = await open();
+    expect(again.result.current.inspectionNotes.get()?.text).toContain("scratched bonnet");
+    await again.unmount();
   });
 });

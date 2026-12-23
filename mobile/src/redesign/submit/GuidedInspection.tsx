@@ -21,6 +21,9 @@ import { rand } from "../format";
 const MINT = HOME.surfaces.mint[0];
 type Status = VoiceStatus | "idle" | "ending" | "paused";
 const STARTING = new Set<Status>(["permission", "connecting", "waiting"]);
+/** Notes typed or kept, or something the dealer said: the guide's own words are no observation. */
+const dealerSpoke = (typed: string, said: InspectionFragment[]) => !!typed.trim() || said.some(f => f.speaker === "dealer" && !!f.delta.trim());
+const NOTES_HERE = "Your notes are still here. Resume or finish to fill the form.";
 const STATUS_TEXT: Record<Status,string> = {
   paused: "Voice paused · Microphone muted",
   idle: "Ready when you are", permission: "Waiting for microphone permission…",
@@ -86,19 +89,20 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const [sessionMode, setSessionMode] = useState<InspectionMode | null>(null);
   const mode = sessionMode ?? preference.mode;
   const isGuided = mode === "guided";
-  const [open, setOpen] = useState(false);
-  const [stage, setStage] = useState(0);
-  const [coverage, setCoverage] = useState<InspectionSectionState[]>(emptyInspectionCoverage);
+  const [kept] = useState(() => vm.inspectionNotes?.get() ?? null); // left on this step before, not in the form yet
+  const [open, setOpen] = useState(!!kept);
+  const [stage, setStage] = useState(kept?.stage ?? 0);
+  const [coverage, setCoverage] = useState<InspectionSectionState[]>(kept?.coverage ?? emptyInspectionCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
-  const [spokenMarks, setSpokenMarks] = useState<MarkedPanel[]>([]);
+  const [spokenMarks, setSpokenMarks] = useState<MarkedPanel[]>(kept?.marks ?? []);
   const [findingsOpen, setFindingsOpen] = useState(false);
   const [availability, setAvailability] = useState<"loading" | "enabled" | "unavailable">("loading");
   const [status, setStatus] = useState<Status>("idle");
-  const [transcript, setTranscript] = useState("");
+  const [transcript, setTranscript] = useState(kept?.text ?? "");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [applied, setApplied] = useState<{ changed: number; skipped: number; conflicts: MarkedPanel[] } | null>(null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(kept ? NOTES_HERE : "");
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const voice = useRef<VoiceConnection | null>(null);
   const abort = useRef(new AbortController());
@@ -108,13 +112,13 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const connecting = useRef(false);
   const extraction = useRef(false);
   const fragments = useRef<InspectionFragment[]>([]);
-  const transcriptRef = useRef("");
-  const editedPrefix = useRef("");
+  const transcriptRef = useRef(kept?.text ?? "");
+  const editedPrefix = useRef(kept?.text ?? "");
   const voiceSequence = useRef(0);
   const overflow = useRef(false);
   const [atLimit, setAtLimit] = useState(false);
   const intent = useRef<"finish" | "pause" | null>(null);
-  const stageRef = useRef(0);
+  const stageRef = useRef(kept?.stage ?? 0);
   const coverageRef = useRef(coverage);
   const cueTail = useRef("");
   const resuming = useRef(false);
@@ -151,8 +155,13 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", hidden);
     return () => { release(); unsub(); if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden); };
   }, []);
-  const checkAvailability = () => {
-    setAvailability("loading");
+  // Every word so far stays with the form, whichever step the dealer moves to, until it has filled the form (#1499).
+  const notes = vm.inspectionNotes;
+  useEffect(() => {
+    const waiting = transcript.trim() && dealerSpoke(editedPrefix.current, fragments.current);
+    notes?.set(waiting && !applied ? { text: transcript, stage, coverage, marks: spokenMarks } : null);
+  }, [notes, transcript, applied, stage, coverage, spokenMarks]);
+  const askAvailability = () => {
     const signal = abort.current.signal;
     void readAppConfig().then(c => {
       if (current() && !signal.aborted) setAvailability(c.features?.guided_inspection === true ? "enabled" : "unavailable");
@@ -160,6 +169,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
       if (current() && !signal.aborted) setAvailability("unavailable");
     });
   };
+  const checkAvailability = () => { setAvailability("loading"); askAvailability(); };
+  const askFirst = useRef(kept ? askAvailability : null); // opened with notes on it: no tap asks for it
+  useEffect(() => { askFirst.current?.(); }, []);
   const noteCoverage = (index: number, outcome: InspectionSectionState) => {
     const updated = coverageRef.current.map((item, i) => i === index ? outcome : item);
     coverageRef.current = updated; setCoverage(updated);
@@ -193,7 +205,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   async function fillForm() {
     if (extraction.current || !current()) return;
     const text = transcriptRef.current;
-    if (!text.trim() || (!editedPrefix.current.trim() && !fragments.current.some(f => f.speaker === "dealer" && f.delta.trim()))) {
+    if (!text.trim() || !dealerSpoke(editedPrefix.current, fragments.current)) {
       setMessage("No observations captured. Start again or use the form below.");
       return;
     }
@@ -268,7 +280,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         const action = intent.current;
         intent.current = null;
         if (action === "finish") void fillForm();
-        else if (!detail && transcriptRef.current.trim()) setMessage("Your notes are still here. Resume or finish to fill the form.");
+        else if (!detail && transcriptRef.current.trim()) setMessage(NOTES_HERE);
       }, blocked => { if (valid() && !closed) setPlaybackBlocked(blocked); },
       transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current) : undefined,
       selectedMode, audio.capture);

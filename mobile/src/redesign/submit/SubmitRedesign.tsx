@@ -132,10 +132,20 @@ function DealerWizard() {
   const vinCheck = (quoteId: string | null = null) => checkVin({
     vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry,
     dealership, quoteId }, vinSeen.current, pageDialog);
+  /** Spoken notes that haven't filled the form yet (#1499): the dealer says so before going on without them. False: on the
+   *  recon step, with the notes open. */
+  const withoutNotes = async (message: string, leave: string) => {
+    if (!vm.inspectionNotes?.get() || vm.unseen) return true;
+    const i = await pageDialog.choose("Your spoken notes aren’t in the form yet", message,
+      [{ label: "Go to notes", style: "cancel" }, { label: leave }]);
+    if (i !== 1) setStep(3);
+    return i === 1;
+  };
   const next = async () => {
     if (checking) return;
     const e = stepError(step);
     if (e) { invalid(step, e); return; }
+    if (step === 3 && !(await withoutNotes("Tap Finish and fill form to use them. If you carry on, they stay on this step.", "Carry on"))) return;
     if (step === 1) {
       setChecking(true);
       try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
@@ -149,6 +159,7 @@ function DealerWizard() {
       if (e) { invalid(n, e); return; }
     }
     if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
+    if (!(await withoutNotes("The vehicle goes out without them.", "Submit without them"))) return;
     let vin: Awaited<ReturnType<typeof checkVin>>;
     setChecking(true);
     try {
@@ -167,6 +178,7 @@ function DealerWizard() {
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
   const save = async () => {
+    if (!(await withoutNotes("A draft doesn’t keep them.", "Save without them"))) return;
     if (await vm.saveAsDraft(step)) {
       setLinked(null);
       go(1);

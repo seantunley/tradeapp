@@ -59,6 +59,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasOther,
     setMarkedPanels,
     setRecordingIds,
+    inspectionNotes,
     setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
@@ -90,6 +91,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
+    inspectionNotes.set(null);
     setRecordingIds(Array.isArray(d.inspection_recording_ids)
       ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
     setPendingScannedMake(null);
@@ -189,19 +191,20 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, [bumpForm, setRecordingIds]);
+  }, [bumpForm, setRecordingIds, inspectionNotes]);
   // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts).
   // Keep the last confirmed revision too, so a later edit from another device cannot be overwritten.
   useEffect(() => offerUnfinished(() => {
     const draft = collectDraftPayload();
-    if (!uid || JSON.stringify(draft) === blank) return null;
-    return { uid, data: { draft, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
-  }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
+    const notes = inspectionNotes.get();
+    if (!uid || (JSON.stringify(draft) === blank && !notes)) return null;
+    return { uid, data: { draft, notes, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+  }), [uid, blank, writer, collectDraftPayload, inspectionNotes, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
   // What the form holds that its draft doesn't: the page is not reloaded over it (#1499).
   useEffect(() => guardWork(() => {
     const data = collectDraftPayload();
-    return JSON.stringify(data) !== blank && (!writer?.live() || writer.leaves(data));
-  }), [blank, writer, collectDraftPayload]);
+    return !!inspectionNotes.get() || (JSON.stringify(data) !== blank && (!writer?.live() || writer.leaves(data)));
+  }), [blank, writer, collectDraftPayload, inspectionNotes]);
   // Opened for another car (a draft, a re-submit, a scan link, a plate typed in, a disc just scanned, #1499): the kept
   // one waits for a visit that brings nothing, New valuation or Enter manually.
   const asked = ["draft", "resubmit_from", "link", "reg", "vin", "scan"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
@@ -209,13 +212,14 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
     applyDraft(kept.draft);
+    inspectionNotes.set(kept.notes ?? null);
     setWriter(draftWriter(kept.saved, true, kept.key));
     setLoadedDraftId(kept.saved?.id ?? kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);
     setResubmitDealershipId(kept.resubmitDealershipId ?? null);
     toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
-  }, [uid, asked, applyDraft]);
+  }, [uid, asked, applyDraft, inspectionNotes]);
   const restore = useCallback((draft: any) => {
     applyDraft(draft.data);
     setWriter(draftWriter(draft));
