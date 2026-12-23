@@ -19,6 +19,15 @@ export function deviceLine(state: WebPushState): string {
   }
 }
 
+/** From a tap on any Turn on. A failed subscribe or registration (offline, or the browser's push service refuses) is
+ *  reported and the user is told; null then, and Turn on stays to try again (#1499). */
+export async function turnOnPush(): Promise<WebPushState | null> {
+  const next = await enableWebPush().catch(reportCaught<WebPushState | null>("turn on web push", null));
+  if (!next) toast.error("Couldn't turn on notifications", undefined, "Please try again in a moment.");
+  else if (next === "on") toast.success("Notifications are on for this device");
+  return next;
+}
+
 /** `state` is null until it is known. */
 export function useDevicePush() {
   const [state, setState] = useState<WebPushState | null>(null);
@@ -36,15 +45,9 @@ export function useDevicePush() {
 
   const turnOn = async () => {
     setBusy(true);
-    // A failed subscribe or registration leaves Turn on to try again; it is reported, and the user is told.
-    const next = await enableWebPush().catch(reportCaught<WebPushState | null>("turn on web push", null));
+    const next = await turnOnPush();
     setBusy(false);
-    if (!next) {
-      toast.error("Couldn't turn on notifications", undefined, "Please try again in a moment.");
-      return;
-    }
-    setState(next);
-    if (next === "on") toast.success("Notifications are on for this device");
+    if (next) setState(next);
   };
   return { state, busy, turnOn };
 }
