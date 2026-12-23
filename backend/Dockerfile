@@ -1,5 +1,7 @@
 # Match the backend lock and CI; use repository-root build context.
-FROM python:3.11-slim-bookworm
+# Pinned by digest, so a rebuild of the same commit starts from the same image. Dependabot proposes the next one. Debian's
+# own fixes still arrive with every build (apt-get upgrade below).
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
