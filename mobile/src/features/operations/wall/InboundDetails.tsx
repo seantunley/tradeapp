@@ -1,5 +1,6 @@
 import React from "react";
 import { formatClock, formatDateTime, parseTime } from "../model";
+import { finishedRate } from "../noc/rate";
 import type { InboundSource } from "../noc/types";
 import { Micro } from "./Charts";
 import { colour, count, ms } from "./readings";
@@ -14,11 +15,13 @@ export function InboundDetails({ source: s, billing }: { source: InboundSource; 
   const failures = s.server_errors + (callbacks ? s.client_errors - excluded : 0);
   const rate = graded ? Number(((failures / graded) * 100).toFixed(2)) + "%" : "—";
   const tone = colour(s.status);
+  const history = s.history.slice(0, -1);  // the newest count is the minute still running
+  const pace = finishedRate(s.history, 5);
   return (
     <>
       <Readouts
         rows={[
-          ["Requests / min", s.complete ? count(s.per_minute) : "—"],
+          ["Requests / min", s.complete && pace?.minutes === 5 ? count(Number(pace.rate.toFixed(1))) : "—"],
           ["API p95", ms(s.p95_ms)],
           [callbacks ? "Failure rate" : "5xx rate", rate, failures ? "amber" : "white"],
           ["4xx responses", count(s.client_errors)],
@@ -94,12 +97,12 @@ export function InboundDetails({ source: s, billing }: { source: InboundSource; 
         verify: callbacks ? "Confirm a new verified update was applied once to the intended record."
           : "Confirm the dealer can complete the task and inspect the next complete five-minute window on the same server.",
       }} />}
-      {s.history.some((value) => value != null) && (
-        <Part title={"Requests per minute · " + s.history.length + " min"}>
-          <div className="source-history" role="img" aria-label={s.history.map((x) => x ?? "unknown").join(", ")}>
-            <Micro values={s.history} tone={tone === "grey" ? "blue" : tone} bars />
+      {history.some((value) => value != null) && (
+        <Part title={"Requests per minute · " + history.length + " min"}>
+          <div className="source-history" role="img" aria-label={history.map((x) => x ?? "unknown").join(", ")}>
+            <Micro values={history} tone={tone === "grey" ? "blue" : tone} bars />
           </div>
-          <small>Oldest to current minute · Gaps indicate missing data</small>
+          <small>Oldest to last finished minute · Gaps indicate missing data</small>
         </Part>
       )}
       {s.home && <p>Sampled Home load p95 · {ms(s.home.p95_ms)} · {count(s.home.samples)} samples</p>}

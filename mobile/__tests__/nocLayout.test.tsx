@@ -22,6 +22,7 @@ jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
     useRouter: () => ({}),
+    useLocalSearchParams: () => ({}),
     useIsFocused: () => mockFocused,
     Redirect: ({ href }: { href: string }) => <Text>{href}</Text>,
   };
@@ -52,11 +53,12 @@ test("the sidebar removes both consoles independently of Rewards and keeps ordin
     const keys = navGroupsWith({ rewards }, false).flatMap((group) => group.items.map((item) => item.key));
     expect(keys).not.toContain("operations");
     expect(keys).not.toContain("backups");
+    expect(keys).toContain("status"); // the overview works on a phone
     expect(keys).toContain("billing");
     expect(keys.includes("rewards")).toBe(rewards);
   }
   const desktop = navGroupsWith({ rewards: false }, true).flatMap((group) => group.items.map((item) => item.key));
-  expect(desktop).toEqual(expect.arrayContaining(["backups", "operations"]));
+  expect(desktop).toEqual(expect.arrayContaining(["status", "backups", "operations"]));
 });
 
 test("direct phone visits redirect before either host mounts", async () => {

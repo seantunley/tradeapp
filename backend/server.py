@@ -324,6 +324,8 @@ from routes.operations_remediation import router as operations_remediation_route
 api_router.include_router(operations_remediation_router)
 from routes.operations_status import router as operations_status_router  # noqa: E402
 api_router.include_router(operations_status_router)
+from routes.noc_status import router as noc_status_router  # noqa: E402
+api_router.include_router(noc_status_router)
 from core import backup_monitor  # noqa: E402
 from routes.backup_noc import router as backup_router  # noqa: E402
 api_router.include_router(backup_router)
@@ -658,6 +660,8 @@ async def seed_data():
     if backup_monitor.enabled():
         _BACKGROUND_TASKS.add(asyncio.create_task(backup_monitor.loop(), name="backup-collector"))
     running_costs.store.start(_BACKGROUND_TASKS)
+    from core import noc_alerts
+    noc_alerts.start(_BACKGROUND_TASKS)  # a push and an email when a NOC panel turns red, and when it clears (#1468)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 

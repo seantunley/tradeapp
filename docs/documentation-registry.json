@@ -2,6 +2,20 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "helpdesk",
+      "doc": "docs/modules/helpdesk.md",
+      "globs": [
+        "backend/core/helpdesk*.py",
+        "backend/routes/helpdesk*.py",
+        "backend/tests_docstore/test_helpdesk*.py",
+        "mobile/app/helpdesk.tsx",
+        "mobile/src/features/helpdesk/**",
+        "mobile/src/features/admin-users/DeskStaff.tsx",
+        "mobile/src/navigation/helpdesk.ts",
+        "mobile/src/redesign/support/Tickets.tsx"
+      ]
+    },
+    {
       "id": "ownership-hours",
       "doc": "docs/modules/ownership-hours.md",
       "globs": [
@@ -253,6 +267,17 @@
         "backend/core/billing_wall.py",
         "backend/core/billing_wall_store.py",
         "mobile/src/features/operations/billingWall/**"
+      ]
+    },
+    {
+      "id": "noc-status",
+      "doc": "docs/modules/noc-status.md",
+      "globs": [
+        "backend/core/noc_status.py",
+        "backend/core/noc_alerts.py",
+        "backend/routes/noc_status.py",
+        "mobile/app/status.tsx",
+        "mobile/src/features/noc-status/**"
       ]
     },
     {

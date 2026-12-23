@@ -21,6 +21,9 @@ FACTORS = ("totp_secret", "pending_totp_secret")
 CREDENTIALS = ("anthropic.api_key_enc", "chatgpt.token_enc", "chatgpt_login.login_token_enc", "revoke_backlog_enc")
 # Each entry is a complete subtree. Only these subtrees can be replaced. Match the identity and tenant too.
 TARGETS = {
+    "helpdesk_tickets": ("field", ("content_enc",)),
+    "helpdesk_events": ("field", ("content_enc",)),
+    "helpdesk_images": ("field", ("content_enc",)),
     "users": ("field", ("sa_id_number", "sa_id_number_enc", "dealer_info")),
     "dealerships": ("field", ("bank_account_no", "bank_account_no_enc", "bank_account_no_last4")),
     "user_mfa": ("mfa", FACTORS),
@@ -163,6 +166,13 @@ def upgrade(coll: str, doc: dict, counts: Counter, kind: str = "all") -> None:
                     raise Unreadable()
                 for child in part["documents"]:
                     upgrade(part["collection"], child, counts, kind)
+        elif coll.startswith("helpdesk_"):
+            sealed = doc["content_enc"]
+            value = fields.reveal_record(sealed, coll, doc, "content")
+            index = _key_index(sealed)
+            counts[f"field_key_{index + 1}"] += 1
+            if index or (write_v2() and sealed.startswith(fields.PREFIX + ":")):
+                doc["content_enc"] = fields.seal_record(value, coll, doc, "content")
         elif coll in ("users", "dealerships"):
             _identity(coll, doc, counts)
         elif coll == "user_mfa":

@@ -215,6 +215,8 @@ export function LiveListingsResults({
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
+    // The car's own year is searched first; its production years only when it has no exact advert (#1483).
+    if (Number.isInteger(Number(carYear)) && Number(carYear) > 0) qs.set("car_year", String(Number(carYear)));
     let link: string | undefined;
     readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (url) => {
       link = safeListingUrl(url, site) || SITE_SEARCH[site];
