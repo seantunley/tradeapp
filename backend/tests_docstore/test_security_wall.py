@@ -54,6 +54,38 @@ def test_audit_windows_use_the_existing_time_index(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_threat_windows_use_their_time_index(monkeypatch):
+    """Ninety days of threat events were read in full for every 15-minute refresh (#1465)."""
+    from core import security_wall, threat
+    from query_indexes import ensure_query_indexes
+
+    async def scenario(api, tokens, db):
+        end = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        pool = await db[threat.EVENTS]._conn_pool()
+        async with pool.acquire() as conn:
+            # One event every ten minutes. Every third one has no milliseconds; one row's date is missing.
+            await conn.execute(f"""
+                INSERT INTO {db[threat.EVENTS]._tbl} (_id, raw, doc)
+                SELECT 's:sample-' || i, item::text, item FROM (
+                    SELECT i, jsonb_build_object('id', 'sample-' || i, 'signal', 'automation', 'at',
+                        CASE WHEN i = 7 THEN NULL ELSE jsonb_build_object('$date', to_char($1::timestamp - i * interval '10 minutes',
+                            CASE WHEN i % 3 = 0 THEN 'YYYY-MM-DD"T"HH24:MI:SS"Z"' ELSE 'YYYY-MM-DD"T"HH24:MI:SS".120Z"' END)) END) item
+                    FROM generate_series(0, 11999) i
+                ) fixture""", end.replace(tzinfo=None))
+            sql = security_wall._query(db, "threats")
+            windows = [(900, 101), (86400, 601)]
+            before = [await conn.fetch(sql, (end - timedelta(seconds=s)).isoformat(), end.isoformat(), n) for s, n in windows]
+        await ensure_query_indexes(db, only={"security_events"})
+        async with pool.acquire() as conn:
+            for (seconds, limit), rows, expected in zip(windows, before, (1, 143)):
+                args = (end - timedelta(seconds=seconds)).isoformat(), end.isoformat(), limit
+                assert len(rows) == expected and await conn.fetch(sql, *args) == rows
+                plan = await conn.fetchval("EXPLAIN (FORMAT JSON) " + sql, *args)
+                assert "security_events__at_second" in plan, plan
+
+    with_governance(monkeypatch, scenario)
+
+
 def test_investigation_evidence_is_bounded_and_does_not_rewrite_replay(monkeypatch):
     from core import security_wall, log_scans, config, ops_jobs
 

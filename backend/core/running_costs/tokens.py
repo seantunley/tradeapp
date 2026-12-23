@@ -164,6 +164,11 @@ async def flush():
 
 
 def accumulate(book, row, now):
+    book["last"] = max(book.get("last", ""), now.isoformat())
+    if "supplier" in row:
+        from core.running_costs import suppliers
+        suppliers.add(book, row, now)
+        return
     labels = {k: row[k] for k in ("provider", "model", "purpose")}
     counts = row["counts"]
     long = bool(counts and
@@ -194,7 +199,6 @@ def accumulate(book, row, now):
     else:
         for k in COUNTS:
             entry[k] += counts[k]
-    book["last"] = max(book.get("last", ""), now.isoformat())
 
 
 async def persist(batch):
@@ -214,7 +218,8 @@ async def persist(batch):
                     close_month(history, book)
                     previous = book
                 start = month + "-01" if previous else now.date().isoformat()
-                book = {"month": month, "start": start, "groups": {}, "previous": previous}
+                book = {"month": month, "start": start, "groups": {}, "previous": previous,
+                        **({"suppliers": {}, "suppliers_from": start} if previous and "suppliers" in previous else {})}
             if month == book["month"]:
                 accumulate(book, row, now)
             elif (book.get("previous") or {}).get("month") == month:
@@ -241,16 +246,20 @@ def price(entry, rates):
     return sum(entry[k] * amount for k, amount in zip(COUNTS, rates)) / 1_000_000
 
 
+def elapsed_days(start, now):
+    """Hours, not calendar days: counting today as a whole day made every forecast too low until the day was over.
+    Never under one day, so the first calls of a month aren't multiplied by hundreds."""
+    since = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
+    return max(1., round((now - since).total_seconds() / 3600) / 24)
+
+
 def summary(book, now, prefs, days):
     """Use measured token volumes as proxies. Do not assume cache hits when changing provider."""
     month = now.strftime("%Y-%m")
     if book.get("month") != month:
         return {"groups": [], "monthly": None, "production": None, "missing": 0}
     groups, missing = [], 0
-    # Hours, not calendar days: counting today as a whole day made every forecast too low until the day was over.
-    # Never under one day, so the first calls of a month aren't multiplied by hundreds.
-    since = datetime.fromisoformat(book["start"]).replace(tzinfo=timezone.utc)
-    elapsed = max(1., round((now - since).total_seconds() / 3600) / 24)
+    elapsed = elapsed_days(book["start"], now)
     for entry in book["groups"].values():
         model = entry["model"]
         if entry["purpose"] == "inspection_live":

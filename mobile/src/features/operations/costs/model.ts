@@ -6,6 +6,25 @@ export const names = {
   postmark: "Postmark",
 };
 export type Key = keyof typeof names;
+/** Suppliers that charge for each call. The page is private to the owner, so it names them. */
+export const supplierNames = {
+  tu_value: "TransUnion values",
+  ownership_report: "CarTrust ownership reports",
+  accident_report: "Accident and claims history",
+  service_report: "Service history",
+  vin_report: "OutVIN factory options",
+  bmw_options: "BMW factory options",
+  sms: "SMS messages",
+};
+export type Supplier = keyof typeof supplierNames;
+export type SupplierRow = {
+  key: Supplier;
+  answered: number;
+  failed: number;
+  zar: number | null;
+  spent: number | null;
+  monthly: number | null;
+};
 export type Preferences = {
   fx: number;
   budget: number | null;
@@ -17,6 +36,7 @@ export type Preferences = {
   production_model: string;
   volume: number;
   subscription: number | null;
+  supplier_prices?: Partial<Record<Supplier, number>>;
 };
 type Evidence = {
   start?: string;
@@ -73,6 +93,9 @@ type Past = {
   partial: boolean;
   missing: number;
   at: string;
+  suppliers?: number | null;
+  supplier_gaps?: number;
+  volume?: number;
 };
 export type CostBook = {
   commercial: boolean;
@@ -88,6 +111,8 @@ export type CostBook = {
   rows: Row[];
   missing: number;
   history: Record<string, Past>;
+  /** Missing from a server that doesn't count supplier calls yet. */
+  suppliers?: { rows: SupplierRow[]; from: string | null; spent: number; monthly: number | null; unpriced: number };
   ai: {
     start?: string;
     last?: string;
@@ -150,20 +175,24 @@ export const issues = {
 export const subtotal = (b: CostBook, prod: boolean, trial: boolean) => {
   const tokens = prod ? b.ai.production : b.ai.monthly;
   const fee = prod ? 0 : (b.preferences.subscription ?? 0);
+  const suppliers = (b.suppliers?.monthly ?? 0) * (prod ? b.preferences.volume : 1);
+  const missingSuppliers = !!b.suppliers?.unpriced;
   const missingAI =
     tokens == null ||
     b.ai.missing > 0 ||
     b.ai.groups.some((g) => (prod ? g.production : g.actual) == null) ||
     (!prod && b.preferences.subscription == null && b.ai.groups.some((g) => g.provider === "chatgpt"));
   return {
-    total: b.total + (tokens ?? 0) + fee + (trial ? (b.trial ?? 0) : 0),
+    total: b.total + (tokens ?? 0) + fee + suppliers + (trial ? (b.trial ?? 0) : 0),
     // Nothing has a price yet. That is not the same as costing nothing.
     unpriced:
-      b.rows.every((r) => r.usd == null) && !b.preferences.extras.length && !tokens && !fee && !(trial && b.trial),
+      b.rows.every((r) => r.usd == null) && !b.preferences.extras.length && !tokens && !fee && !suppliers && !(trial && b.trial),
+    suppliers,
+    missingSuppliers,
     tokens,
     fee,
     missingAI,
-    missing: b.missing + Number(missingAI) + Number(trial && b.trial == null),
+    missing: b.missing + Number(missingAI) + Number(missingSuppliers) + Number(trial && b.trial == null),
   };
 };
 export function evidence(r: Row) {
@@ -214,6 +243,19 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       view.tokens,
       view.tokens == null ? null : view.tokens * b.preferences.fx,
     ],
+    ...(b.suppliers
+      ? [
+          [
+            "Paid supplier calls",
+            "",
+            sum(b.suppliers.rows, (r) => r.answered) + " answered calls",
+            view.missingSuppliers ? "Partial" : "Measured",
+            "Estimate",
+            view.suppliers,
+            view.suppliers * b.preferences.fx,
+          ],
+        ]
+      : []),
     ...(trial
       ? [
           [
@@ -265,6 +307,13 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       g.actual,
       g.production,
     ]),
+    ...(b.suppliers
+      ? [
+          [],
+          ["Supplier", "Answered calls", "No answer", "ZAR per call", "MTD USD", "Monthly USD"],
+          ...b.suppliers.rows.map((r) => [supplierNames[r.key] ?? r.key, r.answered, r.failed, r.zar, r.spent, r.monthly]),
+        ]
+      : []),
     [],
     [
       "Month",
@@ -276,6 +325,8 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       "Incomplete cloud rows",
       "Partial AI",
       "Rate",
+      "Supplier USD",
+      "Unpriced suppliers",
     ],
     ...Object.entries(b.history).map(([m, x]) => [
       m,
@@ -287,6 +338,8 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       x.missing,
       x.partial || x.ai == null,
       x.fx,
+      x.suppliers ?? null,
+      x.supplier_gaps ?? null,
     ]),
   ];
   return rows

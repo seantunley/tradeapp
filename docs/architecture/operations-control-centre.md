@@ -621,6 +621,12 @@ The wall divided the requests of the last five minute buckets by five, although 
 
 No server route changed, and there is no extra request or byte.
 
+## Paid calls and threat reads (#1465)
+
+The [outbound meter](../../backend/core/ops_telemetry.py) counts each finished `httpx` request for the Operations provider panel. The same place now hands paid supplier calls to the private [cost book](../modules/running-costs.md), so one counter serves both and no call site changed. A request to any other host costs one short list lookup, 0.7 microseconds in a local run. The two figures answer different questions: the provider panel shows recent rates and errors per process, the cost book shows this month's calls for all replicas.
+
+The Security NOC's threat reads use their own time index. See [its measurements](../modules/security-noc.md).
+
 ## Revision history
 
 | Date | Version | Change |
