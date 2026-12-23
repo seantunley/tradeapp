@@ -56,7 +56,8 @@ def problem(key: str, tone: str, title: str, n: int = 1, *, detail: str | None =
 def panel(key: str, problems: list[dict], figures: list[tuple[str, str]] = (), *, tone: str | None = None,
           headline: str | None = None, note: str | None = None, unsure=()) -> dict:
     """`tone` and `headline` are given only for unknown and off. Otherwise the worst problem decides. `unsure`: the keys
-    of red problems this reading can't judge. Their absence is not a recovery, so an alert that is open stays open."""
+    of red problems this reading can't judge. Their absence is not a recovery, so an alert that is open stays open. Each
+    needs an amber line, so the page never says "All clear" before the recovery is confirmed."""
     ordered = sorted(problems, key=lambda p: p["tone"] != "red")
     return {"id": key, "name": PANELS[key], "tone": tone or (ordered[0]["tone"] if ordered else "green"),
             "headline": headline or (ordered[0]["title"] if ordered else "All clear"), "note": note,
@@ -130,7 +131,8 @@ def _rand(cents: float) -> str:
 
 
 def billing(d: dict) -> dict:
-    """The same rules as the Billing panel's own list (mobile billingWall/model.ts, exceptions). Change both."""
+    """The same rules as the Billing panel's own list (mobile billingWall/model.ts, exceptions; change both), then the jobs
+    with no result yet, which that panel shows as "Unverified"."""
     if not d["enabled"]:
         return panel("billing", [], tone="off", headline="Billing is switched off")
     jobs, debt, backlog, marks, out = d["jobs"], d["debt"], d["backlog"], d["marks"], []
@@ -156,11 +158,12 @@ def billing(d: dict) -> dict:
     add(d["checks"].get("incomplete") or d["unallocated"], "lines", "amber", "Invoice lines don't add up")
     add(debt["buckets"]["unknown"]["count"], "undated", "amber", "Open invoices without a due date")
     overdue = debt["total"] - debt["buckets"]["current"]["amount"] - debt["buckets"]["unknown"]["amount"]
-    red = {p["key"] for p in out if p["tone"] == "red"}
+    # Job readings live in the process. After a restart they say nothing until the next pass.
+    waiting = [key for key in ("sync", "checks") if jobs[key]["health"] == "unknown" and all(p["key"] != key for p in out)]
+    add("sync" in waiting, "sync", "amber", "No result from the billing sync yet")
+    add("checks" in waiting, "checks", "amber", "No result from the daily billing checks yet")
     return panel("billing", out, [("Overdue", _rand(overdue)), ("On hold", str(debt["held"])),
-                                  ("Close to a hold", str(debt["at_risk"]))],
-                 # Job readings live in the process. After a restart they say nothing until the next pass.
-                 unsure=[key for key in ("sync", "checks") if jobs[key]["health"] == "unknown" and key not in red])
+                                  ("Close to a hold", str(debt["at_risk"]))], unsure=waiting)
 
 
 def costs(view: dict, prefs) -> dict:
@@ -199,14 +202,18 @@ def backups(values: dict, incidents: list[dict], now: int) -> dict:
         seen = confirmed.intersection(services.get(source, ("backup_" + source,)))
         out.append(problem(source, "red" if red else "amber", f"{BACKUP_NAMES.get(source, source.capitalize())}: {row['problem']}",
                            detail=row["action"], waiting=red and not seen))
-    red = {p["key"] for p in out if p["tone"] == "red"}
-    still = {sources.get(service, service.removeprefix("backup_")) for service in confirmed if _is_backup(service)}
+    # A problem is over once its incident is resolved, not when one reading leaves it out.
+    listed = {p["key"]: p["tone"] for p in out}
+    still = sorted(source for source in {sources.get(name, name.removeprefix("backup_")) for name in confirmed if _is_backup(name)}
+                   if listed.get(source) != "red")
+    out += [problem(source, "amber", f"{BACKUP_NAMES.get(source, source.capitalize())}: waiting for a confirmed recovery")
+            for source in still if source not in listed]
     figures = [("Open problems", str(len(out)))]
     vault = values.get("vault", {})
     point = ((vault.get("data") or {}).get("recovery") or {}).get("point")
     if point:
         figures.append(("Newest copy", many(max(0, int((now - point) / 3600)), "hour") + " old"))
-    return panel("backups", out, figures, unsure=sorted(still - red))  # over once its incident is resolved
+    return panel("backups", out, figures, unsure=still)
 
 
 async def _open_incidents():

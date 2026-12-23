@@ -103,8 +103,12 @@ def test_billing_green_and_off():
 
 def test_billing_checks_that_have_not_run_since_a_restart_are_unsure():
     assert billing()["unsure"] == []
-    assert billing(jobs__sync__health="unknown", jobs__checks__health="unknown")["unsure"] == ["sync", "checks"]
-    assert billing(jobs__sync__health="unknown", jobs__circuit_open=True)["unsure"] == []  # known: it is failing
+    both = billing(jobs__sync__health="unknown", jobs__checks__health="unknown")
+    assert both["unsure"] == ["sync", "checks"] and tones(both) == {"sync": "amber", "checks": "amber"}
+    known = billing(jobs__sync__health="unknown", jobs__circuit_open=True)
+    assert known["unsure"] == [] and tones(known) == {"sync": "red"}  # it is failing
+    assert billing(jobs__sync__health="unknown", debt__held=1)["headline"] == "1 account on hold"  # red still comes first
+    assert billing(jobs__sync__health="unknown", debt__at_risk=1)["headline"] == "1 account close to a hold"
 
 
 def cost(total, budget=None, state="ok", unpriced=0):
@@ -143,6 +147,13 @@ def test_a_backup_problem_waits_for_its_confirmed_incident(monkeypatch):
     monkeypatch.setattr(backup_monitor, "status", lambda values, now: [])
     quiet = status.backups({}, [incident("backup_web_verify"), incident("backup_monitor"), incident("api")], 1_800_000_000)
     assert quiet["unsure"] == ["collector", "web"]  # nothing listed, but their incidents are still open
+    assert tones(quiet) == {"collector": "amber", "web": "amber"}
+    assert [p["title"] for p in quiet["problems"]][1] == "Web app: waiting for a confirmed recovery"
+    assert quiet["figures"][0] == {"label": "Open problems", "value": "2"}
+    monkeypatch.setattr(backup_monitor, "status", lambda values, now: [
+        {"source": "web", "severity": "warning", "problem": "Copy is a day old", "action": "Check it"}])
+    lesser = status.backups({}, [incident("backup_web")], 1_800_000_000)
+    assert lesser["unsure"] == ["web"] and [p["title"] for p in lesser["problems"]] == ["Web app: Copy is a day old"]
 
 
 def red(*problems, panel="security"):
@@ -282,6 +293,30 @@ def test_a_failed_audit_check_stays_open_until_one_passes(monkeypatch):
             sent.append([m["payload"]["title"].split(": ")[1] for m in await queued(db, "push")])
         red_, clear = "needs attention", "back to normal"
         assert sent == [[red_]] * 3 + [[red_, red_]] * 2 + [[red_, red_, clear]] * 3
+    with_governance(monkeypatch, scenario)
+
+
+@database
+@pytest.mark.parametrize("panel, failed, waiting, passed", [
+    ("billing", lambda: billing(jobs__sync__health="failed"), lambda: billing(jobs__sync__health="unknown"), lambda: billing()),
+    ("backups", lambda: status.backups({"web": "critical"}, [incident("backup_web_verify")], 1_800_000_000),
+     lambda: status.backups({}, [incident("backup_web_verify")], 1_800_000_000),
+     lambda: status.backups({}, [], 1_800_000_000))])
+def test_the_page_never_says_all_clear_before_a_recovery_is_confirmed(monkeypatch, panel, failed, waiting, passed):
+    """The route and the alert agree: red, amber while nothing confirms the recovery, then green with one message."""
+    monkeypatch.setattr(backup_monitor, "status", lambda values, now: [
+        {"source": key, "severity": value, "problem": "Release check failed", "action": "Check it"} for key, value in values.items()])
+
+    async def scenario(api, tokens, db):
+        await admins(db)
+        monkeypatch.setattr(noc_alerts, "HOLD_S", {})
+        for build, tone, messages in ((failed, "red", 1), (waiting, "amber", 1), (passed, "green", 2)):
+            answers(monkeypatch, **{panel: build()})
+            await noc_alerts.check([panel])
+            reply = await api.get("/api/operations/panels", headers=auth(tokens["admin"]))
+            shown, = reply.json()["panels"]
+            assert shown["tone"] == tone and (shown["headline"] == "All clear") == (tone == "green")
+            assert "unsure" not in shown and len(await queued(db, "push")) == messages
     with_governance(monkeypatch, scenario)
 
 
