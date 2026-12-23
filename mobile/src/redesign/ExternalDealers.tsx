@@ -214,7 +214,7 @@ export function DirectoryList({ pick, vehicleDealershipId }: {
 }
 
 export function Badge({ phase, label }: { phase: string; label?: string }) {
-  const color = phase === "matched" ? C.green : ["review", "failed", "changed"].includes(phase) ? C.amber :
+  const color = phase === "matched" ? C.green : ["review", "failed", "changed", "dealer_changed", "archived"].includes(phase) ? C.amber :
     ["verified", "opened", "sent"].includes(phase) ? C.sky : C.sand;
   return <View style={[s.badge, { backgroundColor: color + "18" }]}>
     <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />

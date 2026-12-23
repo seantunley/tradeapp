@@ -263,6 +263,16 @@ def history(old, user):
     return [*old.get("history", []), dict(previous, changed_by=user["id"], changed_at=now().isoformat())]
 
 
+async def end_cover_requests(sub_id, user_id):
+    """An outcome ends the car's open cover requests for good: reopening the deal never revives a link or a verified
+    session. The caller holds the car's cover lock and transaction. A reply already given stays."""
+    rows = await db.outside_sales.find({"submission_id": sub_id, "kind": "cover", "active": True, "state": "pending"}).to_list(None)
+    for row in rows:
+        await db.outside_sales.update_one({"_id": row["id"]}, {"$set": {
+            "state": "withdrawn", "delivery": "stopped", "access": {}, "opened_at": None, "verified_at": None,
+            "revision": secrets.token_hex(16), "history": history(row, {"id": user_id})}})
+
+
 async def sync(sub, prev, deal, payload, user):
     """Inside the existing sale transaction, before settlement. All financial changes invalidate evidence."""
     details = payload.get("outside")

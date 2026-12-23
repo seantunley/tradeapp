@@ -99,7 +99,7 @@ def test_the_dealer_confirms_the_cover_then_the_car_is_sold_to_them(monkeypatch)
         item, = (await covers(api, h))["items"]
         assert item["phase"] == "matched"
         # Nothing to ask again until the amount or the car changes.
-        again = {"action": "send", "revision": item["revision"]}
+        again = {"action": "send", "revision": item["revision"], "contact_version": item["contact"]["version"]}
         assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=again)).status_code == 409
 
         # The option to apply starts an ordinary application with their details.
@@ -140,7 +140,8 @@ def test_a_problem_is_reported_and_a_new_amount_asks_again(monkeypatch, reason):
         assert r.json() == {"matched": False, "register": None}
         item, = (await covers(api, h))["items"]
         assert item["phase"] == "review" and item["reason"] == reason
-        change = {"action": "amount", "revision": item["revision"], "amount": 400000, "send": True}
+        change = {"action": "amount", "revision": item["revision"], "amount": 400000, "send": True,
+                  "contact_version": item["contact"]["version"]}
         assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json={**change, "amount": AMOUNT})).status_code == 409
         assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=change)).status_code == 200
         assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=change)).status_code == 409  # a stale screen
@@ -180,8 +181,92 @@ def test_a_link_stops_working_when_the_cover_no_longer_stands(monkeypatch, case)
         assert (await db.outside_sales.find_one({"_id": cover_id}))["state"] != "matched"
         if case == "car_changed":  # asking again is about the car as it is now
             item, = (await covers(api, h))["items"]
-            r = await api.post(f"{COVERS}/{cover_id}", headers=h, json={"action": "send", "revision": item["revision"]})
+            r = await api.post(f"{COVERS}/{cover_id}", headers=h, json=ask(item))
             assert r.status_code == 200 and (await covers(api, h))["items"][0]["phase"] == "queued"
+    run(monkeypatch, scenario)
+
+
+def ask(item, **over):
+    return {"action": "send", "revision": item["revision"], "contact_version": item["contact"]["version"], **over}
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_a_confirmed_amount_stays_with_the_dealer_who_confirmed_it(monkeypatch, archived):
+    async def scenario(api, tokens, db):
+        h, sent = await setup(tokens, db, monkeypatch)
+        cover_id = (await add(api, h)).json()["id"]
+        guest, *_ = await open_link(api, db, sent, cover_id)
+        r = await api.post(GUEST + "answer", headers=guest, json={"price": AMOUNT, "authorised": True})
+        assert r.json()["matched"]
+        item, = (await covers(api, h))["items"]
+        url, first = f"{BASE}/{item['buyer']['id']}", item["buyer"]["version"]
+        if archived:
+            assert (await api.put(url, headers=h, json={**PERSON, "active": False, "version": first})).status_code == 200
+            item, = (await covers(api, h))["items"]
+            assert item["phase"] == "archived" and item["buyer"] is None and item["contact"] is None
+            assert item["dealer"] == PERSON["name"]  # what was agreed stays readable
+            refused = {"action": "send", "revision": item["revision"], "contact_version": first}
+            assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=refused)).status_code == 409
+            return
+        second = {"name": "Second Motors", "person": "Other Person", "email": "second@example.com", "mobile": "0837654321",
+                  "permission": True, "version": first}
+        assert (await api.put(url, headers=h, json=second)).status_code == 200
+        item, = (await covers(api, h))["items"]
+        assert item["phase"] == "dealer_changed" and item["buyer"] is None
+        assert item["dealer"] == PERSON["name"] and item["contact"]["name"] == "Second Motors"
+        # A sale to the new dealer is theirs: the first dealer's cover isn't marked bought.
+        body = {"buyer": {"kind": "outside"}, "done": True, "sold": True, "sale_price_zar": AMOUNT,
+                "outside": {"contact_id": item["contact"]["id"], "contact_version": item["contact"]["version"],
+                            "expected_version": None, "reason": "Better price", "send": False}}
+        assert (await api.patch(SALE, headers=h, json=body)).status_code == 200
+        after, = (await covers(api, h))["items"]
+        assert after["bought"] is False
+        sale = await db.outside_sales.find_one({"_id": "sub-b"})
+        r = await api.patch(SALE, headers=h, json={"done": None, "expected_outside_revision": sale["revision"]})
+        assert r.status_code == 200, r.text
+        # Asking again at the same amount works, for the details the manager saw, and goes to the new dealer.
+        assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=ask(after, contact_version=first))).status_code == 409
+        assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=ask(after))).status_code == 200
+        item, = (await covers(api, h))["items"]
+        assert item["phase"] == "queued" and item["dealer"] == "Second Motors" and item["buyer"] == item["contact"]
+        row = await db.outside_sales.find_one({"_id": cover_id})
+        assert row["history"][-1]["state"] == "matched" and row["history"][-1]["contact_version"] == first
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("verified", [False, True])
+@pytest.mark.parametrize("swept", [False, True])
+def test_reopening_a_deal_never_revives_a_request(monkeypatch, verified, swept):
+    async def scenario(api, tokens, db):
+        from core import deals, outside_sales as sales
+        h, sent = await setup(tokens, db, monkeypatch)
+        cover_id = (await add(api, h)).json()["id"]
+        old = await db.outside_sales.find_one({"_id": cover_id})
+        if verified:
+            guest, *_ = await open_link(api, db, sent, cover_id)
+        if swept:  # the 30-day no deal, written by the system
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"status": "priced", "created_at": "2020-01-01T00:00:00+00:00",
+                                                                       "cover_relisted_at": None}})
+            assert await deals.auto_expire_pending_deal_outcomes({"id": "sub-b"}) == 1
+        else:
+            assert (await api.patch(SALE, headers=h, json={"done": False, "no_deal_reason": "Other"})).status_code == 200
+        assert (await covers(api, h))["items"][0]["phase"] == "withdrawn"
+        r = await api.patch(SALE, headers=h, json={"done": None})
+        assert r.status_code == 200, r.text
+        if verified:
+            r = await api.post(GUEST + "answer", headers=guest, json={"price": AMOUNT, "authorised": True})
+        else:
+            token = sales.invite_token(old)
+            r = await api.post(GUEST + "exchange", headers={"origin": "https://guest.example.org"}, json={"token": token})
+        assert r.status_code == 410
+        row = await db.outside_sales.find_one({"_id": cover_id})
+        assert row["state"] == "withdrawn" and row["history"][-1]["state"] == "pending"
+        if not swept:  # a swept car is long out of the feed, so its deal may not be open for a new request
+            item, = (await covers(api, h))["items"]
+            assert (await api.post(f"{COVERS}/{cover_id}", headers=h, json=ask(item))).status_code == 200
+            guest, *_ = await open_link(api, db, sent, cover_id)
+            r = await api.post(GUEST + "answer", headers=guest, json={"price": AMOUNT, "authorised": True})
+            assert r.status_code == 200 and r.json()["matched"]
     run(monkeypatch, scenario)
 
 

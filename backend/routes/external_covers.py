@@ -20,6 +20,7 @@ from routes.outside_dealers import Contact, contact_details, contact_view, faile
 router = APIRouter()
 MAX_PER_CAR = 20
 CLOSED = "This vehicle’s deal is no longer open. Refresh the vehicle."
+CONTACT_CHANGED = "This dealer’s details changed. Refresh and check them first."
 CHANGED = "This cover changed. Refresh and check it again."
 
 
@@ -39,6 +40,8 @@ class Change(BaseModel):
     revision: str = Field(max_length=32)
     amount: StrictInt | None = Field(None, gt=0, le=10**12)
     send: StrictBool = False
+    # The directory entry the manager was shown: a request never goes to details they haven't seen.
+    contact_version: str | None = Field(None, max_length=32)
 
 
 async def _car(sub_id, owner):
@@ -55,27 +58,31 @@ async def external_covers(sub_id: str, current: dict = Depends(get_current_user)
     rows = await db.outside_sales.find(
         {"submission_id": sub_id, "tenant": owner, "kind": "cover", "active": True},
         {k: 1 for k in ("id", "kind", "amount", "state", "expires", "delivery", "request_id", "opened_at", "verified_at",
-                        "reason", "revision", "binding", "contact_id", "buyer_enc", "created_at", "answered")},
+                        "reason", "revision", "binding", "contact_id", "contact_version", "buyer_enc", "created_at", "answered")},
     ).to_list(None)
     failed = await failed_jobs(rows)
-    # The directory entry as it is now: recording a sale to this dealer needs its current version.
+    # The directory entry as it is now. A cover belongs to the entry it was given under: once that is edited or archived
+    # the dealer can't be picked with its amount, nor count as confirmed, until the manager takes the new details.
     contacts = {c["id"]: contact_view(c) for c in await db.outside_contacts.find(
         {"tenant": owner, "id": {"$in": [r["contact_id"] for r in rows]}, "active": True},
         {"id": 1, "version": 1, "contact_enc": 1, "active": 1}).to_list(None)} if rows else {}
     bought = None
     if rows and sales.active(sub.get("deal") or {}):
-        sale = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True}, {"contact_id": 1})
-        bought = (sale or {}).get("contact_id")
+        sale = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True}, {"contact_id": 1, "contact_version": 1})
+        bought = sale and (sale.get("contact_id"), sale.get("contact_version"))
     items = []
     for row in rows:
         moved = row["binding"] != sales.cover_binding(sub, row["amount"])
         person = sales.read(row, "buyer_enc")
+        now = contacts.get(row["contact_id"])
+        same = bool(now) and now["version"] == row["contact_version"]
+        phase = "archived" if not now else "dealer_changed" if not same else "changed" if moved else progress(row, failed)
         items.append({
             "id": row["id"], "amount": row["amount"], "dealer": person["name"], "person": person["person"],
-            "email": person["email"], "mobile": person["mobile"], "buyer": contacts.get(row["contact_id"]),
-            "phase": "changed" if moved else progress(row, failed), "reason": row.get("reason"),
+            "email": person["email"], "mobile": person["mobile"], "buyer": now if same else None,
+            "contact": now, "phase": phase, "reason": row.get("reason"),
             "expires": row.get("expires"), "answered": row.get("answered"), "created_at": row["created_at"],
-            "revision": row["revision"], "bought": bool(bought) and bought == row["contact_id"],
+            "revision": row["revision"], "bought": bought == (row["contact_id"], row["contact_version"]),
         })
     items.sort(key=lambda r: (-r["amount"], r["created_at"]))
     return {"items": items, "enabled": await sales.ready(), "open": sales.cover_open(sub)}
@@ -149,13 +156,15 @@ async def change_external_cover(sub_id: str, cover_id: str, body: Change, curren
             amount = body.amount if body.action == "amount" else row["amount"]
             if amount is None:
                 raise HTTPException(400, "Enter the cover amount.")
-            unchanged = row["binding"] == sales.cover_binding(sub, amount)
-            if unchanged and (body.action == "amount" or sales.state(row) == "matched"):
-                raise HTTPException(409, "Nothing changed on this cover.")
             # The directory's details as they are now, so a corrected email or mobile is the one used.
             contact = await db.outside_contacts.find_one({"tenant": owner, "id": row["contact_id"], "active": True})
             if not contact:
                 raise HTTPException(409, "This dealer is archived. Restore the dealer or remove the cover.")
+            if contact["version"] != body.contact_version:
+                raise HTTPException(409, CONTACT_CHANGED)
+            unchanged = row["binding"] == sales.cover_binding(sub, amount) and row["contact_version"] == contact["version"]
+            if unchanged and (body.action == "amount" or sales.state(row) == "matched"):
+                raise HTTPException(409, "Nothing changed on this cover.")
             row.update(_fresh(sub, amount, current), history=sales.history(row, current),
                        contact_version=contact["version"],
                        buyer_enc=sales.seal(sales.read(contact, "contact_enc"), "buyer_enc/" + cover_id))

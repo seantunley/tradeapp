@@ -11,8 +11,10 @@ import { C } from "../tokens";
 
 export type ExternalCover = {
   id: string; amount: number; dealer: string; person: string; email: string; mobile: string;
-  /** The dealer's directory entry as it is now; null once archived. */
+  /** The dealer's directory entry while it is the one this cover was given under: only then can they be picked. */
   buyer: Buyer | null;
+  /** The entry as it is now, edited or not; null once archived. */
+  contact: Buyer | null;
   phase: string; reason?: string | null; expires?: string | null; answered?: string | null; created_at: string;
   revision: string; bought: boolean;
 };
@@ -21,14 +23,15 @@ export type NewExternalCover = { amount: number; send: boolean } &
   ({ contact_id: string; contact_version: string } | { contact: BuyerForm & { permission: boolean } });
 
 const PHASES: Record<string, string> = {
-  matched: "Confirmed", review: "Needs review", changed: "Vehicle changed", unrequested: "Not confirmed",
+  matched: "Confirmed", review: "Needs review", changed: "Vehicle changed",
+  dealer_changed: "Dealer details changed", archived: "Dealer archived", unrequested: "Not confirmed",
   queued: "Sending request", sent: "Awaiting reply", opened: "Awaiting reply", verified: "Awaiting reply",
   retrying: "Retrying email", failed: "Delivery failed", withdrawn: "Request stopped", expired: "Request expired",
 };
 export const coverPhase = (phase: string) => PHASES[phase] ?? "Not confirmed";
 export const externalStatus = (c: ExternalCover) => c.bought ? "Bought" : coverPhase(c.phase);
 export const externalColor = (c: ExternalCover) => c.bought || c.phase === "matched" ? C.green
-  : ["review", "failed", "changed"].includes(c.phase) ? C.amber : C.sand;
+  : ["review", "failed", "changed", "dealer_changed", "archived"].includes(c.phase) ? C.amber : C.sand;
 export const externalTime = (c: ExternalCover) => c.answered || c.created_at;
 
 export function useExternalCovers(sub: any, manager: boolean, coversLoadedAt?: string | null) {
@@ -78,6 +81,6 @@ export function useExternalCovers(sub: any, manager: boolean, coversLoadedAt?: s
     loaded: !!current?.data, error: !!current?.error, manager: !!url, saving, reload,
     add: (body: NewExternalCover) => post("", body),
     change: (cover: ExternalCover, body: { action: "amount"; amount: number; send: boolean } | { action: "send" | "remove" }) =>
-      post("/" + cover.id, { ...body, revision: cover.revision }),
+      post("/" + cover.id, { ...body, revision: cover.revision, contact_version: cover.contact?.version }),
   };
 }

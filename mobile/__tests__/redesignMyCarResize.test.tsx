@@ -101,9 +101,9 @@ it.each([true, false])("lists external covers with the others, marked External w
   mockDesk = desk;
   await render(<VehicleRedesign view={view()} />);
   const outside = (id: string, amount: number, phase: string) => ({ id, amount, phase, dealer: "Bayview " + id, person: "Jamie", email: "j@example.com",
-    mobile: "+27821234567", buyer: null, created_at: "2026-12-01T12:00:00Z", revision: "r", bought: false });
+    mobile: "+27821234567", buyer: null, contact: null, created_at: "2026-12-01T12:00:00Z", revision: "r", bought: false });
   await act(async () => { mockPending.find(r => r.path.endsWith("/external-covers"))!.resolve({ enabled: true, open: true,
-    items: [outside("x", 330000, "sent"), outside("y", 320000, "matched"), outside("z", 307000, "unrequested")] }); });
+    items: [outside("x", 330000, "sent"), outside("y", 320000, "matched"), outside("z", 307000, "archived")] }); });
   expect(screen.getByText("External · Awaiting reply")).toBeTruthy();
   expect(screen.getByText("External · Confirmed")).toBeTruthy();
   expect(screen.getByTestId("add-external-cover")).toBeTruthy();

@@ -28,9 +28,12 @@ const REPLIES: Record<string, string> = {
 
 function note(c: ExternalCover) {
   if (c.phase === "changed") return "The vehicle changed after this cover was given. Ask the dealer to confirm it again.";
+  if (c.phase === "archived") return "This dealer is archived in your External dealers list. Restore them to use this cover.";
+  if (c.phase === "dealer_changed" && c.contact) return `This dealer’s details changed after the cover was given. They are now ${c.contact.name}: ${c.contact.person} · ${c.contact.email} · ${c.contact.mobile}. Ask them to confirm, or use the new details without asking.`;
   if (c.reason && REPLIES[c.reason]) return REPLIES[c.reason];
   if (c.phase === "matched") return `The dealer confirmed this cover${c.answered ? ` on ${dayMonthTime(c.answered)}` : ""}.`;
   if (c.phase === "failed") return "The email couldn’t be delivered. Check the address before asking again.";
+  if (c.phase === "withdrawn") return "The request was stopped. Ask again if you still need the dealer to confirm.";
   if (c.phase === "expired") return "The dealer didn’t reply within 48 hours.";
   if (PENDING.includes(c.phase)) return `Waiting for the dealer to confirm. The link expires ${dayMonthTime(c.expires)}.`;
   return "The dealer hasn’t been asked to confirm this cover.";
@@ -93,13 +96,15 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
   const e = x.external;
   const [amount, setAmount] = useState<number | null>(c.amount);
   const [editing, setEditing] = useState(false);
-  const archived = !c.buyer;
-  const canAsk = e.open && e.enabled && !archived && c.phase !== "matched" && c.reason !== "unexpected";
-  const askAgain = e.enabled && !archived && c.reason !== "unexpected";
+  const archived = !c.contact;
+  const moved = c.phase === "dealer_changed";
+  const stopped = c.reason === "unexpected" && !moved; // a stop belongs to the old email address
+  const canAsk = e.open && e.enabled && !archived && c.phase !== "matched" && !stopped;
+  const askAgain = e.enabled && !archived && !stopped;
   const save = async (send: boolean) => { if (amount && await e.change(c, { action: "amount", amount, send })) close(); };
   const ask = async () => {
     const ok = await dialog.confirm({ title: "Ask the dealer to confirm?", confirmLabel: "Send request",
-      message: `${c.dealer} · ${c.buyer?.email} · SMS to ${c.buyer?.mobile}.${PENDING.includes(c.phase) ? " The previous link will stop working." : ""}` });
+      message: `${c.contact?.name} · ${c.contact?.email} · SMS to ${c.contact?.mobile}.${PENDING.includes(c.phase) ? " The previous link will stop working." : ""}` });
     if (ok && await e.change(c, { action: "send" })) close();
   };
   const remove = async () => {
@@ -116,6 +121,8 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
         onPress={() => void save(askAgain)} testID="external-cover-save-amount" />
     </> : <>
       <Btn block={!desk} kind="danger" label="Remove" disabled={e.saving} onPress={() => void remove()} testID="external-cover-remove" />
+      {moved ? <Btn block={!desk} label="Use new details" disabled={e.saving} testID="external-cover-new-details"
+        onPress={() => void e.change(c, { action: "amount", amount: c.amount, send: false }).then(ok => { if (ok) close(); })} /> : null}
       {!archived ? <Btn block={!desk} label="Change amount" disabled={e.saving} onPress={() => setEditing(true)} testID="external-cover-amount" /> : null}
       {canAsk ? <Btn block={!desk} kind="success" label={PENDING.includes(c.phase) ? "Send a new link" : "Ask to confirm"} disabled={e.saving}
         onPress={() => void ask()} testID="external-cover-send" /> : null}
@@ -128,8 +135,7 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
       {editing ? <Amount value={amount} onChange={setAmount} /> : <Text style={[body(700), { fontSize: 24, lineHeight: 30, color: C.green }]}>{rand(c.amount)}</Text>}
       <Text style={[TYPE.textMd, { color: C.white }]}>{editing ? "A new amount cancels the current request and any earlier reply." : note(c)}</Text>
       <Text selectable style={sand}>{c.person} · {c.email} · {c.mobile}</Text>
-      {archived ? <Text style={sand}>This dealer is archived in your External dealers list.</Text> : null}
-      {e.open ? <Text style={sand}>To sell to this dealer, choose Deal Done and pick them from the list.</Text> : null}
+      {e.open && c.buyer ? <Text style={sand}>To sell to this dealer, choose Deal Done and pick them from the list.</Text> : null}
     </View>
   </Sheet>;
 }

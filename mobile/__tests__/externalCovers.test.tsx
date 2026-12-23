@@ -25,7 +25,7 @@ const { useOutcome } = require("@/src/redesign/vehicle/useOutcome");
 
 const URL = "/api/submissions/car/external-covers";
 const buyer = { id: "b1", version: "v1", name: "Bayview Auto", person: "Jamie", email: "jamie@example.com", mobile: "+27821234567", active: true };
-const cover = { id: "c1", amount: 412000, dealer: buyer.name, person: buyer.person, email: buyer.email, mobile: buyer.mobile, buyer,
+const cover = { id: "c1", amount: 412000, dealer: buyer.name, person: buyer.person, email: buyer.email, mobile: buyer.mobile, buyer, contact: buyer,
   phase: "matched", revision: "r1", created_at: "2026-12-23T08:00:00Z", bought: false };
 let answer: { items: object[]; enabled: boolean; open: boolean };
 const sub = { id: "car", dealership_id: "B", deal: { done: null } };
@@ -85,11 +85,11 @@ it("changes the amount against the version shown, for the car's own dealership",
   await fireEvent.press(screen.getByTestId("external-cover-save-amount"));
   expect(posts()[0][0]).toBe(URL + "/c1");
   expect(posts()[0][1].headers).toEqual({ "X-Dealership-Id": "B" });
-  expect(JSON.parse(posts()[0][1].body!)).toEqual({ action: "amount", amount: 400000, send: true, revision: "r1" });
+  expect(JSON.parse(posts()[0][1].body!)).toEqual({ action: "amount", amount: 400000, send: true, revision: "r1", contact_version: "v1" });
 });
 
 it("offers the car's external covers as the buyer, with the dealer and amount filled in", async () => {
-  answer = { items: [cover, { ...cover, id: "c2", dealer: "Archived", buyer: null }], enabled: true, open: true };
+  answer = { items: [cover, { ...cover, id: "c2", dealer: "Archived", phase: "archived", buyer: null, contact: null }], enabled: true, open: true };
   await render(<Page sale />);
   await fireEvent.press(await screen.findByTestId("buyer-external-c1"));
   expect(screen.queryByTestId("buyer-external-c2")).toBeNull();
@@ -101,6 +101,17 @@ it("offers the car's external covers as the buyer, with the dealer and amount fi
   expect(url).toBe("/api/submissions/car/deal");
   expect(JSON.parse(init.body!)).toMatchObject({ done: true, sold: true, sale_price_zar: 412000, buyer: { kind: "outside" },
     outside: { contact_id: "b1", contact_version: "v1", reason: "Better price", send: false } });
+});
+
+it("keeps an edited dealer out of the buyers and shows the new details before asking them", async () => {
+  const second = { ...buyer, version: "v2", name: "Second Motors", email: "second@example.com" };
+  answer = { items: [{ ...cover, phase: "dealer_changed", buyer: null, contact: second }], enabled: true, open: true };
+  await render(<Page sale />);
+  await fireEvent.press(await screen.findByTestId("external-cover-c1"));
+  expect(screen.queryByTestId("buyer-external-c1")).toBeNull();
+  expect(screen.getByText(/They are now Second Motors/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("external-cover-send"));
+  expect(JSON.parse(posts()[0][1].body!)).toEqual({ action: "send", revision: "r1", contact_version: "v2" });
 });
 
 it("shows and reads nothing for someone who can't manage the car", async () => {
