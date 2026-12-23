@@ -64,6 +64,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
+- [NOC overview, status page and alerts](../modules/noc-status.md) covers the shared colour for each NOC panel, the overview board, the phone page and the messages to administrators (#1468, in review).
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
 - [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
 - [Ownership history service hours](../modules/ownership-hours.md) covers the check schedule, report availability, dealer notifications and Operations controls.

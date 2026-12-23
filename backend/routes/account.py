@@ -90,6 +90,12 @@ NOTIFICATION_PREF_KEYS = {
         "roles": ["dealer"],
         "channels": ["push"],
     },
+    "noc_alerts": {
+        "label": "NOC alerts",
+        "description": "When a NOC panel turns red, and when it clears.",
+        "roles": ["admin"],
+        "channels": ["push", "email"],
+    },
 }
 
 
@@ -212,20 +218,20 @@ async def get_notification_preferences(current: dict = Depends(get_current_user)
     an email-only item); `email` has the separate email switch of each item that has one. Missing keys take the
     catalogue default (opted in unless it says otherwise), and an unset email switch follows the main one. The
     client renders the list from `catalog` without knowing the taxonomy."""
-    return {**_view(current), "catalog": NOTIFICATION_PREF_KEYS}
+    return {**_view(current), "catalog": _items(current)}
 
 
-def _effective(stored: Optional[dict]) -> Dict[str, bool]:
-    """Every catalogue key: the stored choice, or the key's default."""
-    stored = stored or {}
-    return {k: stored[k] if isinstance(stored.get(k), bool) else meta.get("default", True)
-            for k, meta in NOTIFICATION_PREF_KEYS.items()}
+def _items(user: dict) -> dict:
+    """The catalogue without what only administrators get (the NOC alerts, #1468)."""
+    return {k: meta for k, meta in NOTIFICATION_PREF_KEYS.items()
+            if user.get("role") == "admin" or meta["roles"] != ["admin"]}
 
 
 def _view(user: dict) -> dict:
-    main = _effective(user.get("notification_preferences"))
+    items, stored = _items(user), user.get("notification_preferences") or {}
+    main = {k: stored[k] if isinstance(stored.get(k), bool) else meta.get("default", True) for k, meta in items.items()}
     email = user.get("notification_email") or {}
-    own = [k for k in NOTIFICATION_PREF_KEYS if _own_email(k)]
+    own = [k for k in items if _own_email(k)]
     # `email_follows`: the email switches not set yet, which move with the push switch (PR 1140 review). The app
     # shows them following, and changes them with the push switch until the dealer sets one.
     return {"preferences": main,
@@ -253,7 +259,7 @@ async def update_notification_preferences(
                   if k in NOTIFICATION_PREF_KEYS and _own_email(k) and isinstance(v, bool)})
     if clean:
         await db.users.update_one({"id": current["id"]}, {"$set": clean})
-    fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1,
+    fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "role": 1, "notification_preferences": 1,
                                                             "notification_email": 1}) or {}
     return _view(fresh)
 

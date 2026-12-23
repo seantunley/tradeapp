@@ -117,6 +117,12 @@ Compare the counts with each invoice, because the counter sees the HTTP answer a
 
 A page opened before this change saves without the prices. The [route](../../backend/routes/running_costs.py) then keeps the stored ones.
 
+## Budget colour and alert (#1468)
+
+The [NOC overview](noc-status.md) compares this month's estimate, including token use and supplier calls, with the monthly budget set here. Over budget is red and sends an alert to the owner. From 80% it is amber. Without a budget the card says so and nothing is sent. A service that can't be read is amber, and an alert for being over budget stays open until every service can be read again. The card says how many suppliers have no price, because their calls are not in the estimate. Only the owner sees the card or gets the message, and the message has no amount.
+
+`/operations?panel=costs` opens this dashboard once the server has confirmed access. The close button now says **Back**.
+
 ## Revision history
 
 | Date | Version | Change |

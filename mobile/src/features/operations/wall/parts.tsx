@@ -30,7 +30,7 @@ export function WallTools({ manual, held, full, toggle, toggleFull, onExit }: {
           run={toggleFull}
         />
       </div>
-      <Tool id="noc-close" icon="X" label="Back to Operations" run={() => void onExit()} />
+      <Tool id="noc-close" icon="X" label="Back" run={() => void onExit()} />
     </>
   );
 }
