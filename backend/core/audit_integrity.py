@@ -93,6 +93,7 @@ LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks fo
 BATCH = 2000
 # verify()'s problem when this hosted server has no seal key: a setting, the same at every check until it is set (#934)
 UNSIGNED = "the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite"
+FIRST_COMPARISON = "waiting for first comparison"  # with the independent copy: nothing compared since this server started
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
                "privilege_problems": [], "external_anchor": "not configured",
@@ -171,7 +172,7 @@ def anchor_of(n: int, chain: str) -> str:
 def _external_status() -> str:
     status = STATE.get("external_anchor", "not configured")
     if status == "not configured" and audit_r2.configured():
-        return "waiting for first comparison"
+        return FIRST_COMPARISON
     return status
 
 

@@ -704,6 +704,50 @@ def test_in_production_a_trail_that_is_not_yet_protected_is_one_standing_finding
     assert len(findings[0]["evidence"]["gaps"]) == 2 and "#325" in findings[0]["detail"]
 
 
+def test_a_new_gap_beside_an_acknowledged_one_is_told_and_a_fixed_one_closes(monkeypatch):
+    """L46: one acknowledged "not yet protected" finding took every later gap in silence, and stayed open for good
+    after the gaps were closed. Rows stored before this (one fixed key) are carried on, not raised again."""
+    async def scenario(db, governance):
+        from core import audit_integrity
+        scans = setup(monkeypatch, db)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        monkeypatch.setattr(scans, "RULES", (scans.trail_integrity,))
+        monkeypatch.setenv("APP_ENV", "production")
+        gaps = []
+        monkeypatch.setattr(audit_integrity, "production_gaps", lambda: list(gaps))
+        await db.audit_findings.insert_one({"_id": "old", "id": "old", "rule": "trail_not_production_ready", "category": "security",
+                                            "key": "trail_not_production_ready:standing", "severity": "high", "title": "t", "detail": "one.",
+                                            "status": "acknowledged", "note": "known", "first_seen": at(60), "last_seen": at(60), "count": 1,
+                                            "evidence": {"gaps": ["one"]}, "emailed": True, "notice_complete": True, "wording": 2})
+
+        async def scan(hours, *now_wrong):
+            gaps[:] = now_wrong
+            new = await scans.scan(db, NOW + timedelta(hours=hours))
+            rows = await db.audit_findings.find({}, {"_id": 0}).sort("first_seen", 1).to_list(None)
+            return len(new["new"]), new["emails_queued"], [(f["status"], f["detail"]) for f in rows]
+        seen = [await scan(0, "one"), await scan(1, "one", "two"), await scan(2, "one", "two"), await scan(3, "one"),
+                await scan(4, "one", "two"), await scan(5), await scan(40, "two"),
+                await scan(41, "two", f"independent anchor (#641): {audit_integrity.FIRST_COMPARISON}")]
+        monkeypatch.setattr(scans, "_STARTED", time.monotonic() - 3600)
+        seen.append(await scan(42, "two", f"independent anchor (#641): {audit_integrity.FIRST_COMPARISON}"))
+        closed = await db.audit_findings.find_one({"status": "acknowledged", "detail": "two."}, {"_id": 0})
+        return seen, closed, await db.audit_events.count_documents({"event": "finding.cleared"})
+
+    seen, closed, cleared = run(monkeypatch, scenario)
+    known = ("acknowledged", "one.")
+    assert seen[0] == (0, 0, [known])                                    # the old row goes on covering its gap
+    assert seen[1] == (1, 1, [known, ("open", "two.")])                  # the new gap is a finding of its own, e-mailed
+    assert seen[2] == (0, 0, [known, ("open", "two.")])                  # and stays one
+    assert seen[3] == (0, 0, [known, ("acknowledged", "two.")])          # fixed: closed
+    assert seen[4] == (0, 0, [known, ("open", "two.")])                  # back within the day: open again, not e-mailed again
+    assert seen[5] == (0, 0, [known, ("acknowledged", "two.")])
+    assert seen[6] == (1, 1, [known, ("acknowledged", "two."), ("open", "two.")])  # back days later: told again
+    # Not yet compared with the outside copy: a gap only once the server is no longer starting (beside "not verified").
+    assert seen[7][0] == 0 and [d for _, d in seen[8][2] if "first comparison" in d]
+    assert closed["note"].startswith("Closed by the log scan") and closed["acknowledged_by"]["email"] == "the log scan"
+    assert cleared == 3
+
+
 def test_old_arrivals_using_up_the_window_budget_leave_a_spray_pending_and_a_quiet_pass_still_finds_it(monkeypatch):
     """The reviewer's case: a pass's window reads are used up by unrelated old events that arrived late, ahead of a
     new sign-in spray. The spray's window is saved, coverage says so, and the next pass, with nothing new, reads it."""
@@ -912,9 +956,11 @@ def test_a_missing_seal_key_is_one_finding_and_any_other_gap_is_its_own(monkeypa
         return [await check(0, audit_integrity.UNSIGNED), await check(2, audit_integrity.UNSIGNED),
                 await check(26, audit_integrity.UNSIGNED),
                 await check(28, "3 entries are overdue for a seal", audit_integrity.UNSIGNED),
-                await check(30, "3 entries are overdue for a seal")]
+                await check(30, "3 entries are overdue for a seal"),
+                await db.audit_findings.distinct("status", {"evidence.standing": "unsigned"}),  # the key was set: closed
+                await check(60, audit_integrity.UNSIGNED)]                                       # and unset again: told
 
-    assert run(monkeypatch, scenario) == [1, 0, 0, 1, 1]
+    assert run(monkeypatch, scenario) == [1, 0, 0, 1, 1, ["acknowledged"], 1]
 
 
 def test_notices_that_fail_the_same_way_are_one_finding_a_day(monkeypatch):

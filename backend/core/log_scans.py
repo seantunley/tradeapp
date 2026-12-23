@@ -686,23 +686,69 @@ async def describe_outside_hours(p: Pass, entry: dict, actions: list[dict], n: i
     return title, detail, technical
 
 
+STANDING_AGAIN = timedelta(days=1)
+
+
+async def standing(p: Pass, rule: str, kind: str, wrong: list[str]) -> list[tuple[str, list[str]]]:
+    """[(key, problems)] to raise for what stays wrong until someone changes a setting: one finding for the problems
+    that turned up together, kept while they last, acknowledged or not. A problem no such finding covers gets a new one,
+    so it is told. A finding none of whose problems is reported any more is closed here, with a note and an audit
+    entry; a problem back within a day reopens its finding without telling everyone again, a later one is new."""
+    coll, out = p.db[FINDINGS], []
+    left = list(governance.sanitize({"wrong": wrong})["wrong"])  # as a stored finding holds them
+    stored = await coll.find({"rule": rule, "$or": [{"key": f"{rule}:{kind}"}, {"evidence.standing": kind}]},
+                             {"_id": 0, "id": 1, "key": 1, "title": 1, "status": 1, "evidence": 1, "cleared_at": 1,
+                              "closed_by_scan": 1}).sort("first_seen", 1).to_list(None)
+    for f in stored:
+        cleared, ev = f.get("cleared_at"), f.get("evidence") or {}
+        if cleared and cleared < _iso(p.now - STANDING_AGAIN):
+            continue
+        covers = ev.get("gaps") or ev.get("problems") or []
+        still, left = [x for x in left if x in covers], [x for x in left if x not in covers]
+        if still:
+            if cleared:
+                again = {"status": "open", "acknowledged_at": None, "acknowledged_by": None, "note": None, "closed_by_scan": False}
+                await coll.update_one({"id": f["id"]}, {"$set": {"cleared_at": None, **(again if f.get("closed_by_scan") else {})}})
+            out.append((f["key"].removeprefix(f"{rule}:"), still))
+        elif not cleared:
+            closed = {"status": "acknowledged", "acknowledged_at": _iso(p.now), "closed_by_scan": True,
+                      "acknowledged_by": {"id": None, "email": "the log scan"}, "note": "Closed by the log scan: this is no longer reported."}
+            await coll.update_one({"id": f["id"], "status": f["status"]},
+                                  {"$set": {"cleared_at": _iso(p.now), **(closed if f["status"] == "open" else {})}})
+            await governance.record("finding.cleared", f"No longer reported: {f['title']}", entity_type=FINDINGS, entity_id=f["id"],
+                                    details={"rule": rule, "problems": covers}, db=p.db)
+    if left:
+        out.append((f"{kind}:{hashlib.sha256('|'.join(sorted(left)).encode()).hexdigest()[:12]}:{_iso(p.now)[:16]}", left))
+    return out
+
+
 async def trail_integrity(p: Pass) -> list[dict]:
     from core import audit_integrity
     out, day = [], _bucket(p.now)
     state, health = audit_integrity.state(), governance.health()
+    just_started = time.monotonic() - _STARTED <= 900  # the first verification is still to come
     if state["guard"] != "installed":
         out.append(_finding("trail_unguarded", "security", "high", day, "The audit trail is not append-only at the database",
                             f"The trigger that refuses changes to audit entries is {state['guard']}.", guard=state["guard"]))
-    if state.get("in_production") and state.get("production_gaps"):
-        # one standing finding, not one a day: it stays open until someone acknowledges it or the gaps are closed
-        out.append(_finding("trail_not_production_ready", "security", "high", "standing",
-                            "The audit trail is not yet protected as production needs",
-                            "; ".join(state["production_gaps"]) + ".", gaps=state["production_gaps"]))
+    if state.get("in_production"):
+        # not one a day: it stays open until someone acknowledges it or the gaps are closed. A server that has just
+        # started and not yet compared the trail with its outside copy isn't a gap.
+        gaps = [g for g in state.get("production_gaps") or [] if not (just_started and g.endswith(audit_integrity.FIRST_COMPARISON))]
+        for key, some in await standing(p, "trail_not_production_ready", "standing", gaps):
+            out.append(_finding("trail_not_production_ready", "security", "high", key,
+                                "The audit trail is not yet protected as production needs", "; ".join(some) + ".",
+                                gaps=some, standing="standing"))
     if str(state.get("sealing") or "").startswith("stopped"):
         out.append(_finding("trail_sealing_stopped", "security", "critical", day, "Sealing of the audit trail has stopped",
                             f"Sealing {state['sealing']}. New entries are not being sealed.", sealing=state["sealing"]))
     verify = state.get("last_verify")
     status = (verify or {}).get("status") or ("ok" if (verify or {}).get("ok") else "failed")
+    # A missing seal key alone is one standing finding, not one per check (#934); anything else raises its own.
+    unsigned = [x for x in (verify or {}).get("problems") or [] if x == audit_integrity.UNSIGNED]
+    for key, some in await standing(p, "trail_unverified", "unsigned", unsigned) if verify else ():
+        out.append(_finding("trail_unverified", "security", "high", key, "The audit trail could not be fully verified",
+                            "; ".join(some) + ". Nothing wrong was found, but not everything could be checked.",
+                            problems=some, standing="unsigned"))
     if verify and status == "failed":
         problems = verify.get("problems") or [
             f"{verify.get('altered_count')} altered, {verify.get('missing_count')} missing, {verify.get('chain_breaks')} chain break(s)"]
@@ -710,10 +756,8 @@ async def trail_integrity(p: Pass) -> list[dict]:
                             "; ".join(problems) + f". {verify.get('checked')} seals were checked.",
                             problems=problems, altered=(verify.get("altered") or [])[:20], missing=(verify.get("missing") or [])[:20],
                             chain_breaks=verify.get("chain_breaks"), forged=(verify.get("forged") or [])[:20]))
-    elif verify and status == "incomplete":
-        # A missing key alone is one standing finding, not one per check (#934); anything else raises its own.
-        when = "unsigned" if verify.get("problems") == [audit_integrity.UNSIGNED] else verify["at"][:13]
-        out.append(_finding("trail_unverified", "security", "high", when, "The audit trail could not be fully verified",
+    elif verify and status == "incomplete" and verify.get("problems") != [audit_integrity.UNSIGNED]:
+        out.append(_finding("trail_unverified", "security", "high", verify["at"][:13], "The audit trail could not be fully verified",
                             "; ".join(verify.get("problems") or []) + ". Nothing wrong was found, but not everything could be checked.",
                             problems=verify.get("problems"), unsealed_overdue=verify.get("unsealed_overdue")))
     # a verification that never ran, or stopped running, is not a pass
@@ -723,7 +767,7 @@ async def trail_integrity(p: Pass) -> list[dict]:
             age = (p.now - datetime.fromisoformat(verify["at"])).total_seconds()
         except (ValueError, TypeError, KeyError):
             age = None
-    if (verify is None and time.monotonic() - _STARTED > 900) or (age is not None and age > VERIFY_STALE_S):
+    if (verify is None and not just_started) or (age is not None and age > VERIFY_STALE_S):
         out.append(_finding("trail_verify_stale", "security", "high", day, "The audit trail has not been verified recently",
                             ("No verification has run since this server started." if verify is None else
                              f"The last verification was {int(age // 3600)} hours ago; it should run daily."),
