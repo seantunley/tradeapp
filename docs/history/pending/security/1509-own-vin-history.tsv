@@ -1,2 +1,3 @@
 docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The accident history is looked up for the car's own VIN only, at most once a day (#1509). |
 docs/architecture/billing.md	| 2026-12-23 | {version} | No second charge for an accident history asked for again within a day (#1509). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Which VIN the accident history lookup may use, and how often (#1509). |
