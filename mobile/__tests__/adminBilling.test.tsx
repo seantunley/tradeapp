@@ -35,6 +35,7 @@ const INVOICE = { id: "inv1", number: "TA-001", payer: "grp-g1", issuing_date: "
 let mockStatus: any;
 let mockStatusOff = false;
 let mockPending = false;
+let mockLeftOver: unknown[] = [];
 let mockInvoiceExtra: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
@@ -55,7 +56,7 @@ jest.mock("@/src/api", () => ({
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
     if (p === "/credits") return CREDITS();
-    if (p === "/clients") return CLIENTS();
+    if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
       return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
@@ -139,6 +140,7 @@ describe("cockpit Billing", () => {
       rejected_now: 0, last_reconciled_at: null };
     mockStatusOff = false;
     mockPending = false;
+    mockLeftOver = [];
     mockInvoiceExtra = {};
     mockCalls.length = 0;
   });
@@ -229,6 +231,21 @@ describe("cockpit Billing", () => {
     expect(calls("POST", "/start")).toHaveLength(0);
     await fireEvent.press(screen.getByTestId("billing-client-confirm"));
     await waitFor(() => expect(calls("POST", "/clients/grp-g1/start")).toHaveLength(1));
+  });
+
+  test("clients: one still billed after its dealership joined a group can only be stopped", async () => {
+    mockLeftOver = [{ id: "dlr-d1", kind: "dealership", name: "North Pretoria", dealerships: [], payer_mode: "dealership",
+      overrides: {}, active: true, payers: ["dlr-d1"], left_over: true }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    const row = await screen.findByTestId("billing-client-row-dlr-d1");
+    expect(row).toHaveTextContent(/In a dealer group now, still billed on its own/);
+    await fireEvent.press(row);
+    expect(screen.getByTestId("billing-client-left-over")).toBeTruthy();
+    expect(screen.queryByTestId("billing-client-save")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-stop"));
+    await fireEvent.press(screen.getByTestId("billing-client-confirm"));
+    await waitFor(() => expect(calls("POST", "/clients/dlr-d1/stop")).toHaveLength(1));
   });
 
   test("invoices: the detail shows lines, VAT and part payments, and a payment is sent in cents", async () => {

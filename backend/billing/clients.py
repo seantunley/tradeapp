@@ -5,17 +5,23 @@ A client is a dealer group, or a dealership that is in no group. Its billing rec
 or each of its dealerships (`dlr-<id>`), as the admin chose; a lone dealership pays for itself. A payer is one Lago
 customer (external_id = the payer id) with one subscription (`sub-<payer id>`).
 
-Only started clients are charged: payer_for() is None for every other dealership, so nothing is recorded for it."""
+Only started clients are charged: payer_for() is None for every other dealership, so nothing is recorded for it. When a
+dealer group changes, billing changes with it in the same step (groups.py)."""
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 
+import docstore
+import governance
 from core.db import db
+from core.util import now_utc
 
 from billing import config
 
 COLL = "billing_clients"
+LOCK = "billing-clients"
 TTL_S = 60
 _payers: dict = {}  # dealership id -> (when read, payer id or None): this server's reading, for TTL_S
 
@@ -28,6 +34,20 @@ def sub_id(payer: str) -> str:
 
 def forget() -> None:
     _payers.clear()
+
+
+@contextlib.asynccontextmanager
+async def changing():
+    """One change to who is billed at a time (start, stop, who pays; a group change takes the same lock, groups.py)."""
+    await docstore.prepare(db, (COLL, "dealer_groups", "dealerships"))
+    async with docstore.transaction(db):
+        await docstore.lock(LOCK)
+        yield
+
+
+async def stop(client_id: str) -> None:
+    """No new charges for this client; the sync sends what is left and ends its subscriptions (final invoice)."""
+    await db[COLL].update_one({"id": client_id}, {"$set": {"active": False, "stopped_at": now_utc(), "sync_pending": True}})
 
 
 async def client_of(dealership_id: str) -> str:
@@ -65,27 +85,66 @@ async def payer_for(dealership_id: str | None) -> str | None:
     return payer
 
 
-async def describe(rec: dict) -> list[dict]:
-    """The payers of a started or stopped client, with what Lago's customer carries: name, address, VAT number, billing
-    email, from the dealership or group record (the client's own billing email and VAT number first, for a group's and a
-    lone dealership's own customer)."""
+async def billed_by(payer: str) -> dict | None:
+    """The started client that bills through `payer` now (its id and the payers Lago knows for it), or None."""
+    cid = await client_of(payer[4:]) if payer.startswith("dlr-") else payer
+    rec = await db[COLL].find_one({"id": cid}, {"_id": 0, "id": 1, "active": 1, "payer_mode": 1, "synced": 1})
+    return rec if payer_in(cid, rec, payer[4:]) == payer else None
+
+
+async def payers(rec: dict) -> list[str]:
+    """The payers of a client, as who pays is set now."""
     cid = rec["id"]
     if cid.startswith("grp-"):
-        group = await db.dealer_groups.find_one({"id": cid[4:]}, {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1}) or {}
         if mode_of(cid, rec) == "group":
-            return [_payer(cid, group.get("name") or cid, None, rec.get("vat_no"), rec.get("billing_email"))]
+            return [cid]
+        group = await db.dealer_groups.find_one({"id": cid[4:]}, {"_id": 0, "dealership_ids": 1}) or {}
         ids = group.get("dealership_ids") or []
     else:
         ids = [cid[4:]]
-    out = []
-    for d in await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "address": 1, "vat_no": 1,
-                                                              "accounts_contact.email": 1}).to_list(len(ids) or 1):
-        own = cid.startswith("dlr-")  # a lone dealership: the client's own fields come first
-        email = (rec.get("billing_email") if own else None) or (d.get("accounts_contact") or {}).get("email") \
-            or rec.get("billing_email")
-        vat = (rec.get("vat_no") if own else None) or d.get("vat_no")
-        out.append(_payer(f"dlr-{d['id']}", d.get("name") or d["id"], d.get("address"), vat, email))
-    return out
+    known = await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids) or 1)
+    return [f"dlr-{d['id']}" for d in known]
+
+
+async def describe(rec: dict) -> list[dict]:
+    """The payers of a started or stopped client, with what Lago's customer carries (payer_details)."""
+    return [await payer_details(p) for p in await payers(rec)]
+
+
+async def group_of(payer: str) -> dict:
+    """The name and dealerships of a group payer (`grp-<id>`). A deleted group's (`deleted`) are the ones it had: kept on
+    its client as it was deleted (groups.py), or, deleted before that was kept, still in the trash."""
+    group = await db.dealer_groups.find_one({"id": payer[4:]}, {"_id": 0, "name": 1, "dealership_ids": 1})
+    if group:
+        return group
+    rec = await db[COLL].find_one({"id": payer}, {"_id": 0, "deleted_group": 1}) or {}
+    kept = rec.get("deleted_group")
+    if not kept:
+        row = await db[governance.TRASH_COLLECTION].find_one({"collection": "dealer_groups", "entity_id": payer[4:]},
+                                                             {"_id": 0, "bundle": 1})
+        kept = row["bundle"][0]["documents"][0] if row else {}
+    return {"name": kept.get("name"), "dealership_ids": kept.get("dealership_ids") or [], "deleted": True}
+
+
+async def payer_details(payer: str) -> dict:
+    """One payer with its own name, address, VAT number and billing email, for its Lago customer and its tax invoice,
+    whoever is billed through it now: a final invoice arrives after its dealership joined or left a group, who pays
+    changed, or its group was deleted. A dealership's details come from its own client first (what its invoices said
+    while it was on its own), except in a group whose dealerships each pay: then from its own record first, with the
+    group's billing email as the last resort. No address is kept for a group."""
+    own = await db[COLL].find_one({"id": payer}, {"_id": 0, "billing_email": 1, "vat_no": 1}) or {}
+    if payer.startswith("grp-"):
+        return _payer(payer, (await group_of(payer)).get("name") or payer, None, own.get("vat_no"), own.get("billing_email"))
+    d = await db.dealerships.find_one({"id": payer[4:]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1,
+                                                          "accounts_contact.email": 1}) or {}
+    contact = (d.get("accounts_contact") or {}).get("email")
+    cid = await client_of(payer[4:])
+    group = {} if cid == payer else await db[COLL].find_one({"id": cid}, {"_id": 0, "payer_mode": 1, "billing_email": 1}) or {}
+    if cid != payer and mode_of(cid, group) == "dealership":
+        vat, email = d.get("vat_no") or own.get("vat_no"), contact or own.get("billing_email") or group.get("billing_email")
+    else:
+        vat, email = own.get("vat_no") or d.get("vat_no"), own.get("billing_email") or contact
+    return _payer(payer, d.get("name") or payer, d.get("address"), vat, email)
 
 
 def _payer(pid: str, name: str, address, vat, email) -> dict:

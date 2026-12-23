@@ -366,6 +366,9 @@ async def _names(payers: set[str]) -> dict:
         {"id": {"$in": gids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)}
     out.update({f"dlr-{d['id']}": d.get("name") for d in await db.dealerships.find(
         {"id": {"$in": dids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)})
+    for p in payers:  # a deleted group that still owes, or waits for its final invoice
+        if p.startswith("grp-") and p not in out:
+            out[p] = (await clients.group_of(p)).get("name")
     return out
 
 
@@ -384,7 +387,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
             in_lago[p] = r
         if r.get("active"):
             if r.get("sync_pending") or not r.get("synced"):
-                billed |= {p["id"] for p in await clients.describe(r)}
+                billed |= set(await clients.payers(r))
             else:
                 billed |= set(r.get("synced") or [])
         for p, entries in (r.get("ended") or {}).items():  # one per lifecycle, written by the sync, kept for good

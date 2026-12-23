@@ -24,9 +24,10 @@ export function TrashPanel() {
   const restore = async (id: string) => {
     setBusy(true);
     try {
-      await apiFetch(`/api/admin/trash/${id}/restore`, { method: "POST" });
+      const done = await apiFetch(`/api/admin/trash/${id}/restore`, { method: "POST" });
       list.setItems((prev) => prev.filter((i) => i.id !== id));
-      toast.success("Restored", "The record is back where it was.");
+      // A restored dealer group can change who is billed: the server says how.
+      toast.success("Restored", ["The record is back where it was.", ...(done?.restored?.billing ?? [])].join(" "));
     } catch (e: any) {
       toast.error("Couldn't restore the record", e);
     } finally {

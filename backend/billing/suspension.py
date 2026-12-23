@@ -47,9 +47,8 @@ def blocked(method: str, path: str) -> bool:
 
 
 async def payer_dealerships(payer: str) -> list[str]:
-    if payer.startswith("grp-"):
-        g = await db.dealer_groups.find_one({"id": payer[4:]}, {"_id": 0, "dealership_ids": 1}) or {}
-        return list(g.get("dealership_ids") or [])
+    if payer.startswith("grp-"):  # a deleted group's: the ones it had, who get its final invoice's notices
+        return list((await clients.group_of(payer)).get("dealership_ids") or [])
     return [payer[4:]]
 
 

@@ -50,10 +50,7 @@ def _amount(inv: dict) -> str:
 
 async def client_recipients(payer: str) -> list[str]:
     """The payer's billing email and the managers of its dealerships, each once."""
-    rec_id = payer if payer.startswith("grp-") else await clients.client_of(payer[4:])
-    rec = await db[clients.COLL].find_one({"id": rec_id}, {"_id": 0, "id": 1, "payer_mode": 1, "billing_email": 1, "vat_no": 1}) \
-        or {"id": rec_id}
-    emails = [p["customer"].get("email") for p in await clients.describe(rec) if p["id"] == payer]
+    emails = [(await clients.payer_details(payer))["customer"].get("email")]
     ids = await suspension.payer_dealerships(payer)
     managers = await db.users.find({"role": "dealer", "dealership_id": {"$in": ids},
                                     "$or": [{"is_manager": True}, {"is_pricing_agent": True}]},
@@ -85,8 +82,14 @@ async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:
     number = html.escape(str((inv or {}).get("number") or ""))
     subject = KINDS[kind].format(number=(inv or {}).get("number") or "")
     if kind == "issued":  # sent once its tax invoice PDF is stored (invoice_docs), so the download is there
+        gone = payer.startswith("grp-") and (await clients.group_of(payer)).get("deleted")  # nobody can open it: see below
         body = _page(f"Your invoice {number} for {_amount(inv)} is ready. It is due on {sast(inv.get('due_date'))}.",
+                     "TradeApp will send you the tax invoice." if gone else
                      "Managers can view and download the tax invoice in TradeAPP, under Profile, Billing.", _how_to_pay())
+        if gone:
+            await to_owner("deleted-group-invoice", ref, f"Send invoice {inv.get('number')} to the client", [
+                f"{payer}: this dealer group was deleted, so none of its managers can open invoice {inv.get('number')} in the "
+                "app. Download it under Billing, Invoices, and send it to them."])
     elif kind == "due":
         body = _page(f"Invoice {number} for {_amount(inv)} is due today, {sast(inv.get('due_date'))}.", _how_to_pay())
     elif kind == "overdue":

@@ -17,6 +17,7 @@ from core.auth import require_admin
 from core.tenancy import live
 from core.db import db
 from core.util import now_utc
+from billing import groups as group_billing
 from routes.security_operators import step_up
 
 router = APIRouter()
@@ -69,8 +70,12 @@ async def list_groups(current: dict = Depends(require_admin)):
 async def create_group(payload: GroupIn, current: dict = Depends(require_admin)):
     group = {"id": str(uuid.uuid4()), "name": payload.name.strip(),
              "dealership_ids": await _checked_dealerships(payload.dealership_ids), "created_at": now_utc()}
-    await db.dealer_groups.insert_one(dict(group))
-    return {"group": group}
+    await docstore.prepare(db, ["dealer_groups", governance.AUDIT_COLLECTION, *group_billing.tables()])
+    async with docstore.transaction(db):  # the group and what it changes about billing, together
+        was = await group_billing.before(group["dealership_ids"])
+        await db.dealer_groups.insert_one(dict(group))
+        billing = await group_billing.changed(was)
+    return {"group": group, "billing": billing}
 
 
 async def _reporting_impact(group, removed, deleting):
@@ -135,9 +140,10 @@ async def update_group(group_id: str, payload: GroupPatch, confirmation: str | N
         updates["dealership_ids"] = await _checked_dealerships(payload.dealership_ids)
     if not updates:
         raise HTTPException(400, "Nothing to change")
-    await docstore.prepare(db, ["users", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION])
+    await docstore.prepare(db, ["users", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION, *group_billing.tables()])
     async with docstore.transaction(db):  # serialised with membership changes and deletion of this group
         await docstore.lock(_lock_key(group_id))
+        was = {}
         if "dealership_ids" in updates:
             previous = await db.dealer_groups.find_one({"id": group_id})
             removed = set((previous or {}).get("dealership_ids") or []) - set(updates["dealership_ids"])
@@ -151,15 +157,18 @@ async def update_group(group_id: str, payload: GroupPatch, confirmation: str | N
                 await db.users.update_many({"reporting_group_id": group_id, "managed_dealership_ids": {"$in": sorted(removed)}},
                                            {"$pull": {"managed_dealership_ids": {"$in": sorted(removed)}},
                                             "$inc": {"scope_version": 1}})
+            moved = set((previous or {}).get("dealership_ids") or []) ^ set(updates["dealership_ids"])
+            was = await group_billing.before(sorted(moved))
         r = await db.dealer_groups.update_one({"id": group_id}, {"$set": {**updates, "updated_at": now_utc()}})
         if not r.matched_count:
             raise HTTPException(404, "Group not found")
-    return {"group": await db.dealer_groups.find_one({"id": group_id}, {"_id": 0})}
+        billing = await group_billing.changed(was)
+    return {"group": await db.dealer_groups.find_one({"id": group_id}, {"_id": 0}), "billing": billing}
 
 
 @router.delete("/admin/dealer-groups/{group_id}")
 async def delete_group(group_id: str, confirmation: str | None = None, current: dict = Depends(require_admin)):
-    await docstore.prepare(db, ["users", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION])
+    await docstore.prepare(db, ["users", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION, *group_billing.tables()])
     async with docstore.transaction(db):  # members lose the group in the same commit the group goes to the trash
         await docstore.lock(_lock_key(group_id))
         group = await db.dealer_groups.find_one({"id": group_id}, {"_id": 0})
@@ -172,12 +181,14 @@ async def delete_group(group_id: str, confirmation: str | None = None, current: 
                                    {"$unset": {"reporting_group_id": "", "reporting_mode": "",
                                                "managed_dealership_ids": "", "managed_provinces": ""},
                                     "$inc": {"scope_version": 1}})
+        was = await group_billing.before(group.get("dealership_ids") or [])
         await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
                                   reason="Removed by an admin")
+        billing = await group_billing.changed(was, deleted=group)
         await governance.record("dealer_group.deleted", f"Dealer group {group['name']} deleted",
                                 entity_type="dealer_groups", entity_id=group_id)
     # Restoring the group from the trash brings back the group, never its members: they were removed above.
-    return {"status": "deleted"}
+    return {"status": "deleted", "billing": billing}
 
 
 @router.put("/admin/users/{user_id}/dealer-group")

@@ -17,6 +17,9 @@ export const PAGE = 50;
 
 type Clients = BillingRead<{ clients: Client[] }>;
 
+/** A client that is still billed though it no longer applies (`left_over`). */
+const LEFT_OVER = { group: "Deleted dealer group, still billed", dealership: "In a dealer group now, still billed on its own" };
+
 /** The payers a client's invoices go to. */
 export function payersOf(cl: Client): { id: string; name: string }[] {
   if (cl.kind === "dealership" || cl.payer_mode === "group") return [{ id: cl.id, name: cl.name || cl.id }];
@@ -75,7 +78,8 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
 
   return (
     <Card testID="billing-client-panel" title={name}
-      description={cl.kind === "group" ? `Dealer group, ${cl.dealerships.length} dealership${cl.dealerships.length === 1 ? "" : "s"}` : "Dealership in no group"}
+      description={cl.left_over ? LEFT_OVER[cl.kind]
+        : cl.kind === "group" ? `Dealer group, ${cl.dealerships.length} dealership${cl.dealerships.length === 1 ? "" : "s"}` : "Dealership in no group"}
       actions={cl.active
         ? <Button testID="billing-client-stop" icon={Square} label="Stop billing" variant="danger" size="small" onPress={() => setConfirm("stop")} />
         : <Button testID="billing-client-start" icon={Play} label="Start billing" variant="primary" size="small" onPress={() => setConfirm("start")} />}>
@@ -84,6 +88,12 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
           {cl.active ? `Billed since ${when(cl.started_at)}.` : cl.stopped_at ? `Stopped ${when(cl.stopped_at)}.` : "Not billed yet."}
         </Text>
         {cl.lago_error ? <Text testID="billing-client-lago-error" style={{ color: c.danger, fontSize: 13 }}>Lago: {cl.lago_error}</Text> : null}
+        {cl.left_over ? (
+          <Text testID="billing-client-left-over" style={{ color: c.text, fontSize: 13 }}>
+            {cl.kind === "group" ? "This group was deleted" : "This dealership is in a dealer group now"}, but its own billing is
+            still on. Stop it: its last charges are billed with a final invoice.
+          </Text>
+        ) : <>
         {cl.kind === "group" ? (
           <View style={{ gap: 6 }}>
             <Text style={s.label}>Who pays</Text>
@@ -121,6 +131,7 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
             disabled={!body || !!problem} onPress={save} />
           {problem ? <Text testID="billing-client-problem" style={{ color: c.danger, fontSize: 13 }}>{problem}</Text> : null}
         </View>
+        </>}
         <View style={{ gap: 6 }}>
           <Text style={s.label}>Invoices</Text>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -159,7 +170,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
     { key: "name", label: "Client", flex: 2, sortValue: (r) => (r.name || "").toLowerCase(), render: (r) => (
       <View>
         <Text style={{ color: c.text, fontWeight: "600" }}>{r.name || r.id}</Text>
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.kind === "group" ? `Group, ${r.dealerships.length} dealerships` : "Dealership"}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.left_over ? LEFT_OVER[r.kind] : r.kind === "group" ? `Group, ${r.dealerships.length} dealerships` : "Dealership"}</Text>
       </View>) },
     { key: "pays", label: "Who pays", flex: 1.2, render: (r) => (
       <Text style={{ color: c.text }}>{r.kind === "dealership" ? "The dealership" : r.payer_mode === "group" ? "The group" : "Each dealership"}</Text>) },

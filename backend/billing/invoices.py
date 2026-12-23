@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import HTTPException
 
 import docstore
+import governance
 from core import notify_outbox
 from core.db import db
 from core.util import now_utc
@@ -41,7 +42,7 @@ COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_
 # Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers; a
 # paid credit invoice adds its credits, #1479).
 TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
-          "dealer_groups", "dealerships", "users", *credits.TABLES)
+          "dealer_groups", "dealerships", "users", governance.TRASH_COLLECTION, *credits.TABLES)
 # A credit invoice (#1479) carries `credit_request` and `credits`. It is never reminded of and never puts its payer on
 # hold: its credits are only added once it is paid, so an unpaid one owes nothing that was received.
 NOT_CREDITS = {"credit_request": None}

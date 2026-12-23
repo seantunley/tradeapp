@@ -23,6 +23,8 @@ export type Client = {
   payer_mode: "group" | "dealership"; billing_email?: string | null; vat_no?: string | null;
   overrides: Record<string, number>; active: boolean; started_at?: string | null; stopped_at?: string | null;
   payers: string[]; lago_error?: string | null;
+  /** Still billed, but its dealership is in a group now or its group was deleted: it can only be stopped (#1499). */
+  left_over?: boolean;
 };
 export type InvoiceState = "open" | "paid" | "void";
 export type Invoice = {
