@@ -123,6 +123,7 @@ def test_the_sweep_keeps_what_live_and_trashed_cars_name_and_waits_for_a_restore
         monkeypatch.setattr(docstore.Collection, "insert_many", paused)
         restoring = asyncio.ensure_future(trash.restore(db, entry["id"]))
         await reached.wait()
+        await photo_store.BLOBS.put("original/unnamed", b"x" * 400, "image/jpeg")  # with nothing to delete it never waits
         sweeping = asyncio.ensure_future(photo_store.sweep())
         await asyncio.sleep(0.5)
         waited = not sweeping.done()
@@ -132,7 +133,7 @@ def test_the_sweep_keeps_what_live_and_trashed_cars_name_and_waits_for_a_restore
 
     k, swept, left, waited, swept_again, after = run(monkeypatch, scenario)
     assert swept == 1 and left == {k["live"], k["trashed"]}
-    assert waited and swept_again == 0 and after == {k["live"], k["trashed"]}
+    assert waited and swept_again == 1 and after == {k["live"], k["trashed"]}
 
 
 def test_the_move_and_the_way_back_are_exact_and_fail_closed(monkeypatch):
@@ -292,7 +293,8 @@ def test_a_trashed_vin_order_keeps_its_files_through_the_sweep_the_way_back_and_
         monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
         certified = await r2.back_to_postgres(drained=True)
         in_pg = keys <= await storage.PostgresBlobs().keys()
-        # A sweep started mid-restore waits for it, and keeps the order's files.
+        # A sweep started mid-restore, with a file to delete, waits for it, and keeps the order's files.
+        await photo_store.BLOBS.put("original/unnamed", b"x" * 400, "image/jpeg")
         reached, release = asyncio.Event(), asyncio.Event()
         real = docstore.Collection.insert_many
 
@@ -322,7 +324,7 @@ def test_a_trashed_vin_order_keeps_its_files_through_the_sweep_the_way_back_and_
     swept, in_r2, named, certified, in_pg, waited, swept_mid, kept, back, opened = run(monkeypatch, scenario)
     assert swept == 0 and in_r2 and named
     assert certified["certified"] is True and in_pg
-    assert waited and swept_mid == 0 and kept
+    assert waited and swept_mid == 1 and kept
     assert back["failed"] == [] and back["uncovered"] == [] and back["cartrust"] == 1
     assert opened == (REPORT_PDF, CERT_PDF)
 

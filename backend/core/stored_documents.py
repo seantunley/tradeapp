@@ -338,25 +338,26 @@ async def sweep_r2() -> int:
     not an inline row's copied there (scripts/r2_copy.py). Under the photo sweep's lock, which every trash move and
     restore of a car takes after its rows (trash.py), then TOTAL_LOCK, which every store takes before it uploads and
     every restore of stored PDFs takes, in that order: so a copy being stored, or a row moving between live and the
-    trash, is never seen unnamed (#593 review). Returns how many. ponytail: reads every row's hash once per start;
-    a reference count when there are hundreds of thousands."""
+    trash, is never deleted (#593 review). The locks are held for one batch of deletions at a time, never while the
+    bucket is listed (photo_store.delete_unnamed). Returns how many. ponytail: reads every row's hash once per start,
+    and once more per batch; a reference count when there are hundreds of thousands."""
     from core import photo_store, r2, storage
     import governance
     docs = storage.documents()
     if docs is None:
         return 0
     await docstore.prepare(db, ["stored_documents", governance.TRASH_COLLECTION])
-    async with docstore.transaction(db):
-        await docstore.lock(photo_store.SWEEP_LOCK)
-        await docstore.lock(TOTAL_LOCK)
+
+    async def named() -> set:
         wanted = {r2.pdf_key(r["sha256"]) for r in await db.stored_documents.find({}, {"_id": 0, "sha256": 1}).to_list(None)}
         for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
                                                                 {"_id": 0, "bundle": 1}).to_list(None):
             for part in entry.get("bundle") or []:
                 if part.get("collection") == "stored_documents":
                     wanted |= {r2.pdf_key(d["sha256"]) for d in part.get("documents") or [] if d.get("sha256")}
-        gone = await docs.keys() - wanted
-        await docs.delete(gone)
+        return wanted
+
+    gone = await photo_store.delete_unnamed(docs, named, photo_store.SWEEP_LOCK, TOTAL_LOCK)
     if gone:
-        logger.info("stored_documents: %d stored PDFs no row names deleted from R2 (#148)", len(gone))
-    return len(gone)
+        logger.info("stored_documents: %d stored PDFs no row names deleted from R2 (#148)", gone)
+    return gone

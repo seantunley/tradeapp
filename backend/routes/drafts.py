@@ -154,7 +154,8 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     if audio_ids:
         await photo_store.tables()
     await docstore.prepare(db, ["submission_drafts", "trash"] if checkpoint and not payload.id else ["submission_drafts"])
-    async with docstore.transaction(db):
+    # New photo files are stored first, with no transaction or photo lock held (#923, #1499).
+    async with photo_store.staged(media), docstore.transaction(db):
         if checkpoint and not payload.id:
             # The first reply may have been lost. Accept a retry only against the original, untouched revision.
             await docstore.lock(f"draft:{draft_id}")
@@ -195,7 +196,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         else:
             doc = {"id": draft_id, "dealer_id": current["id"], "created_at": now, **fields}
             await db.submission_drafts.insert_one({**doc, **refs})
-        await photo_store.store_blobs(media["blobs"])
+        await photo_store.store_blobs(media["blobs"], media.get("hold"))
     if checkpoint:
         return {"draft": {"id": draft_id, "updated_at": now}}
     return {"draft": {**doc, "data": draft_photos.without_photos(data)}}

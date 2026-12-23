@@ -723,6 +723,7 @@ def test_the_pdf_sweep_is_ordered_with_trash_moves_and_restores(fake, monkeypatc
             release.clear()
             moving = asyncio.ensure_future(transfer)
             await reached.wait()
+            await storage.store_pdf(_pdf("no row names it"))  # with nothing to delete the sweep never waits (#1499)
             sweeping = asyncio.ensure_future(stored_documents.sweep_r2())
             await asyncio.sleep(0.5)
             waited = not sweeping.done()
@@ -736,7 +737,7 @@ def test_the_pdf_sweep_is_ordered_with_trash_moves_and_restores(fake, monkeypatc
         return deleted, restored, await db.stored_documents.count_documents({"id": "sd-3"})
 
     deleted, restored, live = run(monkeypatch, scenario)
-    assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, still there
+    assert deleted[:3] == (True, 1, True) and restored[:3] == (True, 1, True)  # waited, deleted only the unnamed one
     assert live == 1
 
 
