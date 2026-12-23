@@ -21,11 +21,10 @@ from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.tenancy import owns
-from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.media_execution import images as image_pool
 from core.storage import store_image
-from core.vin import clean_vin, wmi_matches_make
+from core.vin import VIN_RE, clean_vin, typed_vin, wmi_matches_make
 from routes import scan_events
 
 router = APIRouter()
@@ -521,13 +520,14 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                     if isinstance(v, str) and v.strip() and v.strip().lower() not in ("null", "none", "n/a", "unknown", "-", ""):
                         out[k] = v.strip()
                 # VIN sanity — 17 alnum, exclude I/O/Q.
+                # Spaces go first: a VIN read as "WVWZZZ1K ZAW000001" is whole, and dropping it would let
+                # another car's disc pass as one whose VIN couldn't be read (services/kredo_support, #1459).
                 if "vin" in out:
-                    if not re.match(r"^[A-HJ-NPR-Z0-9]{17}$", out["vin"], re.I):
+                    out["vin"] = typed_vin(out["vin"])
+                    if not VIN_RE.match(out["vin"]):
                         # If Gemini returned something close-but-off, drop
                         # it rather than pretend we have a real VIN.
                         out.pop("vin", None)
-                    else:
-                        out["vin"] = out["vin"].upper()
                 # The register number under both names, as the barcode path gives it (`registration` is the legacy
                 # alias), whichever the AI filled. Kept only with a register number's shape and when it isn't the
                 # plate (`licenseNumber`), which the AI can confuse it with.
