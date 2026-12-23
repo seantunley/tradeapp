@@ -306,7 +306,7 @@ def test_cover_filters_sort_and_facets_precede_the_page(monkeypatch):
     run(monkeypatch, scenario)
 
 
-def test_received_covers_home_batch(monkeypatch):
+def test_received_covers_home_batch(monkeypatch, sent):
     """Compare identical offers through both real routes; only Home's display fields may cross the wire."""
     async def scenario(api, tokens, db):
         ids = [f"home-{i}" for i in range(12)]
@@ -332,7 +332,9 @@ def test_received_covers_home_batch(monkeypatch):
                 pytest.fail("small Home batch fell back to per-car offer queries")
 
             fast_path.setattr(cover, "_cover_rows", unexpected_per_car_read)
+            sent.clear()
             batch = await api.get(query, headers=owner)
+            assert len(sent) == 2, sent  # who is asking, then the cars, their covers and who gave them (#1444)
         end = perf_counter()
         batch.raise_for_status()
         fields = {"id", "price_zar", "status", "created_at", "agent_name", "agent_dealership_name",
@@ -514,6 +516,7 @@ def test_large_home_batch_preserves_open_offers_and_identifies_failed_car(monkey
         return response.json()
 
     result = run(monkeypatch, scenario)
+    assert {c["agent_dealership_name"] for c in result["covers"]["sub-b"]} == {"A Motors"}
     assert result["failed"] == ["other-owned"]
     assert list(result["covers"]) == ["sub-b"]
     assert len(result["covers"]["sub-b"]) == 100

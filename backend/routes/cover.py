@@ -51,7 +51,7 @@ from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
-from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes
+from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes, user_photos
 import docstore
 from docstore.query import NUL_ROWS, string_key
 import notifications
@@ -1684,10 +1684,18 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     dealership, (b) admins, (c) the pricing agent who placed each cover.
     Not visible to other pricing agents to prevent price scanning.
     """
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
-    if not sub:
-        raise HTTPException(404, "Valuation not found")
     is_admin = current.get("role") == "admin"
+    # Capture before reading offers so a concurrent write is visible at the next dealer check.
+    version = None if is_admin else await live_changes.read_version(current, dealer_only=True)
+    # One statement, so one snapshot, for the car, an ordinary book and its people. Nothing of it is used before the
+    # access check below.
+    cars, book, *people = await docstore.read_together(db, [
+        ("submissions", {"id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
+        *_people_reads(docstore.Via(1, "agent_user_id"), 2)],
+        projections=[{"_id": 0, "dealership_id": 1}, {"_id": 0}, *_PEOPLE_FIELDS], pages={1: (None, 101)})
+    if not cars:
+        raise HTTPException(404, "Valuation not found")
+    sub = cars[0]
     is_owner = await owns(current, sub)
     if not (is_admin or is_owner):
         # Pricing agent: only their own cover on this sub.
@@ -1698,56 +1706,32 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
-    # Capture before reading offers so a concurrent write is visible at the next dealer check.
-    version = await live_changes.read_version(current, dealer_only=True) if is_owner and not is_admin else None
-    # The desk gets its rows and times from the same snapshot. Other callers keep the ordinary covers read.
-    if activity:
-        await docstore.prepare(db, ["cover_offers"])
-    async with docstore.transaction(db, isolation="repeatable_read") if activity else nullcontext():
-        covers, counts, activity_summary = await _cover_book(sub_id, activity)
+    if len(book) > 100:  # a large book: the desk gets its rows and times from one snapshot
+        async with docstore.transaction(db, isolation="repeatable_read") if activity else nullcontext():
+            covers, counts, activity_summary = await _cover_book(sub_id, activity)
+        people = await docstore.read_together(
+            db, _people_reads({"$in": list({c["agent_user_id"] for c in covers})}, 0), projections=_PEOPLE_FIELDS)
+    else:
+        covers, counts, activity_summary = await _cover_book(sub_id, activity, book)
     # Enrich with agent name + WhatsApp phone from the user record.
-    agent_ids = list({c["agent_user_id"] for c in covers})
+    users, dealerships, pictures = people
     agents = {}
-    if agent_ids:
-        async for u in db.users.find(
-            {"id": {"$in": agent_ids}},
-            {
-                "_id": 0,
-                "id": 1,
-                "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1,
-                "dealer_info.profile_photo": 1,
-                "dealership_id": 1,
-                # `profile_pic` lives at the top-level of the user
-                # document (an image, populated via the profile
-                # editor). Older code looked for `dealer_info.
-                # profile_photo` which was never populated — that's why
-                # cover rows rendered the fallback initial disc even
-                # when the agent had uploaded a proper avatar.
-                "profile_pic": 1,
-            },
-        ):
-            info = u.get("dealer_info") or {}
-            agents[u["id"]] = {
-                "name": (
-                    (info.get("first_name") or "") + " " + (info.get("last_name") or "")
-                ).strip() or "Pricing agent",
-                "phone": info.get("phone") or "",
-                "dealership_id": u.get("dealership_id"),
-                # Round profile pic rendered next to the agent's name in
-                # the covers row so the receiving dealer instantly
-                # recognises who placed the bind. Fall back to the
-                # legacy `dealer_info.profile_photo` key just in case
-                # older records still use it.
-                "profile_pic": u.get("profile_pic") or info.get("profile_photo") or None,
-            }
-    # Attach dealership names in one batch.
-    dship_ids = list({a["dealership_id"] for a in agents.values() if a.get("dealership_id")})
-    dship_map: dict[str, dict] = {}
-    if dship_ids:
-        async for d in db.dealerships.find(
-            {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1, "province": 1},
-        ):
-            dship_map[d["id"]] = d
+    for u in users:
+        info = u.get("dealer_info") or {}
+        agents[u["id"]] = {
+            "name": (
+                (info.get("first_name") or "") + " " + (info.get("last_name") or "")
+            ).strip() or "Pricing agent",
+            "phone": info.get("phone") or "",
+            "dealership_id": u.get("dealership_id"),
+            # Round profile pic rendered next to the agent's name in
+            # the covers row so the receiving dealer instantly
+            # recognises who placed the bind. Fall back to the
+            # legacy `dealer_info.profile_photo` key just in case
+            # older records still use it.
+            "profile_pic": u.get("profile_pic") or info.get("profile_photo") or None,
+        }
+    dship_map: dict[str, dict] = {d["id"]: d for d in dealerships}
     for c in covers:
         a = agents.get(c["agent_user_id"], {})
         d = dship_map.get(a.get("dealership_id") or "") or {}
@@ -1757,15 +1741,28 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
     # Pictures moved to the photo store (#585): a cached link to the display copy, valid only with this car.
-    from core import user_photos
     from core.auth import sign_photo_grant
     sign = lambda p: sign_photo_grant(p, current.get("_session") or {}, current)  # noqa: E731
-    missing = [uid for uid in agent_ids if uid and not agents.get(uid, {}).get("profile_pic")]
-    pics = await user_photos.cover_profiles(missing, sub_id, sign)
+    pics = user_photos.cover_profiles([p for p in pictures if not agents.get(p["id"], {}).get("profile_pic")], sub_id, sign)
     for c in covers:
         c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
     return {"covers": covers, "counts": counts, "change_version": version,
             **({"activity": activity_summary} if activity else {})}
+
+
+_PEOPLE_FIELDS = [
+    # An agent's picture is `profile_pic`, at the top of their record; `dealer_info.profile_photo` is a legacy key.
+    {"_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
+     "dealer_info.phone": 1, "dealer_info.profile_photo": 1, "profile_pic": 1},
+    {"_id": 0, "id": 1, "name": 1, "province": 1},
+    user_photos.PROFILE_FIELDS,
+]
+
+
+def _people_reads(agents, part: int) -> list:
+    """read_together's reads, from number `part` on, of the covering agents, their dealerships and their pictures."""
+    return [("users", {"id": agents}), ("dealerships", {"id": docstore.Via(part, "dealership_id")}),
+            (user_photos.COLL, {"id": agents})]
 
 
 async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
@@ -1784,15 +1781,14 @@ async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
     return covers, open_rows
 
 
-async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
+async def _cover_book(sub_id: str, activity: bool, book: list | None = None) -> tuple[list, dict, dict | None]:
+    """`book`: every cover of the car, already read, when there are at most 100."""
     query = {"submission_id": sub_id}
-    # One bounded, price-ordered snapshot for ordinary books. Group it stably, preserving price
-    # order within each group. Large books still select open and accepted covers before the cap.
-    total = await db.cover_offers.count_documents(query)
-    page = (await db.cover_offers.find(query, {"_id": 0}).sort("price_zar", -1).limit(101).to_list(101)
-            if 0 < total <= 100 else [])
-    if total <= 100 and len(page) <= 100:
-        covers = sorted(page, key=lambda row: 0 if (row.get("status") or "active") == "active" else
+    # Group an ordinary book stably, preserving price order within each group. Large books still select open and
+    # accepted covers before the cap.
+    if book is not None:
+        covers = sorted(docstore._sorted(book, [("price_zar", -1)]),
+                        key=lambda row: 0 if (row.get("status") or "active") == "active" else
                         1 if row.get("status") == "accepted" else 2)
         open_count = sum((c.get("status") or "active") == "active" for c in covers)
         total = len(covers)
@@ -1800,8 +1796,7 @@ async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | N
         covers, open_count = await _cover_rows(sub_id, {"_id": 0})
         if open_count == 100:
             open_count = await db.cover_offers.count_documents({**query, "status": {"$in": ["active", None, ""]}})
-        if not activity and (len(page) > 100 or len(covers) < 100 or open_count > total):
-            total = await db.cover_offers.count_documents(query)
+        total = max(await db.cover_offers.count_documents(query), len(covers), open_count)
     counts = {"open": open_count, "all": total}
     if not activity:
         return covers, counts, None
@@ -1832,17 +1827,22 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
     if any(not sid or len(sid) > 128 for sid in ids):
         raise HTTPException(422, "Invalid submission id")
     scope = await my_submissions_scope(current)
-    cars = await db.submissions.find({**scope, "id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids))
     fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
+    people_fields = [{"_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1},
+                     _PEOPLE_FIELDS[1]]
+    # The cars this dealer owns, their offers and who made them, in one statement.
+    cars, offers, *people = await docstore.read_together(db, [
+        ("submissions", {**scope, "id": {"$in": ids}}), ("cover_offers", {"submission_id": docstore.Via(0, "id")}),
+        *_people_reads(docstore.Via(1, "agent_user_id"), 2)[:2]],
+        projections=[{"_id": 0, "id": 1}, {**fields, "submission_id": 1}, *people_fields], pages={1: (None, 101)})
     result = {car["id"]: [] for car in cars}
     if not result:
         return {"covers": {}}
     # Home's activity feed includes closed offers. Keep the book's open-first order and
     # per-car cap. Small books across the whole worklist fit in a single bounded query.
-    offers = await db.cover_offers.find({"submission_id": {"$in": list(result)}},
-                                        {**fields, "submission_id": 1}).sort("price_zar", -1).limit(101).to_list(101)
     failed = []
     if len(offers) <= 100 and all(isinstance(c.get("submission_id"), str) for c in offers):
+        offers = docstore._sorted(offers, [("price_zar", -1)])
         for cover in sorted(offers, key=lambda c: (c.get("status") or "active") != "active"):
             result[cover.pop("submission_id")].append(cover)
     else:
@@ -1853,22 +1853,16 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
                 logger.exception("Could not read received covers for a Home vehicle")
                 del result[sid]
                 failed.append(sid)
-    agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
-    if agent_ids:
-        users = await db.users.find({"id": {"$in": list(agent_ids)}}, {
-            "_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
-        }).to_list(len(agent_ids))
-        agents = {u["id"]: u for u in users}
-        dealer_ids = {u["dealership_id"] for u in users if u.get("dealership_id")}
-        dealers = {d["id"]: d async for d in db.dealerships.find({"id": {"$in": list(dealer_ids)}},
-                   {"_id": 0, "id": 1, "name": 1, "province": 1})} if dealer_ids else {}
-        for rows in result.values():
-            for cover in rows:
-                user = agents.get(cover.pop("agent_user_id", None), {})
-                info = user.get("dealer_info") or {}
-                dealer = dealers.get(user.get("dealership_id"), {})
-                cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
-                             agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
+        agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
+        people = await docstore.read_together(db, _people_reads({"$in": list(agent_ids)}, 0)[:2], projections=people_fields)
+    agents, dealers = ({row["id"]: row for row in rows} for rows in people)
+    for rows in result.values():
+        for cover in rows:
+            user = agents.get(cover.pop("agent_user_id", None), {})
+            info = user.get("dealer_info") or {}
+            dealer = dealers.get(user.get("dealership_id"), {})
+            cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
+                         agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
     return {"covers": result, **({"failed": failed} if failed else {})}
 
 
