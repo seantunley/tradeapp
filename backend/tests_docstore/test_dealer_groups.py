@@ -51,6 +51,28 @@ def test_group_manager_sees_the_group_and_nothing_else(monkeypatch):
     assert out["me"]["name"] == "North" and [d["id"] for d in out["me"]["dealerships"]] == ["DA", "DB"]
 
 
+def test_a_group_managers_reach_is_one_read_and_always_current(monkeypatch, sent):
+    """Every request of a group manager read the group and then its dealerships, and the session read them again (#1444)."""
+    async def scenario(api, tokens, db, g):
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+
+        async def me():
+            sent.clear()
+            user = (await api.get("/api/auth/me?startup=1", headers=auth(tokens["a"]))).json()["user"]
+            return user, [s for s in sent if "dealer_groups" in s or "dealerships" in s]
+        user, reads = await me()
+        assert len(reads) == 2 and "_group_dealerships" not in user  # the account with its home, then the group
+        home = await db.dealerships.find_one({"id": "DA"})
+        assert user["dealer_group"]["dealerships"] == [
+            {"id": "DA", "name": home["name"], "province": home.get("province")},
+            {"id": "DB", "name": (await db.dealerships.find_one({"id": "DB"}))["name"], "province": "Gauteng"}]
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})
+        assert [d["id"] for d in (await me())[0]["dealer_group"]["dealerships"]] == ["DA"]
+        return (await api.get("/api/submissions/my", headers=acting(tokens["a"], "DB"))).status_code
+
+    assert with_group(monkeypatch, scenario) == 403
+
+
 def test_records_go_to_the_chosen_dealership(monkeypatch):
     async def scenario(api, tokens, db, g):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})

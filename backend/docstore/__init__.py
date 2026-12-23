@@ -50,7 +50,7 @@ from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, Upd
 from core import ops_telemetry
 
 from .aggregation import _aggregate
-from .query import NUL_ROWS, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
+from .query import NUL_ROWS, Via, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
 from .updates import _apply_update, _project_many, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from . import values as _codec
@@ -471,39 +471,96 @@ async def read_connection(db: "Database", names, *, overlap_reset=False):
 
 
 async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
-                        projections: list[dict | None] | None = None) -> list[list[dict]]:
+                        projections: list[dict | None] | None = None,
+                        pages: dict[int, tuple] | None = None) -> list[list[dict]]:
     """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
     same committed state: PostgreSQL gives a statement one snapshot, even at READ COMMITTED. It runs on the caller's
     transaction connection when there is one, so it never needs a second connection (#37 RR-22). As everywhere,
     SQL only narrows the rows; every document is re-checked with Mongo semantics in Python.
-    Optional projections follow the same order as reads. Keep filter inputs until after the recheck."""
+    Optional projections follow the same order as reads. Keep filter inputs until after the recheck.
+    A filter's value may be Via(part, field): what an earlier read found. `pages`: {part: (sort, limit)} for a read
+    that wants only its first documents (sort None: in insertion order)."""
     if projections is None:
         projections = [None] * len(reads)
     if len(projections) != len(reads):
         raise ValueError("Provide one projection per read")
     if not reads:
         return []
+    pages = {i: (_norm_sort(sort), limit) for i, (sort, limit) in (pages or {}).items()}
+    links: dict[int, set] = {}
+    for i, (_, flt) in enumerate(reads):
+        for via in (v for v in (flt or {}).values() if isinstance(v, Via)):
+            if not (via.part < i and plain_field(via.field)):
+                raise ValueError("Via names a field of an earlier read")
+            links.setdefault(via.part, set()).add(via.field)
     colls = [db[name] for name, _ in reads]
     for c in colls:
         pool = await c._conn_pool()
     w = _Where()  # one builder for every part, so the $n placeholders stay distinct
-    parts = []
+    shared, parts = [], []
     for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
+        sort, limit = pages.get(i, ([], 0))
         where = c._filter_sql(w, flt)
-        source, left_out = c._source(flt)
-        col = (_read_col(projections[i], flt, None, w.args, c._flags_tbl, left_out=left_out)
+        source, left_out = c._source(flt, sort)
+        read = [*sort, *((f, 1) for f in links.get(i, ()))]  # kept until after the recheck, as the filter's fields are
+        col = (_read_col(projections[i], flt, read, w.args, c._flags_tbl, left_out=left_out)
                if projections[i] is not None else "raw")
-        parts.append(f"SELECT {i} AS part, seq, {col} FROM {source}" + (f" WHERE {where}" if where else ""))
+        rows = f"{source}" + (f" WHERE ({where})" if where else "")
+        if limit:
+            odd, order = _text_order(sort) if all(plain_field(f) for f, _ in sort) else (["true"], [])
+            if sort:  # a row this order can't place sends every read down the ordinary path
+                parts.append(f"SELECT -1 AS part, {i} AS seq, NULL AS raw WHERE EXISTS (SELECT 1 FROM {source} "
+                             f"WHERE ({where or 'true'}) AND ({' OR '.join(odd)}))")
+            rows += f" ORDER BY {', '.join([*order, 'seq'])} LIMIT {int(limit)}"
+        if limit or i in links:
+            shared.append(f"r{i} AS MATERIALIZED (SELECT * FROM {rows})")
+            rows = f"r{i}"
+        parts.append(f"SELECT {i} AS part, seq, {col} FROM {rows}")
+    sql = (f"WITH {', '.join(shared)} " if shared else "") + " UNION ALL ".join(parts) + " ORDER BY part, seq"
     async with _acquire(pool) as conn:
-        rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
-    filters = [_for_recheck(flt) for _, flt in reads]
-    out: list[list[dict]] = [[] for _ in reads]
+        rows = await conn.fetch(sql, *w.args)
+    found: list[list[dict]] = [[] for _ in reads]
+    if rows and rows[0]["part"] == -1:
+        return await _read_in_turn(db, reads, projections, pages)
     for r in rows:
-        part = r["part"]
-        d = _load(r["raw"])
-        if _match(d, filters[part]):
-            out[part].append(_project(d, projections[part]))
-    return out
+        found[r["part"]].append(_load(r["raw"]))
+    for i, (_, flt) in enumerate(reads):
+        sort, limit = pages.get(i, ([], 0))
+        check = _for_recheck(_resolved(flt, found))
+        read = len(found[i])
+        found[i] = [d for d in found[i] if _match(d, check)]
+        if limit and len(found[i]) < read == limit:  # the recheck left the page short: rows beyond it may belong
+            return await _read_in_turn(db, reads, projections, pages)
+        if sort:
+            found[i] = _sorted(found[i], sort)
+    return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
+
+
+def _resolved(flt, found):
+    """The filter with each Via as the list of what its read found."""
+    return {k: {"$in": v.strings(found[v.part])} if isinstance(v, Via) else v for k, v in (flt or {}).items()}
+
+
+async def _read_in_turn(db, reads, projections, pages) -> list[list[dict]]:
+    """read_together's answer for the rare rows SQL alone can't order or page: each read by itself, in one snapshot."""
+    found: list[list[dict]] = []
+    linked = [v for _, flt in reads for v in (flt or {}).values() if isinstance(v, Via)]
+    async with contextlib.nullcontext() if _TX_CONN.get() else transaction(db, isolation="repeatable_read"):
+        for i, ((name, flt), fields) in enumerate(zip(reads, projections)):
+            sort, limit = pages.get(i, ([], 0))
+            if any(v for k, v in (fields or {}).items() if k != "_id"):  # keep what later reads take from this one
+                fields = {**fields, **{v.field: 1 for v in linked if v.part == i}}
+            else:
+                fields = None
+            found.append(await Cursor(db[name], _resolved(flt, found), fields, sort=sort, limit=limit).to_list(None))
+    return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
+
+
+def _text_order(spec) -> tuple[list[str], list[str]]:
+    """Mongo's order when every value sorted by is a string or missing: one plain key each, which a query_indexes.py
+    index serves directly (missing/null first when ascending). (the rows it can't place, the ORDER BY)."""
+    return ([*(not_string(f) for f, _ in spec), NUL_ROWS],
+            [f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST") for f, direction in spec])
 
 
 # ----------------------------------------------------------------------------- light copies (#1459)
@@ -1277,11 +1334,8 @@ class Collection:
                       f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
         ways = [(odd, order, w.args)]
         if all(plain_field(f) for f, _ in spec):
-            # Usual case: dates or names that are strings (or missing) on every candidate. Then Mongo's order is
-            # one plain key each, which a query_indexes.py index serves directly (missing/null first when ascending).
-            ways.insert(0, ([*(not_string(f) for f, _ in spec), NUL_ROWS],
-                            [f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST")
-                             for f, direction in spec], w.args[:n_filter]))
+            # Usual case: dates or names that are strings (or missing) on every candidate.
+            ways.insert(0, (*_text_order(spec), w.args[:n_filter]))
         pool, nested = await self._conn_pool(), _TX_CONN.get() is not None
         async with _acquire(pool) as c:
             for odd, order, args in ways:

@@ -321,6 +321,55 @@ def test_sorted_pages_and_range_counts_are_one_trip(sent):
     run(t)
 
 
+def test_linked_reads_are_one_trip_and_answer_as_one_after_the_other(sent):
+    """A car, its covers, their agents and dealerships took a trip each, every one waiting for the last (#1444)."""
+    from docstore import Via
+
+    async def t(db):
+        await db.submissions.insert_many([{"id": f"c{i}", "dealership_id": "D1", "at": f"2026-01-{10 + i}", "thumbnail": "x" * 50}
+                                          for i in range(6)])
+        await db.cover_offers.insert_many([{"id": f"o{i}", "submission_id": f"c{i % 5}", "agent_user_id": f"u{i % 4}", "price_zar": i}
+                                           for i in range(20)] + [{"id": "stray", "submission_id": "elsewhere", "agent_user_id": "u9"}])
+        await db.users.insert_many([{"id": f"u{i}", "dealership_id": f"D{i % 2}", "name": f"n{i}"} for i in range(10)])
+        await db.dealerships.insert_many([{"id": f"D{i}", "branches": [f"D{i + 1}", 7, None]} for i in range(6)])
+        reads = [("submissions", {"dealership_id": "D1"}), ("cover_offers", {"submission_id": Via(0, "id")}),
+                 ("users", {"id": Via(1, "agent_user_id")}), ("dealerships", {"id": Via(2, "dealership_id")}),
+                 ("dealerships", {"id": Via(3, "branches")}), ("users", {"id": "nobody"}), ("cover_offers", {"submission_id": Via(5, "id")})]
+        fields = [{"_id": 0, "thumbnail": 1}, {"_id": 0, "price_zar": 1}, {"_id": 0, "name": 1}, {"_id": 0, "id": 1},
+                  {"_id": 0, "branches": 0}, None, None]
+        pages = {0: ([("at", -1), ("id", -1)], 4), 1: (None, 9)}
+
+        async def in_turn():
+            found = []
+            for i, (name, flt) in enumerate(reads):
+                sort, limit = pages.get(i, (None, 0))
+                flt = {k: {"$in": v.strings(found[v.part])} if isinstance(v, Via) else v for k, v in flt.items()}
+                found.append(await db[name].find(flt, sort=sort, limit=limit).to_list(None))
+            return [docstore._project_many(docs, f) for docs, f in zip(found, fields)]
+
+        async def same(trips):
+            expected = await in_turn()
+            sent.clear()
+            assert await docstore.read_together(db, reads, projections=fields, pages=pages) == expected
+            assert len(sent) == trips, sent
+            return expected
+        found = await same(1)
+        assert [len(rows) for rows in found] == [4, 9, 4, 2, 2, 0, 0]
+        # Values SQL can't place or link exactly: a list of ids, a number, a NUL, and a date that is not text.
+        await db.cover_offers.insert_one({"id": "many", "submission_id": ["c5", "zz"], "agent_user_id": ["u7", 5]})
+        await db.users.insert_many([{"id": 5, "name": "number"}, {"id": "u1\x00", "dealership_id": "D5", "name": "nul"}])
+        await db.cover_offers.insert_one({"id": "nul", "submission_id": "c3", "agent_user_id": "u1\x00"})
+        pages[1] = (None, 40)
+        assert {"name": "nul"} in (await same(1))[2] and {"name": "n7"} in (await same(1))[2]
+        await db.submissions.insert_one({"id": "c9", "dealership_id": "D1", "at": ["2026-02-01"]})
+        assert len((await in_turn())[0]) == 4
+        assert await docstore.read_together(db, reads, projections=fields, pages=pages) == await in_turn()
+
+        with pytest.raises(ValueError):
+            await docstore.read_together(db, [("users", {"id": Via(0, "id")})])
+    run(t)
+
+
 def test_distinct_and_the_codebases_aggregations():
     async def t(db):
         await db.vehicle_specs.insert_many([
