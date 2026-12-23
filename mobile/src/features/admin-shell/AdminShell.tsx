@@ -49,9 +49,11 @@ export function AdminShell() {
   const params = useLocalSearchParams<{ view?: string }>();
   const { rewards } = useFeatures();
   const requested = useMemo<CockpitView>(
-    // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there.
-    () => (params.view === "users" ? "dealers" : params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
-    [params.view],
+    // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there. A voucher alert
+    // opens /rewards, the phone's page, which here is the Rewards section (#1499).
+    () => (params.view === "users" ? "dealers" : params.view && VIEWS.has(params.view) ? (params.view as CockpitView)
+      : pathname === "/rewards" ? "rewards" : "home"),
+    [params.view, pathname],
   );
   const view = requested === "rewards" && !rewards ? "home" : requested;
   const setView = useCallback(

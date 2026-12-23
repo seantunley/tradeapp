@@ -566,7 +566,6 @@
         "mobile/src/components/OptionPicker.tsx",
         "mobile/src/components/PopupModal.tsx",
         "mobile/src/components/ScreenBackButton.tsx",
-        "mobile/src/components/TakealotVoucherCard.tsx",
         "mobile/src/components/TradeAppWordmark.tsx",
         "mobile/src/components/TurnstileWidget.tsx",
         "mobile/src/components/VinHistoryCompareModal.tsx",
