@@ -1211,7 +1211,7 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 
 ## Private cost dashboard · #1169
 
-[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. Since #1465 the answer adds `suppliers`: for each paid service the answered and unanswered calls this month, the owner's price and the amounts. `preferences.supplier_prices` holds rand per answered call for a fixed list of services; an unknown service returns 422. A save that leaves the field out keeps the stored prices, so a page opened before the release can't clear them. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## External dealer confirmations (#991)
 

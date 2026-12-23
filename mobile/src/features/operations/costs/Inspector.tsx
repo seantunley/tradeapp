@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import { type Context, type Pane } from "./Overview";
 import {
   type CostBook,
   type Key,
   type Preferences,
   type Row,
+  type Supplier,
   names,
+  supplierNames,
   fmt,
   sast,
   usd,
@@ -20,6 +22,7 @@ type Input = { pane: Pane; close: () => void; save: (revision: number, p: Prefer
 const titles = {
   ...names,
   ai: "AI token costs",
+  suppliers: "Paid supplier calls",
   settings: "Budget and exchange rate",
   missing: "Cost coverage",
   method: "How costs work",
@@ -192,7 +195,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       )}
       <p>
         When switching models, the forecast prices all input at the standard rate and assumes no cache hits. The
-        multiplier applies to all AI calls. Other cloud usage stays unchanged. Saving changes the forecast only.
+        multiplier applies to all AI and paid supplier calls. Other cloud usage stays unchanged. Saving changes the forecast only.
       </p>
       <h3>Text API calculator</h3>
       {edit.production_model === "claude-haiku-5-5" && (
@@ -241,6 +244,49 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
     </>
   );
 }
+function Suppliers({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Preferences) => void }) {
+  const s = b.suppliers;
+  if (!s) return <p>This server does not count supplier calls yet.</p>;
+  const price = (key: Supplier, x: number | null) => {
+    const supplier_prices = { ...edit.supplier_prices };
+    if (x == null) delete supplier_prices[key];
+    else supplier_prices[key] = x;
+    set({ ...edit, supplier_prices });
+  };
+  return (
+    <>
+      <p>
+        Enter what each supplier charges for one answered call, in rand before VAT. Calls without an answer are shown
+        and not charged. Add a fixed monthly fee under Additional services.
+      </p>
+      <Item label="Spent this month" value={"R" + fmt(s.spent * b.preferences.fx) + " · " + usd(s.spent)} />
+      <Item label="Estimate per month" value={s.monthly == null ? "—" : "R" + fmt(s.monthly * b.preferences.fx) + " · " + usd(s.monthly)} />
+      <small>
+        {s.from
+          ? "Counted since " + s.from + " UTC. Earlier calls are not included."
+          : "No paid call has been recorded this month."}
+      </small>
+      {s.rows.map((r) => (
+        <Fragment key={r.key}>
+          <h3>{supplierNames[r.key]}</h3>
+          <Item
+            label={fmt(r.answered, 0) + " answered · " + fmt(r.failed, 0) + " without an answer"}
+            value={r.spent == null ? "Price needed" : "R" + fmt(r.spent * b.preferences.fx)}
+          />
+          <Field
+            label={"Rand per " + (r.key === "sms" ? "message" : "call")}
+            value={edit.supplier_prices?.[r.key]}
+            change={(v) => price(r.key, v)}
+          />
+        </Fragment>
+      ))}
+      <p>
+        A reply that says no value or record exists counts as answered, because the supplier did the lookup. Compare
+        the counts with each invoice. A long SMS can use more than one credit.
+      </p>
+    </>
+  );
+}
 export default function Inspector({ pane, close, save, b, prod, trial, money, open }: Input & Context) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [initial] = useState(b);
@@ -249,7 +295,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
     [busy, pending] = useState(false);
   const r = b.rows.find((x) => x.key === pane);
   const view = subtotal(b, prod, trial);
-  const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane);
+  const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane) || (pane === "suppliers" && !!b.suppliers);
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
@@ -294,6 +340,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
         </div>
         <fieldset className="inner" disabled={busy} style={{ border: 0, minWidth: 0, margin: 0 }}>
           {pane === "ai" && <Tokens b={b} edit={edit} set={set} />}
+          {pane === "suppliers" && <Suppliers b={b} edit={edit} set={set} />}
           {pane === "settings" && (
             <>
               <Field
@@ -377,6 +424,14 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                   </button>
                 </>
               )}
+              {view.missingSuppliers && (
+                <>
+                  <p>Some suppliers answered calls this month and have no price. Those calls are excluded.</p>
+                  <button type="button" onClick={() => open("suppliers")}>
+                    Review supplier prices
+                  </button>
+                </>
+              )}
               {trial && b.trial == null && (
                 <button type="button" onClick={() => open("trial")}>
                   Review trial
@@ -443,7 +498,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                 .map(([m, x]) => {
                   const api = prod ? x.production : x.ai;
                   const total =
-                    x.total + (api ?? 0) + (prod ? 0 : (x.subscription ?? 0)) + (trial ? (x.trial ?? 0) : 0);
+                    x.total + (api ?? 0) + (x.suppliers ?? 0) * (prod ? (x.volume ?? 1) : 1) + (prod ? 0 : (x.subscription ?? 0)) + (trial ? (x.trial ?? 0) : 0);
                   return (
                     <div key={m}>
                       <Item
@@ -451,8 +506,8 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                         value={!total && x.missing ? "No figure" : "R" + fmt(total * x.fx) + " · " + usd(total)}
                       />
                       <small>
-                        AI {usd(api)} · {x.at.slice(0, 10)}
-                        {x.missing || x.partial || api == null || (trial && x.trial == null)
+                        AI {usd(api)} · Suppliers {usd(x.suppliers)} · {x.at.slice(0, 10)}
+                        {x.missing || x.partial || x.supplier_gaps || api == null || (trial && x.trial == null)
                           ? " · Partial"
                           : ""}
                       </small>
