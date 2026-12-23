@@ -12,7 +12,7 @@ import re
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
-from core.pdf_support import _fmt_zar, _ownership_pending
+from core.pdf_support import _ownership_pending
 from services.cartrust_ownership import (
     HIDDEN, SHORTENED, _PERSON_COLUMN, cell, has_fact, is_person_section, is_vehicle_label, label_kind, person_text,
 )
