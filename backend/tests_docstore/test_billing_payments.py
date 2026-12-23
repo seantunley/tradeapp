@@ -512,6 +512,35 @@ def test_reminders_go_on_the_7th_and_the_14th_once_each(monkeypatch):
                                    ("owner@tradeapp.example", "Invoice TRA-inv-1 is overdue (dlr-DA)")]) == seen["15th"]
 
 
+def test_a_reminder_after_a_part_payment_asks_for_what_is_still_due(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db, "part", paid_cents=5000)
+        await open_invoice(db, "none", payer="dlr-DB")
+        for day in ("2026-12-07", "2026-12-14", "2026-12-21"):
+            await dunning.daily(sast(day))
+        return {f"{'owner-' if 'owner' in r['id'] else ''}{kind}:{inv}": r["payload"]["html"] for r in await outbox(db)
+                for kind in ("due", "overdue", "suspended") for inv in ("part", "none") if f":{kind}:{inv}" in r["id"]}
+
+    sent = with_app(monkeypatch, scenario)
+    kinds = ["due", "overdue", "suspended", "owner-overdue", "owner-suspended"]
+    assert sorted(k for k in sent if k.endswith(":part")) == sorted(f"{k}:part" for k in kinds)
+    for k in kinds:
+        assert "We have received R50.00, so R65.00 is still due." in sent[f"{k}:part"], k
+        assert "received" not in sent.get(f"{k}:none", ""), k  # nothing paid: the words stay as they were
+    assert "is not paid in full yet." in sent["overdue:part"] and "still unpaid" not in sent["overdue:part"]
+
+
+def test_an_invoice_for_nothing_thanks_nobody_for_a_payment(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await post(api, "invoice.created", lago_invoice(total=0, vat=0, payment_status="succeeded"))
+        row = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1})
+        return row["state"], [r["payload"]["subject"] for r in await outbox(db)]
+
+    assert with_app(monkeypatch, scenario) == ("paid", [])
+
+
 def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(monkeypatch):
     async def scenario(api, tokens, db):
         await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA", "DB"]})

@@ -169,11 +169,13 @@ async def finalised(inv: dict) -> None:
 
 async def _paid(inv: dict, paid_now: int, by: str) -> None:
     """An invoice has just been paid in full: the client and the owner are told, and the payer's hold is lifted
-    (_release). A credit invoice adds its credits now, once (#1479)."""
+    (_release). A credit invoice adds its credits now, once (#1479). An invoice for nothing (Lago issues one already
+    paid) had no payment, so nobody is thanked for one."""
     await credits.purchased(inv, by)
-    await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
-    await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
-                           [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
+    if paid_now > 0:
+        await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
+        await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
+                               [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
     await _release(inv, by)
 
 

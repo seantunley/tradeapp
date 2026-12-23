@@ -323,7 +323,7 @@ async def _overdue(inv: dict) -> None:
     await notices.to_client("overdue", inv["payer"], inv, inv["id"])
     await notices.to_owner("overdue", inv["id"], f"Invoice {inv['number']} is overdue ({inv['payer']})",
                            [f"{inv['payer']}: invoice {inv['number']} for {notices.rands(inv['total_cents'])} was due on "
-                            f"{notices.sast(inv['due_date'])}. It goes on hold on {notices.sast(invoices.hold_date(inv))}."])
+                            f"{notices.sast(inv['due_date'])}.{notices.part_paid(inv)} It goes on hold on {notices.sast(invoices.hold_date(inv))}."])
 
 
 async def _suspend(inv: dict) -> None:
@@ -331,7 +331,8 @@ async def _suspend(inv: dict) -> None:
         await notices.to_client("suspended", inv["payer"], inv, inv["id"])
         await notices.to_owner("suspended", inv["id"], f"Account on hold: {inv['payer']}",
                                [f"{inv['payer']} is on hold for invoice {inv['number']} "
-                                f"({notices.rands(inv['total_cents'])}, due {notices.sast(inv['due_date'])})."])
+                                f"({notices.rands(inv['total_cents'])}, due {notices.sast(inv['due_date'])})."
+                                f"{notices.part_paid(inv)}"])
 
 
 async def _summary(now: datetime) -> None:

@@ -48,6 +48,12 @@ def _amount(inv: dict) -> str:
     return f"{rands(inv.get('total_cents'))} (including VAT of {rands(inv.get('vat_cents'))})"
 
 
+def part_paid(inv: dict) -> str:
+    """" We have received R50.00, so R65.00 is still due." once part of an open invoice is paid; empty before."""
+    paid = int(inv.get("paid_cents") or 0)
+    return f" We have received {rands(paid)}, so {rands(inv['total_cents'] - paid)} is still due." if paid else ""
+
+
 async def client_recipients(payer: str) -> list[str]:
     """The payer's billing email and the managers of its dealerships, each once."""
     emails = [(await clients.payer_details(payer))["customer"].get("email")]
@@ -91,15 +97,16 @@ async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:
                 f"{payer}: this dealer group was deleted, so none of its managers can open invoice {inv.get('number')} in the "
                 "app. Download it under Billing, Invoices, and send it to them."])
     elif kind == "due":
-        body = _page(f"Invoice {number} for {_amount(inv)} is due today, {sast(inv.get('due_date'))}.", _how_to_pay())
+        body = _page(f"Invoice {number} for {_amount(inv)} is due today, {sast(inv.get('due_date'))}.{part_paid(inv)}", _how_to_pay())
     elif kind == "overdue":
-        body = _page(f"Invoice {number} for {_amount(inv)} was due on {sast(inv.get('due_date'))} and is still unpaid.",
+        body = _page(f"Invoice {number} for {_amount(inv)} was due on {sast(inv.get('due_date'))} and is "
+                     f"{'not paid in full yet' if inv.get('paid_cents') else 'still unpaid'}.{part_paid(inv)}",
                      f"If it is not paid within {config.SUSPEND_AFTER_DUE_DAYS - config.REMIND_AFTER_DUE_DAYS} days, your "
                      "account will be put on hold: you will still be able to view your vehicles and invoices, but not "
                      "submit vehicles, order reports, give cover or download reports.", _how_to_pay())
     elif kind == "suspended":
         why = f" for invoice {number} ({_amount(inv)})" if inv else ""
-        body = _page(f"Your account is on hold{why}.", "You can still sign in and view your vehicles and invoices. You can't "
+        body = _page(f"Your account is on hold{why}.{part_paid(inv or {})}", "You can still sign in and view your vehicles and invoices. You can't "
                      "submit vehicles, order reports, give cover or download reports until it is paid.", _how_to_pay())
     elif kind == "reinstated":
         body = _page("Thank you. Your account is active again, and everything is available as before.")
