@@ -501,7 +501,11 @@ The deal log words these changes as Good, Fair or Poor, and leaves out the weigh
 
 The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
 
+In review (#1480), the [desktop sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects one of six locally bundled vehicle photos by South African calendar date. It updates at midnight or when a hidden tab returns. Only the selected WebP loads on a normal visit. An image error falls back to the original Hilux JPEG. The photo owns its timer independently of the sign-in form. Narrow web and [native](../../mobile/src/redesign/auth/SignInImage.tsx) keep their original pictures. [Rotation tests](../../mobile/__tests__/dailySignInPhoto.test.tsx) exercise the date boundary and returning to the tab.
+
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
+
+On desktop web, [sign-in motion](../../mobile/src/redesign/auth/signInMotion.ts) uses CSS to draw the accent, stagger the headline and lift the panel by six pixels (#1482). The eight-second photo zoom starts once, 700 ms after the image loads, after the smaller elements settle. The enabled primary button responds to hover and press. Valid fields turn mint on focus while retaining the keyboard outline. The form remains visible and editable throughout. Reduced motion skips all six effects. The [browser check](../../scripts/check_signin_motion.py) runs against a local build, verifies the effects and checks that switching to the phone layout preserves the typed address.
 
 ### First visit and dealer access (#1385)
 
@@ -773,7 +777,7 @@ flowchart TD
 
 ## Rows first, photos after (#1459, in review)
 
-My Valuations, History's My cars and Deal Outcomes ask for their rows without photos. Each row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. On desktop, each valuation status button reserves room for a five-digit total before the response arrives. Counts remain blank until loaded. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In Progress page to include small photos when there are only one or two cars (#1474, in review). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
 
 - On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
 - The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.

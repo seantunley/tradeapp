@@ -693,7 +693,7 @@ The [dealer selector](../../backend/core/vehicle_page.py) counts records matchin
 
 ## Lists before their photos (#1459, in review)
 
-A dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
+On phones My Valuations keeps the filters in place while the first card loads. A short opening list can bring the small photos of one or two cars with it (#1474, in review). Otherwise a dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
 
 ## Read and display performance (#1444)
 

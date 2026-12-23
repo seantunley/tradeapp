@@ -529,6 +529,7 @@
         "mobile/app/support.tsx",
         "mobile/app/why.tsx",
         "mobile/assets/images/stock/hilux-white-mobile.webp",
+        "mobile/assets/images/stock/desktop/*.webp",
         "mobile/assets/images/body-panels.json",
         "mobile/assets/images/body-panels.webp",
         "mobile/assets/images/condition-dashboard.webp",
@@ -748,7 +749,8 @@
         "mobile/src/utils/vehicle-detail.ts",
         "mobile/src/utils/vin.ts",
         "mobile/src/utils/whatsapp.ts",
-        "mobile/types/pressable-web.d.ts"
+        "mobile/types/pressable-web.d.ts",
+        "scripts/check_signin_motion.py"
       ]
     },
     {

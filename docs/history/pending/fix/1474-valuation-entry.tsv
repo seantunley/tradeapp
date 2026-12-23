@@ -1,0 +1,5 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Documented the My Valuations opening layout and bounded thumbnail delivery (#1474). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Documented the My Valuations opening layout and bounded thumbnail delivery (#1474), desktop sign-in photo rotation (#1480) and optional motion (#1482). |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Documented the My Valuations opening layout and bounded thumbnail delivery (#1474). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Documented the My Valuations opening layout and bounded thumbnail delivery (#1474). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Clarified the public sign-in photo boundary (#1480) and independence of motion from authentication (#1482). |
