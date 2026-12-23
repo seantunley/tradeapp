@@ -335,6 +335,10 @@ Stored supplier answers stay where they were on the car's record: `reports`, the
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Dealership name on a new valuation (#1499, in review)
+
+[The submission builder](../../backend/services/submission_builder.py) reads the car's dealership once by id and stores its present name on the car. The read is of our own database: no supplier is asked, and nothing sent to a supplier changed.
+
 ## Ownership orders for the Trust Report (#1479, in review)
 
 The ownership order record (`reports.kredo_cartrust`) now carries `sections`, which says what the order is for: `ownership`, `finance` or both. One supplier call delivers both, because finance history is the report's title holders (#1087).
@@ -349,10 +353,6 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 ## Live listings read the car's own year first (#1483)
 
 A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
-
-## Dealership name on a new valuation (#1499, in review)
-
-[The submission builder](../../backend/services/submission_builder.py) reads the car's dealership once by id and stores its present name on the car. The read is of our own database: no supplier is asked, and nothing sent to a supplier changed.
 
 ## Revision history
 

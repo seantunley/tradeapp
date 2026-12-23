@@ -222,6 +222,41 @@ async def _stocked_car(api, db, a, number):
     return sid, moved.json()["id"]
 
 
+def test_a_stock_sale_takes_a_real_date_only(monkeypatch):
+    """Review (#1499). Any text was stored as a stock car's sale date."""
+    async def scenario(api, tokens, db):
+        a, out = auth(tokens["a"]), []
+        _, stock_id = await _stocked_car(api, db, a, "S9")
+        await db.stock_items.update_one({"id": stock_id}, {"$set": {"created_at": "2026-12-01T00:00:00+00:00"}})
+        for typed in ("last week", "2026-13-45", "0001-01-01T00:00:00+14:00", "2026-12-11", "2026-12-11T01:00:00+02:00", "2026-12-11T01:00:00Z",
+                      "2026-12-11T01:00:00"):
+            r = await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json={"sale_price_zar": 160000, "sold_at": typed})
+            row = await db.stock_items.find_one({"id": stock_id})
+            out.append((r.status_code, row.get("sold_at"), row.get("days_to_sell") if row.get("sold") else None))
+            await db.stock_items.update_one({"id": stock_id}, {"$set": {"sold": False, "sold_at": None}})
+        return out
+
+    assert run(monkeypatch, scenario) == [(400, None, None)] * 3 + [
+        (200, "2026-12-11T00:00:00+00:00", 10), (200, "2026-12-10T23:00:00+00:00", 9), (200, "2026-12-11T01:00:00+00:00", 10),
+        (200, "2026-12-11T01:00:00+00:00", 10)]
+
+
+def test_every_stock_event_names_the_cars_dealership(monkeypatch):
+    """Review (#1499). Moving a car out of stock and selling it left the dealership out of the trail's named events."""
+    async def scenario(api, tokens, db):
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        a = auth(tokens["a"])
+        sid, _ = await _stocked_car(api, db, a, "S7")
+        assert (await api.post(f"/api/submissions/{sid}/untransfer-from-stock", headers=a)).status_code == 200
+        _, stock_id = await _stocked_car(api, db, a, "S8")
+        assert (await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json={"sale_price_zar": 160000})).status_code == 200
+        rows = await db.audit_events.find({"event": {"$in": ["stock.transferred", "stock.returned", "stock.sold"]}}, {"_id": 0}).to_list(None)
+        return {(r["event"], r.get("dealership_id")) for r in rows}
+
+    assert run(monkeypatch, scenario) == {("stock.transferred", "DA"), ("stock.returned", "DA"), ("stock.sold", "DA")}
+
+
 def test_stock_writes_wait_for_an_edit_and_a_sold_car_is_never_trashed(monkeypatch):
     """Sale, untransfer and transfer take the car's lock and refuse a car being saved as a new version; a sale that
     lands before the edit's final step stops the edit; a sale and an edit run together never both succeed."""
@@ -387,38 +422,3 @@ def test_stock_checks_run_again_under_the_lock(monkeypatch):
     assert out == {"rights removed": 403, "offer cleared": 400, "number taken": 409, "null link": 200,
                    "edit to a taken number": 409, "offer raised": 200, "stored": (100000, 4321),
                    "moved dealership": 409, "rows": 4}, out
-
-
-def test_a_stock_sale_takes_a_real_date_only(monkeypatch):
-    """Review (#1499). Any text was stored as a stock car's sale date."""
-    async def scenario(api, tokens, db):
-        a, out = auth(tokens["a"]), []
-        _, stock_id = await _stocked_car(api, db, a, "S9")
-        await db.stock_items.update_one({"id": stock_id}, {"$set": {"created_at": "2026-12-01T00:00:00+00:00"}})
-        for typed in ("last week", "2026-13-45", "0001-01-01T00:00:00+14:00", "2026-12-11", "2026-12-11T01:00:00+02:00", "2026-12-11T01:00:00Z",
-                      "2026-12-11T01:00:00"):
-            r = await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json={"sale_price_zar": 160000, "sold_at": typed})
-            row = await db.stock_items.find_one({"id": stock_id})
-            out.append((r.status_code, row.get("sold_at"), row.get("days_to_sell") if row.get("sold") else None))
-            await db.stock_items.update_one({"id": stock_id}, {"$set": {"sold": False, "sold_at": None}})
-        return out
-
-    assert run(monkeypatch, scenario) == [(400, None, None)] * 3 + [
-        (200, "2026-12-11T00:00:00+00:00", 10), (200, "2026-12-10T23:00:00+00:00", 9), (200, "2026-12-11T01:00:00+00:00", 10),
-        (200, "2026-12-11T01:00:00+00:00", 10)]
-
-
-def test_every_stock_event_names_the_cars_dealership(monkeypatch):
-    """Review (#1499). Moving a car out of stock and selling it left the dealership out of the trail's named events."""
-    async def scenario(api, tokens, db):
-        import governance
-        monkeypatch.setattr(governance, "_db", db)
-        a = auth(tokens["a"])
-        sid, _ = await _stocked_car(api, db, a, "S7")
-        assert (await api.post(f"/api/submissions/{sid}/untransfer-from-stock", headers=a)).status_code == 200
-        _, stock_id = await _stocked_car(api, db, a, "S8")
-        assert (await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json={"sale_price_zar": 160000})).status_code == 200
-        rows = await db.audit_events.find({"event": {"$in": ["stock.transferred", "stock.returned", "stock.sold"]}}, {"_id": 0}).to_list(None)
-        return {(r["event"], r.get("dealership_id")) for r in rows}
-
-    assert run(monkeypatch, scenario) == {("stock.transferred", "DA"), ("stock.returned", "DA"), ("stock.sold", "DA")}
