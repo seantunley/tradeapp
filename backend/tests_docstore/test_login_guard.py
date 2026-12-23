@@ -93,6 +93,31 @@ def test_waiting_for_a_hashing_turn_is_bounded(monkeypatch):
     assert after == 200 and rows == 0  # the busy attempt tried no password, so it didn't count
 
 
+def test_a_busy_step_up_is_not_a_wrong_password(monkeypatch):
+    """Confirming your password for a settings change while the server is too busy to check it: nothing was tried, so
+    nothing counts. Wrong passwords before it still count, and lock as before."""
+    from core import login_guard
+    monkeypatch.setattr(login_guard, "MAX_HASHING", 1)
+    monkeypatch.setattr(login_guard, "HASHING_WAIT", 0.05)
+
+    async def scenario(api, tokens, db):
+        me = {"Authorization": "Bearer " + (await login(api, "a@example.com", GOOD)).json()["token"]}
+
+        async def step_up(password, n=1):
+            return [(await api.post("/api/auth/step-up", headers=me, json={"password": password})).status_code for _ in range(n)]
+        wrong = await step_up("not-it-at-all", login_guard.MAX_PER_EMAIL - 1)
+        async with login_guard.hashing():  # every turn taken
+            busy = await step_up(GOOD, 3)
+        counted = await db.login_failures.count_documents({"email": "mfa:ua"})
+        last = await step_up("not-it-at-all", 2)
+        return wrong, busy, counted, last, await step_up(GOOD)
+
+    wrong, busy, counted, last, after = run(monkeypatch, scenario)
+    limit = login_guard.MAX_PER_EMAIL
+    assert wrong == [400] * (limit - 1) and busy == [429] * 3 and counted == limit - 1
+    assert last == [400, 429] and after == [429]  # the next wrong one reaches the limit; the right one waits too
+
+
 _WORKER = """
 import asyncio, sys
 import docstore

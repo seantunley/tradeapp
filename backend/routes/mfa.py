@@ -157,8 +157,12 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
     if has_totp:
         ok, method = bool(payload.code) and bool(await _factor_check(user, limit, mfa.check_code(user, payload.code))), "otp"
     else:
-        async with login_guard.hashing():
-            ok = bool(payload.password) and await asyncio.to_thread(verify_password, payload.password, rec.get("password_hash"))
+        try:
+            async with login_guard.hashing():
+                ok = bool(payload.password) and await asyncio.to_thread(verify_password, payload.password, rec.get("password_hash"))
+        except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count (as at sign-in)
+            await login_guard.done(limit[2])
+            raise
         method = "pwd"
     if not ok:  # 400, not 401: a wrong answer here mustn't sign the app out
         await governance.record("auth.step_up_failed", "Wrong code or password confirming a settings change",
