@@ -1,6 +1,25 @@
 {
   "_about": "High/critical dependency advisories accepted for a limited time. The audit job fails on any high/critical advisory not listed here, and on any entry past its expiry. Each entry needs the advisory id, the package and severity it covers (mobile: all three must match; python: id or alias and package, since pip-audit reports no severity), a reason, the scope it affects, an owner and an expiry date. Remove an entry as soon as a fix is available. Expiry is a YYYY-MM-DD date.",
-  "mobile": [],
+  "mobile": [
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils",
+      "severity": "high",
+      "reason": "removeSubsets() uses excessive CPU on deeply nested or wide documents. Fixed in domutils 4.1.0, but react-native-svg (latest 15.16.2) still needs css-select 5, which uses domutils 3. The app never calls the affected function (#1489).",
+      "scope": "The app's icon-drawing library only (react-native-svg > css-select > domutils). css-select runs only in its CSS loaders, which the app's lint rules and dependencyBoundary.test.ts forbid (#911).",
+      "owner": "Repository owner",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils",
+      "severity": "high",
+      "reason": "getFeed() multiplies media objects in nested feed items. Fixed in domutils 4.1.0, but react-native-svg (latest 15.16.2) still needs css-select 5, which uses domutils 3. The app never calls the affected function (#1489).",
+      "scope": "The app's icon-drawing library only (react-native-svg > css-select > domutils). css-select runs only in its CSS loaders, which the app's lint rules and dependencyBoundary.test.ts forbid (#911).",
+      "owner": "Repository owner",
+      "expires": "2027-01-31"
+    }
+  ],
   "python": [
     {
       "id": "CVE-2026-137940",
