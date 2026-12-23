@@ -9,6 +9,19 @@ import pytest
 from tests_docstore.test_governance import URL, pytestmark, run  # noqa: F401
 
 
+SHARED = "SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))"
+
+
+async def drop_roles(conn, *roles):
+    """Every test worker's roles have rights on the one `docstore_internal` schema, so a change to those rights takes
+    its lock: two at once fail with "tuple concurrently updated" (#1495)."""
+    async with conn.transaction():
+        await conn.execute(SHARED)
+        for role in roles:
+            await conn.execute(f'DROP OWNED BY "{role}"')
+            await conn.execute(f'DROP ROLE "{role}"')
+
+
 def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence(monkeypatch):
     from core import audit_integrity
     from docstore import runtime
@@ -102,8 +115,7 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
         finally:
             await client._pool.close()
             async with pool.acquire() as conn:
-                await conn.execute(f'DROP OWNED BY "{role}"')
-                await conn.execute(f'DROP ROLE "{role}"')
+                await drop_roles(conn, role)
 
     run(monkeypatch, scenario)
 
@@ -132,6 +144,8 @@ def test_development_reader_follows_registered_tables_and_sequences(monkeypatch)
         try:
             async with pool.acquire() as conn:
                 await conn.execute(f'ALTER ROLE "{reader}" SET default_transaction_read_only=on')
+            async with pool.acquire() as conn, conn.transaction():
+                await conn.execute(SHARED)
                 await conn.execute(f'GRANT USAGE ON SCHEMA {schema}, docstore_internal TO "{reader}"')
             await roles.prepare(owner)
             table = f'{schema}.users'
@@ -146,7 +160,20 @@ def test_development_reader_follows_registered_tables_and_sequences(monkeypatch)
                     await conn.execute(f'SET LOCAL SESSION AUTHORIZATION "{app}"')
                     with pytest.raises(runtime.MigrationNeeded, match="SELECT missing on 2"):
                         await roles._backup_access(conn, owner._schema)
-            await roles.prepare(owner)
+            # Another session is changing rights on the shared schema: the owner job waits for it, and doesn't fail (#1495).
+            # The indexes exist by now; building one would wait for that session's transaction to end.
+            async with pool.acquire() as other, pool.acquire() as watch:
+                async with other.transaction():
+                    await other.execute(SHARED)
+                    await other.execute(f'GRANT USAGE ON SCHEMA docstore_internal TO "{reader}"')
+                    holder = await other.fetchval("SELECT pg_backend_pid()")
+                    job = asyncio.create_task(roles.prepare(owner))
+                    async with asyncio.timeout(60):
+                        while not await watch.fetchval("SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY("
+                                                       "pg_blocking_pids(pid)) AND query LIKE $2)", holder, "%docstore_internal%"):
+                            assert not job.done()
+                            await asyncio.sleep(0.05)
+            await job
             async with pool.acquire() as conn:
                 async with conn.transaction():
                     await conn.execute(f'SET LOCAL SESSION AUTHORIZATION "{app}"')
@@ -161,9 +188,7 @@ def test_development_reader_follows_registered_tables_and_sequences(monkeypatch)
                     await roles._backup_access(conn, owner._schema, repair=True)
         finally:
             async with pool.acquire() as conn:
-                for role in (reader, app):
-                    await conn.execute(f'DROP OWNED BY "{role}"')
-                    await conn.execute(f'DROP ROLE "{role}"')
+                await drop_roles(conn, reader, app)
     run(monkeypatch, scenario)
 
 
@@ -252,8 +277,7 @@ def test_owner_job_is_serial_never_drops_and_refuses_definitions_that_differ_fro
             assert (await last())["result"] == "complete" and await changed_query_indexes(owner) == []
         finally:
             async with pool.acquire() as conn:
-                await conn.execute(f'DROP OWNED BY "{role}"')
-                await conn.execute(f'DROP ROLE "{role}"')
+                await drop_roles(conn, role)
 
     run(monkeypatch, scenario)
 
