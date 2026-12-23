@@ -59,6 +59,8 @@ export function IncidentsView({
             detail={
               data.shared_status === "failed"
                 ? "The operations database is not answering. Problems the server sees right now are still listed below."
+                : data.shared_status === "schema_outdated"
+                ? (data.shared_problem ?? "The operations database can't be used as it is.") + " Problems the server sees right now are still listed below."
                 : "Problems the server sees right now are listed below, but nothing is kept, alerted or acknowledged until the operations database is switched on (OPS_DATABASE_URL)."
             }
           />

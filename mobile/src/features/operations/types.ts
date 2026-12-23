@@ -84,8 +84,10 @@ export type Snapshot = {
   endpoints?: MeterRow[];
   flows?: MeterRow[];
   client_performance?: { enabled: boolean; scope: string; rows: MeterRow[] };
-  /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
+  /** "available" | "not_configured" | "failed" | "schema_outdated" (it can't be used as it is: `shared_problem` says why
+   *  and what to do): the optional store that keeps incidents and history. */
   shared_status: string;
+  shared_problem?: string;
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
   alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */

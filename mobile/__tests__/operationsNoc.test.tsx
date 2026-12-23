@@ -759,6 +759,17 @@ describe("incidents: an all-clear only when it is known (#1499)", () => {
   const show = (reading: any, desktop = false) =>
     render(<DesktopConsole.Provider value={desktop}><IncidentsView issues={[]} ops={reading} onOpenView={() => {}} /></DesktopConsole.Provider>);
 
+  test("an operations database that can't be used says why, not that it is switched off", async () => {
+    const why = "The operations database is at schema version 8; apply operations_schema.sql (version 9). Nothing is stored or sent until then.";
+    const view = await show(ops({ shared_status: "schema_outdated", shared: null, shared_problem: why }));
+    expect(screen.getByText("Incidents are not being recorded")).toBeTruthy();
+    expect(screen.getByText(why + " Problems the server sees right now are still listed below.")).toBeTruthy();
+    expect(screen.queryByText(/switched on/)).toBeNull();
+    await view.unmount();
+    await show(ops({ shared_status: "not_configured", shared: null }));
+    expect(screen.getByText(/until the operations database is switched on \(OPS_DATABASE_URL\)/)).toBeTruthy();
+  });
+
   test("a live reading with its history says so; an old one or an unanswered history does not", async () => {
     const view = await show(ops());
     expect(screen.getByText("Nothing that is being checked is failing.")).toBeTruthy();
