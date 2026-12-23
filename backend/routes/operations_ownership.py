@@ -1,4 +1,5 @@
 """Ownership service availability and queue health. Admins see counts only."""
+import json
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -36,20 +37,24 @@ class CalendarChange(BaseModel):
 
 async def _metrics(calendar: Calendar, now: datetime) -> dict:
     midnight = now.astimezone(SAST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-    today = {"$gte": midnight.isoformat(), "$lte": now.isoformat()}
-    prefix = cartrust_reorder.P
-    fields = ("status", "ordered_at", "ownership_received_at", "ownership_status", "hold.open",
-              "hold.due_at", "hold.resumes_at", "auto_reorder.ordered_at")
-    rows = await db.submissions.find(
-        {"$or": [{prefix + "hold.open": True}, {prefix + "status": {"$in": ["ordering", "pending"]}},
-                 {prefix + "ownership_received_at": today}, {prefix + "auto_reorder.ordered_at": today}]},
-        {"_id": 0, **{prefix + k: 1 for k in fields}},
-    ).to_list(None)
+    today = " || ".join(f'@.{stamp} >= "{midnight.isoformat()}" && @.{stamp} <= "{now.isoformat()}"'
+                        for stamp in ("ownership_received_at", "auto_reorder.ordered_at"))
+    # One JSON path, so the car's index finds the waiting and the completed reports, and Postgres unpacks each of those
+    # cars once (#1444): every other car stays unread. Only a completed report is ever given either of today's stamps.
+    asked = ('$.reports.kredo_cartrust ? (@.hold.open == true || @.status == "ordering" || @.status == "pending" || '
+             f'(@.status == "completed" && ({today})))')
+    cars = db.submissions
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        rows = await conn.fetch(f"""
+            SELECT (SELECT jsonb_object_agg(key, value) FROM jsonb_each(doc #> '{{reports,kredo_cartrust}}')
+                     WHERE key = ANY($2::text[]))::text AS report
+              FROM {cars._tbl} WHERE doc @? $1::jsonpath""", asked,
+            ["status", "ordered_at", "ownership_received_at", "ownership_status", "hold", "auto_reorder"])
     opened = calendar.is_open(now)
     scheduled = processing = overdue = reorders = settled = successes = deliveries = 0
     elapsed = 0.0
     for row in rows:
-        report = cartrust_reorder._report(row)
+        report = json.loads(row["report"])
         hold = report.get("hold") or {}
         received = parse_iso(report.get("ownership_received_at"))
         ordered = parse_iso(report.get("ordered_at"))
