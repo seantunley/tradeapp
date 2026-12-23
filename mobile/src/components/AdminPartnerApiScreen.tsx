@@ -6,6 +6,7 @@
  * documented in `/app/backend/routes/partner_api.py`:
  *   • GET  /api/admin/partner-clients
  *   • POST /api/admin/partner-clients
+ *   • PATCH /api/admin/partner-clients/{id}
  *   • POST /api/admin/partner-clients/{id}/rotate-key
  *   • POST /api/admin/partner-clients/{id}/revoke
  *   • GET  /api/admin/partner-clients/{id}/usage?month=YYYY-MM
@@ -106,6 +107,7 @@ export default function AdminPartnerApiScreen() {
   const [clients, setClients] = useState<PartnerClient[]>([]);
   const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<PartnerClient | null>(null);
   const [newKeyOverlay, setNewKeyOverlay] = useState<{ key: string; name: string } | null>(null);
   const [usageOpen, setUsageOpen] = useState<PartnerClient | null>(null);
   const [usage, setUsage] = useState<UsageResp | null>(null);
@@ -312,6 +314,15 @@ export default function AdminPartnerApiScreen() {
                   <Ionicons name="cash-outline" size={14} color={colors.onPrimary} />
                   <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Usage & Billing</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtnGhost, { borderColor: colors.primary }]}
+                  onPress={() => setEditing(c)}
+                  activeOpacity={0.85}
+                  accessibilityLabel={`Edit ${c.name}`}
+                >
+                  <Ionicons name="create-outline" size={14} color={colors.primary} />
+                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Edit</Text>
+                </TouchableOpacity>
                 {c.active !== false ? (<>
                   <TouchableOpacity
                     style={[styles.actionBtnGhost, { borderColor: colors.warning }]}
@@ -346,7 +357,11 @@ export default function AdminPartnerApiScreen() {
       )}
 
       {/* ----- Create partner modal ----- */}
-      <CreatePartnerModal
+      {editing ? (
+        <PartnerModal key={editing.id} client={editing} visible onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }} />
+      ) : null}
+      <PartnerModal
         visible={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={(key, name) => {
@@ -496,25 +511,35 @@ export default function AdminPartnerApiScreen() {
   );
 }
 
+/** "10" or "R10" as a whole number; null for anything else ("12.50", nothing), which is never saved as a guess (#1499). */
+const whole = (text: string) => {
+  const digits = /^r?\s*(\d{1,6})$/i.exec(text.trim());
+  return digits ? Number(digits[1]) : null;
+};
+
 // ---------------------------------------------------------------------------
-// Create partner modal
+// Add partner, or edit the one given
 // ---------------------------------------------------------------------------
-function CreatePartnerModal({
-  visible, onClose, onCreated,
+function PartnerModal({
+  client, visible, onClose, onCreated, onSaved,
 }: {
+  client?: PartnerClient;
   visible: boolean;
   onClose: () => void;
-  onCreated: (key: string, name: string) => void;
+  onCreated?: (key: string, name: string) => void;
+  onSaved?: () => void;
 }) {
   const _themeColors = useCockpitColors();
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [name, setName] = useState("");
-  const [rate, setRate] = useState("10");
-  const [rateLimit, setRateLimit] = useState("30");
-  const [contact, setContact] = useState("");
-  const [ips, setIps] = useState("");
-  const [notes, setNotes] = useState("");
+  const saved = { rate: String(client?.cost_zar_per_lookup ?? 10), limit: String(client?.rate_limit_per_min ?? 30),
+    contact: client?.contact_email ?? "", ips: (client?.ip_allowlist ?? []).join(", "), notes: client?.notes ?? "" };
+  const [name, setName] = useState(client?.name ?? "");
+  const [rate, setRate] = useState(saved.rate);
+  const [rateLimit, setRateLimit] = useState(saved.limit);
+  const [contact, setContact] = useState(saved.contact);
+  const [ips, setIps] = useState(saved.ips);
+  const [notes, setNotes] = useState(saved.notes);
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
 
@@ -522,6 +547,36 @@ function CreatePartnerModal({
 
   const submit = async () => {
     if (!name.trim()) { toast.warning("Name required", "Give the API client a name."); return; }
+    const cost_zar_per_lookup = whole(rate), rate_limit_per_min = whole(rateLimit);
+    if ((!client || rate !== saved.rate) && !cost_zar_per_lookup) {
+      toast.warning("Check the rate", "Enter whole rands above 0, for example 10.");
+      return;
+    }
+    if (rate_limit_per_min === null) {
+      toast.warning("Check the rate limit", "Enter a whole number of requests a minute, or 0 for no limit.");
+      return;
+    }
+    const ip_allowlist = ips.split(",").map((s) => s.trim()).filter(Boolean);
+    if (client) {
+      const changes = {
+        ...(rate !== saved.rate ? { cost_zar_per_lookup } : {}),
+        ...(rateLimit !== saved.limit ? { rate_limit_per_min } : {}),
+        ...(ips !== saved.ips ? { ip_allowlist } : {}),
+        ...(contact !== saved.contact ? { contact_email: contact.trim() } : {}),
+        ...(notes !== saved.notes ? { notes: notes.trim() } : {}),
+      };
+      if (!Object.keys(changes).length) { onClose(); return; }
+      setBusy(true);
+      try {
+        await apiFetch(`/api/admin/partner-clients/${client.id}`, { method: "PATCH", body: JSON.stringify(changes) });
+        toast.success("Partner saved", `${client.name}'s details are updated.`);
+        onSaved?.();
+      } catch (e) {
+        toast.error("Couldn't save the partner", e);
+        setBusy(false);
+      }
+      return;
+    }
     setBusy(true);
     try {
       const r = await stepUp.send(authGeneration(), (generation) => apiFetch("/api/admin/partner-clients", {
@@ -529,15 +584,15 @@ function CreatePartnerModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          cost_zar_per_lookup: parseInt(rate, 10) || 0,
-          rate_limit_per_min: parseInt(rateLimit, 10) || 0,
-          ip_allowlist: ips.split(",").map((s) => s.trim()).filter(Boolean),
+          cost_zar_per_lookup,
+          rate_limit_per_min,
+          ip_allowlist,
           contact_email: contact.trim() || undefined,
           notes: notes.trim() || undefined,
         }),
       }));
       if (r?.api_key) {
-        onCreated(r.api_key, name.trim());
+        onCreated?.(r.api_key, name.trim());
         reset();
       }
     } catch (e) {
@@ -557,13 +612,15 @@ function CreatePartnerModal({
             Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
-          <Text style={styles.cardTitle}>Add partner</Text>
-          <Text style={styles.formLbl}>Name *</Text>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Kredo" placeholderTextColor={colors.textDisabled} />
-          <Text style={styles.formLbl}>Rate (R per lookup) *</Text>
-          <TextInput style={styles.input} value={rate} onChangeText={setRate} keyboardType="number-pad" />
+          <Text style={styles.cardTitle}>{client ? `Edit ${client.name}` : "Add partner"}</Text>
+          {client ? null : (<>
+            <Text style={styles.formLbl}>Name *</Text>
+            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Kredo" placeholderTextColor={colors.textDisabled} />
+          </>)}
+          <Text style={styles.formLbl}>{client ? "Rate (R per lookup) *, for lookups from now on" : "Rate (R per lookup) *"}</Text>
+          <TextInput testID="partner-rate" style={styles.input} value={rate} onChangeText={setRate} keyboardType="number-pad" />
           <Text style={styles.formLbl}>Rate limit (requests / minute — 0 = unlimited)</Text>
-          <TextInput style={styles.input} value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" placeholderTextColor={colors.textDisabled} />
+          <TextInput testID="partner-rate-limit" style={styles.input} value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" placeholderTextColor={colors.textDisabled} />
           <Text style={styles.formLbl}>Contact email</Text>
           <TextInput style={styles.input} value={contact} onChangeText={setContact} placeholder="integrations@partner.com" placeholderTextColor={colors.textDisabled} autoCapitalize="none" />
           <Text style={styles.formLbl}>IP allowlist (comma-separated, optional)</Text>
@@ -576,7 +633,7 @@ function CreatePartnerModal({
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]} onPress={submit} disabled={busy}>
               {busy ? <TradeAppLoading color={colors.onPrimary} /> : (
-                <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Create & Generate Key</Text>
+                <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>{client ? "Save" : "Create & Generate Key"}</Text>
               )}
             </TouchableOpacity>
           </View>
