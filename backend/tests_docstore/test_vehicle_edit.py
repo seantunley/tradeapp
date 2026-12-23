@@ -648,3 +648,52 @@ def test_an_edited_car_meets_the_saved_searches_again_and_nobody_is_alerted_twic
     assert sorted((x["user_id"], x["action_url"]) for x in alerts) == [  # one alert each, and it opens the car as it is
         ("early", f"/cover/{third}"), ("late", f"/cover/{third}")]
     assert waiting == [("slow", f"/cover/{fourth}")]
+
+
+def test_an_accident_report_that_couldnt_be_saved_moves_with_the_car_or_stays_with_its_vin(monkeypatch):
+    """#1499: the answer already paid for is kept with the car's orders. The new version's order uses it, once; with
+    another VIN it stays behind, and the new version's order is a lookup of its own."""
+    from billing import capture
+    from routes import kredo_vin_history
+    calls, charged = [], []
+    saving = {"fails": True}
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+
+    async def charge(kind, key, *args):
+        if saving["fails"]:
+            raise ConnectionError("database hiccup")
+        charged.append(key)
+        return True
+    monkeypatch.setattr(kredo_vin_history, "get_kredo_client", Supplier)
+    monkeypatch.setattr(capture, "report", charge)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {
+            "first_name": "Ann", "last_name": "A", "phone": "0820000000"}, "company_info": {"company_name": "A Motors"}}})
+        ask = lambda sub: api.post("/api/kredo/vin-history", headers=a, json={"submission_id": sub})  # noqa: E731
+        edit = lambda sub, vin: api.post(f"/api/submissions/{sub}/resubmit", headers=a, json={**CAR, "vin": vin})  # noqa: E731
+        sid = (await api.post("/api/submissions", headers=a, json={**CAR, "vin": VIN})).json()["id"]
+        assert (await ask(sid)).status_code == 503
+        other = await edit(sid, "WVWZZZ6RZEY000002")
+        assert other.status_code == 200 and other.json()["reports_left"] == [], other.text
+        assert (await db.report_orders.find_one({"submission_id": sid}))["answer"]["vin"] == VIN
+        saving["fails"] = False
+        assert (await ask(other.json()["id"])).status_code == 200
+        assert calls == [VIN, "WVWZZZ6RZEY000002"]
+
+        saving["fails"] = True
+        sid = (await api.post("/api/submissions", headers=a, json={**CAR, "vin": "WVWZZZ6RZEY000003"})).json()["id"]
+        assert (await ask(sid)).status_code == 503
+        new = (await edit(sid, "WVWZZZ6RZEY000003")).json()["id"]
+        saving["fails"] = False
+        done = await ask(new)
+        assert done.status_code == 200 and calls == [VIN, "WVWZZZ6RZEY000002", "WVWZZZ6RZEY000003"], (done.text, calls)
+        rows = await db.report_orders.find({"submission_id": {"$in": [sid, new]}}, {"_id": 0}).to_list(None)
+        assert [(r["submission_id"], r["status"], "answer" in r) for r in rows] == [(new, "delivered", False)]
+        assert len(charged) == 2 and charged[1] == rows[0]["id"]
+    run(monkeypatch, scenario)

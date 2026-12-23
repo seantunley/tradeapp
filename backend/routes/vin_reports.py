@@ -523,7 +523,8 @@ async def order_vin_report(
         raise
     except Exception:
         logger.exception("vin_reports: order %s (%s) was answered but could not be delivered; its answer is kept", order_id, entry["id"])
-        await keep_answer(db.vin_report_orders, mine, {"result_data": result})
+        await keep_answer(order_id, lambda: db.vin_report_orders.update_one(
+            mine, {"$set": {"status": "interrupted", "answer": {"result_data": result}}}))
         raise HTTPException(503, NOT_SAVED) from None
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
     return {"order": present(current, row)}

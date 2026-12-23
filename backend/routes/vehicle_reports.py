@@ -21,7 +21,8 @@ from core.db import db
 # owner-only (core.tenancy.owns).
 from core.dealerships import _can_access_submission, _get_user_dealership_id
 from core.report_carry import refuse_replaced
-from core.report_catalog import NOT_SAVED, REPORT_CATALOG, call_cutoff, shown_orders, vendor_result_has_data
+from core.report_catalog import (
+    NOT_SAVED, REPORT_CATALOG, SHOWN_FIELDS, call_cutoff, shown_orders, vendor_result_has_data)
 from core.util import now_utc
 from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns, write_guard
@@ -96,7 +97,7 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     reports = await db.report_orders.find(
-        shown_orders(sub_id), {"_id": 0}
+        shown_orders(sub_id), SHOWN_FIELDS
     ).sort("ordered_at", -1).to_list(50)
     # Which paid reports the answer carries, by type and order (a report ordered again is another view, #372 review).
     delivered = sorted({f"{r.get('type')}:{r.get('id') or ''}" for r in reports
@@ -395,21 +396,22 @@ async def order_submission_report(
         raise
     except Exception:
         logger.exception("the %s report for %s was answered but could not be delivered; its answer is kept", payload.type, sub_id)
-        await keep_answer(db.report_orders, mine, {"result_data": result_data, "note": note})
+        await keep_answer(order_id, lambda: db.report_orders.update_one(
+            mine, {"$set": {"status": "interrupted", "answer": {"result_data": result_data, "note": note}}}))
         raise HTTPException(503, NOT_SAVED) from None
     return {"order": order}
 
 
-async def keep_answer(orders, mine: dict, answer: dict) -> None:
+async def keep_answer(order: str, write) -> None:
     """A paid answer whose delivery failed stays on its order (#1499): not shown and not charged, and used by the next
-    order instead of a second call. `orders` is the order's table (a car's own, or the VIN Reports page's). Tried three
-    times, as the database may be away for a moment; if even this fails, the order is taken for cut off after CALL_OVER."""
+    order instead of a second call. `write` stores it, here and for the other paid reports. Tried three times, as the
+    database may be away for a moment; if even this fails, the report can be ordered again, with a new call."""
     for attempt in range(3):
         try:
-            await orders.update_one(mine, {"$set": {"status": "interrupted", "answer": answer}})
+            await write()
             return
-        except Exception:  # noqa: BLE001  silent-ok: logged; the order can be placed again once its call is over
-            logger.exception("report order %s: its answer could not be kept (attempt %d)", mine["id"], attempt + 1)
+        except Exception:  # noqa: BLE001  silent-ok: logged; the report can be ordered again
+            logger.exception("report order %s: its answer could not be kept (attempt %d)", order, attempt + 1)
             await asyncio.sleep(0.2 * (attempt + 1))
 
 
@@ -437,7 +439,7 @@ async def download_report_pdf(
         if not await _can_access_submission(sub, user):
             raise HTTPException(403, "Not authorized")
         order = await db.report_orders.find_one(
-            {"submission_id": sub_id, "type": report_type}, {"_id": 0}
+            {"submission_id": sub_id, "type": report_type}, SHOWN_FIELDS
         )
         if not order:
             raise HTTPException(404, "Report has not been ordered for this valuation")

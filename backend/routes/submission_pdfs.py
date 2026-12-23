@@ -29,7 +29,7 @@ from core.db import db
 from core.cover_certificates import certificate_for
 from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag
-from core.report_catalog import shown_orders
+from core.report_catalog import NOT_SAVED, SHOWN_FIELDS, shown_orders
 from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, can_reorder, submission_report_arriving
@@ -119,7 +119,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
 
     async def orders():
         return await db.report_orders.find(
-            shown_orders(sub_id), {"_id": 0}
+            shown_orders(sub_id), SHOWN_FIELDS
         ).sort("ordered_at", 1).to_list(50)
 
     async def offers():
@@ -412,8 +412,8 @@ async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
         if isinstance(result, BaseException):
             status = getattr(result, "status_code", None)
             logger.warning("Trust Report pick %s on %s failed (%s)", code, sub_id, status or type(result).__name__)
-            detail = getattr(result, "detail", None)  # ours, when the order was sent but not confirmed (#1499)
-            errors.update(dict.fromkeys(codes, detail if detail == NOT_CONFIRMED
+            detail = getattr(result, "detail", None)  # ours, when it was sent but not confirmed, or not saved (#1499)
+            errors.update(dict.fromkeys(codes, detail if detail in (NOT_CONFIRMED, NOT_SAVED)
                                         else _PICK_FAILED.get(status, _PICK_FAILED_OTHER)))
         else:
             delivered |= set(result.get("delivered", ()))

@@ -29,7 +29,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
-from core.report_catalog import shown_orders
+from core.report_catalog import SHOWN_FIELDS, shown_orders
 from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
@@ -1194,7 +1194,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     sub = await current_ai_results(sub)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = [] if detail and detail.no_orders else await db.report_orders.find(
-        shown_orders(sub_id), {"_id": 0}
+        shown_orders(sub_id), SHOWN_FIELDS
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
     if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)

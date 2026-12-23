@@ -9,13 +9,15 @@ from pydantic import BaseModel
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _kredo_502
 
+import docstore
 from billing import capture as billing_capture
 from core import business_events
 from core.auth import get_current_user
 from core.car_fields import car_fields
+from core.config import logger
 from core.db import db
 from core.report_carry import refuse_replaced
-from core.report_catalog import vendor_result_has_data
+from core.report_catalog import NOT_SAVED, vendor_result_has_data
 from core.tenancy import owns
 from core.util import now_utc
 from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
@@ -179,16 +181,52 @@ def _stored(sub: dict, payload: KredoVinHistoryRequest) -> Optional[dict]:
     return {"result": kept.get("result"), "cached_at": kept.get("fetched_at"), "source": "cache", "vin": clean_vin(sub.get("vin"))}
 
 
+def _order_row(sub_id: str, current: dict, vin: str, at: str) -> dict:
+    return {"submission_id": sub_id, "dealer_id": current["id"], "dealership_id": current.get("dealership_id"), "vin": vin,
+            "type": "kredo_vin_history", "name": "Accident / Claim History", "ordered_at": at, "ordered_by": current["id"]}
+
+
+async def _keep(sub_id: str, current: dict, answer: dict) -> None:
+    """Keep a paid answer that couldn't be saved on the car's order for this report (#1499), under the car's claim. It
+    holds what the finished report would, never the supplier's own answer. A first order gets its row now, not shown
+    (report_catalog.shown_orders); a refresh leaves the report the car has as it is. An edited car takes it along with
+    its orders (core/report_carry)."""
+    async with docstore.transaction(db):
+        car = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "reports.kredo_vin_history.fetched_at": 1})
+        stored = ((car or {}).get("reports") or {}).get("kredo_vin_history") or {}
+        if not car or stored.get("fetched_at") == answer["fetched_at"]:
+            return  # the car was deleted, or it was saved after all and only the reply was lost
+        row = await db.report_orders.update_one({"submission_id": sub_id, "type": "kredo_vin_history"}, {"$set": {"answer": answer}})
+        if not row.matched_count:
+            await db.report_orders.insert_one({"id": str(uuid.uuid4()), "status": "interrupted", "answer": answer,
+                                               **_order_row(sub_id, current, answer["vin"], answer["fetched_at"])})
+
+
 async def _paid_lookup(payload: KredoVinHistoryRequest, current: dict, sub: Optional[dict], vin: str) -> dict:
     # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
     await business_events.prepare("submissions", "report_orders", *billing_capture.tables())
+    order = await db.report_orders.find_one({"submission_id": payload.submission_id, "type": "kredo_vin_history"},
+                                            {"_id": 0, "answer": 1}) if sub else None
+    answer = (order or {}).get("answer")
+    if not answer or answer.get("vin") != vin:  # else paid for already: only its save failed (_keep)
+        try:
+            raw = await get_kredo_client().vin_history(vin)
+        except KredoAPIError as e:
+            raise _kredo_502(e, "vin_history", payload.submission_id) from e
+        answer = {"vin": vin, "result_data": _normalise_vin_history(raw), "fetched_at": now_utc()}
     try:
-        raw = await get_kredo_client().vin_history(vin)
-    except KredoAPIError as e:
-        raise _kredo_502(e, "vin_history", payload.submission_id) from e
-    normalised = _normalise_vin_history(raw)
-    now = now_utc()
+        return await _deliver(payload, current, sub, answer)
+    except Exception:
+        if not sub:
+            raise
+        logger.exception("the accident history for %s was answered but could not be saved; its answer is kept", payload.submission_id)
+        from routes.vehicle_reports import keep_answer
+        await keep_answer(payload.submission_id, lambda: _keep(payload.submission_id, current, answer))
+        raise HTTPException(503, NOT_SAVED) from None
 
+
+async def _deliver(payload: KredoVinHistoryRequest, current: dict, sub: Optional[dict], answer: dict) -> dict:
+    vin, normalised, now = answer["vin"], answer["result_data"], answer["fetched_at"]  # when the supplier answered
     # The stored report, its charge and the named event commit together (#326). An admin lookup with no car stores
     # nothing, and its event still commits on its own before the answer is returned.
     async with business_events.change("submissions", "report_orders", *billing_capture.tables()):
@@ -206,39 +244,23 @@ async def _paid_lookup(payload: KredoVinHistoryRequest, current: dict, sub: Opti
                 # One report row per (submission, kredo_vin_history), refreshed on a later fetch. Its `result_data`
                 # lets the valuation PDF render the accident-and-claim details on their own page.
                 existing = await db.report_orders.find_one(
-                    {"submission_id": payload.submission_id, "type": "kredo_vin_history"}, {"_id": 0, "id": 1}
+                    {"submission_id": payload.submission_id, "type": "kredo_vin_history"}, {"_id": 0, "id": 1, "status": 1}
                 )
                 order_id = existing["id"] if existing else str(uuid.uuid4())
+                first = not existing or existing.get("status") == "interrupted"  # never delivered before (_keep)
+                delivered = {"result_data": normalised, "delivered_at": now}
+                if first:
+                    delivered.update(_order_row(payload.submission_id, current, vin, now), status="delivered",
+                                     note="Accident and claim history, looked up from the VIN.")
                 if not existing:
-                    await db.report_orders.insert_one({
-                        "id": order_id,
-                        "submission_id": payload.submission_id,
-                        "dealer_id": current["id"],
-                        "dealership_id": current.get("dealership_id"),
-                        "vin": vin,
-                        "type": "kredo_vin_history",
-                        "name": "Accident / Claim History",
-                        "status": "delivered",
-                        "ordered_at": now,
-                        "ordered_by": current["id"],
-                        "delivered_at": now,
-                        "note": "Accident and claim history, looked up from the VIN.",
-                        "result_data": normalised,
-                    })
+                    await db.report_orders.insert_one({"id": order_id, **delivered})
                 else:
-                    # Refresh / cache hit — keep the delivered `result_data`
-                    # up-to-date so the PDF always renders the latest fetch.
-                    await db.report_orders.update_one(
-                        {"id": existing["id"]},
-                        {"$set": {
-                            "result_data": normalised,
-                            "delivered_at": now,
-                        }},
-                    )
+                    # A refresh keeps the delivered `result_data` up to date, so the PDF always renders the latest fetch.
+                    await db.report_orders.update_one({"id": order_id}, {"$set": delivered, "$unset": {"answer": ""}})
                 # A paid lookup (the first, or a refresh: each is a new call to the supplier) that found something. A clean or
                 # empty answer isn't charged, as in the VIN reports (core.report_catalog.vendor_result_has_data).
                 if vendor_result_has_data(normalised):
-                    await billing_capture.report("kredo_vin_history", order_id if not existing else f"{order_id}:{now}",
+                    await billing_capture.report("kredo_vin_history", order_id if first else f"{order_id}:{now}",
                                                  sub.get("dealership_id") or current.get("dealership_id"), current)
 
         await business_events.emit_paid("report.ordered", "VIN history looked up (paid)", "submissions", getattr(payload, "submission_id", None),

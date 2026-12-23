@@ -21,6 +21,7 @@ from core.auth import _epoch, account_refusal, get_current_user, home_dealership
 from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS
 from core.config import logger
 from core.db import db
+from core.report_catalog import SHOWN_FIELDS
 from core.tenancy import require_owner
 from core.util import now_utc
 from routes.live_listings import _catalogue_drive
@@ -118,7 +119,7 @@ async def _reports(sub: dict) -> dict:
     The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
     the reports silently missing."""
     try:  # sorted and bounded by the database itself, so the selection is the same whatever the storage order
-        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}) \
+        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, SHOWN_FIELDS) \
             .sort([("ordered_at", 1), ("id", 1)]).to_list(MAX_REPORTS + 1)
         vin = clean_vin(sub.get("vin"))
         newest = await db.vin_report_orders.find_one(

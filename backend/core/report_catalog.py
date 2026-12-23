@@ -22,6 +22,9 @@ def shown_orders(sub_id: str) -> dict:
                                              {"status": "processing", "ordered_at": {"$gt": call_cutoff()}}]}
 
 
+SHOWN_FIELDS = {"_id": 0, "answer": 0}  # of those orders: an answer kept for the next order is never part of one
+
+
 # Vehicle report catalogue — dealers may purchase these against a submission's
 # VIN after an offer has been received. `cost_zar` is what TradeAPP pays the vendor (not charged to dealers:
 # billing was removed in Dec 2026).

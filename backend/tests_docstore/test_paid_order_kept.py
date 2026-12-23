@@ -756,3 +756,114 @@ def test_a_vin_report_cut_off_mid_call_stops_processing_and_can_be_ordered_again
     assert "Nothing was charged" in after["cut"][1] and after["owners"][0] == "pending"
     assert sorted(r.status_code for r in two) == [200, 409] and calls == [VIN]
     assert set(done) == {"cut", "owners"} and done["cut"][0] == "completed"
+
+
+def _accident_supplier(monkeypatch, calls: list, charged: list) -> dict:
+    """The accident lookup, answered; its charge, the last part of the save, fails while `out["fails"]` is set."""
+    from billing import capture
+    from routes import kredo_vin_history as kv
+    out = {"fails": True}
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            return {"claim-history": {"result": {"claim": [{"@id": str(len(calls)), "vehicle": {"mileage": 1000 * len(calls)}}]}}}
+
+    async def charge(kind, key, *args):
+        if out["fails"]:
+            raise ConnectionError("database hiccup")
+        charged.append(key)
+        return True
+    monkeypatch.setattr(kv, "get_kredo_client", Supplier)
+    monkeypatch.setattr(capture, "report", charge)
+    return out
+
+
+def test_an_accident_report_that_couldnt_be_saved_is_used_by_the_next_order_and_charged_once(monkeypatch):
+    """#1499: the supplier was paid, saving the answer failed, and the answer was gone: the next order paid again."""
+    calls, charged = [], []
+    saving = _accident_supplier(monkeypatch, calls, charged)
+
+    async def scenario(api, tokens, db):
+        a, admin, cover = auth(tokens["a"]), auth(tokens["admin"]), auth(tokens["b"])
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
+        await _car(db, "h1")
+        ask = lambda sub="h1", **more: api.post("/api/kredo/vin-history", headers=a, json={"submission_id": sub, **more})  # noqa: E731
+
+        async def shown():
+            """The car's reports, as its owner's list and page and a covering dealer's page carry them."""
+            out = [(await api.get("/api/submissions/h1/reports", headers=a)).json()["reports"],
+                   (await api.get("/api/submissions/h1", headers=a)).json()["submission"]["report_orders"]]
+            page = await api.get("/api/cover/submissions/h1", headers=cover)
+            assert page.status_code == 200, page.text
+            return [*out, page.json()["report_orders"]]
+
+        lost = await ask()
+        assert lost.status_code == 503 and "won't be charged twice" in lost.text and "hiccup" not in lost.text, lost.text
+        car = await db.submissions.find_one({"id": "h1"}, {"_id": 0})
+        assert not car.get("reports") and charged == [] and await shown() == [[], [], []]
+        states = {s["code"]: s["state"] for s in (await api.get("/api/submissions/h1/trust-report/sections", headers=a)).json()["sections"]}
+        assert states["accident"] == "available"
+        assert (await api.post("/api/kredo/vin-history", headers=admin, json={"submission_id": "h1"})).json()["result"] is None
+
+        picked = await api.post("/api/submissions/h1/trust-report/sections", headers=a, json={"sections": ["accident"]})
+        assert "order it again" in str(picked.json()) and calls == [VIN], picked.text  # not "isn't available right now"
+        saving["fails"] = False
+        done = await ask()
+        assert done.status_code == 200 and calls == [VIN] and done.json()["result"]["claims"][0]["mileage_at_claim"] == 1000
+        rows = await db.report_orders.find({"submission_id": "h1"}, {"_id": 0}).to_list(None)
+        assert len(rows) == 1 and rows[0]["status"] == "delivered" and "answer" not in rows[0], rows
+        assert charged == [rows[0]["id"]] and rows[0]["result_data"]["claim_count"] == 1
+        assert [len(r) for r in await shown()] == [1, 1, 1]
+        assert (await ask()).json()["source"] == "cache"
+
+        # A refresh whose answer couldn't be saved: the report the car has stays, and the refresh finishes it.
+        seen = done.json()["cached_at"]
+        saving["fails"] = True
+        assert (await ask(refresh=True, seen=seen)).status_code == 503
+        assert [[(o["status"], "answer" in o) for o in r] for r in await shown()] == [[("delivered", False)]] * 3
+        assert (await ask()).json()["cached_at"] == seen
+        saving["fails"] = False
+        renewed = (await ask(refresh=True, seen=seen)).json()
+        assert calls == [VIN, VIN] and renewed["result"]["claims"][0]["mileage_at_claim"] == 2000
+        assert charged == [rows[0]["id"], f"{rows[0]['id']}:{renewed['cached_at']}"]
+        assert "answer" not in await db.report_orders.find_one({"submission_id": "h1"})
+
+        # An answer for another VIN is never this car's.
+        await _car(db, "h2")
+        await db.report_orders.insert_one({"id": "o-h2", "submission_id": "h2", "type": "kredo_vin_history", "status": "interrupted",
+                                           "answer": {"vin": "WVWZZZ6RZEY000999", "result_data": {"claims": []}, "fetched_at": RECENT}})
+        assert (await ask("h2")).status_code == 200 and calls == [VIN] * 3
+        assert (await db.report_orders.find_one({"id": "o-h2"}))["result_data"]["claim_count"] == 1
+    run(monkeypatch, scenario)
+
+
+def test_an_accident_report_that_was_saved_after_all_is_not_kept_as_a_second_one(monkeypatch):
+    """The save commits and only its reply is lost: the car has its report, so nothing is kept for a later refresh."""
+    from core import business_events
+    calls, charged = [], []
+    _accident_supplier(monkeypatch, calls, charged)["fails"] = False
+    real = business_events.change
+
+    @contextlib.asynccontextmanager
+    async def commit_then_lose_the_answer(*cols):
+        async with real(*cols):
+            yield
+        raise ConnectionError("connection lost after COMMIT")
+
+    async def scenario(api, tokens, db):
+        await _car(db, "h1")
+        ask = lambda **more: api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json={"submission_id": "h1", **more})  # noqa: E731
+        monkeypatch.setattr(business_events, "change", commit_then_lose_the_answer)
+        lost = await ask()
+        monkeypatch.setattr(business_events, "change", real)
+        row = await db.report_orders.find_one({"submission_id": "h1"}, {"_id": 0})
+        again = (await ask()).json()
+        paid = list(calls)
+        renewed = (await ask(refresh=True, seen=again["cached_at"])).json()
+        return lost.status_code, row, again, paid, renewed
+
+    lost, row, again, paid, renewed = run(monkeypatch, scenario)
+    assert lost == 503 and row["status"] == "delivered" and "answer" not in row
+    assert again["source"] == "cache" and paid == [VIN] and charged[0] == row["id"]
+    assert calls == [VIN, VIN] and renewed["result"]["claims"][0]["mileage_at_claim"] == 2000

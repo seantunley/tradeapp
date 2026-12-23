@@ -1129,8 +1129,10 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         ).to_list(50)
         has_report = sub_id in await submissions_with_trust_report([sub_id])
     # The store also matches an array containing the key. Only an exact scalar
-    # binding may contribute a report to this vehicle.
-    reports = [r for r in reports if r.get("submission_id") == sub_id]
+    # binding may contribute a report to this vehicle. Not one that was cut off or couldn't be saved (#1499): checked
+    # here, because the one statement above can't take that filter.
+    shown = shown_orders(sub_id)
+    reports = [r for r in reports if r.get("submission_id") == sub_id and docstore._match(r, shown)]
     sub, links = await photo_store.cover_media(
         sub, lambda p: sign_photo_grant(p, current.get("_session") or {}, current), manifests=manifests)
     from core.deals import feed_until
