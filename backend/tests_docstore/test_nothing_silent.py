@@ -275,22 +275,23 @@ def test_an_entry_postgres_refuses_never_holds_up_the_ones_behind_it(monkeypatch
         written = await governance.retry_pending()
         events = await db.audit_events.find({"event": "cover.placed"}, {"_id": 0}).sort("at", 1).to_list(None)
         await governance.record("cover.placed", "Cut again \ud83d", entity_id="c3", db=db)  # stored at once, never queued
+        # Through the queue, as every line goes: the writer is the only one that stores them.
         base = {"at": governance.now_iso(), "level": "WARNING", "scope": "t.poison", "stack": None}
-        governance._log_backlog.append({**base, "id": "bad", "message": "bad \ud83d"})
-        governance._log_backlog.append({**base, "id": "good", "message": "good"})
-        error = await governance._store_log_lines()
+        governance._handler.queue.put_nowait({**base, "id": "bad", "message": "bad \ud83d"})
+        governance._handler.queue.put_nowait({**base, "id": "good", "message": "good"})
+        await governance.flush()
         lines = await db.system_logs.find({"scope": "t.poison"}, {"_id": 0}).sort("message", 1).to_list(None)
-        return (written, len(governance._pending), events, governance.HEALTH["degraded_entries"] - degraded, error,
+        return (written, len(governance._pending), events, governance.HEALTH["degraded_entries"] - degraded,
                 len(governance._log_backlog), [r["message"] for r in lines],
                 await db.audit_events.count_documents({"entity_id": "c3"}))
 
-    written, left, events, degraded, error, waiting, lines, again = run(monkeypatch, scenario)
+    written, left, events, degraded, waiting, lines, again = run(monkeypatch, scenario)
     assert (written, left, len(events)) == (3, 0, 3)
     assert events[0]["summary"] == "Cut \ufffd" and events[0]["details"] == {"note": ["x \ufffd", {"\ufffd": 1}]}
     assert events[1]["entity_id"] == "c" * 200 and "summary" not in events[1]
     assert "could not be stored in full" in events[1]["error"] and degraded == 1 and events[1]["at"] and events[1]["id"]
     assert events[2]["summary"] == "Fine \U0001f600" and "error" not in events[2]
-    assert error is None and waiting == 0 and lines == ["bad \ufffd", "good"] and again == 1
+    assert waiting == 0 and lines == ["bad \ufffd", "good"] and again == 1
 
 
 def test_a_failed_audit_event_is_counted_kept_and_written_late(monkeypatch):
