@@ -151,7 +151,7 @@ The gateway measures the interval from entering forward until the chosen upstrea
 
 ## Review checks for #1158
 
-The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs, once the PR is not a draft: a draft skips it, and marking the PR ready runs it (#1310). The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run.
+The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs, once the PR is not a draft: a draft skips it, and marking the PR ready runs it (#1310). The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run. Its checkout step is pinned to a commit (#1459, in review). The database image it builds from is not, so compare the versions in the job summary before publishing.
 
 The base tag and Alpine updates can change between builds. Re-scan the reviewed digest for the reported high-severity libxslt finding before promotion. Keep both recovery inputs mandatory and retain all seven status reads in the [existing reader](../../infrastructure/web-recovery/identity.yaml), including billing and Redis.
 
