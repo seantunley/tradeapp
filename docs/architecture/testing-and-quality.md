@@ -409,7 +409,7 @@ Every action in every workflow is now pinned to a commit (#1459, in review). `ch
 
 `test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address. It also orders through the endpoint with the disc's VIN matching, differing and unread. One test runs the real decoder with only the text reader stubbed, so a VIN written with spaces is checked end to end.
 
-It also orders with saved barcode text whose VIN is the car's, another car's or missing, and with a Registration kept beside another car's text (#1493, in review).
+It also orders with saved barcode text whose VIN is the car's, another car's or missing, and with a Registration that was corrected or copied from another car's text. A VIN saved with a space is covered both ways (#1493, in review).
 
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 

@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from services.kredo_client import KredoAPIError
 
 from core.config import logger
+from core.licence_disc_parser import FIELD_COUNT, HEADER, POSITIONS, _parse_license_disk_string
 from core.vin import VIN_RE, typed_vin
 
 
@@ -88,19 +89,22 @@ def _extract_plate_from_license_disk(sub: dict, vin: Optional[str] = None) -> Op
        and not shaped like one.
     Each candidate is normalised on its own, so a blank field never hides the next.
 
-    With `vin`, the car's own (the paid order passes it), raises OtherCarsDisc when the order would rest on barcode text
-    that holds another car's whole VIN (#1493). Registration as the dealer kept it is still used: it isn't the disc's."""
+    With `vin`, the car's own (the paid order passes it), raises OtherCarsDisc when the barcode text holds another car's
+    whole VIN (#1493), unless Registration differs from everything in that text. The app fills Registration in from the
+    scan, so a Registration that is also in the text is the other car's plate, not the dealer's own word for this one."""
     raw = sub.get("license_disk_data")
     parsed: dict = {}
     if isinstance(raw, str) and raw.strip():
-        from core.licence_disc_parser import _parse_license_disk_string
         parsed = _parse_license_disk_string(raw) or {}
     register = _norm(parsed.get("registerNumber"))
     canonical = _norm(sub.get("license_number"))
+    if vin and _text_of_other_car(raw, parsed.get("vin"), vin):
+        printed = {_bare(f) for f in raw.split("%")}
+        if canonical and _PLATE_SHAPE.match(canonical) and _bare(canonical) not in printed:
+            return canonical
+        raise OtherCarsDisc
     if canonical and _PLATE_SHAPE.match(canonical) and canonical != register:
         return canonical
-    if vin and _other_cars(parsed.get("vin"), vin):
-        raise OtherCarsDisc
     from_disc = _norm(parsed.get("licenseNumber"))
     if from_disc and _PLATE_SHAPE.match(from_disc) and from_disc != register:
         return from_disc
@@ -119,6 +123,24 @@ def _other_cars(disc_vin, vin: str) -> bool:
     read says nothing. One differing character counts: the next car in a fleet differs by no more than a misread does."""
     disc = typed_vin(disc_vin)
     return bool(VIN_RE.match(disc)) and disc != typed_vin(vin)
+
+
+def _bare(v: str) -> str:
+    """A plate's letters and digits only: "CA 123-456" and "CA123456" are the same plate."""
+    return re.sub(r"[^A-Z0-9]", "", v.upper())
+
+
+def _text_of_other_car(raw, parsed_vin, vin: str) -> bool:
+    """`_other_cars` for saved barcode text. The parser drops a VIN written with spaces, so each field is also read with
+    its spaces removed: the VIN's own field in the 16-field layout, otherwise any field with a digit in it (every VIN
+    has one, a description rarely). The car's own VIN anywhere among them settles it: the text is this car's."""
+    if not isinstance(raw, str):
+        return False
+    fields = raw.strip().split("%")
+    if len(fields) == FIELD_COUNT and fields[1].strip().upper().startswith(HEADER):
+        fields = [fields[POSITIONS["vin"]]]
+    found = [parsed_vin, *(f for f in fields if any(c.isdigit() for c in f))]
+    return typed_vin(vin) not in map(typed_vin, found) and any(_other_cars(f, vin) for f in found)
 
 
 # Digests of photos that gave no plate, newest last, so they are never paid for twice: None when none was found, or
