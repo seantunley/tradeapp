@@ -424,3 +424,74 @@ def test_a_delivered_manager_summary_opens_only_while_the_manager_keeps_that_vie
     out = with_group(monkeypatch, scenario)
     assert out["before"] == [200, 200, 200]
     assert out["after"] == [404, 404, 200]  # group totals, dealership totals, own figures
+
+
+def test_a_car_and_a_cover_carry_the_name_of_the_dealership_they_belong_to(monkeypatch):
+    """Review S6 (#1499). The name came from the person's own copy: a group manager's car for another branch went out
+    under their home dealership's name, and a renamed dealership kept its old one. Now a new car is stamped from its own
+    dealership, a car stamped before shows the present name wherever it's shown, and so do the cover notices."""
+    import io
+    import pdfplumber
+    import notifications
+    from routes import cover
+    from test_lifecycle import CAR
+    monkeypatch.setenv("PDF_SEAL_ALLOW_UNSIGNED", "true")
+    told = []
+
+    async def push(_to, _pref, data):
+        told.append(data["message"])
+
+    async def email(event, **kw):
+        told.append(kw["data"].get("who"))
+    monkeypatch.setattr(cover, "send_push_gated", push)
+    monkeypatch.setattr(notifications, "email", email)
+
+    async def scenario(api, tokens, db, g):
+        import server
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "is_manager": True, "is_cover_agent": True, "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        adm, branch = auth(tokens["admin"]), acting(tokens["a"], "DB")
+        r = {}
+        sid = (await api.post("/api/submissions", headers=branch, json=CAR)).json()["id"]
+        r["stamped"] = (await db.submissions.find_one({"id": sid}))["company_name"]
+        await db.submissions.update_one({"id": sid}, {"$set": {"company_name": "A Motors"}})  # as stamped before the fix
+        assert (await api.patch("/api/admin/dealerships/DB", headers=adm, json={"name": "Bravo Motors"})).status_code == 200
+
+        row = lambda resp: next(s for s in resp.json()["submissions"] if s["id"] == sid)  # noqa: E731
+        shown = r["shown"] = {}
+        admin_row = row(await api.get("/api/admin/submissions", headers=adm))
+        shown["admin list"], shown["admin list copy"] = admin_row["dealership_name"], admin_row["company_name"]
+        shown["admin search"] = row(await api.get("/api/history", headers=adm))["company_name"]
+        shown["admin car"] = (await api.get(f"/api/submissions/{sid}", headers=adm)).json()["submission"]["company_name"]
+        shown["owner's car"] = (await api.get(f"/api/submissions/{sid}", headers=branch)).json()["submission"]["company_name"]
+        home = (await api.get(f"/api/submissions/{sid}?light=1&gallery=1", headers=auth(tokens["b"]))).json()
+        shown["owner's page"] = home["submission"]["company_name"]
+        ticker = (await api.get("/api/dealer/recent-submissions-ticker", headers=auth(tokens["b"]))).json()["entries"]
+        shown["activity"] = next(e["dealership_name"] for e in ticker if e["id"] == sid)
+        cee = auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True,
+                                   "is_cover_agent": True, "is_manager": True})
+        shown["give cover"] = (await api.get(f"/api/cover/submissions/{sid}", headers=cee)).json()["submission"]["company_name"]
+        link = (await api.post(f"/api/submissions/{sid}/share", headers=branch)).json()["url"].split("#", 1)[1]
+        await db.share_links.update_one({}, {"$set": {"shared_by.company": "A Motors"}})  # a link made before the rename
+        shown["share page"] = (await api.get("/api/share", params={"token": link})).json()["shared_by"]["company"]
+        pdf = await api.get(f"/api/submissions/{sid}/valuation.pdf", headers=branch)
+        with pdfplumber.open(io.BytesIO(pdf.content)) as doc:
+            r["report"] = "\n".join(page.extract_text() or "" for page in doc.pages)
+
+        # The same manager gives a cover for the branch, raises it, and prices again after a decline.
+        for price in (150000, 160000):
+            made = (await api.post("/api/submissions/sub-c/covers", headers=branch, json={"price_zar": price})).json()["cover"]
+        await api.post(f"/api/submissions/sub-c/covers/{made['id']}/decline", headers=cee, json={"expected_version": made["updated_at"]})
+        told.append((await api.post("/api/submissions/sub-c/covers", headers=branch, json={"price_zar": 170000})).status_code)
+        repriced = await db.notify_outbox.find_one({"payload.title": "New price on a cover you declined"})
+        told.append(repriced["payload"]["message"])
+        return r
+
+    r = with_group(monkeypatch, scenario)
+    assert r["stamped"] == "B Motors"
+    assert set(r["shown"].values()) == {"Bravo Motors"}, r["shown"]
+    assert "Bravo Motors" in r["report"] and "A Motors" not in r["report"]
+    who = [t for t in told if isinstance(t, str) and "Ann" in t]
+    assert len(who) >= 5 and all("Ann · Bravo Motors" in t for t in who), told

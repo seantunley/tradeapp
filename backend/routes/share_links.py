@@ -36,6 +36,7 @@ from core import cover_view
 from core.auth import get_current_user
 from core.car_fields import DEAL, car_fields
 from core.db import db
+from core.dealerships import live_names, name_cars
 from core.deals import feed_until, open_for_cover
 from core.tenancy import owns
 from routes.scan_links import base_url
@@ -84,6 +85,7 @@ async def create_share(sub_id: str, current: dict = Depends(get_current_user)):
         raise HTTPException(429, "You have shared a lot of cars today. Try again tomorrow.")
     feed_end = feed_until(sub)
     ends = _ends(feed_end, now)
+    await name_cars([sub])
     info = current.get("dealer_info") or {}
     name = " ".join(x for x in (info.get("first_name"), info.get("last_name")) if x) or current.get("name") or ""
     token = secrets.token_urlsafe(24)
@@ -131,7 +133,9 @@ async def read_share(token: Optional[str] = TOKEN):
     stored = await photo_store.links(sub["id"], lambda _path: "", ("photos",), agent=True)
     car["photos"] = {d["slot"]: f"/api/share/photos/{d['hash']}?token={token}"
                      for d in (stored or {}).get("photo_details") or [] if d.get("slot") and d.get("hash")}
-    return {"car": car, "shared_by": link.get("shared_by") or {}, "expires_at": link["expires_at"],
+    company = (await live_names([sub.get("dealership_id")])).get(sub.get("dealership_id"))
+    return {"car": car, "shared_by": {**(link.get("shared_by") or {}), **({"company": company[:80]} if company else {})},
+            "expires_at": link["expires_at"],
             "shared_at": link["created_at"]}
 
 

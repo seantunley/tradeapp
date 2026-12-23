@@ -56,7 +56,7 @@ import docstore
 from docstore.query import NUL_ROWS, string_key
 import notifications
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
-from core.dealerships import ALL_REFUSED
+from core.dealerships import ALL_REFUSED, live_names, name_cars
 from core.notifications import send_push_gated
 from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
@@ -1131,6 +1131,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core.deals import feed_until
     from services.cartrust_ownership import submission_report_arriving, ownership_progress
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    await name_cars([sub])
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
@@ -1239,6 +1240,9 @@ async def place_cover_offer(
     if not open_for_cover(sub):
         raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
     note = (payload.note or "").strip() or None
+    # The owner is told which dealership the cover is for: the one it's stored under, by its present name (#1499).
+    acting = current.get("dealership_id")
+    who = _agent_label(current, (await live_names([acting])).get(acting))
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
     from routes.submission_edits import cover_state_lock
@@ -1314,9 +1318,6 @@ async def place_cover_offer(
                     # A new price after the owner's decline (#442): queued with the change, so it is never lost and
                     # is sent once per new price; the owner's "cover offers" preference applies (#443 review).
                     from core import notify_outbox
-                    info = current.get("dealer_info") or {}
-                    company = (current.get("company_info") or {}).get("company_name")
-                    who = (info.get("first_name") or "A dealer") + (f" · {company}" if company else "")
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New cover after a condition change" if was_cancelled else "New price on a cover you declined",
                         "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
@@ -1329,13 +1330,13 @@ async def place_cover_offer(
                     await notifications.email("cover_offer_received", user_id=car.get("dealer_id"),
                                               dealership_id=car.get("dealership_id"),
                                               key=f"cover-repriced:{existing['id']}:{now_iso}",
-                                              data={"who": _agent_label(current), "amount": f"R{price:,}",
+                                              data={"who": who, "amount": f"R{price:,}",
                                                     "car": _car_title(car), "path": f"/vehicle/{sub_id}"})
                 elif had_price and price != was_price:
                     await notifications.email("cover_changed", user_id=car.get("dealer_id"),
                                               dealership_id=car.get("dealership_id"),
                                               key=f"cover-changed:{existing['id']}:{now_iso}",
-                                              data={"who": _agent_label(current), "was": f"R{was_price:,}",
+                                              data={"who": who, "was": f"R{was_price:,}",
                                                     "amount": f"R{price:,}", "car": _car_title(car),
                                                     "direction": "raised" if price > was_price else "reduced",
                                                     "path": f"/vehicle/{sub_id}"})
@@ -1367,7 +1368,7 @@ async def place_cover_offer(
                     owner_dealership_id=sub.get("dealership_id"), price_now=price)
                 await notifications.email("cover_offer_received", user_id=car.get("dealer_id"),
                                           dealership_id=car.get("dealership_id"), key=f"cover-new:{cover_id}",
-                                          data={"who": _agent_label(current), "amount": f"R{price:,}",
+                                          data={"who": who, "amount": f"R{price:,}",
                                                 "car": _car_title(car), "path": f"/vehicle/{sub_id}"})
     except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
         raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
@@ -1407,17 +1408,12 @@ async def place_cover_offer(
     # returned early above). Recipient = the dealer who owns the sub;
     # gated by the `cover_offer_received` per-user preference.
     try:
-        agent_info = current.get("dealer_info") or {}
-        agent_first = agent_info.get("first_name") or "A pricing agent"
-        company = current.get("company_info") or {}
-        agent_company = company.get("company_name") or ""
-        agent_label = f"{agent_first}" + (f" · {agent_company}" if agent_company else "")
         await send_push_gated(
             [sub.get("dealer_id")] if sub.get("dealer_id") else [],
             "cover_offer_received",
             data={
                 "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
+                "message": f"{who} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
                 "kind": "cover",
                 "dealership_id": sub.get("dealership_id"),
@@ -1429,10 +1425,10 @@ async def place_cover_offer(
     return {"ok": True, "cover": fresh}
 
 
-def _agent_label(agent: dict) -> str:
+def _agent_label(agent: dict, dealership: Optional[str]) -> str:
     """"Thabo · Sandton Motors": the covering dealer, as the car's owner sees them (covers are not blind to the owner)."""
     first = (agent.get("dealer_info") or {}).get("first_name") or "A dealer"
-    company = (agent.get("company_info") or {}).get("company_name") or ""
+    company = dealership or (agent.get("company_info") or {}).get("company_name") or ""
     return first + (f" · {company}" if company else "")
 
 

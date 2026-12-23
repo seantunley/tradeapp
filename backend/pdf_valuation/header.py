@@ -32,7 +32,8 @@ def add_header(ctx: PdfContext) -> None:
     ] if x)
     ref = sub.get("reference") or (sub.get("id") or "")[:8].upper()
     requester = (sub.get("dealer_name") or sub.get("submitted_by_name") or sub.get("dealer_first_name") or "").strip()
-    dealership = (sub.get("company_name") or "").strip()
+    # The name the dealership block prints, so one report never shows two (#1499).
+    dealership = ((ctx.dealership or {}).get("name") or sub.get("company_name") or "").strip()
 
     # Both halves are set on the same lines, top to bottom: label beside label, the vehicle beside the reference,
     # then each detail line beside its neighbour (one style per line, shared by the two halves).

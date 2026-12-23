@@ -310,7 +310,9 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
             for who in ("a", "agent"):
                 r = await api.request(method, fill(path), headers=auth(tokens[who]),
                                       json=body.get((method, path), {}) if method != "GET" else None)
-                results.append((method, path, who, r.status_code, MARK in r.text or "777777" in r.text))
+                # SD-7: a cover agent sees whose car it is, by the dealership's present name (#1499). Nothing else.
+                text = r.text.replace(f'"company_name":"{MARK} Motors"', "") if who == "agent" else r.text
+                results.append((method, path, who, r.status_code, MARK in text or "777777" in text))
         for method, url, payload in OWNER_ONLY:
             for who in ("a", "agent"):
                 r = await api.request(method, url, headers=auth(tokens[who]), json=payload)
@@ -420,6 +422,8 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     detail, cover, listed, reports, pdf_status, media, interior = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
+    # Client decision SD-7: whose car it is, by the dealership's present name, not the copy on the car (#1499).
+    assert detail.pop("company_name") == cover["submission"].pop("company_name") == f"{MARK} Motors"
     # The record carries no photos (#546); /media links the display copies of the allowlisted photos, no licence disc,
     # and the cover view the same photos
     assert not {"photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"} & set(detail)
@@ -441,8 +445,7 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
             assert secret not in text, secret
     assert pdf_status == 200                                      # the PDF is built from the same view
 
-    # client decision SD-7: who submitted it, and the vehicle facts
-    assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"
+    assert detail["vin"] == "WVWZZZ1KZAW000002"                   # the vehicle facts
     assert "submitter_profile_pic" not in media and "submitter_cover_photo" not in media  # links: never passed on
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
     assert "service_history" not in detail                       # typed text instead of one of the app's choices

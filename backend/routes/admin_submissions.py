@@ -15,6 +15,7 @@ from core.auth import require_admin
 from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
+from core.dealerships import name_cars
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
@@ -309,6 +310,7 @@ async def admin_list_submissions(
             page_size + 1).to_list(page_size + 1)
         truncated = len(subs) > page_size
         subs = subs[:page_size]
+    await name_cars(subs)
     for sub in subs:
         without_vendor_report(sub)
         _classify(sub)
@@ -527,6 +529,7 @@ async def admin_submission_vin_history(
     ).sort("created_at", -1)
     matches = await cursor.to_list(50)
     await _highest_covers(matches)
+    await name_cars(matches)
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
@@ -579,7 +582,7 @@ async def _record_documents(sub: dict) -> list:
     agents = [a[6:] for _, a in groups if isinstance(a, str) and a.startswith("agent:")]
     user_dealership = {u["id"]: u.get("dealership_id") for u in await db.users.find(
         {"id": {"$in": agents}}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(len(agents) or 1)} if agents else {}
-    dealerships = await _names("dealerships", user_dealership.values())
+    dealerships = await _names("dealerships", [*user_dealership.values(), sub.get("dealership_id")])
     out = []
     for (kind, audience), versions in groups.items():
         latest = max(versions, key=lambda r: r.get("version") or 0)
@@ -587,7 +590,7 @@ async def _record_documents(sub: dict) -> list:
         if audience and audience.startswith("agent:"):
             for_name = dealerships.get(user_dealership.get(audience[6:]))
         else:
-            for_name = sub.get("company_name")
+            for_name = dealerships.get(sub.get("dealership_id")) or sub.get("company_name")
         out.append({"kind": base, "edition": (edition or "standard") if base == "valuation" else (edition or None),
                     "audience": "agent" if (audience or "").startswith("agent:") else "owner", "for_name": for_name,
                     "version": latest.get("version"), "versions": len(versions), "created_at": _text(latest.get("created_at")),
