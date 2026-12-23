@@ -387,3 +387,22 @@ def test_stock_checks_run_again_under_the_lock(monkeypatch):
     assert out == {"rights removed": 403, "offer cleared": 400, "number taken": 409, "null link": 200,
                    "edit to a taken number": 409, "offer raised": 200, "stored": (100000, 4321),
                    "moved dealership": 409, "rows": 4}, out
+
+
+def test_a_stock_sale_takes_a_real_date_only(monkeypatch):
+    """Review (#1499). Any text was stored as a stock car's sale date."""
+    async def scenario(api, tokens, db):
+        a, out = auth(tokens["a"]), []
+        _, stock_id = await _stocked_car(api, db, a, "S9")
+        await db.stock_items.update_one({"id": stock_id}, {"$set": {"created_at": "2026-12-01T00:00:00+00:00"}})
+        for typed in ("last week", "2026-13-45", "0001-01-01T00:00:00+14:00", "2026-12-11", "2026-12-11T01:00:00+02:00", "2026-12-11T01:00:00Z",
+                      "2026-12-11T01:00:00"):
+            r = await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json={"sale_price_zar": 160000, "sold_at": typed})
+            row = await db.stock_items.find_one({"id": stock_id})
+            out.append((r.status_code, row.get("sold_at"), row.get("days_to_sell") if row.get("sold") else None))
+            await db.stock_items.update_one({"id": stock_id}, {"$set": {"sold": False, "sold_at": None}})
+        return out
+
+    assert run(monkeypatch, scenario) == [(400, None, None)] * 3 + [
+        (200, "2026-12-11T00:00:00+00:00", 10), (200, "2026-12-10T23:00:00+00:00", 9), (200, "2026-12-11T01:00:00+00:00", 10),
+        (200, "2026-12-11T01:00:00+00:00", 10)]
