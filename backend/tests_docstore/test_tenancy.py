@@ -590,6 +590,7 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     # too, #371): both are part of the checked prompt code, so a field added to a list fails this too. So is the
     # helper that writes the market dossier's advert lines (live_listings_lines).
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
+                                                   submission_ai._market_analysis,  # #1499: behind the claim too
                                                    submission_ai.tyre_estimate, submission_ai.vehicle_insights,
                                                    # #634: the prompts are built in these, behind the claim
                                                    submission_ai._tyre_estimate, submission_ai._vehicle_insights,
