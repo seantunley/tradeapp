@@ -1,0 +1,2 @@
+docs/modules/inspection-assistance.md	| 2026-12-23 | {version} | The screen stays on while a voice session is open (#1486, in review). Only this change was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The voice transport keeps the screen on while a session is open (#1486, in review). Only this change was checked. |
