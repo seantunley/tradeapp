@@ -235,3 +235,26 @@ def test_the_partner_and_the_admin_see_the_same_south_african_month(monkeypatch)
     assert (theirs["month"], theirs["amount_zar"], theirs["successful_lookups"]) == ("2026-12", 10, 1)
     assert [(o["month"], o["stats"]["amount_zar"]) for o in ours] == [("2026-12", 10), ("2026-12", 10), ("2026-11", 7)]
     assert bad == [400] * 4
+
+
+def test_a_revoked_partner_gets_no_new_key_until_it_is_switched_on_again(monkeypatch):
+    """#1499: a rotation for a revoked partner gave out a key that answered 401."""
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await db.outvin_vin_cache.insert_one({"vin": VIN, "payload": {"model": "Touareg III"}})
+        made = (await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Kay"})).json()
+        url = f"/api/admin/partner-clients/{made['client_id']}"
+
+        async def look(key):
+            return (await api.get(f"/api/partner/v1/vin-lookup/{VIN}", headers=auth(key))).status_code
+        await api.post(url + "/revoke", headers=admin)
+        refused = await api.post(url + "/rotate-key", headers=admin)
+        off = await look(made["api_key"])
+        on = (await api.patch(url, headers=admin, json={"active": True})).json()["client"]["active"]
+        again = await look(made["api_key"])
+        new = (await api.post(url + "/rotate-key", headers=admin)).json()["api_key"]
+        return refused, off, on, again, await look(new), await look(made["api_key"])
+
+    refused, *rest = run(monkeypatch, scenario)
+    assert refused.status_code == 409 and "Switch it on again first" in refused.json()["detail"] and "api_key" not in refused.text
+    assert rest == [401, True, 200, 200, 401]

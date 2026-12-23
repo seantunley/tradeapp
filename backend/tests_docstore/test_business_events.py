@@ -298,6 +298,7 @@ def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_
                         (await api.post("/api/submissions/sub-b/transfer-to-stock", headers=b, json={"stock_number": "S-2", "target_sell_price_zar": 99000})).status_code,
                         (await api.post("/api/submissions/sub-b/untransfer-from-stock", headers=b)).status_code]
         # the change and its event are one: when the event can't be written, the key is not replaced either
+        await db.partner_api_clients.update_one({"id": cid}, {"$set": {"active": True}})  # a revoked one gets no new key (#1499)
         hash_before = (await db.partner_api_clients.find_one({"id": cid}))["api_key_hash"]
         real = business_events.emit
 

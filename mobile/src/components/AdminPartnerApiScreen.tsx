@@ -176,6 +176,22 @@ export default function AdminPartnerApiScreen() {
     }
   }, [load, dlg]);
 
+  const switchOn = useCallback(async (client: PartnerClient) => {
+    const generation = authGeneration();
+    const confirmed = await dlg.confirm({ title: `Switch ${client.name} on again?`,
+      message: "The key they had before works again. Rotate it afterwards if someone else may have it.", confirmLabel: "Switch on" });
+    if (!confirmed) return;
+    try {
+      const r = await send(generation, (session) =>
+        apiFetch(`/api/admin/partner-clients/${client.id}`, { method: "PATCH", body: JSON.stringify({ active: true }), generation: session }));
+      if (!r) return; // the sign-in check was cancelled: still revoked
+      toast.success("API access is back on", `${client.name} can call the API again.`);
+      await load();
+    } catch (e) {
+      toast.error("Couldn't switch the partner on", e);
+    }
+  }, [load, dlg, send]);
+
   // ---------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------
@@ -296,15 +312,15 @@ export default function AdminPartnerApiScreen() {
                   <Ionicons name="cash-outline" size={14} color={colors.onPrimary} />
                   <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Usage & Billing</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionBtnGhost, { borderColor: colors.warning }]}
-                  onPress={() => rotate(c)}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="refresh" size={14} color={colors.warning} />
-                  <Text style={[styles.actionBtnTxt, { color: colors.warning }]}>Rotate Key</Text>
-                </TouchableOpacity>
-                {c.active !== false ? (
+                {c.active !== false ? (<>
+                  <TouchableOpacity
+                    style={[styles.actionBtnGhost, { borderColor: colors.warning }]}
+                    onPress={() => rotate(c)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="refresh" size={14} color={colors.warning} />
+                    <Text style={[styles.actionBtnTxt, { color: colors.warning }]}>Rotate Key</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.actionBtnGhost, { borderColor: colors.danger }]}
                     onPress={() => revoke(c)}
@@ -313,7 +329,16 @@ export default function AdminPartnerApiScreen() {
                     <Ionicons name="close-circle" size={14} color={colors.danger} />
                     <Text style={[styles.actionBtnTxt, { color: colors.danger }]}>Revoke</Text>
                   </TouchableOpacity>
-                ) : null}
+                </>) : (
+                  <TouchableOpacity
+                    style={[styles.actionBtnGhost, { borderColor: colors.primary }]}
+                    onPress={() => switchOn(c)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="play" size={14} color={colors.primary} />
+                    <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Switch on again</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           ))}

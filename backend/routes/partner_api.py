@@ -468,9 +468,11 @@ async def admin_rotate_partner_key(
 ):
     if (ask := step_up(request)) is not None:
         return ask
-    client = await db.partner_api_clients.find_one({"id": client_id})
+    client = await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "active": 1})
     if not client:
         raise HTTPException(404, "Client not found")
+    if client.get("active") is False:  # a new key would answer 401 like the old one (#1499)
+        raise HTTPException(409, "This partner is revoked, so a new key wouldn't work. Switch it on again first.")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.partner_api_clients.update_one(
@@ -525,8 +527,11 @@ class PartnerClientUpdate(BaseModel):
 async def admin_update_partner_client(
     client_id: str,
     payload: PartnerClientUpdate,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
+    if payload.active and (ask := step_up(request)) is not None:  # gives access back: a fresh check, as for a new key
+        return ask
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update.")
