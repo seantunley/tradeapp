@@ -13,7 +13,7 @@ def install(app, background: set) -> bool:
         return False
     import asyncio
 
-    from billing import api, balances, capture, dunning, routes, sync, webhooks
+    from billing import api, balances, dunning, routes, sync, webhooks
 
     app.include_router(routes.router)
     app.include_router(api.router)
