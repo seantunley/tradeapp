@@ -617,6 +617,7 @@
         "mobile/src/redesign/InfoTip.tsx",
         "mobile/src/redesign/Layer.tsx",
         "mobile/src/redesign/Layer.web.tsx",
+        "mobile/src/redesign/ListPhoto.tsx",
         "mobile/src/redesign/ListToolbar.tsx",
         "mobile/src/redesign/MoreApp.tsx",
         "mobile/src/redesign/NavIcon.tsx",

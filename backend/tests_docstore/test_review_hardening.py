@@ -82,13 +82,13 @@ def test_reset_link_host_logging_and_timing(monkeypatch, caplog):
         evil = {"Origin": "https://evil.example"}
         with caplog.at_level("INFO"):
             await api.post("/api/auth/forgot-password", json={"email": "b@example.com"}, headers=evil)
-            await asyncio.sleep(0.5)
+            await asyncio.gather(*ra._RESET_MAILS)
             no_base = list(sent)
             monkeypatch.setenv("APP_BASE_URL", "https://app.example")
             t = time.perf_counter()
             await api.post("/api/auth/forgot-password", json={"email": "b@example.com"}, headers=evil)
             known = time.perf_counter() - t
-            await asyncio.sleep(0.5)
+            await asyncio.gather(*ra._RESET_MAILS)
         return no_base, known, [m for m in caplog.messages if "token=" in m or "evil.example" in m]
 
     no_base, known, leaked = run(monkeypatch, scenario)

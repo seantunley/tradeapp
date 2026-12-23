@@ -46,20 +46,16 @@ function remember(group: Group, page: Images) {
 }
 
 /** Always read fresh rows. Only the server can decide which pictures still match this request. */
-export async function readDealerList(path: string, field: "front_photo" | "thumbnail", signal: AbortSignal, group: Group = "shared", body?: string) {
+export async function readDealerList(path: string, field: "front_photo" | "thumbnail", signal: AbortSignal, group: Group = "shared") {
   const generation = authGeneration();
   // Pin the exact entries offered. A concurrent page may evict them while this one is in flight.
   const offered = images[group];
   const headers = { Accept: [PREFIX, ...offered.keys()].join(".") };
-  const response = await apiFetch(path, { signal, generation, headers, ...(body ? { method: "POST", body } : {}) });
+  const response = await apiFetch(path, { signal, generation, headers });
   if (signal.aborted || generation !== authGeneration()) {
     throw Object.assign(new Error("Dealer list read cancelled"), { name: "AbortError" });
   }
-  // Deal outcomes groups the same authorised car rows by outcome instead of
-  // using one submissions array. Keep the response shape and pin one shared offer.
-  const buckets = [response?.pending, response?.deal_done, response?.no_deal];
-  const rows = path.split("?")[0] === "/api/stats/deal-outcomes/list" && buckets.every(Array.isArray)
-    ? buckets.flat() : response?.submissions;
+  const rows = response?.submissions;
   if (!Array.isArray(rows)) return response;
   const page: Images = new Map();
   for (const row of rows) {

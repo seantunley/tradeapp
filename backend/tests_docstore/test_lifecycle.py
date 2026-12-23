@@ -381,6 +381,7 @@ def test_cover_offer_gating(monkeypatch):
 
 
 def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
+    monkeypatch.setenv("PUBLIC_VALUATION_ENABLED", "1")  # the module is off by default (#1459)
     import server
     from core import turnstile
     monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
@@ -506,6 +507,7 @@ def test_production_requires_a_real_pdf_link_secret():
 
 
 def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
+    monkeypatch.setenv("PUBLIC_VALUATION_ENABLED", "1")  # the module is off by default (#1459)
     from core import turnstile
     monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
     monkeypatch.setattr(turnstile, "IS_PRODUCTION", True)

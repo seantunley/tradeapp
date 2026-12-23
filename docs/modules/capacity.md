@@ -123,6 +123,56 @@ A separate single-request check used 20,001 synthetic cars and a stubbed billing
 
 Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. After vacuum and analysis PostgreSQL used the existing JSONB index. The planner can still choose a sequential scan, especially if most rows remain pending or priced. Check actual row counts and buffer reads in staging.
 
+## Round trips and look-ups (#1459, in review)
+
+Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121 accounts and 8 ms added to every database round trip. Both versions ran side by side on one machine. The numbers compare the two versions and do not predict hosted times.
+
+| Path | ms before → after | Round trips | Database KB |
+| --- | ---: | ---: | ---: |
+| Session check | 47 → 30 | 2 → 1 | 1 → 1 |
+| Unread alerts | 93 → 71 | 7 → 5 | 1 → 1 |
+| My Valuations dashboard | 1,734 → 153 | 10 → 5 | 29 → 28 |
+| Own car, light | 174 → 129 | 12 → 6 | 62 → 61 |
+| Give Cover car detail | 173 → 127 | 12 → 6 | 19 → 19 |
+| History | 250 → 159 | 9 → 6 | 1,514 → 1,513 |
+| Whole Give Cover list | 3,736 → 1,251 | 28 → 18 | 54,851 → 4,867 |
+| Whole admin queue | 2,535 → 465 | 8 → 4 | 45,112 → 1,389 |
+| Admin make catalogue | 262 → 82 | 8 → 4 | 61,636 → 1 |
+
+Each checkout of a pooled connection costs one round trip less. A path that checks out several connections saves one for each. The Give Cover vehicle gallery and the windowed Give Cover page did not change measurably, because their time is spent in the statement itself.
+
+## Lighter car records (#1459, in review)
+
+The same method on top of the figures above: 1,000 synthetic cars with a 44 KB list photo, 8 ms added to every database round trip, medians of six requests. "After" uses the light copy of a car and sends list rows before their photos.
+
+| Path | ms before → after | Database KB | Response KB |
+| --- | ---: | ---: | ---: |
+| My Valuations, first 40 rows | 133 → 64 | 1,517 → 30 | 1,528 → 43 |
+| History, first 40 rows | 164 → 56 | 1,515 → 28 | 1,523 → 37 |
+| My Valuations search | 156 → 73 | 1,531 → 44 | 1,528 → 43 |
+| Deal Outcomes | 111 → 44 | 1,504 → 17 | 1,499 → 15 |
+| Photos for eight rows | new, 45 | 352 | 350 |
+| Home figures | 132 → 55 | 7 → 7 | under 1 |
+| My Valuations dashboard | 139 → 85 | 28 → 28 | 17 → 17 |
+| Own car, light | 107 → 70 | 61 → 61 | 60 → 60 |
+| Give Cover car detail | 72 → 29 | 18 → 18 | 1 → 1 |
+| Admin queue page | 525 → 173 | 2,136 → 2,137 | 1,801 → 1,801 |
+| Admin queue counts | 182 → 55 | 281 → 281 | under 1 |
+
+The larger saving is inside PostgreSQL, which no longer unpacks photos to find a car. The pages it touched for the Home figures fell from 536 MB to 15 MB, and for the admin queue page from 1,333 MB to 13 MB.
+
+Costs, on 2,000 cars averaging 63 KB:
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Update one car | 74 ms | 8 ms |
+| Add one car | 6.0 ms | 6.4 ms |
+| Write-ahead log for one update | 139 KB | 139 KB |
+| Table | 265 MB | 267 MB |
+| Indexes | 2.3 MB | 6.1 MB |
+
+The update is faster because the car is found by an index. Storage does not shrink, because the full record keeps everything. Adding the column took 5.2 seconds with the table locked, and its indexes 1.7 seconds without a lock. Expect both to grow with the size of the table. These are local figures and do not predict hosted times.
+
 ## Startup and process layout
 
 Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=development` for stage, `DB_SCHEMA_MODE=runtime` and `AUDIT_GUARD_REQUIRED=true`. Confirm these on each worker before enabling shared dispatch. Verify PostgreSQL 16 or later for input validation and Redis support for BZPOPMIN.

@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Give Cover vehicle details (#1454)
+
+The Give Cover change uses existing tables and requires no data migration. After rollback, older cards omit the opening revision and the phone waits for live detail. During recovery compare [the combined read and ordinary cursors](../../backend/tests_docstore/test_cover_opening.py) with synthetic data. Confirm that a withdrawn vehicle is refused, certificate access follows the current offer and repeated view writes leave a single audited record.
+
 ## Recovering recon costs (#1414, in review)
 
 Restore submissions, suppliers and `recon_costs` to the same recovery point. Compare a completed vehicle’s line revisions and actual costs with workshop invoices before relying on summary totals. Verify the review queue separately. Let expired research claims lapse and require a fresh request for missing work to avoid replaying a charge. See [recon estimates](../modules/recon-estimates.md).
@@ -271,6 +275,10 @@ After restoring or switching object stores, start a fresh API process for the re
 ## Verifying a restored schema with the restricted login (#1103)
 
 For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
+
+## Restoring the light copy of a car (#1459, in review)
+
+A dump holds the definition of `submissions.light`, not its values. PostgreSQL works them out again as the rows are restored, so there is nothing extra to back up or to compare. A database restored from before this change has no such column. Run the owner job on it before a restricted server starts, or the server refuses with "The light copy is missing". An older release runs on a restored database either way, because it ignores the column.
 
 ## API handover during recovery (#1255)
 

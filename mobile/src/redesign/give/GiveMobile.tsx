@@ -22,6 +22,8 @@ import { CoverDeadline } from "../CoverList";
 import { Bookmark, FEED_IDENTITY_HEIGHT, IdentityHeading, Pager, PAGER_HEIGHT, TradeFigures, VehicleActions } from "./AppControls";
 import { AppFilters, AppliedFilters } from "./AppFilters";
 import { CoverCar } from "./CoverCar";
+import { useDetailLaunch } from "./useCarDetail";
+import { scheduleDraft } from "./scheduleDraft";
 import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
 import { CoverPicture } from "./CoverPicture";
 import { ListStatus } from "./ListStatus";
@@ -60,46 +62,76 @@ function inlineThumbnail(car: GiveCar) {
 
 function nextPreview(car: GiveCar, recent?: string): GiveCar {
   const { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
-    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
-    mechanical_condition, cosmetic_condition, interior_condition, history_condition } = car;
+    mileage, dealership_province, body_type } = car;
   return { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
-    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
-    mechanical_condition, cosmetic_condition, interior_condition, history_condition,
+    mileage, dealership_province, body_type,
     thumbnail: inlineThumbnail({ id, thumbnail: car.thumbnail ?? recent }) };
 }
 
-function Waiting({
-  car,
-  availableHeight,
-  noticeHeight,
-  previews,
-  recent,
-  warm,
-  lookAhead,
-  g,
-  index,
-  go,
-  open,
-}: {
-  car: GiveCar;
-  availableHeight: number;
-  noticeHeight: number;
-  previews: WeakMap<object, string>;
-  recent?: Map<object, string>;
-  warm: boolean;
-  lookAhead: number;
-  g: Give;
-  index: number;
-  go: (i: number) => void;
-  open: OpenCar;
-}) {
-  const now = useNow();
+// The overlay only changes which images to keep warm. Leave the controls
+// and the current picture mounted when the dealer opens their draft.
+const WarmNeighbours = React.createContext(false);
+const OpeningDetails = React.createContext<string | undefined>(undefined);
+
+function DetailsButton({ car, open }: { car: GiveCar; open: OpenCar }) {
+  const opening = React.useContext(OpeningDetails) === car.id;
+  return (
+    <Btn kind="graphite" small icon="info" label={opening ? "Opening…" : "Details"}
+      onPress={() => open(car, "details")} style={[p.btn, p.grow]} testID={`details-${car.id}`} />
+  );
+}
+
+function WaitingPhotos({ g, index, lookAhead, previews, recent }: Pick<WaitingProps, "g" | "index" | "lookAhead" | "previews" | "recent">) {
+  const warm = React.useContext(WarmNeighbours);
   const network = Platform.OS === "web" && typeof navigator !== "undefined"
     ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
   const constrained = network?.saveData || network?.effectiveType === "slow-2g" || network?.effectiveType === "2g";
   const fast = !constrained && (!network?.effectiveType || network.effectiveType === "4g") && (network?.downlink ?? 3) >= 3;
   const offsets = warm ? [0, 1, -1] : [0];
   if (warm && lookAhead && fast) offsets.push(2 * lookAhead);
+  return <>
+    {/* Keep the same image mounted across reversals. Stay inside loaded pages. */}
+    {offsets.map(offset => {
+      const item = g.res[index + offset];
+      if (!item || (offset && constrained && !item.thumbnail && !recent?.has(item))) return null;
+      return <CoverPicture key={item.id} car={item} previews={previews} recent={recent} current={!offset}>{uri => {
+        if (!offset) return uri ? <Image source={{ uri }} fadeDuration={0}
+          style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : <Hatch />;
+        const nextPhoto = inlineThumbnail({ ...item, thumbnail: uri });
+        return nextPhoto ? <Image source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
+          style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover"
+          testID={offset === 1 ? "next-feed-photo" : offset === -1 ? "previous-feed-photo" : "later-feed-photo"} /> : null;
+      }}</CoverPicture>;
+    })}
+  </>;
+}
+
+type WaitingProps = {
+  car: GiveCar;
+  availableHeight: number;
+  noticeHeight: number;
+  previews: WeakMap<object, string>;
+  recent?: Map<object, string>;
+  lookAhead: number;
+  g: Give;
+  index: number;
+  go: (i: number) => void;
+  open: OpenCar;
+};
+
+const Waiting = React.memo(function Waiting({
+  car,
+  availableHeight,
+  noticeHeight,
+  previews,
+  recent,
+  lookAhead,
+  g,
+  index,
+  go,
+  open,
+}: WaitingProps) {
+  const now = useNow();
   // Only the viewport and list-level notices affect the frame, never the
   // current car. Allow a little more room for Load more on shorter phones.
   const photoLimit = availableHeight
@@ -131,19 +163,7 @@ function Waiting({
             accessibilityLabel={"View " + carTitle(car)}
             onPress={() => open(car, "details")}
           >
-            {/* Keep the same image mounted across reversals. Stay inside loaded pages. */}
-            {offsets.map(offset => {
-              const item = g.res[index + offset];
-              if (!item || (offset && constrained && !item.thumbnail && !recent?.has(item))) return null;
-              return <CoverPicture key={item.id} car={item} previews={previews} recent={recent} current={!offset}>{uri => {
-                if (!offset) return uri ? <Image source={{ uri }} fadeDuration={0}
-                  style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : <Hatch />;
-                const nextPhoto = inlineThumbnail({ ...item, thumbnail: uri });
-                return nextPhoto ? <Image source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
-                  style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover"
-                  testID={offset === 1 ? "next-feed-photo" : offset === -1 ? "previous-feed-photo" : "later-feed-photo"} /> : null;
-              }}</CoverPicture>;
-            })}
+            <WaitingPhotos g={g} index={index} lookAhead={lookAhead} previews={previews} recent={recent} />
           </Pressable>
           <View pointerEvents="box-none" style={[p.row, s.deadline]}>
             <View pointerEvents="none" style={[p.row, { gap: 6 }]}>
@@ -186,15 +206,7 @@ function Waiting({
           />
           <View style={{ minHeight: FIGURES_HEIGHT }}><TradeFigures car={car} count /></View>
           <View key={"buttons-" + car.id} style={p.row}>
-            <Btn
-              kind="graphite"
-              small
-              icon="info"
-              label="Details"
-              onPress={() => open(car, "details")}
-              style={[p.btn, p.grow]}
-              testID={`details-${car.id}`}
-            />
+            <DetailsButton car={car} open={open} />
             {takesCovers(car) ? (
               <Btn
                 kind="primary"
@@ -213,16 +225,16 @@ function Waiting({
       </View>
     </View>
   );
-}
+});
 
 // A web Modal traps focus above the price confirmation and report portals. Keep
 // the detail and those dialogs on the same focus stack in the browser.
 function DetailLayer({ close, children }: { close: () => void; children: React.ReactNode }) {
   if (Platform.OS === "web") {
-    return <Sheet open fullScreen title="Give cover" onClose={close} testID="feed-detail">{children}</Sheet>;
+    return <Sheet open fullScreen transparent title="Give cover" onClose={close} testID="feed-detail">{children}</Sheet>;
   }
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
+    <Modal visible transparent animationType="none" onRequestClose={close}>
       {children}
       <ToastHost />
     </Modal>
@@ -236,6 +248,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [noticeHeight, setNoticeHeight] = useState(0);
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
+  const { take, start } = useDetailLaunch(focused);
   const [selected, pick] = useState<{
     id: string; index: number; step?: number; movedAt?: number; lookAhead?: number;
   } | null>(null);
@@ -294,24 +307,32 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
     },
     [ids, remote, more, loadMore],
   );
-  const open: OpenCar = (c, target) => {
-    pick({ id: c.id, index: ids.indexOf(c.id) });
+  const dialogOpen = useRef(false);
+  React.useLayoutEffect(() => { dialogOpen.current = !!detail; }, [detail]);
+  const open: OpenCar = useCallback((c: GiveCar, target: Target) => {
+    if (dialogOpen.current) return;
+    const signal = start(c.id);
+    if (!signal) return;
     // Freeze only the pager order. Cover eligibility still comes from the live feed.
     const uri = inlineThumbnail({ id: c.id, thumbnail: previews.get(c) });
-    setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
-  };
+    const show = () => {
+      if (selected?.id !== c.id) pick({ id: c.id, index: ids.indexOf(c.id) });
+      setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
+    };
+    if (target === "price" && c.opening_revision != null) scheduleDraft(show, signal);
+    else React.startTransition(show);
+  }, [ids, previews, selected?.id, start]);
   const close = () => setDetail(null);
   const listed = detail ? g.listedCar(detail.id) : undefined;
   const at = detail?.queue.indexOf(detail.id) ?? -1;
   const nextId = detail && at >= 0 ? detail.queue[at + 1] : undefined;
   const next = detail?.ready && nextId && listed && !g.error ? g.listedCar(nextId) : undefined;
-  const tabs = [...TABS, ["saved", "Saved"] as const];
   const notice = <ListStatus g={g} headerRefresh={waiting && !!current} />;
-  const apply = (next: Give["f"]) => {
+  const apply = useCallback((next: Give["f"]) => {
     g.setAll(next);
     pick(null);
     scroll.current?.scrollTo({ y: 0, animated: false });
-  };
+  }, [g]);
   const empty =
     g.loading || (!g.hasData && g.error) ? null : (
       <Empty
@@ -334,8 +355,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
         ) : null}
       </Empty>
     );
-  return (
-    <SafeAreaView edges={["top"]} style={[p.frame, { paddingHorizontal: 16 }]}>
+  // Opening the sheet changes no filters or tab counts.
+  const controls = useMemo(() => {
+    const tabs = [...TABS, ["saved", "Saved"] as const];
+    return <>
       <View style={[p.row, { paddingTop: 6, paddingBottom: 4 }, compact && { gap: 6 }]}>
         <Text accessibilityRole="header" style={[p.title, p.grow, width < 350 && { fontSize: 24 }]}>
           Give cover
@@ -388,6 +411,11 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           <Text style={p.small}>{g.flashText}</Text>
         </Pressable>
       ) : null}
+    </>;
+  }, [apply, compact, g, waiting, width]);
+  return (
+    <SafeAreaView edges={["top"]} style={[p.frame, { paddingHorizontal: 16 }]}>
+      {controls}
       {waiting ? (
         <ScrollView
           testID="waiting-scroll"
@@ -400,8 +428,12 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           <View testID="waiting-notice" onLayout={e => setNoticeHeight(e.nativeEvent.layout.height)}>
             {notice}
           </View>
-          {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} recent={recent} g={g} index={index} go={go} open={open}
-            warm={focused && !detail && !filters && !g.error} lookAhead={selected?.lookAhead ?? 0} /> : empty}
+          <WarmNeighbours.Provider value={focused && !detail && !filters && !g.error}>
+            <OpeningDetails.Provider value={detail?.target === "details" ? detail.id : undefined}>
+              {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} recent={recent} g={g} index={index} go={go} open={open}
+                lookAhead={selected?.lookAhead ?? 0} /> : empty}
+            </OpeningDetails.Provider>
+          </WarmNeighbours.Provider>
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
           {g.on || g.saved.rows.length ? (
@@ -444,14 +476,16 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             queue={detail.queue}
             openReportsOnLoad={detail.target === "reports"}
             feed={{
+              launch: take,
               pending,
               dismissMore,
               ready,
-              listing: !g.error && listed && detail.preview?.row === listed
-                ? { ...listed, thumbnail: detail.preview.uri } : listed,
+              listing: g.error || !listed ? undefined : { ...listed,
+                thumbnail: detail.preview?.row === listed ? detail.preview.uri : inlineThumbnail(listed) },
               back: close,
               declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
               price: detail.target === "price",
+              fromList: detail.step === 0,
               saved: g.savedCars,
               reload: g.reload,
               go: (id) => {

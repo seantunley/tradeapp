@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+[Authentication](../../backend/core/auth.py) reads current account and session state on every selection. A card revision can only start local input. The [route](../../backend/routes/cover.py) still checks the acting dealership, role, read budget, feed status and any prior offer. Signed photos and certificate eligibility depend on those checks. A confirmed price still goes through the locked revision check. [Tests](../../backend/tests_docstore/test_cover_opening.py) cover deactivation, a different sign-in, retraction and a stale write.
+
 ## Live change authorization (#1437)
 
 [Streaming fetch](../../mobile/src/api.ts) uses the same selected cookie reference or bearer header as ordinary reads. The URL holds only audience preferences. [The change route](../../backend/routes/changes.py) verifies expiry and session claims. Local mode checks the remembered family and profile. Shared mode checks the live session and dealership through the database. An audience change terminates the subscription. Clients receive opaque versions only, and the normal read still determines access to each record.
@@ -526,9 +530,48 @@ For a signed or bearer vehicle photo, [the account read](../../backend/core/auth
 
 A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
 
+## Fresh sign-in for powerful admin changes (#1459, in review)
+
+An admin session can stay open for hours. A stolen or forgotten one could make itself a lasting way in. These changes therefore need a passkey or authenticator code used in the last 10 minutes, the same check staff and security changes already have ([step_up](../../backend/routes/security_operators.py)):
+
+| Change | Route |
+| --- | --- |
+| Reset a dealer's password | `POST /api/admin/dealers/{id}/password` |
+| Change the email a dealer signs in with (its other details save without the check) | `PATCH /api/admin/dealers/{id}` |
+| Add a person, or accept an application | `POST /api/admin/dealerships/{id}/users`, `POST /api/admin/onboarding/{id}/accept` |
+| Manager, Give Cover and group manager rights | `PATCH /api/admin/users/{id}/permissions`, `PATCH .../pricing-agent`, `PUT .../dealer-group` |
+| Create or replace a partner key | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key` |
+| Delete a record for good | `POST /api/admin/trash/{id}/purge` |
+
+Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
+
+## Limits that count networks on IPv6 (#1459, in review)
+
+A home, phone or server on IPv6 holds a whole /64 network, so a limit on the full address could be walked around by changing the last half. [governance.limit_ip](../../backend/governance.py) turns an IPv6 address into its /64 network. Sign-in, passkeys, password resets, access requests, applications, app error reports, guest codes, the signed-out activity watch and operator address blocks use it. IPv4 is unchanged. The audit trail, the partner allowlist and supplier callbacks still use the full address. The two Cloudflare Workers count the same way once each is next released by hand. Test: [test_ipv6_limits.py](../../backend/tests_docstore/test_ipv6_limits.py).
+
+## Guessing through account routes (#1459, in review)
+
+- Deleting your own account asks for the password. It now shares the five tries in 15 minutes that Change password has, and each wrong try is recorded as `account.delete_refused`. A wrong password answers 400, not 401, so the app no longer signs the person out.
+- Forgot password does all its account work after the answer has gone, so a known and an unknown address take the same time. One connection may ask five times in 15 minutes.
+- `GET /api/referral/lookup` is gone. It told anyone the name behind a referral code, and no screen used it.
+
+Test: [test_account_guesses.py](../../backend/tests_docstore/test_account_guesses.py).
+
 ## Ownership service hours (#1449, in review)
 
 Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Pooled connections and queue photos (#1459, in review)
+
+A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
+
+`GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
+
+## List photos and the light copy (#1459, in review)
+
+`GET /api/submissions/photos` needs a dealer account and returns only the ID and small photo of cars in the dealership in view. It counts against the hourly photo budget, takes at most 12 IDs and answers `private, no-store` like the lists. Photos kept in the app's memory go when the sign-in changes.
+
+The light copy adds no new place for personal data outside the car's own row. Sealed fields stay sealed in it, and deleting the car deletes it. It leaves out the supplier reports and the licence disc photo, so a list query no longer touches them.
 
 ## Work in progress (#1444)
 

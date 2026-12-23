@@ -8,6 +8,7 @@ import { DEALER_SIDEBAR_WIDTH } from "./DealerSidebar";
 import { body, TYPE } from "./fonts";
 import { SelectBox } from "./give/SelectBox";
 import { Hatch } from "./Hatch";
+import { ListPhoto, type ListPicture } from "./ListPhoto";
 import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
 import { nextTableSort, type Col, type TableSort } from "./Table";
@@ -115,7 +116,7 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
 }
 
 export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge, description, plate, plateAside, children, action, onPress, expanded, testID }: {
-  photo?: string | null; vehicle: VehicleListIdentity; fallback?: string; description: string; plate?: string | null; children: React.ReactNode;
+  photo?: ListPicture; vehicle: VehicleListIdentity; fallback?: string; description: string; plate?: string | null; children: React.ReactNode;
   photoBadge?: React.ReactNode; titleBadge?: React.ReactNode; plateAside?: React.ReactNode;
   action: string; onPress: () => void; expanded?: boolean; testID: string;
 }) {
@@ -124,7 +125,9 @@ export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge,
       style={({ hovered }) => [s.block, hovered && s.blockHover, expanded && s.blockExpanded]}>
       <View style={s.photo}>
         <View style={StyleSheet.absoluteFill} aria-hidden>
-          {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <Hatch />}
+          <ListPhoto photo={photo}>
+            {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <Hatch />}
+          </ListPhoto>
         </View>
         {photoBadge ? <View style={s.photoBadge}>{photoBadge}</View> : null}
       </View>

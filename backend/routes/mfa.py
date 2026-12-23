@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import login_guard, mfa
-from core.auth import current_session, password_version, recent_session, session_key, verify_password
+from core.auth import (current_session, password_version, recent_session, recent_strong_auth, session_key,
+                       verify_password)
 from core.db import db
 from routes.auth import check_can_sign_in, issue_session
 
@@ -175,10 +176,13 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
 
 
 @router.get("/auth/mfa")
-async def my_factors(session: tuple = Depends(current_session)):
+async def my_factors(request: Request, session: tuple = Depends(current_session)):
+    """The signed-in user's second factors. `recent`: one was used in the last 10 minutes, so an admin change that
+    asks for it (security_operators.step_up) goes straight through. The app asks first where a form follows."""
     user = session[0]
     rec = await mfa.get(user["id"])
     return {"required": mfa.required(user), "totp": bool(rec.get("totp_secret")),
+            "recent": recent_strong_auth((request.headers.get("authorization") or "")[7:]),
             "recovery_codes_left": len(rec.get("recovery_code_hashes") or []),
             "passkeys": await db.passkeys.count_documents({"user_id": user["id"]})}
 

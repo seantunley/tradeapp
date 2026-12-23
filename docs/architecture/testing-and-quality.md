@@ -405,6 +405,12 @@ Dependabot moves four actions to new major versions: `upload-artifact` 7.0.2, `d
 
 A pull request exercises only part of this. The [documentation workflow](../../.github/workflows/documentation.yml) runs the new `setup-python` and `upload-artifact`. The web build upload, its download by the publish and archive jobs, and the AWS sign-in run only on `main`. After merging a change to these actions, check the jobs listed in [deployment](deployment-and-release.md#actions-used-by-the-deployment-jobs-1442).
 
+## Advisory fixes for plist and parse5, Pillow held (#1453)
+
+Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.1, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22.12 and later load them through `require`, so the app now declares `>=22.12.0 <23` as its Node range. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.
+
+The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
@@ -481,6 +487,12 @@ CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposa
 
 The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
 
+## Give Cover on phones (#1454)
+
+[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) delay Details on current cards, older cards and existing offers. The list image stays mounted and there is no visible detail preview, draft or certificate control until the matching response. Test Cancel, Escape, refusal, an account switch and the pager. Check that the separate Place cover shortcut still preserves an amount only on matching data. [Database tests](../../backend/tests_docstore/test_cover_opening.py) cover access, a stale price and idempotent view recording.
+
+Compare web exports with the same synthetic cars, a 390 by 844 viewport and a 320 ms delay in the detail handler. Sample every animation frame from pointer release. Count frames with a visible detail photo before the gallery page, certificate, cover panel and action bar are all mounted. Exclude the list image and hidden neighbour. Record full-page latency, compressed bytes, detail reads and explicit views separately. Repeat with a slow response and cancel before it arrives.
+
 ## Give cover picker (#1159, in review)
 
 For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and a make outside the opening twelve using search and collections. Check pass, replacement, Undo and a one-make feed edit that preserves learning. Verify the popularity query ignores sparse cohorts and unavailable names stay out of the response. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
@@ -544,9 +556,24 @@ Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same
 
 The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
 
+`test_session_reset` fails when code outside its list changes a session setting, takes a session lock or listens on a connection (#1459, in review). Use `SET LOCAL` and transaction locks, or take the connection with `pool.acquire()` and add the reason to the list. `test_query_indexes` checks that a look-up on an indexed field sends no containment test. `test_pushdown` compares every filter shape with a full scan, with and without indexes. Measure look-ups on wide rows and on a table of about 1,000 cars, because the planner changes its choice with table size.
+
+`test_light_copy` compares the light copy with the record after every kind of write, plain SQL included. It runs the same filters, sorts and projections with and without the copy and expects identical results, and checks that a restricted server refuses a database without it (#1459, in review). When a new large field joins the car record, add it to `docstore.LIGHT` under a new column name.
+
 ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
 
 For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
+
+## Closing the audit's security gaps (#1459, in review)
+
+| Test | What it proves |
+| --- | --- |
+| `test_public_valuation_module` | Off means 404 everywhere; a bad or old PDF link never reads the photos |
+| `test_ipv6_limits`, the two Worker tests | One IPv6 network is one visitor in every limit; the audit trail and the API still get the full address |
+| `test_fresh_sign_in` | Each listed admin change is refused with an old sign-in, changes nothing, and passes with a fresh one |
+| `test_partner_vin` | Four requests for one VIN pay once; "no data" is remembered, an outage is not; no answer names the supplier |
+| `test_account_guesses` | Wrong passwords on account deletion are counted and limited; forgot password answers before it looks |
+| `adminStepUp.test.tsx` | The cockpit asks, sends once more under the new session, and cancelling changes nothing |
 
 ## List, dashboard and replay checks (#1444)
 

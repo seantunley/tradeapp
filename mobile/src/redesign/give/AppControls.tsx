@@ -14,6 +14,7 @@ import { yearOf, type GiveCar } from "./filters";
 import type { Give } from "./useGiveCover";
 
 export const PAGER_HEIGHT = 44;
+export const DETAIL_PHOTO_HEIGHT = 190;
 
 export function Pager({
   index,
@@ -155,6 +156,17 @@ export function IdentityHeading({ car, actions, feed }: { car: GiveCar; actions?
       {actions}
     </View>
   );
+}
+
+// Reserve the deadline's touch target even before the authorised detail is available.
+export function DetailIdentity({ car, children }: { car: GiveCar; children?: React.ReactNode }) {
+  return <>
+    <View style={[p.row, { minHeight: p.icon.height }]}>
+      <Text style={[p.meta, p.grow]}>{car.reference}</Text>
+      {children}
+    </View>
+    <IdentityHeading car={car} />
+  </>;
 }
 
 export function TradeFigures({ car, count = false }: { car: GiveCar; count?: boolean }) {

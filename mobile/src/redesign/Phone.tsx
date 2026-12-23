@@ -6,6 +6,7 @@ import { body, heading, TYPE } from "./fonts";
 import { C, HOME, CONTROL } from "./tokens";
 import { NavIcon } from "./NavIcon";
 import { InfoTip } from "./InfoTip";
+import { ListPhoto, type ListPicture } from "./ListPhoto";
 import type { TermTip } from "./keyTerms";
 import { Reveal } from "./Reveal";
 import { TransUnionMark } from "./TransUnionLogo";
@@ -74,7 +75,7 @@ export function PhoneRow({
   onPress,
   testID,
 }: {
-  photo?: string | null;
+  photo?: ListPicture;
   title: string;
   meta: string;
   children?: React.ReactNode;
@@ -89,11 +90,13 @@ export function PhoneRow({
       style={({ pressed }) => [phone.row, phone.edge, { paddingVertical: 12, opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={phone.photo}>
-        {photo ? (
-          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-        ) : (
-          <NavIcon name="gallery" color={HOME.hint} size={22} />
-        )}
+        <ListPhoto photo={photo}>
+          {uri => uri ? (
+            <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          ) : (
+            <NavIcon name="gallery" color={HOME.hint} size={22} />
+          )}
+        </ListPhoto>
       </View>
       <View style={[phone.grow, { gap: 3 }]}>
         <Text style={phone.sub}>{title}</Text>

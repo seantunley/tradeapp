@@ -4,11 +4,11 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from core import business_events
 from core.auth import require_admin
@@ -16,6 +16,8 @@ from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
+from core.list_thumbnails import reuse_thumbnails
+from core.media_safety import listed_photo
 from core.notifications import send_push_gated
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
@@ -275,15 +277,18 @@ async def admin_list_submissions(
     state: Optional[Literal["live", "no_outcome", "done", "nodeal", "archived", "attention"]] = None,
 ):
     """Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters
-    by the car's real state (queue_state) beside `bucket`, which still works as before; each row carries both."""
+    by the car's real state (queue_state) beside `bucket`, which still works as before; each row carries both. Photos come
+    with a page (`limit`), never with the whole queue, which was up to 4,000 of them in one answer (#1459). A row without
+    its photo says `thumbnail_pending`, and the app asks for the ones on screen (/admin/submissions/photos)."""
     from core.cover_view import without_vendor_report
     from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
     is_filtered = (bucket is not None and bucket != "all") or state is not None
-    use_full_snapshot = limit is None and (offset == 0 or is_filtered) and not omit_images
+    use_full_snapshot = limit is None and (offset == 0 or is_filtered)
+    omit_images = omit_images or limit is None
     fields = _with_state({k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS)
     counts, rows, counts_truncated, state_counts, reasons = await _admin_bucket_snapshot(
-        _LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
+        fields if use_full_snapshot else _BUCKET_FIELDS)
     if is_filtered:
         rows = [row for row in rows if row.get("id") and (bucket in (None, "all") or row["bucket"] == bucket)
                 and _in_state(row, state)]
@@ -307,7 +312,9 @@ async def admin_list_submissions(
     for sub in subs:
         without_vendor_report(sub)
         _classify(sub)
-        sub["front_photo"] = sub.pop("thumbnail", None)
+        sub["front_photo"] = listed_photo(sub.pop("thumbnail", None))
+        if omit_images:
+            sub["thumbnail_pending"] = True
         sub["dealership_name"] = sub.get("company_name")
         sub["submitter_name"] = sub.get("submitted_by_name") or sub.get("dealer_name")
         # The trade value that stands now (#1126 review): a newer answer without a price supersedes the older figure,
@@ -333,6 +340,18 @@ async def admin_submission_counts(current: dict = Depends(require_admin)):
     from routes.submissions import _BUCKET_FIELDS
     counts, _, truncated, state_counts, reasons = await _admin_bucket_snapshot(_BUCKET_FIELDS)
     return {"counts": counts, "state_counts": state_counts, "attention_reasons": reasons, "counts_truncated": truncated}
+
+
+@router.get("/admin/submissions/photos")
+async def admin_submission_photos(ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                                 Query(min_length=1, max_length=12)],
+                                  current: dict = Depends(require_admin), accept: Optional[str] = Header(None)):
+    """The small photos of the cars on screen, for queue rows sent without them (#1459)."""
+    rows = await db.submissions.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(ids))
+    for row in rows:
+        row["thumbnail"] = listed_photo(row.get("thumbnail"))
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
+    return {"submissions": rows}
 
 
 # No TradeAPP pricing (#331): a car is valued at its TransUnion trade value when it is submitted

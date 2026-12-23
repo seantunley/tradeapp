@@ -83,17 +83,35 @@ describe("deal outcomes wording", () => {
 });
 
 describe("Deal outcomes", () => {
+  it.each([["phone", false], ["desktop", true]])("%s: rows show at once and ask for their photos after (#1459)", async (id, desk) => {
+    mockDesk = desk as boolean;
+    const photo = "data:image/jpeg;base64,QQ==";
+    let answer!: (value: unknown) => void;
+    mockApi.mockImplementation(path => path.startsWith("/api/submissions/photos") ? new Promise(resolve => { answer = resolve; })
+      : Promise.resolve({ ...REPORT, counts: { ...REPORT.counts, pending: 3 }, pending: [
+        car(id + "a", { front_photo: null, thumbnail_pending: true }), car(id + "b", { front_photo: null, thumbnail_pending: true }),
+        car("c", { front_photo: photo + "c" })] })); // an older server still sends it in the list
+    await open();
+    const drawn = () => screen.container.queryAll(node => !!node.props.source?.uri).map(node => node.props.source.uri);
+    expect(screen.getAllByText(new RegExp("TA-" + id + "a")).length).toBeGreaterThan(0);
+    expect(mockApi.mock.calls.map(([path]) => path)).toEqual(
+      ["/api/stats/deal-outcomes/list?pictures=0", `/api/submissions/photos?ids=${id}a&ids=${id}b`]);
+    expect(drawn()).toEqual([photo + "c"]);
+    await act(async () => { answer({ submissions: [{ id: id + "a", thumbnail: photo + "a" }, { id: id + "b", thumbnail: null }] }); });
+    expect(drawn()).toEqual([photo + "a", photo + "c"]);
+    expect(mockApi).toHaveBeenCalledTimes(2);
+  });
   it("reads a snapshot after a dealership change without repeating the expiry sweep", async () => {
     mockApi.mockResolvedValueOnce({ ...REPORT, change_version: "a.11" });
     await open();
     await act(async () => { mockUpdate("a.11"); });
     expect(mockApi).toHaveBeenCalledTimes(1);
     await act(async () => { mockUpdate("a.22"); });
-    expect(mockApi).toHaveBeenLastCalledWith("/api/stats/deal-outcomes/list?snapshot=1");
+    expect(mockApi).toHaveBeenLastCalledWith("/api/stats/deal-outcomes/list?pictures=0&snapshot=1");
   });
   it("phone: the summary, Pending first, the auto-expired note, and a row opens the car", async () => {
     await open();
-    expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list");
+    expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list?pictures=0");
     expect(screen.getByText("Your dealership · last 90 days")).toBeTruthy();
     expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
     expect(screen.getByText("66.7%")).toBeTruthy();

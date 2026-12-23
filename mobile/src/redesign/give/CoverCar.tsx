@@ -23,9 +23,9 @@ import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
 import { phone, PhoneHeader } from "../Phone";
-import { IdentityHeading } from "./AppControls";
+import { DetailIdentity } from "./AppControls";
 import { Sheet } from "../Sheet";
-import type { FeedOpening } from "./AppDetail";
+import { AppDetail, type FeedOpening } from "./AppDetail";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
@@ -33,44 +33,44 @@ import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
 import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
-import { conditionLabel } from "../vehicle/model";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-// Only the current feed card can stand in. The full response owns all prices, reports and actions.
-function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back?: () => void }) {
-  const ahead = !back;
+// The prepared neighbour is never a visible detail page. Reuse only the decoded
+// thumbnail as a poster in the authorised gallery.
+function NextPreview({ listing }: { listing: NonNullable<FeedOpening["listing"]> }) {
+  return (
+    <View style={s.ahead} pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
+      testID="next-car-preview">
+      {listing.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
+        fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
+      <DetailIdentity car={listing} />
+    </View>
+  );
+}
+
+// Leave the list in place on the first tap. On a pager step the previous
+// vehicle has been discarded, so never expose the feed underneath the dialog.
+function OpeningProgress({ back, fromList }: { back: () => void; fromList?: boolean }) {
+  // Do not flash a progress dialog on a quick list opening. The enclosing
+  // sheet consumes taps and supports Escape or hardware Back immediately.
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (ahead) return;
-    const delay = setTimeout(() => setSlow(true), 900);
-    return () => clearTimeout(delay);
-  }, [ahead]);
-  const specs = listing && [listing.colour, listing.fuel_type, listing.transmission].filter(Boolean).join(" · ");
-  const condition = listing && conditionLabel(listing);
+    if (!fromList) return;
+    const timer = setTimeout(() => setSlow(true), 450);
+    return () => clearTimeout(timer);
+  }, [fromList]);
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={[phone.frame, ahead && s.ahead]}
-      pointerEvents={ahead ? "none" : "auto"} aria-hidden={ahead} importantForAccessibility={ahead ? "no-hide-descendants" : "auto"}>
-      {back ? <PhoneHeader title="Give cover" back={back} /> : null}
-      <View testID={ahead ? "next-car-preview" : "cover-car-loading"} accessibilityState={{ busy: true }}>
-        <View style={{ height: 190, backgroundColor: HOME.panel }}>
-          {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
-            fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
-        </View>
-        <View style={[phone.page, { gap: 10 }]}>
-          {listing ? <>
-            <Text style={phone.meta}>{listing.reference}</Text>
-            <IdentityHeading car={listing} />
-          </> : <View style={[s.placeholder, { width: "70%" }]} />}
-          {specs ? <Text style={phone.small}>{specs}</Text> : null}
-          {condition ? <Text style={phone.label}>Condition · {condition}</Text> : null}
-          <View style={s.placeholder} />
-          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text> : null}
-        </View>
-      </View>
+    <SafeAreaView edges={["top", "bottom"]} style={[s.loading, !fromList && phone.frame]}
+      testID="cover-car-loading" accessibilityState={{ busy: true }}>
+      {!fromList || slow ? <View style={[phone.row, s.progress]}>
+        <TradeAppLoading accessibilityLabel="Opening vehicle details" />
+        <Text style={phone.meta} accessibilityLiveRegion="polite">Opening details…</Text>
+        <Btn kind="link" small label="Cancel" accessibilityLabel="Cancel opening details" onPress={back} />
+      </View> : null}
     </SafeAreaView>
   );
 }
@@ -161,11 +161,12 @@ type Opening = {
 export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
   const { prepare, id, opening, feed } = props;
   // A prepared opening has no detail id, write lock, view, history check or report work.
-  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare);
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch,
+    !prepare && feed?.price && !props.openReportsOnLoad ? feed.listing : undefined);
   React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
-  if (prepare) return <PhoneOpening listing={prepare} />;
-  if (feed && d.loading) {
-    return <PhoneOpening back={feed.back} listing={feed.listing?.id === id ? feed.listing : undefined} />;
+  if (prepare) return <NextPreview listing={prepare} />;
+  if (feed && d.loading && !d.opening) {
+    return <OpeningProgress back={feed.back} fromList={feed.fromList} />;
   }
   return <ActiveCar {...props} d={d} />;
 }
@@ -193,7 +194,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   // refuses it without any owner-side read, and the car opens as theirs (VehicleRedesign).
   const ownStock = d.errorStatus === 403 && d.error === OWN_STOCK;
   useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
-  const sub = d.sub;
+  const sub = d.sub ?? d.opening;
   const title = carTitle(sub);
   const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/cover-certificate.pdf`;
   const trustReportFilename = `TradeAPP_Cover_Certificate_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -249,7 +250,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   );
   if (!sub) {
     if (!desk && d.loading) {
-      return <PhoneOpening back={back} />;
+      return <OpeningProgress back={back} />;
     }
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
@@ -263,7 +264,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     return <Page>{nav}{body}</Page>;
   }
   const cover = <CoverAction app={!desk} amountRef={desk ? undefined : amountRef} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
-  const sheets = (
+  const sheets = !d.loading && (
     <>
       <Sheet open={showVin} onClose={() => setReportView(null)} title="Reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
         actions={<Btn block label="Close" onPress={() => setReportView(null)} />}>
@@ -274,7 +275,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     </>
   );
 
-  if (desk) {
+  if (desk && !d.loading) {
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back} fromDesk={fromDesk}
@@ -286,7 +287,6 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   }
   const mine = d.mine;
   const again = mine?.status === "declined" || mine?.status === "cancelled";
-  const { AppDetail } = require("./AppDetail") as typeof import("./AppDetail");
   const decline = d.canPlace && feed?.takes !== false && !feed?.declined && (!mine || again) ? () => {
     void d.decline().then(ok => { if (ok) declined(`Declined · ${title}`); });
   } : undefined;
@@ -304,7 +304,9 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
 
 const s = StyleSheet.create({
   ahead: { ...StyleSheet.absoluteFill, opacity: 0 },
-  placeholder: { height: 40, backgroundColor: HOME.panel, borderRadius: 10 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  progress: { backgroundColor: HOME.panel, borderColor: HOME.edge, borderWidth: 1, borderRadius: 16,
+    paddingLeft: 16, paddingRight: 8, gap: 10, minHeight: 52 },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },

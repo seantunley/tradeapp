@@ -4,6 +4,10 @@
 
 **Living reference v3.0 — 2026-12-09.** Code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). The detailed implementation guide below supplements the original design narrative retained at the end; current source takes precedence over historical wording. No business rows inspected or verification job executed. Live Neon metadata in [catalog](neon-live-catalog-2026-12-09.md); [data lifecycle](data-governance.md); [operations](operations-control-centre.md).
 
+## Give Cover vehicle details (#1454)
+
+The [detail screen](../../mobile/src/redesign/give/useCarDetail.ts) sends a view only after receiving the matching vehicle for the current opening. A local draft has no write path. The [database test](../../backend/tests_docstore/test_cover_opening.py) enables the governance hook, checks that the detail GET creates no view, then verifies a single view row and audit entry for repeated explicit requests. A stale submission returns 409 without an offer.
+
 ## 1. Architecture and event guarantees
 
 ```mermaid
@@ -95,6 +99,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
+| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459, in review) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |

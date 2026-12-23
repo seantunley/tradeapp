@@ -87,7 +87,7 @@ export default function PartnerApiDocsScreen() {
         <Text style={s.p}>
           Returns factory-options data (OEM datacard) for the supplied VIN.
           Successful calls are billed to your account at your contracted
-          per-lookup rate. Failed calls (404 / 502 / 500) are NOT billed.
+          per-lookup rate. Failed calls (404 / 500 / 502 / 503) are NOT billed.
         </Text>
 
         <Text style={s.h3}>Production request example</Text>
@@ -125,9 +125,10 @@ export default function PartnerApiDocsScreen() {
             ["401 Unauthorized", "Missing / invalid / revoked API key."],
             ["403 Forbidden", "IP address not on the client's allowlist."],
             ["404 Not Found", "No factory data available for this VIN. Not billed."],
-            ["429 Too Many Requests", "Upstream rate limit. Not billed."],
+            ["429 Too Many Requests", "Over your requests per minute. Not billed."],
             ["500 Internal Error", "TradeAPP-side error. Not billed."],
-            ["502 Bad Gateway", "Upstream vendor error. Not billed."],
+            ["502 Bad Gateway", "The data couldn't be fetched just now. Not billed. Try again in a few minutes."],
+            ["503 Unavailable", "The service is not available, or this VIN is still being looked up. Not billed."],
           ].map(([code, desc], i) => (
             <View key={i} style={s.tblRow}>
               <Text style={[s.mono, { width: 140 }]}>{code}</Text>
@@ -163,7 +164,8 @@ export default function PartnerApiDocsScreen() {
           data does not change for a given VIN). Repeat lookups for the
           same VIN return the same payload with{" "}
           <Text style={s.mono}>{'"cached": true'}</Text> and are still billed —
-          this is the value of the reseller service.
+          this is the value of the reseller service. When there is no data
+          for a VIN (404), we ask again only after 7 days.
         </Text>
 
         {/* Rate limits */}

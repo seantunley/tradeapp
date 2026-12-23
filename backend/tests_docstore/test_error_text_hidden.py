@@ -34,6 +34,8 @@ def test_flatfile_conversion_failures_keep_their_text(monkeypatch, tmp_path):
 
 
 def test_public_disc_decode_does_not_echo_the_payload(monkeypatch):
+    monkeypatch.setenv("PUBLIC_VALUATION_ENABLED", "1")  # the module is off by default (#1459)
+
     async def scenario(api, tokens, db):
         return await api.post("/api/public/license-disk/decode", json={"image_base64": {"nested": SECRET}})
 

@@ -162,6 +162,7 @@ def test_user_manager_is_admin_only(monkeypatch):
     """Every /api/admin route refuses a dealer, a cover agent and a manager."""
     from test_tenancy import all_routes, fill
     monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module's admin routes are checked too, not just absent (#440)
+    monkeypatch.setenv("PUBLIC_VALUATION_ENABLED", "1")  # and the public valuation module's (#1459)
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "is_manager": True}})

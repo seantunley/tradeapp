@@ -880,3 +880,43 @@ def test_give_pages_prioritise_redo_and_reauthorise_thumbnails(monkeypatch):
         assert (await api.get("/api/cover/submissions?window=61", headers=headers)).status_code == 422
 
     run(monkeypatch, scenario)
+
+
+def test_the_whole_queue_sends_photos_for_its_first_cars_only(monkeypatch):
+    """The unpaged list read and sent up to 500 photos in one answer (#1459). The rest say theirs is pending."""
+    import docstore
+    from routes import cover
+    monkeypatch.setattr(cover, "QUEUE_PICTURES", 2)
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+    stream = io.BytesIO()
+    Image.new("RGB", (16, 12), "red").save(stream, "JPEG")
+    photo = "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([{"id": f"car-{i}", "dealership_id": "DB", "dealer_id": "ub", "status": "pending",
+                                           "created_at": _naive(timedelta(minutes=i + 1)), "thumbnail": photo} for i in range(4)])
+        read, load = [], docstore._load
+
+        def spy(raw):
+            doc = load(raw)
+            if isinstance(doc, dict) and "thumbnail" in doc:
+                read.append(doc["id"])
+            return doc
+        monkeypatch.setattr(docstore, "_load", spy)
+        h = auth(tokens["a"])
+        for query in ("", "?worklist=1", "?worklist=1&personal=1"):
+            read.clear()
+            rows = (await api.get("/api/cover/submissions" + query, headers=h)).json()["submissions"]
+            assert [r["id"] for r in rows] == ["car-0", "car-1", "car-2", "car-3"]
+            assert [r["thumbnail"] for r in rows] == [photo, photo, None, None], query
+            assert [r.get("thumbnail_pending") for r in rows] == [None, None, True, True]
+            assert sorted(read) == ["car-0", "car-1"], query
+        read.clear()
+        desk = (await api.get("/api/trading-desk/giving?limit=3", headers=h)).json()
+        assert len(desk["submissions"]) == 3 and all(r["thumbnail"] == photo for r in desk["submissions"])
+        assert sorted(read) == sorted(r["id"] for r in desk["submissions"])
+
+    run(monkeypatch, scenario)

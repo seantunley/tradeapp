@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+Opening a vehicle in [the phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) belongs to one sign-in generation, acting dealership and preference scope. Changing the scope discards the editor and cancels the detail request. The [server](../../backend/routes/cover.py) rejects stock within the caller's dealership scope and selects only an offer bound to that caller and vehicle. A list revision grants no rights across dealerships.
+
 ## Dealer repair research (#1414, in review)
 
 The [recon handler](../../backend/routes/recon.py) requires one active dealership for estimates and status checks. The authenticated session determines the scope even when a request contains claim identifiers. Every status query filters by dealership, pending state and expiry. Missing, expired, completed and other dealerships' claims all return the same negative response. Reviewers can exercise this boundary in [the request tests](../../backend/tests_docstore/test_read_budget.py).
@@ -289,6 +293,10 @@ The offer adds no access and changes no dealership scope. A passkey belongs to t
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
 
+## Granting wider access (#1459, in review)
+
+Making someone a manager, a cover agent or a group manager widens what they can see. An administrator now needs a passkey or authenticator code from the last 10 minutes for each of these, as regional access already did. Removing the right needs it too, because both go through the same route. What each right allows, and when a change takes effect, is unchanged.
+
 ## Dealer visibility across API instances (#1304)
 
 A version token conveys freshness only. Re-resolve the current user, acting branch and group predicate before serving scoped cards, a Home snapshot or a protected market result. Picture batches re-evaluate exclusions for the agent and their dealership group. Verify an account removed from a group cannot recover previous images by reusing IDs or old change tokens.
@@ -298,6 +306,16 @@ A version token conveys freshness only. Re-resolve the current user, acting bran
 The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results. Each read still uses its original tenant and role predicates. Mixed sort types use the general cursor.
 
 The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
+
+## Photos read after the access check (#1459, in review)
+
+The whole Give Cover list chooses its cars first, with the same visibility, decline and feed rules as before, and reads photos afterwards for the first 40 rows it is about to send. The photo read takes its ids from those rows only, never from the request. Look-ups that use a field index change how PostgreSQL finds a row, not which rows match: the dealership and role conditions stay in the same statement, and Python checks each row again.
+
+## Photos for a dealer's own list (#1459, in review)
+
+`GET /api/submissions/photos` takes car IDs from the request, so it applies the dealership scope itself. The scope and the IDs are one condition in one statement. Another dealership's car, a car that does not exist and a car from the caller's previous dealership all give the same answer: nothing. Administrators and regional managers are refused, because they have their own reads.
+
+The light copy of a car holds the same dealership, dealer and status fields as the full record, in the same row, and changes in the same write. A visibility rule therefore gives the same answer on either.
 
 ## Sign-in and session restore (#1444)
 

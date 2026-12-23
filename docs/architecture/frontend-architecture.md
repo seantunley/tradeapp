@@ -681,7 +681,7 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 
 ## Admin Submissions queue and car page (#1126)
 
-The queue ([SubmissionsQueue](../../mobile/src/features/admin-dashboard/sections/SubmissionsQueue.tsx), from the approved mockup `docs/design/admin-submissions-mockups/queue-1440x900.webp`) fills the page in the cockpit look: a header with Export CSV, tabs by the car's state with the server's counts (In the live feed, No outcome yet, Deal done, No deal, Archived, Needs attention), a search over reference, VIN, registration, car and dealer, and a table (car, reference and date loaded, dealer, live feed until, covers and the highest, TransUnion trade, outcome). The wording is in [queue.ts](../../mobile/src/features/admin-dashboard/queue.ts); nothing waits for a price (#331). A tab reads `GET /api/admin/submissions?state=…` 40 rows at a time; a search reads that tab whole. Export CSV takes the tab on screen without photos. The mockup's dealership and date filters are not built. Every other cockpit view reads only `GET /api/admin/submissions/counts`, never rows or photos: the Overview's "Needs your attention" rows (cars without a TransUnion value, valuations to check, out of the feed without an outcome, from `attention_reasons` and `state_counts`, each opening its tab) and the sidebar's Submissions badge (cars that need attention). The TransUnion column and the CSV show `tu_trade_current`, the value that stands now, not the stored figure a newer no-price answer superseded. When the server says `counts_truncated` (more than 4,000 cars), the Overview never shows the all-clear and says the counts cover the newest 4,000 cars, the queue says the same beside its counts and search and in an empty tab or search, and Export CSV says so when it saves; a server without `tu_trade_current` gets the app's own `latestNoPrice` rule on the answer fields it already sends; a response without `attention_reasons` shows the cars that need attention as one row rather than as zero. The old split list, cockpit home, top bar and their style sheets (`features/admin-dashboard/styles.part1-6.ts`) are gone; the TransUnion flat-file uploader keeps its own button style. Tests: adminSubmissionsQueue, adminWorkspace.
+The queue ([SubmissionsQueue](../../mobile/src/features/admin-dashboard/sections/SubmissionsQueue.tsx), from the approved mockup `docs/design/admin-submissions-mockups/queue-1440x900.webp`) fills the page in the cockpit look: a header with Export CSV, tabs by the car's state with the server's counts (In the live feed, No outcome yet, Deal done, No deal, Archived, Needs attention), a search over reference, VIN, registration, car and dealer, and a table (car, reference and date loaded, dealer, live feed until, covers and the highest, TransUnion trade, outcome). The wording is in [queue.ts](../../mobile/src/features/admin-dashboard/queue.ts); nothing waits for a price (#331). A tab reads `GET /api/admin/submissions?state=…` 40 rows at a time; a search reads that tab whole, without photos (#1459, in review). The search, the phone list and the tablet grid draw each photo with [QueuePhoto](../../mobile/src/features/admin-shell/QueuePhoto.tsx): a row asks for its photo once it is on screen, up to 12 rows to a request. It keeps the last 200 in memory and drops them when the sign-in changes. An imported car's https photo link is drawn too, which Give Cover never does. The admin Home badge for cars to cover asks for ids only. Export CSV takes the tab on screen without photos. The mockup's dealership and date filters are not built. Every other cockpit view reads only `GET /api/admin/submissions/counts`, never rows or photos: the Overview's "Needs your attention" rows (cars without a TransUnion value, valuations to check, out of the feed without an outcome, from `attention_reasons` and `state_counts`, each opening its tab) and the sidebar's Submissions badge (cars that need attention). The TransUnion column and the CSV show `tu_trade_current`, the value that stands now, not the stored figure a newer no-price answer superseded. When the server says `counts_truncated` (more than 4,000 cars), the Overview never shows the all-clear and says the counts cover the newest 4,000 cars, the queue says the same beside its counts and search and in an empty tab or search, and Export CSV says so when it saves; a server without `tu_trade_current` gets the app's own `latestNoPrice` rule on the answer fields it already sends; a response without `attention_reasons` shows the cars that need attention as one row rather than as zero. The old split list, cockpit home, top bar and their style sheets (`features/admin-dashboard/styles.part1-6.ts`) are gone; the TransUnion flat-file uploader keeps its own button style. Tests: adminSubmissionsQueue, adminWorkspace.
 
 Opening a car from Admin Submissions replaces the old stack of detail sections with one page, built from the [car page parts](../../mobile/src/features/admin-dashboard/sections/car/CarPage.tsx). A header (car, badges, facts, Earlier valuations, Open Trust Report, Delete, and the dealer line with Call, WhatsApp and Go to Accounts, which opens the Accounts screen, not this dealer) sits over seven tabs: Summary, Vehicle, Photos, Reports, Covers, Documents and History. A sticky values panel on the right (above the tabs on narrow widths) shows the TransUnion values, the valuation, My Offer and the market guide, each under its true source. The market guide never fills the TransUnion card. Earlier valuations open as a card on the page, and closing it keeps the car open; the compare card no longer opens on its own. The page shows nothing about purchase price, buy-in or profit. All times are SAST.
 
@@ -751,7 +751,7 @@ flowchart TD
 
 ## Moving between vehicles on phones (#1230)
 
-[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the selected listing from the current dealership feed to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). The opening shows its thumbnail, reference and identity while waiting for detail. A missing listing leaves neutral placeholders. Back stays available. After 900 ms a short status explains the wait. A failed request removes the preview and offers the existing recovery controls. No price, report or cover action is taken from the preview.
+On phones, [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps the feed visible under a transparent full-screen layer when the dealer taps Details, the photo or a report shortcut. Waiting changes the Details label to Opening… on selection. The layer blocks duplicate taps and accepts Escape or hardware Back. If verification takes more than 450 ms, [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) offers Cancel. This timer never delays the response. The matching vehicle, gallery, certificate, values, panel and action bar appear together. A refusal shows recovery controls.
 
 [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) can keep the matching thumbnail until the first display photo loads. Its gallery and [ReceivedApp](../../mobile/src/redesign/vehicle/ReceivedApp.tsx) opt into a one-photo head start on phone web. Test Next with a delayed detail, a removed listing, a dealership switch and a failed request in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
 
@@ -765,6 +765,16 @@ flowchart TD
   E -->|Refused or failed| F[Remove preview and show error]
   E -->|Allowed| G[Render current detail and eligible actions]
 ```
+
+## Rows first, photos after (#1459, in review)
+
+My Valuations, History's My cars and Deal Outcomes ask for their rows without photos. Each row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+
+- On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
+- The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
+- An imported car's https photo link is drawn here as in the admin queue. Give Cover draws image data only.
+- A row that came with its photo is drawn as it is, so the app works with a server from before this change.
+- The photos are not links the browser can cache. A photo is private: every view is checked against the current sign-in, and a cached link would need that check once per photo.
 
 ## Preparing the next Give cover car (#1237)
 
@@ -785,14 +795,18 @@ flowchart TD
   A[Detail opened] --> B{Next car still listed}
   B -->|Yes| C[Prepare one hidden summary]
   B -->|No| D[No preview]
-  C -->|Next| E[Show matching summary]
+  C -->|Next| E[Request selected vehicle]
   C -->|Removed or session changed| D
   E --> F{Fresh detail allowed}
-  F -->|Yes| G[Show controls and record view]
-  F -->|No| H[Remove summary and show error]
+  F -->|Yes| G[Show complete page and record view]
+  F -->|No| H[Show error without a photo]
 ```
 
-The summary uses the existing list thumbnail, reference, identity, mileage, condition and specifications. No new cache holds a detail response, signed URL, report, VIN or price. External thumbnails and inline strings above 512 KiB wait for selection. Changing session or dealership remounts the feed. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+The prepared thumbnail stays hidden during a pager step. A neutral progress screen covers the feed while the previous car is discarded. Only the authorised gallery can use the poster for the selected vehicle. The high-resolution photo may finish decoding later.
+
+The separate Place cover shortcut can show an editable local draft on a revisioned new-offer card. Subject to View takes precedence over ratings. A different revision, mileage, condition, total or reference values, a prior offer or lost eligibility discards that draft. The live response controls review, decline, certificate access and view recording.
+
+On a feed tap, [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) starts one authenticated read before scheduling the sheet. [useCarDetail](../../mobile/src/redesign/give/useCarDetail.ts) takes that request once for the same vehicle and sign-in generation. Leaving the feed cancels an unclaimed read. The mounted page cancels its own request on exit. Changing session or dealership remounts the feed. Retry and returning to a car start fresh. A mismatched vehicle response fails before controls or view recording. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
 
 ### Plain wording and a not-found page (16 Dec 2026, #407, #415, #417)
 
@@ -927,6 +941,15 @@ Dealer Home can show the exact owner or available count when that particular req
 The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) groups typed search changes for 280 ms from the last keystroke. Applying a filter sheet or saved search clears that delay. A later tab change, sort or refresh can start immediately once typing has settled. Requests still belong to the active session, visit and query.
 
 After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
+
+## Confirming it's you in the cockpit (#1459, in review)
+
+[useStepUp](../../mobile/src/features/admin-shell/useStepUp.tsx) gives a cockpit screen the passkey or authenticator check that the server asks for before a powerful change. A change with a dialog of its own keeps using [ActionDialog](../../mobile/src/features/admin-shell/ActionDialog.tsx).
+
+- `send` sends the change first. The check opens only when the server asks, above any form already open. Once confirmed, the change goes out once more, under the session the check made and no other. Cancel changes nothing and keeps the form as typed.
+- `ready` asks before a form opens. Reset password and Accept application need it, because a new session closes those forms with what was typed in them.
+
+It is on the person page, Edit details (only when the sign-in email changes), Add person, Dealer groups, Applications, Partner API and Trash. Test: [adminStepUp.test.tsx](../../mobile/__tests__/adminStepUp.test.tsx).
 
 ## Ownership service hours (#1449, in review)
 

@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+[Give Cover](../../backend/routes/cover.py) reads up to 50 matching report orders and an owner Trust Report presence marker in the vehicle snapshot. The marker contains no PDF. The response still applies the covering dealer's report allowlist and removes other agents' offer entries. The initial price editor and metadata checks receive no orders. A separate permission check protects certificate delivery.
+
 ## Document lifecycle
 
 ```mermaid
@@ -268,6 +272,10 @@ The South African calendar boundary, report catalogue labels, last supplied orde
 The owner report reads submitter details, dealership and both sets of image descriptors in one database statement per preparation. A stored hit or a build still requires a fresh check. The renderer loads the specific originals named in its fingerprint and retains the legacy inline fallback.
 
 For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
+
+## Report inputs and the light copy (#1459, in review)
+
+A report still reads the full car record, photos and stored supplier reports included. Only finding the car changed: it uses the ID index on the light copy. The Deal Outcomes screen reads its rows from the copy and its photos separately. The figures, buckets and percentages are worked out as before.
 
 ## Ownership service hours (#1449, in review)
 

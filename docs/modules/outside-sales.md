@@ -78,6 +78,10 @@ Quota checks discard attempts outside the rolling 24 hours when a key is used. T
 
 The buyer receives a branded email naming the selling dealership. It explains the 48-hour deadline, how to report an unexpected request or stop further requests, and that no account or payment is needed. The single review link appears once in each format. No price or vehicle details appear in the invitation. The logo travels with the email and the security code stays on its separate channel.
 
+## Code limits for IPv6 visitors (#1459, in review)
+
+The limit on confirmation codes per visitor, and the guest Worker's own limit, count an IPv6 visitor by their /64 network instead of the full address. The limit per phone number is unchanged. The Worker part starts when that Worker is next released by hand.
+
 ## Dealer list and monthly sales report on phones (#1343)
 
 In **External dealers**, open **Dealer list** to search saved buyers, edit a contact or switch to archived dealers. The list shows only the last four digits of the mobile number. Tap a dealer name to see sales for that contact. Open **Sales history** to see monthly sales to external buyers across the selected dealership, including confirmation and follow-up status. These tabs correspond to **Directory** and **Outside sales** on desktop. The buyer picker inside **Deal done** keeps its existing controls and dealership scope.

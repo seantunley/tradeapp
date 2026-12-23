@@ -36,6 +36,14 @@ def fetchable_image_url(value) -> Optional[str]:
     return value if (u.hostname or "").lower() in image_hosts() else None
 
 
+def listed_photo(value) -> Optional[str]:
+    """A list photo as someone who may open the car sees it: image data, or an imported car's link to an allowed image
+    host. Any other link is left out. Give Cover passes on no link at all (core.cover_view)."""
+    if isinstance(value, str) and value.startswith("data:image/"):
+        return value
+    return fetchable_image_url(value)
+
+
 def check_image_value(value, what: str) -> None:
     """Raise ValueError unless `value` is empty, base64 image data within the size limit, or an allowed image link."""
     if value in (None, ""):

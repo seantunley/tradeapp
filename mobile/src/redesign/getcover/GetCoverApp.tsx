@@ -133,7 +133,7 @@ export function GetCoverApp() {
             <PhoneRow
               key={c.id}
               title={c.title}
-              photo={c.thumbnail}
+              photo={c.photo}
               meta={c.sub}
               onPress={() => router.push(`/vehicle/${encodeURIComponent(c.id)}` as never)}
               testID={`received-${c.id}`}

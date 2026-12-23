@@ -8,6 +8,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import type { Submission } from "@/src/features/admin-dashboard/types";
 import { Badge, Button, Card, ICON_STROKE, PageHeader, Table, Tabs, formatRand, useAdminUi, type Column } from "@/src/features/admin-shell/ui";
+import { QueuePhoto } from "@/src/features/admin-shell/QueuePhoto";
 import { dayMonth } from "@/src/redesign/format";
 import { endScroll } from "@/src/redesign/ScrollRegion";
 import {
@@ -29,11 +30,11 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
     {
       key: "car", label: "Car", flex: 2.4, render: (s) => (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0, alignSelf: "stretch" }}>
-          <View style={{ width: 54, height: 38, borderRadius: 6, overflow: "hidden", backgroundColor: c.cardElev,
+          <QueuePhoto car={s} style={{ width: 54, height: 38, borderRadius: 6, overflow: "hidden", backgroundColor: c.cardElev,
             alignItems: "center", justifyContent: "center" }}>
-            {s.front_photo ? <Image source={{ uri: s.front_photo }} style={{ width: 54, height: 38 }} resizeMode="cover" />
+            {(uri) => uri ? <Image source={{ uri }} style={{ width: 54, height: 38 }} resizeMode="cover" />
               : <Car size={18} strokeWidth={ICON_STROKE} color={c.textDisabled} />}
-          </View>
+          </QueuePhoto>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text numberOfLines={2} style={strong}>{rowCar(s)}</Text>
             {s.derivative_name ? <Text numberOfLines={2} style={small}>{s.derivative_name}</Text> : null}

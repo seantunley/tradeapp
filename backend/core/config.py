@@ -213,6 +213,14 @@ def rewards_enabled() -> bool:
     return os.environ.get("REWARDS_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
+def public_valuation_enabled() -> bool:
+    """The public valuation form (routes/public_valuation.py) is off unless PUBLIC_VALUATION_ENABLED is set (#1459).
+    No screen uses it, yet its routes took uploads, read licence discs and built PDFs for anyone without signing in.
+    Off, every route of the module answers 404, the admin ones too; leads already stored are left as they are. Read on
+    every call, so the setting takes effect without a code change."""
+    return os.environ.get("PUBLIC_VALUATION_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 def trading_desk_enabled() -> bool:
     return os.environ.get("TRADING_DESK_ENABLED", "").strip().lower() in ("1", "true", "yes")
 

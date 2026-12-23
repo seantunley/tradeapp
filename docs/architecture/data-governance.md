@@ -281,6 +281,10 @@ The worker writes only the public projection after winning publication. It remov
 
 The [sign-in transaction](../../backend/routes/auth.py) records auth.login with the locked account before it can issue a session. A failure rolls back the family. [Remote logout](../../backend/routes/devices.py) commits the target revocation, push cleanup and auth.device_signed_out together. Audit details identify the target by an opaque handle. Session credentials remain outside the event.
 
+## Permanent deletion and visitor addresses (#1459, in review)
+
+Deleting a record from the trash for good needs an administrator, a reason and that administrator's own passkey or authenticator code from the last 10 minutes. Restoring it needs only the administrator. Rate limit rows now hold an IPv6 visitor's network instead of the full address. The audit trail still keeps the full address. Leads of the public valuation module are kept while the module is switched off, and nothing serves them.
+
 ## Read timing (#1444)
 
 The [request pipeline](../../backend/server.py) keeps the existing governance and threat middleware, refusal accounting and response protections. Only successful, explicitly selected read checkouts can overlap a connection reset. Writes, commit callbacks and audit records stay on their existing paths. Pool reset errors are logged by exception class without query text or parameters.
@@ -288,6 +292,10 @@ The [request pipeline](../../backend/server.py) keeps the existing governance an
 ## Session invalidation (#1444)
 
 The existing [change hook](../../backend/governance.py) schedules local profile removal after a committed family revocation, deletion, reassignment or deadline reduction. Rollback leaves the profile intact. Rotation can retain the earlier, stricter deadline. The callback does not replace any audit entry or change its transaction.
+
+## Dependency advisory exceptions (#1453)
+
+[The exceptions file](../../.github/audit-exceptions.json) now holds one entry: Pillow's `ImageMath` advisory, held until 31 January 2027 because no fix is released and the server never uses `ImageMath`. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
 
 ## Revision history
 
