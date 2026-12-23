@@ -148,6 +148,48 @@ describe("Audit and logs", () => {
     expect(screen.getByTestId("audit-changes")).toHaveTextContent(/price_zar.*95000.*88000/);
   });
 
+  test.each([["audit", "audit", "/api/admin/audit", "Cover on TA-9 reduced: R95,000 to R88,000"], ["system", "logs", "/api/admin/system-logs", "lookup failed"]])(
+    "a mistyped date in %s is marked, and nothing is read or exported until it is real or blank", async (page, tab, route, row) => {
+      const platform = require("react-native").Platform;
+      const was = Object.getOwnPropertyDescriptor(platform, "OS")!;
+      Object.defineProperty(platform, "OS", { configurable: true, value: "web" });  // the export is offered on the web
+      try {
+        const reads = () => mockCalls.filter((c) => c.path.split("?")[0] === route).length;
+        await render(<GovernanceScreen />);
+        await fireEvent.press(screen.getByTestId("governance-tab-" + page));
+        await screen.findByText(row);
+        await fireEvent.press(screen.getByTestId(tab + "-range-custom"));
+        await screen.findByText(row);  // both dates blank: everything
+        const before = reads();
+        await fireEvent.changeText(screen.getByTestId(tab + "-range-from"), "2026-13-40");
+        expect(await screen.findByTestId(tab + "-range-problem")).toHaveTextContent(/^From needs a real date/);
+        expect(screen.queryByText(row)).toBeNull();
+        expect(screen.queryByText(/for these filters/)).toBeNull();  // not "nothing recorded" either
+        expect(screen.getByTestId(tab + "-export")).toBeDisabled();
+        await fireEvent.press(screen.getByTestId(tab + "-refresh"));
+        expect(reads()).toBe(before);
+        await fireEvent.changeText(screen.getByTestId(tab + "-range-from"), "2026-12-04");
+        expect(await screen.findByText(row)).toBeTruthy();
+        expect(queryOf(route).get("since")).toBe("2026-12-03T22:00:00.000Z");
+        expect(screen.queryByTestId(tab + "-range-problem")).toBeNull();
+        expect(screen.getByTestId(tab + "-export")).toBeEnabled();
+      } finally {
+        Object.defineProperty(platform, "OS", was);
+      }
+    });
+
+  test("a report is not run for a mistyped date", async () => {
+    await render(<GovernanceScreen />);
+    await fireEvent.press(screen.getByTestId("governance-tab-reports"));
+    await fireEvent.press(await screen.findByTestId("report-name-access"));
+    await fireEvent.press(screen.getByTestId("report-range-custom"));
+    await fireEvent.changeText(screen.getByTestId("report-range-to"), "4 Dec");
+    expect(screen.getByTestId("report-range-problem")).toHaveTextContent(/^To needs a real date/);
+    expect(screen.getByTestId("report-run")).toBeDisabled();
+    await fireEvent.changeText(screen.getByTestId("report-range-to"), "");
+    expect(screen.getByTestId("report-run")).toBeEnabled();
+  });
+
   test("a row follows to everything its request did, to its record's history, and to its log lines", async () => {
     await render(<GovernanceScreen />);
     await fireEvent.press(screen.getByTestId("governance-tab-audit"));

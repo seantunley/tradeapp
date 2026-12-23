@@ -27,6 +27,25 @@ export const RANGES: { value: RangeKey; label: string }[] = [
 ];
 export type Range = { key: RangeKey; from: string; to: string };
 
+/** The start of a typed SAST day (or of the day after it, `end`) as an ISO instant; "" when it isn't a real day. */
+function typedDay(text: string, end = false): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+  if (!m) return "";
+  const [y, mo, dd] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const start = sastDayStart(y, mo, dd); // a real calendar day only: "2027-02-31" is no day, not 3 March (#672)
+  const p = sastParts(start);
+  if (Number.isNaN(start.getTime()) || p.year !== y || p.month + 1 !== mo || p.day !== dd) return "";
+  return sastDayStart(y, mo, dd + (end ? 1 : 0)).toISOString(); // SAST days (#671)
+}
+
+/** Which custom dates can't be read, or null. Until they are blank or real, nothing is loaded or exported: without
+ *  one of its dates the period would quietly be a much wider one. */
+export function rangeProblem(range: Range): { from: boolean; to: boolean } | null {
+  const bad = (text: string) => range.key === "custom" && !!text.trim() && !typedDay(text);
+  const found = { from: bad(range.from), to: bad(range.to) };
+  return found.from || found.to ? found : null;
+}
+
 /** The `since` and `until` a range means, as ISO instants (empty: no bound). Custom dates are whole local days. */
 export function rangeBounds(range: Range, now = new Date()): { since: string; until: string } {
   const back = (ms: number) => new Date(now.getTime() - ms).toISOString();
@@ -34,18 +53,7 @@ export function rangeBounds(range: Range, now = new Date()): { since: string; un
   if (range.key === "7d") return { since: back(7 * 24 * 3600e3), until: "" };
   if (range.key === "30d") return { since: back(30 * 24 * 3600e3), until: "" };
   if (range.key === "today") return { since: sastStartOfDay(now).toISOString(), until: "" }; // today in SAST (#671)
-  if (range.key === "custom") {
-    const day = (text: string, end: boolean) => {
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
-      if (!m) return "";
-      const [y, mo, dd] = [Number(m[1]), Number(m[2]), Number(m[3])];
-      const start = sastDayStart(y, mo, dd); // a real calendar day only: "2027-02-31" is no day, not 3 March (#672)
-      const p = sastParts(start);
-      if (Number.isNaN(start.getTime()) || p.year !== y || p.month + 1 !== mo || p.day !== dd) return "";
-      return sastDayStart(y, mo, dd + (end ? 1 : 0)).toISOString(); // SAST days (#671)
-    };
-    return { since: day(range.from, false), until: day(range.to, true) };
-  }
+  if (range.key === "custom") return { since: typedDay(range.from), until: typedDay(range.to, true) };
   return { since: "", until: "" };
 }
 
@@ -69,9 +77,11 @@ type Answer<T> = { turn: number; key: string; page?: Page<T>; error?: any };
  * with the filters they were loaded for, and read back only while those are current. Changing the filters therefore
  * empties the list and forgets the old cursor at once, without waiting for the new answer. "Loading" is tied to the
  * filters too, so a load left behind by a filter change can never keep the spinner on. One "Load more" runs at a
- * time, and rows already listed are not added twice. */
-export function usePaged<T = any>(path: string, params: Params) {
-  const key = path + toQuery(params);
+ * time, and rows already listed are not added twice.
+ *
+ * `hold`: a filter can't be read yet, so the list is empty and nothing is asked for. */
+export function usePaged<T = any>(path: string, params: Params, hold = false) {
+  const key = (hold ? "held:" : "") + path + toQuery(params);
   const [loaded, setLoaded] = useState<Loaded<T>>({ key, items: [], next: null, error: null });
   const [busy, setBusy] = useState<{ key: string; token: object } | null>(null);
   const turn = useRef(0);
@@ -82,6 +92,7 @@ export function usePaged<T = any>(path: string, params: Params) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const request = useCallback(async (): Promise<Answer<T>> => {
     const mine = (turn.current += 1);
+    if (hold) return { turn: mine, key, page: { items: [] } };
     try {
       return { turn: mine, key, page: await apiFetch(`${path}${toQuery({ ...params, limit: 50 })}`) };
     } catch (error) {

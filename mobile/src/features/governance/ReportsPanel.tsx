@@ -7,7 +7,7 @@ import Play from "lucide-react-native/icons/play";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
-import { downloadCsv, rangeBounds, toQuery, when, type Range } from "./data";
+import { downloadCsv, rangeBounds, rangeProblem, toQuery, when, type Range } from "./data";
 import { Chips, Problem, RangePicker } from "./parts";
 
 type Section = { title: string; columns: string[]; rows: (string | number | null)[][]; note?: string };
@@ -22,6 +22,7 @@ export function ReportsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const held = !!rangeProblem(range);
   const bounds = useMemo(() => rangeBounds(range.key === "all" ? { ...range, key: "30d" } : range), [range]);
 
   useEffect(() => {
@@ -64,8 +65,8 @@ export function ReportsPanel() {
           <RangePicker value={range} onChange={setRange} testID="report-range" />
           {range.key === "all" ? <Text style={{ color: c.textSecondary, fontSize: 12 }}>A report covers a set period: &quot;All time&quot; runs the last 30 days. Use Custom for other dates (up to a year).</Text> : null}
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            <Button testID="report-run" variant="primary" icon={Play} label="Run report" onPress={run} loading={loading} />
-            <Button testID="report-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={Platform.OS !== "web"} />
+            <Button testID="report-run" variant="primary" icon={Play} label="Run report" onPress={run} loading={loading} disabled={held} />
+            <Button testID="report-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={held || Platform.OS !== "web"} />
           </View>
           <Text style={{ color: c.textSecondary, fontSize: 12 }}>A summary of the week is e-mailed to every admin on Monday morning.</Text>
         </View>
