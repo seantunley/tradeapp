@@ -8,6 +8,8 @@ A dealer can estimate the cost of preparing a vehicle for sale. A manager can co
 
 ## Architecture
 
+In the Get cover wizard, [Recon](../../mobile/src/redesign/submit/StepRecon.tsx) is its own step after Photos (#1476). It holds the inspection, the panel editor and the repair cost lines. The overall condition, ratings, paint and accident answers are on the later [Condition](../../mobile/src/redesign/submit/StepCondition.tsx) step. The estimate and its sources are unchanged.
+
 ```mermaid
 flowchart TD
   A["Inspection form"] --> B["Dealer estimate API"]

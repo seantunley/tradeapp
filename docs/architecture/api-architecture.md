@@ -903,11 +903,13 @@ The optional `totals=1` flag on the plain owner dashboard returns `totals` and a
 the 40 newest open vehicles plus up to 25 each for largest gaps, longest waits and imminent
 deadlines. IDs are deduplicated and checked again against the caller's scope. The counters
 cover all eligible vehicles. The fields are `mine`, `calls`, `hasCover`, `needsCover`,
-`mineDue`, `waiting`, `oldest` (milliseconds), `gaps` and `gapTotal` (rand). More than 20,000
+`mineDue`, `waiting`, `oldest` (milliseconds), `gaps`, `gapTotal` (rand), `open` (still open for
+covers) and `listed` (in progress plus cars with an outcome that are not archived yet). More than 20,000
 candidate records or uncertain offer totals restore the ordinary bounded contract.
 
 With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
-`queueDue` and `today` (SAST) under `totals`. Its query uses the same eligible stock for
+`queueDue`, `today` (SAST) and `platform` under `totals`. `platform` counts every car open for
+cover, the caller's own included. It is a number only, held in memory for 60 seconds for all callers. Its query uses the same eligible stock for
 the counts and ordered keys. Views are limited to this user and visible dealerships.
 In either response `truncated` describes the rows. Missing or null totals mean that only
 the rows can be used. An unsuccessful membership recheck discards the aggregate.

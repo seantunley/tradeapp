@@ -272,7 +272,7 @@ def test_dashboard_open_totals_and_followups_are_scoped_and_independent_of_previ
         result = (await api.get(path, headers=auth(tokens["a"]))).json()
         counts = result["totals"]
         assert counts.pop("oldest") >= 36 * 3600000
-        assert counts == dict(mine=57, mineDue=57, calls=2, hasCover=2, needsCover=55, gaps=1, gapTotal=10000, waiting=55)
+        assert counts == dict(mine=57, listed=58, open=57, mineDue=57, calls=2, hasCover=2, needsCover=55, gaps=1, gapTotal=10000, waiting=55)
         ids = {r["id"] for r in result["submissions"]}
         assert "gap" in ids and "foreign" not in ids and len(ids) <= 57
         assert result["truncated"] == (len(ids) < 57)
