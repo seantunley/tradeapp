@@ -52,8 +52,10 @@ def actions():
 
 @router.get("/pulse")
 async def pulse(_admin: dict = Depends(require_admin)):
-    """Small heartbeat and revision for visible consoles, with when each source was last read. A check that finds
-    nothing new leaves the revision alone (so the overview is not read again); its time still reaches the page."""
+    """Small heartbeat and revision for visible consoles, with when each source was last read.
+
+    A check that finds nothing new leaves the revision alone (so the overview is not read again); its time still
+    reaches the page."""
     if not monitor.enabled():
         return {"enabled": False}
     async with session() as conn:

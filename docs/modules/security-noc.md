@@ -91,7 +91,7 @@ The footer opens a [separate reading per control](../../mobile/src/features/oper
 | App sources | Event counts and coverage by source, including closure and acknowledgement records. |
 | Cloudflare | Zone configuration, dataset status and sample window. During development, the test Worker can supply separately labelled traffic and screening records. |
 
-After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
+After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. It watches admins, helpdesk accounts and regional managers (#1499). Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
 
 **Open findings** follows the rule and opening second in the pinned drawer, even after the live window moves on. Match the operator and check the original paths in the protected register. Clearing the rule restores the open status filter. Acknowledgement still requires a matching live reading. An invalid optional time leaves the alert visible. An unreadable revision time withholds the identity, evidence and acknowledgement action. Replay omits details from later revisions.
 
@@ -132,7 +132,7 @@ The bounded queries also project permitted request areas and methods, refusal st
 
 The API emits process-keyed HMAC aliases. It discards raw account IDs, emails, IP addresses, URLs, agents, provider payloads, titles, notes and request bodies. The live API includes the existing finding ID only for an eligible open security finding and a security operator. The host strips it before rendering. A restart or a different process can change aliases. A requested alias missing from replay is flagged. Avoid posting wall screenshots containing activity patterns outside the authorised audience.
 
-The host requires a fresh, unpaused and successful reading, complete finding coverage, a unique eligible case and a trimmed 3–500 character note. Acknowledgement uses [POST /api/admin/findings/{finding_id}/acknowledge](../../backend/routes/governance.py). The existing endpoint enforces administrator access and atomically checks open status. The wall's narrower operator presentation does not change the endpoint's general admin permission. Rejections are safe to recheck in the register. Existing step-up and approval controls for locking accounts, revoking sessions and releasing holds remain in the original console. No acknowledgement is offered in replay.
+The host requires a fresh, unpaused and successful reading, complete finding coverage, a unique eligible case and a trimmed 3–500 character note. Acknowledgement uses [POST /api/admin/findings/{finding_id}/acknowledge](../../backend/routes/governance.py). The existing endpoint enforces administrator access and atomically checks open status. The wall's narrower operator presentation does not change the endpoint's general admin permission. Rejections are safe to recheck in the register. Existing step-up and approval controls for locking accounts, revoking sessions and releasing holds remain in the original console. A second operator's approval ends with the sign-in it was given in (#1499). No acknowledgement is offered in replay.
 
 ## Performance and scale
 
@@ -206,7 +206,7 @@ The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) a
 
 ## Blocking an address and the enforcement switch (#96)
 
-Under Blocked addresses, **Block an address** refuses signed-out requests from one public address for 1, 4 or 24 hours, with a reason, for a security operator with a recent strong sign-in. Private, loopback and reserved addresses, and the operator's own, are refused. The block is per process and lapses by itself; **Release** ends it early. The wall's mode shows observe while the threat enforcement kill switch is pulled on Operations, Controls.
+Under Blocked addresses, **Block an address** refuses signed-out requests from one public address for 1, 4 or 24 hours, with a reason, for a security operator with a recent strong sign-in. Private, loopback and reserved addresses, and the operator's own, are refused. The block holds on every server and through a restart, and lapses by itself; **Release** ends it early everywhere (#1499). When the last passkey or code is over 10 minutes old, the form asks for it in place and then sends the action once. The wall's mode shows observe while the threat enforcement kill switch is pulled on Operations, Controls.
 
 ## Live diagnostics (#1286)
 

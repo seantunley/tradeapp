@@ -691,6 +691,10 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 
 The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
+## Saving a draft while files are cleaned up
+
+A draft's new photos are stored before the save takes the photo lock, and the background clean-ups hold that lock only while they delete a batch (#1499). Saving or submitting a car just after a server restart no longer answers "The system is busy" because of a clean-up.
+
 ## Lists before their photos (#1459, in review)
 
 On phones My Valuations keeps the filters in place while the first card loads. A short opening list can bring the small photos of one or two cars with it (#1474, in review). Otherwise a dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
@@ -717,7 +721,7 @@ Declined shares Waiting’s live-feed expiry checks. A repeat opening still read
 
 ## Admin steps that ask who you are (#1459, in review)
 
-In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
+In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed. The Security actions on the Operations screen, blocking an address included, now work the same way (#1499); before, they were shown as unavailable.
 
 ## Ownership service hours (#1449, in review)
 

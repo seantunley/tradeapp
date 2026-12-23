@@ -128,11 +128,11 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `TURNSTILE_SECRET` | Yes / protect | Private | Secret / withheld | Anti-bot (Cloudflare Turnstile). The bypass token is for automated tests only: leave it EMPTY in production. |
 | `TURNSTILE_HOSTNAMES` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `TURNSTILE_TEST_BYPASS_TOKEN` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `THREAT_DETECTION_MODE` | Review classification | Private | observe | Threat detection (core/threat.py). observe (default): findings are recorded, nobody is throttled, held or locked. enforce: findings also throttle, hold or lock. Switch to enforce only once the findings have been checked against real traffic; switching back to observe is the kill switch. Counters are per process: run ONE backend replica. |
+| `THREAT_DETECTION_MODE` | Review classification | Private | observe | Threat detection (core/threat.py). observe (default): findings are recorded, nobody is throttled, held or locked. enforce: findings also throttle, hold or lock. Switch to enforce only once the findings have been checked against real traffic; switching back to observe is the kill switch. Counters are per process unless shared limits are on (#1304): without them, run ONE backend replica. An address blocked by hand, a release and an unlock hold on every server either way (#1499). |
 | `SYSTEM_LOG_RETENTION_DAYS` | Review classification | Private | 90 | Data governance |
 | `TRASH_RETENTION_DAYS` | Review classification | Private | 0 | See source and feature-specific reference. |
 | `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Generate at least 32 random bytes in the hosting secret store. Encode as hex or base64. Keep the previous key during rotation so the entire trail can be verified. |
-| `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
+| `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | Every earlier audit seal key, comma-separated (#1499). To change the key, add the current value here, then set the new one. Never remove a key from the list: seals are not signed again, so each key is needed to check the part of the trail it sealed. A key must not contain a comma. |
 | `AUDIT_R2_ACCOUNT_ID` | Yes / protect | Private | Blank | Development account for the fixed EU object endpoint. Configure all five audit settings together. |
 | `AUDIT_R2_BUCKET` | Yes / protect | Private | Blank | Dedicated private evidence bucket with full retention coverage. |
 | `AUDIT_R2_ACCESS_KEY_ID` | Yes / protect | Private | Secret / withheld | Dedicated identity scoped to object read/write on that bucket only. |
@@ -149,10 +149,10 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `RAILWAY_GIT_COMMIT_SHA` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `RAILWAY_ENVIRONMENT_NAME` | No | Private | Platform supplied | Railway sets this automatically. Leave it unset locally. Hosted audit storage requires the environment named `development` and `APP_STAGE=development`. |
 | `TRADEAPP_TEST_ADMIN_PASSWORD` | Yes / protect | Private | Secret / withheld | Tests only (real-account passwords for the legacy live-server tests; never set in production) |
-| `TRADEAPP_TEST_DAVE_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TRADEAPP_TEST_DEALER_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
+| `TRADEAPP_TEST_DAVE_PASSWORD` | Yes / protect | Private | Secret / withheld | Local test accounts only. `scripts/seed_test_dealers.py` stops when this or the next one is missing (#1499). |
+| `TRADEAPP_TEST_DEALER_PASSWORD` | Yes / protect | Private | Secret / withheld | As above. The script also stops when the database address isn't local or `APP_ENV` is production. |
 | `OPS_DATABASE_URL` | Yes / protect | Private | Secret / withheld | Optional independent operations database and HTTPS notification receiver |
-| `OPS_ALERT_WEBHOOK_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
+| `OPS_ALERT_WEBHOOK_URL` | Review classification | Private | Blank | Optional receiver for technical alerts. While it is blank, alert events older than two days are removed, so setting it later doesn't send the whole history (#1499). |
 | `OPS_ALERT_WEBHOOK_TOKEN` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `RAILWAY_REPLICA_REGION` | Review classification | Private | Blank | Region shown on the console when the API runs on Railway |
 | `RAILWAY_REGION` | Review classification | Private | Blank | See source and feature-specific reference. |

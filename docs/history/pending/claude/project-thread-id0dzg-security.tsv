@@ -1,0 +1,26 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Passwords stored as typed, the last person of a dealership, busy step-ups, blocks and releases on every server, and check times in the backup pulse (#1499). Only these parts were checked. |
+docs/architecture/audit-and-logging.md	| 2026-12-23 | {version} | Several earlier seal keys, helpdesk and regional staff in the scans, standing findings that follow their gaps, refused entries stored mended or short, and typed dates (#1499). Only these parts were checked. |
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | Devices are sent to side by side, and unsent technical alerts are removed after two days while no webhook is set (#1499). Only these parts were checked. |
+docs/architecture/bot-protection.md	| 2026-12-23 | Photo and PDF links count for the person they were made for; blocks, releases and unlocks hold on every server (#1499). Only these parts were checked. |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | `AUDIT_SEAL_KEY_PREVIOUS` is a list; notes on threat detection, the technical alert webhook and the test dealer passwords (#1499). Only these rows were checked. |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | Retention of unsent technical alerts, and audit entries the database refuses (#1499). Only these parts were checked. |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | The removed test dealer purge script is no longer mentioned (#1499). Only that mention was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The encryption key check covers every sealed store and counts stored files; its exit codes and limits (#1499). Only the protected data steps were checked. |
+docs/architecture/developer-onboarding.md	| 2026-12-23 | {version} | The removed test dealer purge script is no longer mentioned (#1499). Only that mention was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-23 | {version} | The key check and earlier seal keys, API incidents after a release, and address blocks after a restart (#1499). Only these parts were checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The passkey or code check on the Operations screens, and dates and readings on staff screens (#1499). Only these parts were checked. |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-23 | Address blocks on every replica, and incidents that a release or a quiet supplier left open (#1499). Only these parts were checked. |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Clean-ups list without the photo lock and delete in batches; drafts store their photos first (#1499). Only these parts were checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | Each provider check keeps its own time, and a push goes to a person's devices side by side. Only these parts were checked. | #1499 |
+docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Incidents after a release and for quiet suppliers, blocks on every server, the passkey or code in place, and unsent alerts (#1499). Only these parts were checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | The stored PDF clean-up lists without the lock and deletes in batches (#1499). Only this sentence was checked. |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Key check and seal key list, passwords as typed, reset links, busy step-ups, approvals, address blocks, and photo and PDF links (#1499). Only these parts were checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Leaving a dealership, and how photo and PDF links are counted (#1499). Only these parts were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | The passkey or code check on the Operations screen, and saving a draft during a clean-up (#1499). Only these parts were checked. |
+docs/modules/backup-deduplication.md	| 2026-12-23 | {version} | Limits fail with their reason, and a copy starts again when photos change (#1499). Only these parts were checked. |
+docs/modules/backup-noc.md	| 2026-12-23 | The pulse carries each source's check times, and the limits form survives a missed reading (#1499). |
+docs/modules/capacity.md	| 2026-12-23 | {version} | How photo and PDF links and the refused list count in shared mode (#1499). Only this sentence was checked. |
+docs/modules/development-recovery.md	| 2026-12-23 | {version} | One media list after the snapshot, up to three attempts, and the reasons a copy reports (#1499). Only these parts were checked. |
+docs/modules/noc-status.md	| 2026-12-23 | {version} | A handed-over incident and one on a running server count as two (#1499). Only this row was checked. |
+docs/modules/outside-sales.md	| 2026-12-23 | {version} | What the key check covers for external buyers (#1499). Only this step was checked. |
+docs/modules/security-noc.md	| 2026-12-23 | {version} | Blocks on every server, approvals that end with the sign-in, and the staff the scans watch (#1499). Only these parts were checked. |

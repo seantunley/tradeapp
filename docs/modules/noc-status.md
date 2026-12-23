@@ -32,7 +32,7 @@ flowchart TD
 
 | Panel | Red | Amber |
 | --- | --- | --- |
-| Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived in the last seven days |
+| Operations | An open P0 to P2 incident. One that a stopped server handed over and one of the same kind on a running server count as two (#1499) | An open P3 incident, or a technical alert that never arrived in the last seven days |
 | Security | An open critical finding, or the audit trail failed its check | An open high finding, the security scan is failing, or the audit trail has no verdict: not checked yet since a restart, or not fully checked |
 | Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list, or no result yet from the sync or the daily checks since a restart |
 | Running costs | The monthly estimate is over budget | It reached 80% of budget, or a service can't be read |

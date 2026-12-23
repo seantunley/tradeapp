@@ -194,9 +194,11 @@ A failed migration prerequisite is reported in deploy logs. When the database an
 
 For fewer than 20 calls the nearest-rank p95 is the maximum. `backend/routes/operations.py` counts samples over the configured critical latency using the same approximate buckets. One or two such requests in that minute stay visible in amber. With at least five requests and three slow calls, normal incident confirmation applies. From 20 requests the p95 rule applies as before. The independent server error rule remains active. Use the slowest route and workflow views to investigate a repeatedly slow low-volume endpoint even if the API as a whole has no incident.
 
+A supplier with fewer than five calls in five minutes can still close its incident: its good calls are added up until there are five with none failed in between, over at least two readings (#1499). An API incident left by a clean shutdown closes on the replacement server's own good readings, from five minutes after the hand-over, when no other server is reporting.
+
 ## Operator fixes and single-process state (#96)
 
-Kill switches and manual address blocks take effect in the process that receives the action. A switch is also stored and read at start-up, so a restarted or replacement process keeps it. A second replica would not see a switch change or an address block until its next start. This is another reason to keep one API replica (see the per-process counters in bot protection). Restarts and rollbacks are done on Railway; the console only links there.
+Kill switches take effect in the process that receives the action. A switch is also stored and read at start-up, so a restarted or replacement process keeps it. A second replica would not see a switch change until its next start. This is another reason to keep one API replica (see the per-process counters in bot protection). Manual address blocks are stored in the same way, and with shared limits on they hold on every replica at once, as releases and unlocks do (#1499). Restarts and rollbacks are done on Railway; the console only links there.
 
 ## Vercel removed (#1265)
 

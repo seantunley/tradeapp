@@ -61,7 +61,7 @@ Update after topology, storage, key, backup or restore changes. No provider sett
 | Neon | Project, branch, region, version, endpoint type, roles and backups, DATABASE_URL/DB_NAME | Restore isolated branch, compare schema and roles |
 | Cloudflare | Zone, DNS records, Worker source/routes, WAF/rate rules, bypass/origin secret | Recreate in isolated route, verify positive and negative routing |
 | R2 | Private bucket, jurisdiction, object inventory, access token, lifecycle | Recover objects matching database recovery point |
-| Keys | FIELD_ENCRYPTION_KEY ring, MFA_ENCRYPTION_KEY, JWT signing keys, audit seal keys, PDF signing material, public PDF secret | Validate decrypt/signature on synthetic samples; maintain key history |
+| Keys | FIELD_ENCRYPTION_KEY ring, MFA_ENCRYPTION_KEY, JWT signing keys, the audit seal key and every earlier one, PDF signing material, public PDF secret | Validate decrypt/signature on synthetic samples; maintain key history. The [key check](deployment-and-release.md#protected-data-rollout-and-rollback-14-december-2026-362) shows which listed record keys the database and the stored files still need (#1499); it can't look inside backups |
 | Suppliers | KREDO/OutVIN/other provider credentials, callback configuration, quotas | Verify with sandbox/approved test and reconciliation |
 | Notifications | Web Push VAPID key/contact, APNs/FCM credentials, email/SMS provider config | Re-register/reconcile devices if keys changed |
 
@@ -282,11 +282,11 @@ A dump holds the definition of `submissions.light`, not its values. PostgreSQL w
 
 ## API handover during recovery (#1255)
 
-An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
+An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. After a clean shutdown the only server still reporting may close the incident on its own good readings, from five minutes after the hand-over (#1499). After a crash it stays open for an operator. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
 
 ## Containment from the Operations console (#96)
 
-During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. These actions change no data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
+During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. An address block survives a restart for the time it has left (#1499); after a restore from an earlier point, check Blocked addresses. These actions change no dealer data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
 
 ## Vercel removed (#1265)
 

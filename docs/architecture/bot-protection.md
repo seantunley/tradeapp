@@ -24,6 +24,7 @@ document is #897 (part D) and #898 (part E). Nothing here is switched on by merg
 The [suspicious-activity watch](../../backend/core/threat.py) has a reporting-only observe mode and blocking modes.
 The setting and the live provider controls need separate inspection before claiming that blocking is active.
 Each signed-in account is watched on its own. Signed-out requests are watched by address, and an IPv6 visitor by their /64 network (#1459, in review).
+A picture or PDF link carries a signed grant instead of a session. Once the route has checked the grant, the request counts for the person it was made for, so several busy dealers in one office no longer add up to one address (#1499). A forged or refused link still counts for the address.
 
 The application contracts were checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a)
 on 16 December 2026. The [auth routes](../../backend/routes/auth.py) own the sign-in and challenge hand-off.
@@ -68,7 +69,9 @@ hourly limits.
 - **A 5-minute refusal** ends on its own. The dealer sees "Too many requests. Try again in a few minutes."
 - **A read limit** ends with the account's hour.
 - **A 15-minute hold or a lock:** Operations console, Security: the finding shows the account, the signal and the
-  requests behind it, with **Release**, **Unlock** and **Sign out everywhere**. Each action is recorded.
+  requests behind it, with **Release**, **Unlock** and **Sign out everywhere**. Each action is recorded. A release or an
+  unlock holds on every server at once (#1499). When the last passkey or code is over 10 minutes old, the screen asks for
+  it in place and then carries the action out.
 - **Kill switch, in two parts.**
   1. *Stop new restrictions:* the fastest way is Operations console, Controls, **Threat detection enforcement**, Pull
      (a security operator with a recent passkey or authenticator-code sign-in, and a reason). It takes effect at once
@@ -216,7 +219,7 @@ Only allowlisted dealer GETs returning 200 expose gateway timings. Origin timing
 
 ## Distributed enforcement windows (#1304)
 
-Shared mode applies minute counters and hourly read budgets atomically by authenticated identity. A thumbnail batch is classified as a photo request. Missing store access yields temporary unavailability on protected paths instead of allocating another allowance. The blocked-address screen remains process-local. Use persisted security events to correlate activity across replicas.
+Shared mode applies minute counters and hourly read budgets atomically by authenticated identity. A thumbnail batch is classified as a photo request. Missing store access yields temporary unavailability on protected paths instead of allocating another allowance. The shared list alone decides who is refused, so a block, a release and an unlock hold on every server, and the console lists what that list refuses (#1499). A block the shared list didn't take is still enforced on the server that made it. An address blocked by hand is also kept in one small settings row and loaded at start-up for the time it has left. Use persisted security events to correlate activity across replicas.
 
 ## Photos of a dealer's own rows (#1459, in review)
 
