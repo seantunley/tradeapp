@@ -68,3 +68,19 @@ test("fails closed without its secret, limiter or visitor address, and when limi
   assert.equal(noIp.status, 503);
   assert.equal(sent.length, 0);
 });
+
+test("nothing is served or accepted in the clear or over old TLS (#1503)", async () => {
+  sent.length = 0;
+  const at = (url, init = {}, tlsVersion) => {
+    const request = new Request(url, { ...init, headers: { "CF-Connecting-IP": "203.0.113.9" } });
+    if (tlsVersion) Object.defineProperty(request, "cf", { value: { tlsVersion } });
+    return worker.fetch(request, env());
+  };
+  const page = await at(HOST.replace("https:", "http:") + "/api/outside-guest/");
+  assert.equal(page.status, 308);
+  assert.equal(page.headers.get("Location"), HOST + "/api/outside-guest/");
+  assert.equal((await at(HOST.replace("https:", "http:") + "/api/outside-guest/sms", { method: "POST" })).status, 403);
+  assert.equal((await at(HOST + "/api/outside-guest/", {}, "TLSv1.1")).status, 403);
+  assert.equal(sent.length, 0);
+  assert.equal((await at(HOST + "/api/outside-guest/", {}, "TLSv1.3")).status, 200);
+});
