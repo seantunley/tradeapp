@@ -548,3 +548,17 @@ def test_a_group_manager_hears_that_a_branch_cover_was_cancelled(monkeypatch):
 
     told, branch = with_group(monkeypatch, scenario)
     assert told == {branch: "DB", "own": "DB", "legacy": None}
+
+
+def test_a_new_price_is_given_for_the_dealership_acting_now(monkeypatch):
+    """Review L19 (#1499). A group manager who covered for one branch and priced again for another left the cover under
+    the first, which the owner then saw and whose figures it counted in."""
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        out = []
+        for branch, price in (("DB", 150000), ("DA", 160000)):
+            r = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], branch), json={"price_zar": price})
+            out.append((r.status_code, r.json()["cover"]["agent_dealership_id"]))
+        return out, await db.cover_offers.count_documents({"submission_id": "sub-c"})
+
+    assert with_group(monkeypatch, scenario) == ([(200, "DB"), (200, "DA")], 1)

@@ -1316,7 +1316,8 @@ async def place_cover_offer(
                     activity["last_price_change"] = {"at": now_iso, "previous": was_price, "amount": price}
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
-                    {"$set": {"price_zar": price, "note": note, "status": "active",
+                    # The dealership it is given for now: a group manager may price again for another branch (#1499).
+                    {"$set": {"price_zar": price, "note": note, "status": "active", "agent_dealership_id": current.get("dealership_id"),
                               "updated_at": now_iso, "history": prev_history, **activity},
                      # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
                      "$unset": {"expired_at": "", "declined_at": "", "declined_by": "",
@@ -1666,7 +1667,8 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         if payload.expected_version != version:
             raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
         res = await db.cover_offers.update_one(
-            {"id": cover_id, "status": "active", "updated_at": cover.get("updated_at")},
+            # An old cover has no status and is open too (#1499).
+            {"id": cover_id, "status": cover.get("status"), "updated_at": cover.get("updated_at")},
             {"$set": {"status": "declined", "declined_at": now.isoformat(), "declined_by": current["id"]}})
         if not res.modified_count:
             raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
