@@ -1151,6 +1151,26 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
                    bool(rows and gallery.no_recordings))
 
 
+async def _beside_the_car(sub: dict, detail: Optional[_Detail]) -> tuple[list, list, Optional[list]]:
+    """(its photo manifest, its dealership, its covers and who gave them) in one statement: what the car's page shows
+    beside the record. What the dealer's snapshot has already answered isn't asked again."""
+    import docstore
+    from core.deals import cover_reads
+
+    recon = photo_store._needs_recon(sub.get(photo_store.RECON))
+    media = recon or not (detail and detail.no_recordings)
+    reads = [(photo_store.MEDIA, {"id": sub["id"]})] if media else []
+    fields = [{"_id": 0, "recordings": 1, **({photo_store.RECON: 1} if recon else {})}] if media else []
+    if home := not detail and bool(sub.get("dealership_id")):
+        reads.append(("dealerships", {"id": sub["dealership_id"]}))
+        fields.append({"_id": 0, "province": 1})
+    if covers := not (detail and detail.no_covers):
+        more = cover_reads([sub["id"]], at=len(reads))
+        reads, fields = reads + more[0], fields + more[1]
+    found = await docstore.read_together(db, reads, projections=fields)
+    return found.pop(0) if media else [], found.pop(0) if home else [], found if covers else [[], []]
+
+
 @router.get("/submissions/{sub_id}")
 async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None,
                          recon_links: bool = False, gallery: bool = False):
@@ -1163,7 +1183,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     # Older apps still need data URLs. Only a link-aware owner or admin opts in. A cover agent's copies
     # continue through the image allowlist below, never through a signed recon link (#609).
     sign = _photo_signer(current) if light and recon_links and await owns(current, sub) else None
-    sub = await photo_store.with_recon(sub, sign=sign)
+    stored = dict(sub)  # as read: what follows adds to `sub`
+    manifests, home, covers = await _beside_the_car(sub, detail)
+    sub = await photo_store.with_recon(sub, sign=sign, manifests=manifests)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -1174,13 +1196,14 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     try:
         # A vendor lookup that writes to the record: only for its own dealership acting as itself (never a cover
         # agent, nor a group manager reading another of their dealerships' cars or viewing "all").
-        if await owns(current, sub, write=True):
-            await _ensure_market_values(sub)
+        if await owns(current, sub, write=True) and await _ensure_market_values(sub) is not stored.get("market_values"):
+            stored = None  # they are being fetched: the check below reads the record again
     except Exception as e:  # ultra-defensive; helper already swallows errors
+        stored = None
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
     # After the market values are filled in (they are AI inputs): never show an AI result whose inputs changed.
     from routes.submission_ai import current_ai_results
-    sub = await current_ai_results(sub)
+    sub = await current_ai_results(sub, stored=stored)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = [] if detail and detail.no_orders else await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
@@ -1192,8 +1215,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     if detail:
         sub["dealership_province"] = detail.province
     elif sub.get("dealership_id"):
-        dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
-        sub["dealership_province"] = (dship or {}).get("province")
+        sub["dealership_province"] = home[0].get("province") if home else None
     # A valuation holds until the car archives (core.deals.open_until).
     from core.deals import open_until
     sub["valuation_valid_until"] = open_until(sub)
@@ -1215,7 +1237,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         # detail response even when other dealers had placed binding
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
-        await _enrich_submissions_with_covers([sub], confirmed_empty=bool(detail and detail.no_covers))
+        await _enrich_submissions_with_covers([sub], found=covers)
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
         elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
@@ -1227,14 +1249,14 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
             kct["has_certificate"] = cartrust_files.stored(kct, "certificate_b64")  # and the certificate (#471)
 
         if detail and detail.gallery and await owns(current, sub):
-            stored, linked, _ = await photo_store.vehicle_links(
+            photos, linked, _ = await photo_store.vehicle_links(
                 sub_id, _submitter(sub), _photo_signer(current), agent=False, rows=detail.gallery)
             # A validated photo manifest can prove there is no audio. For an
             # attached recording keep the owner's private summary check.
             if not detail.no_recordings:
-                await inspection_recordings.add_summaries(sub, current)
-            return {"submission": sub, "media": {**stored, **{f"submitter_{k}": v for k, v in linked.items()}}}
-    await inspection_recordings.add_summaries(sub, current)
+                await inspection_recordings.add_summaries(sub, current, manifests)
+            return {"submission": sub, "media": {**photos, **{f"submitter_{k}": v for k, v in linked.items()}}}
+    await inspection_recordings.add_summaries(sub, current, manifests)
     return {"submission": sub}
 
 
