@@ -668,7 +668,8 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
                                sources: Optional[dict] = None, drive_code: Optional[str] = None) -> list[dict]:
-    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
+    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A): its own year
+    first, and the 3 years either side only when its year has no exact advert (#1483). Per site,
     AutoTrader and WeBuyCars only: comparables()' exact set and nothing else (never its wider set, whose fuel or
     gearbox is unconfirmed). An exact advert may leave the generation, drive or body unstated (#518): its summary
     counts those as `unconfirmed`, and the estimate says so. `drive_code`: the catalogue's drive for the car, resolved
@@ -682,12 +683,18 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
         return []
 
+    first = own_year(c, year)
+
     async def one(source):
-        make, model = site_names(sub, source, c)
-        # Adverts within ±3 years of the car's own year (owner's decision, #371).
-        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
-                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "",
-                                 drive_code=drive_code)
+        make, model = site_names(sub, source, first or c)  # the app's recent search reads the car's year first
+        kw = dict(user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "", drive_code=drive_code)
+        # The car's own year first, as the listings do (owner, 23 Dec 2026, #1483); adverts within ±3 years of it
+        # (owner's decision, #371) only when that year has no exact advert.
+        if first:
+            own = await comparables(source, make, model, sub.get("derivative_name") or "", year, first, **kw)
+            if own.get("status") != "ok" or own["summary"]["count"]:
+                return own
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3, **kw)
 
     out = []
     status = sources if sources is not None else {}
