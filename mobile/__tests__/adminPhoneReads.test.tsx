@@ -58,6 +58,44 @@ test.each(SCREENS)("%s: a failed read says so, and Try again loads it", async (_
   await view.unmount();
 });
 
+test("a pending report is read again by pulling down or Check again, and stays on screen while it is", async () => {
+  mockParams = { orderId: "o1" };
+  let status = "pending", reads = 0, offline = false;
+  mockFetch.mockImplementation(async (path) => {
+    if (path !== "/api/vin-reports/o1") return { makes: [] };
+    reads++;
+    if (offline) throw new Error("offline");
+    return { order: { id: "o1", report_label: "Factory options", vin: "VIN1", status, result_data: {} } };
+  });
+  const Screen = require("../app/(app)/vin-reports/new").default;
+  const view = await render(<Screen />);
+  await wait();
+  expect(reads).toBe(1); // nothing is read again on its own
+  offline = true;
+  await fireEvent.press(screen.getByTestId("vin-order-check"));
+  await wait();
+  expect(screen.getByTestId("vin-order-stale")).toBeTruthy();
+  expect(screen.getByText("Factory options")).toBeTruthy();
+  offline = false;
+  status = "completed";
+  await act(async () => { screen.getByTestId("vin-order-scroll").props.refreshControl.props.onRefresh(); });
+  await wait();
+  expect(reads).toBe(3);
+  expect(screen.getByText("COMPLETED")).toBeTruthy();
+  expect(screen.queryByTestId("vin-order-check")).toBeNull();
+  await view.unmount();
+});
+
+test("Reports names the reports without a price: prices live in Billing", async () => {
+  mockFetch.mockImplementation(async () => ({ orders: [] }));
+  const Screen = require("../app/(app)/vin-reports/index").default;
+  const view = await render(<Screen />);
+  await wait();
+  expect(screen.getByText("Accident & Claim History")).toBeTruthy();
+  expect(screen.queryByText(/^R\d|^Free$/)).toBeNull();
+  await view.unmount();
+});
+
 test("a report order that couldn't be read is not called missing; one the server doesn't have is", async () => {
   mockParams = { orderId: "o1" };
   mockFetch.mockImplementation(async (path) => { if (path === "/api/vin-reports/makes") return { makes: [] }; throw new Error("offline"); });

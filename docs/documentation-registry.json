@@ -607,7 +607,6 @@
         "mobile/src/components/vehicle/TyreEstimateCard.tsx",
         "mobile/src/components/vehicle/VehicleInsightsCard.tsx",
         "mobile/src/components/vehicle/VinLinkedReportsCard.tsx",
-        "mobile/src/components/vehicle/modals/AssignSuppliersModal.tsx",
         "mobile/src/components/vehicle/modals/LiveListingsModal.tsx",
         "mobile/src/components/vehicle/modals/PriceDeclineModals.tsx",
         "mobile/src/components/vehicle/modals/ReportModals.tsx",

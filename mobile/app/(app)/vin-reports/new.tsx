@@ -15,7 +15,7 @@
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Modal, RefreshControl } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -286,8 +286,12 @@ function VinReportsNewScreen() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top"]}>
         <ScreenBackButton />
-        <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
-          {viewLoading ? (
+        <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }} testID="vin-order-scroll"
+          refreshControl={<RefreshControl refreshing={viewLoading && !!viewOrder} onRefresh={() => setViewRound((n) => n + 1)} tintColor={colors.primary} />}>
+          {viewFailed && viewOrder && !viewLoading ? (
+            <LoadFailed stale testID="vin-order-stale" what="this report" onRetry={() => setViewRound((n) => n + 1)} />
+          ) : null}
+          {viewLoading && !viewOrder ? (
             <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
           ) : !viewOrder && viewFailed ? (
             <LoadFailed testID="vin-order-failed" what="this report" onRetry={() => setViewRound((n) => n + 1)} />
@@ -372,9 +376,15 @@ function VinReportsNewScreen() {
                   </View>
                 </>
               ) : (
-                <Text style={{ color: colors.textSecondary, textAlign: "center", marginTop: spacing.md }}>
-                  Order is still pending. Pull down to refresh.
-                </Text>
+                <View style={{ alignItems: "center", marginTop: spacing.md, gap: spacing.sm }}>
+                  <Text style={{ color: colors.textSecondary, textAlign: "center" }}>
+                    This report is still being prepared.
+                  </Text>
+                  <TouchableOpacity testID="vin-order-check" accessibilityRole="button" disabled={viewLoading}
+                    onPress={() => setViewRound((n) => n + 1)} style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+                    <Text style={{ color: colors.primary, fontSize: 14, fontWeight: "800" }}>{viewLoading ? "Checking…" : "Check again"}</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           )}

@@ -163,17 +163,14 @@ function VinReportsScreen() {
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#F97316" }]} />
             <Text style={styles.infoLabel}>Accident & Claim History</Text>
-            <Text style={styles.infoCost}>R100</Text>
           </View>
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#3B82F6" }]} />
             <Text style={styles.infoLabel}>BMW Factory Options · Mercedes-Benz Datacard</Text>
-            <Text style={styles.infoCost}>Free</Text>
           </View>
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#22C55E" }]} />
             <Text style={styles.infoLabel}>OEM Spec Decode (30+ makes)</Text>
-            <Text style={styles.infoCost}>R20</Text>
           </View>
         </View>
 
@@ -259,11 +256,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: "600",
-  },
-  infoCost: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: "800",
   },
   sectionHead: {
     color: colors.textSecondary,
