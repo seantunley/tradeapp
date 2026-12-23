@@ -1,0 +1,1 @@
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Every API endpoint is listed with who may call it, and called as each kind of person (#1502). |
