@@ -13,6 +13,9 @@ let mockCalls: Call[] = [];
 let failMakeList = false;
 /** Holds the list of makes back, as a slow connection does right after a page reload. */
 let mockMakesGate: Promise<void> | null = null;
+/** How the server answers an order, and a lookup of it by its key. */
+let mockOrder: () => unknown = () => ({ order: { id: "o1", status: "pending" } });
+let mockLookup: () => unknown = () => { throw { status: 404 }; };
 let mockSchedule: object = {};
 let mockStatus: string | null = null;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
@@ -25,7 +28,8 @@ const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body
   }
   if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims linked to the VIN." },
     { id: "kredo_cartrust", label: "Ownership history", blurb: "" }] };
-  if (path === "/api/vin-reports/order") return { order: { id: "o1", status: "pending" } };
+  if (path === "/api/vin-reports/order") return mockOrder();
+  if (path.startsWith("/api/vin-reports/request/")) return mockLookup();
   throw new Error(`unexpected ${path}`);
 });
 
@@ -74,7 +78,8 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; mockDisc = null; mockMakesGate = null; });
+beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; mockDisc = null; mockMakesGate = null;
+  mockOrder = () => ({ order: { id: "o1", status: "pending" } }); mockLookup = () => { throw { status: 404 }; }; });
 
 it("waits for the scheduled opening before refreshing the VIN list without placing another order", async () => {
   jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
@@ -159,6 +164,48 @@ describe("VIN reports order: one disc is one car (#1499)", () => {
     await fireEvent.press(screen.getByTestId("vin-order"));
     await waitFor(() => expect(orders()).toHaveLength(1));
     expect(JSON.parse(orders()[0].init!.body!).make).toBe("Volkswagen");
+  });
+
+  describe("an order that couldn't be confirmed, found after another car was scanned", () => {
+    const { toast } = require("@/src/components/feedback/toast");
+    async function foundLater(order: object) {
+      mockOrder = () => { throw new Error("Network request failed"); };
+      await ready();
+      await scan(golf);
+      await fireEvent.press(screen.getByTestId("vin-order"));
+      await screen.findByTestId("vin-unsure");
+      await scan(hilux);
+      await fireEvent.changeText(screen.getByTestId("vin-km"), "45000");
+      toast.success.mockClear();
+      mockLookup = () => ({ order });
+      await fireEvent.press(screen.getByTestId("vin-check-again"));
+      await waitFor(() => expect(screen.queryByTestId("vin-unsure")).toBeNull());
+    }
+
+    it("leaves the new car's form alone and says which car the report is for", async () => {
+      await foundLater({ id: "o1", status: "pending" });
+      expect(shown()).toEqual([hilux.vin, hilux.plate, "45 000"]);
+      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining(`VIN ${golf.vin}: Ordered.`));
+      expect(orders()).toHaveLength(1);
+    });
+
+    it("says which car a failed one was for", async () => {
+      await foundLater({ id: "o1", status: "failed", error: "No records were found." });
+      expect(shown()).toEqual([hilux.vin, hilux.plate, "45 000"]);
+      expect(screen.getByTestId("vin-failed").props.children).toContain(`VIN ${golf.vin}: `);
+    });
+
+    it("still clears the form of the car that was ordered", async () => {
+      mockOrder = () => { throw new Error("Network request failed"); };
+      await ready();
+      await scan(golf);
+      await fireEvent.press(screen.getByTestId("vin-order"));
+      await screen.findByTestId("vin-unsure");
+      mockLookup = () => ({ order: { id: "o1", status: "pending" } });
+      await fireEvent.press(screen.getByTestId("vin-check-again"));
+      await waitFor(() => expect(screen.queryByTestId("vin-input")).toBeNull()); // the phone moves on to the reports
+      expect(toast.success).toHaveBeenLastCalledWith(expect.stringMatching(/^Ordered\./));
+    });
   });
 });
 

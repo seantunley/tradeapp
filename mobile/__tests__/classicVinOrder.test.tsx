@@ -119,6 +119,23 @@ describe("classic VIN report ordering (#510 review)", () => {
     expect(screen.getByTestId("vin-reports-ct-mileage").props.value).toBe("");
   });
 
+  it("an order found after another car was scanned leaves the new car's form alone (#1499)", async () => {
+    mockOrder = lost;
+    mockLookup = () => Promise.reject({ status: 404 });
+    await ready();
+    await press();
+    await waitFor(() => expect(screen.getByTestId("vin-unsure")).toBeTruthy());
+    mockDisc = { vin: "WBA7X1105N9K40817", licenseNumber: "BBB222GP", make: "BMW" };
+    await act(async () => { mockFocus[0](); });
+    mockLookup = () => Promise.resolve({ order: { id: "o5", status: "completed" } });
+    await fireEvent.press(screen.getByTestId("vin-check-again"));
+    await waitFor(() => expect(screen.queryByTestId("vin-unsure")).toBeNull());
+    expect(screen.getByTestId("vin-reports-vin-input").props.value).toBe("WBA7X1105N9K40817");
+    expect(screen.getByTestId("vin-reports-ct-plate").props.value).toBe("BBB222GP");
+    expect(mockReplace).not.toHaveBeenCalled(); // the form isn't swapped for the first car's report
+    expect(mockToast.success).toHaveBeenCalledWith("Report ready", expect.stringContaining("VIN WBA8E9C50GK000001: "));
+  });
+
   it("a disc read before the list of makes has arrived still fills the make in (#1499)", async () => {
     let arrive!: () => void;
     mockMakesGate = new Promise<void>((ok) => { arrive = ok; });

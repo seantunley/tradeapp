@@ -120,13 +120,16 @@ export function useVinReports(onOrdered?: () => void) {
   const clearForm = () => { setVin(""); setPlate(""); setKm(""); setMakeRaw(""); setDiscMake(""); setPick(null); };
   const formKey = [vin, plate, km, make, pick].join("|");
 
-  /** The server has an order for the press: say its real state, and the form starts afresh (the list shows it). */
-  const settle = (o: Order) => {
+  /** The server has an order for the press: say its real state, and the form starts afresh (the list shows it). A form
+   *  that holds another car by now, its disc scanned while the answer was missing, stays as it is, and what is said
+   *  names the car it is about (#1499). */
+  const settle = (o: Order, said: (text: string) => string, sameCar: boolean) => {
     setUnsure(null);
     orders.reload();
     const out = outcomeOf(o);
-    if ("failed" in out) { setFailed(out.failed); return; }
-    toast.success(ownershipMessage(o) ?? (out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Open it from the list."));
+    if ("failed" in out) { setFailed(said(out.failed)); return; }
+    toast.success(said(ownershipMessage(o) ?? (out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Open it from the list.")));
+    if (!sameCar) return;
     clearForm();
     onOrdered?.();
   };
@@ -140,8 +143,10 @@ export function useVinReports(onOrdered?: () => void) {
     setFailed(null);
     try {
       const out = await step(a);
-      if ("order" in out) settle(out.order);
-      else if ("refused" in out) { setUnsure(null); setFailed(out.refused[1]); }
+      const sameCar = typedVin(form.current.vin) === a.body.vin;
+      const said = (text: string) => (sameCar ? text : `VIN ${a.body.vin}: ${text}`);
+      if ("order" in out) settle(out.order, said, sameCar);
+      else if ("refused" in out) { setUnsure(null); setFailed(said(out.refused[1])); }
       else setUnsure(a);
     } finally {
       ordering.current = false;

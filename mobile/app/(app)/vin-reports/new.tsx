@@ -207,9 +207,17 @@ function VinReportsNewScreen() {
         return;
       }
       setUnsure(null);
-      if ("refused" in out) { toast.error(...out.refused); return; }
+      // Another car's disc may have been scanned while the answer was missing: its form stays, and what is said names
+      // the car it is about (#1499).
+      const sameCar = typedVin(form.current.vin) === a.body.vin;
+      const said = (text: string) => (sameCar ? text : `VIN ${a.body.vin}: ${text}`);
+      if ("refused" in out) { toast.error(out.refused[0], said(out.refused[1])); return; }
       const res = outcomeOf(out.order); // failed or expired: the order's own message, never "Report ready"
-      if ("failed" in res) { toast.error("Report couldn't be ordered", res.failed); return; }
+      if ("failed" in res) { toast.error("Report couldn't be ordered", said(res.failed)); return; }
+      if (!sameCar) {
+        toast.success(res.done === "pending" ? "Order placed" : "Report ready", said("It is in the list of reports."));
+        return;
+      }
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
       setDiscMake("");
