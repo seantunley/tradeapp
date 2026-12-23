@@ -1,12 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
-import * as WebBrowser from "expo-web-browser";
-import * as FileSystem from "expo-file-system/legacy";
-import * as Sharing from "expo-sharing";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { evaluateResubmitState, buildResubmitConfirmMessage } from "@/src/components/vehicle/EditResubmitCard";
-import { apiFetch, grantedUrl, withSession } from "@/src/api";
+import { apiFetch } from "@/src/api";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -92,154 +89,33 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       setOrderingReportType(null);
     }
   };
-  const handleDownloadPdf = async () => {
+  // Straight from the press, as handleOpenReportPdf below: on the web the tab is taken before anything is read, a
+  // blocked tab is said, and a refusal is in plain words (#1499). A phone that can't show it gets the file to share.
+  const openDocument = async (file: string, name: string, title: string, failed: string) => {
     if (!sub) return;
-    setDownloadingPdf(true);
+    const path = `/api/submissions/${sub.id}/${file}`;
+    const filename = `${name}_${sub.reference || sub.id}.pdf`;
     try {
-      const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-      if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
-      const path = `/api/submissions/${sub.id}/valuation.pdf`;
-      const session = await withSession();
-      const filename = `TradeAPP_Trust_Report_${sub.reference || sub.id}.pdf`;
-
-      if (Platform.OS === "web") {
-        // Fetch as blob, then trigger a download link.
-        const res = await fetch(`${backend}${path}`, {
-          ...session,
-        });
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          throw new Error(`Server returned HTTP ${res.status} ${errText.slice(0, 120)}`);
-        }
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        // Open in a new tab so the user gets an inline PDF preview and can
-        // then decide to download it. This matches the mobile UX below.
-        window.open(objectUrl, "_blank");
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-      } else {
-        // Native: open the PDF inline inside an in-app browser (which previews
-        // PDFs on both iOS and Android). The token is passed as a query param
-        // because mobile in-app browsers cannot forward custom headers.
-        const url = await grantedUrl(path);
-        const opened = await WebBrowser.openBrowserAsync(url, {
-          dismissButtonStyle: "close",
-          controlsColor: colors.text,
-          toolbarColor: colors.paper,
-          enableBarCollapsing: true,
-        });
-        // If WebBrowser fails to open (very rare), fall back to download+share.
-        if (opened.type === "cancel" || opened.type === "dismiss") {
-          // User just closed the preview — nothing to do.
-          return;
-        }
-      }
-    } catch (e: any) {
-      // eslint-disable-next-line no-console
-      console.error("[valuation-pdf] preview failed:", e);
-      // Last-ditch fallback: download to cache and hand off to Sharing so the
-      // user still gets the PDF somehow.
       try {
-        const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-        const session = await withSession();
-        const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-        if (cacheDir && sub) {
-          const target = `${cacheDir}TradeAPP_Trust_Report_${sub.reference || sub.id}.pdf`;
-          const dl = await FileSystem.downloadAsync(
-            `${backend}/api/submissions/${sub.id}/valuation.pdf`,
-            target,
-            { headers: session.headers as Record<string, string> }
-          );
-          if (dl.status >= 200 && dl.status < 300) {
-            const canShare = await Sharing.isAvailableAsync();
-            if (canShare) {
-              await Sharing.shareAsync(dl.uri, {
-                mimeType: "application/pdf",
-                dialogTitle: "Trust Report",
-                UTI: "com.adobe.pdf",
-              });
-              return;
-            }
-          }
-        }
-      } catch (fallbackErr) {
-        // eslint-disable-next-line no-console
-        console.error("[valuation-pdf] fallback share failed:", fallbackErr);
+        await openGuardedPdf(path, filename, "view", { browser: { controlsColor: colors.text, toolbarColor: colors.paper } });
+      } catch (e) {
+        if (Platform.OS === "web") throw e;
+        await openGuardedPdf(path, filename, "download", { title });
       }
-      toast.error("Couldn't open the Trust Report", e);
-    } finally {
-      setDownloadingPdf(false);
+    } catch (e) {
+      toast.error(failed, e);
     }
+  };
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    await openDocument("valuation.pdf", "TradeAPP_Trust_Report", "Trust Report", "Couldn't open the Trust Report");
+    setDownloadingPdf(false);
   };
   const [downloadingRecon, setDownloadingRecon] = useState(false);
   const handleDownloadReconditioningPdf = async () => {
-    if (!sub) return;
     setDownloadingRecon(true);
-    try {
-      const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-      if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
-      const path = `/api/submissions/${sub.id}/reconditioning.pdf`;
-      const session = await withSession();
-      const filename = `reconditioning_${sub.reference || sub.id}.pdf`;
-
-      if (Platform.OS === "web") {
-        const res = await fetch(`${backend}${path}`, {
-          ...session,
-        });
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          throw new Error(`Server returned HTTP ${res.status} ${errText.slice(0, 120)}`);
-        }
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        window.open(objectUrl, "_blank");
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-      } else {
-        const url = await grantedUrl(path);
-        const opened = await WebBrowser.openBrowserAsync(url, {
-          dismissButtonStyle: "close",
-          controlsColor: colors.text,
-          toolbarColor: colors.paper,
-          enableBarCollapsing: true,
-        });
-        if (opened.type === "cancel" || opened.type === "dismiss") return;
-      }
-      // Silence unused-var lint for `filename` on web-only paths.
-      void filename;
-    } catch (e: any) {
-      // eslint-disable-next-line no-console
-      console.error("[recon-pdf] preview failed:", e);
-      try {
-        const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-        const session = await withSession();
-        const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-        if (cacheDir && sub) {
-          const target = `${cacheDir}reconditioning_${sub.reference || sub.id}.pdf`;
-          const dl = await FileSystem.downloadAsync(
-            `${backend}/api/submissions/${sub.id}/reconditioning.pdf`,
-            target,
-            { headers: session.headers as Record<string, string> }
-          );
-          if (dl.status >= 200 && dl.status < 300) {
-            const canShare = await Sharing.isAvailableAsync();
-            if (canShare) {
-              await Sharing.shareAsync(dl.uri, {
-                mimeType: "application/pdf",
-                dialogTitle: "Reconditioning Sheet",
-                UTI: "com.adobe.pdf",
-              });
-              return;
-            }
-          }
-        }
-      } catch (fallbackErr) {
-        // eslint-disable-next-line no-console
-        console.error("[recon-pdf] fallback share failed:", fallbackErr);
-      }
-      toast.error("Couldn't open the reconditioning sheet", e);
-    } finally {
-      setDownloadingRecon(false);
-    }
+    await openDocument("reconditioning.pdf", "reconditioning", "Reconditioning Sheet", "Couldn't open the reconditioning sheet");
+    setDownloadingRecon(false);
   };
   // -------------------------------------------------------------------------
   // Submission refresh — used after any mutation that may have changed
