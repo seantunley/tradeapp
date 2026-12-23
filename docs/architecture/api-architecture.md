@@ -1143,6 +1143,17 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
 
+## Cover, sharing and stock answers (#1499, in review)
+
+No route or field was added. These answers changed:
+
+- `GET /api/cover/submissions` and `GET /api/cover/declined-submissions` leave out the cars of a dealership that is switched off. `GET /api/cover/submissions/{id}` answers such a car only to a dealer with a cover on it, with `can_place_cover` false. `POST /api/submissions/{id}/covers` answers 409, as for a car that has left the feed. `GET /api/share/status` and the shared page answer 410.
+- `company_name` on a car is the present name of the car's dealership ([dealerships](../../backend/core/dealerships.py) `name_cars`). The stored copy is used only when the dealership has no row or no name. The cover lists for the owner name the dealership each cover was given for.
+- `PATCH /api/submissions/{id}/deal` gives a new `sold_at` and `purchased_at` to a sale recorded after the deal was opened again. An unset or a no deal returns them as null.
+- `POST /api/stock/{id}/mark-sold` answers 400 when `sold_at` isn't a date, and stores the time in UTC. `GET /api/admin/covers` answers 400 when `from` or `to` isn't a full date; it used to fail with 500, or list nothing.
+- `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
+- `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
+
 ## Revision history
 
 | Date | Version | Change |

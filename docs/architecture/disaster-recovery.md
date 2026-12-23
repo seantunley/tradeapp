@@ -329,6 +329,12 @@ Compare the restored calendar revision and closed dates with the latest approved
 
 Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Restored covers and first reports (#1499, in review)
+
+[Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.
+
+Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -227,6 +227,18 @@ Each event loop retains at most 128 [live page ranges](../../backend/core/cover_
 
 Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
+### The first page of the feed with switched-off dealerships left out (#1499, in review)
+
+[The page query](../../backend/core/cover_browse.py) now reads each dealership's switch in the pass that already read its province, and compares a swipe's time with the cover's. It is still one statement. Measured on 23 December 2026 on one machine shared with other work, with 1,000 cars in the feed, 1,000 older cars, 300 dealerships and 4,300 covers, the median of repeated reads:
+
+| First page | Time before | Time after | Buffers before | Buffers after | Bytes |
+| --- | --- | --- | --- | --- | --- |
+| Waiting | 43.5 ms | 42 to 48 ms | 50,650 | 51,700 to 53,700 | 2,703, unchanged |
+| Declined | 44.6 ms | 44 to 48 ms | 39,160 | 41,700 | 2,705, unchanged |
+| Given | 36.0 ms | 34 to 45 ms | 33,921 | 34,300 | 2,595, unchanged |
+
+The differences in time are within the spread between runs. Part of the extra buffers comes from the 30 cars that a spent swipe used to hide: the Waiting total went from 471 to 501 on the same data. Taking a dealership's cars out needs no write to the cars.
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

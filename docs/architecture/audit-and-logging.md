@@ -422,6 +422,10 @@ again. Managers see the covering dealer, amount, reason, actor and local time un
 log permissions. Failure to write any required event rolls back the edit, all closures and queued
 notifications. A cancelled confirmation writes no closure event.
 
+## Work the system does during a request (#1499, in review)
+
+Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
+
 ## Revision history
 
 | Date | Version | Change |

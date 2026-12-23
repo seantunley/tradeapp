@@ -365,7 +365,7 @@ sequenceDiagram
  end
 ```
 
-PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. The response is {ok, deal} with no profit block, and a car carries no deal_profit (#833). No financial ledger equivalence.
+PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar; purchased_at is set when the deal is recorded (#1499: a correction keeps it, and undoing the deal clears it, as with sold_at). Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. The response is {ok, deal} with no profit block, and a car carries no deal_profit (#833). No financial ledger equivalence.
 
 ### Recovering a deleted record (14 December 2026, #364)
 
@@ -742,6 +742,31 @@ A deploy between two billing passes sends nothing early: the [sync worker](../..
 An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
 
 The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
+
+## Covers that stand, and the cars in Give Cover (#1499, in review)
+
+These rules correct lists and records that disagreed with the cover rules above. No table, column or index changed.
+
+- **A swipe ends when the dealer covers the car.** [Placing a cover](../../backend/routes/cover.py) removes the dealer's own swipe in the same transaction. A swipe left over from before is ignored when the cover is newer, so a car whose cover the owner declined, or a condition change cancelled, comes back to Waiting. A swipe made after the owner declined the cover puts the car under Declined.
+- **A switched-off dealership's cars leave Give Cover.** Nobody there can sign in to sell or decline. While a dealership is switched off, archived or deleted, its cars are in neither Waiting nor Declined, take no new cover or price, send no saved-search alert, and their shared links show nothing. A cover that already stands stays under Given and can't be changed. Switching the dealership on brings everything back.
+- **A cover belongs to the dealership it was given for.** The owner sees that dealership by its present name, also when a group manager covers for a branch. A new price moves the cover to the dealership the manager is acting for. A condition change tells the group manager too.
+- **A removed dealer's covers close.** When an account is deleted, by an admin or by the dealer, the open covers close in the same transaction and each car's owner gets a push notice and an alert. A cover that an outcome had already settled is marked, so undoing that outcome leaves it closed. Restoring the account reopens nothing.
+- **A cover saved without a status is open.** The owner can decline it, as they could already sell to it.
+- **The dates of a sale belong to the sale that stands.** A correction keeps them. Undoing the outcome, or recording no deal, clears them, and the next sale gets its own.
+- **A car that closes by itself is nobody's doing.** The close still runs when somebody opens the outcomes list or the Overview, but it is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
+- **An edited car counts once.** The admin Overview leaves out the withdrawn version, in the day's count and in the week's.
+- **A stock sale needs a real date.** A date alone means that day. Other text is refused with 400. Every stock event names the dealership it belongs to.
+
+```mermaid
+flowchart TD
+  S[Dealer swipes the car away] --> D[Declined]
+  D -->|Gives a cover| G[Given, swipe removed]
+  G -->|Owner declines, or a condition change cancels| W[Waiting again]
+  G -->|Dealer's account is deleted| C[Closed, owner told]
+  G -->|Car's dealership switched off| F[Stays in Given, can't be changed]
+  F -->|Switched on again| G
+  W -->|Swiped again| D
+```
 
 ## Revision history
 

@@ -327,6 +327,14 @@ The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
 
+## Switching a dealership off, and a user's own switch (#1499, in review)
+
+A switched-off dealership already lost its sign-ins. Its cars now leave Give Cover too, until it is switched on again ([off_dealerships](../../backend/core/tenancy.py)). Open lists are told at once through the shared change signal. A cover given before that stays with the dealer who gave it.
+
+Switching a dealership off also switches off its users, each marked `disabled_by_dealership`, and switching it on releases only the marked ones. When an admin sets a user's own switch the mark is removed ([admin_dealers](../../backend/routes/admin_dealers.py)), so a user suspended on their own account stays suspended when the dealership returns.
+
+A cover is stored with the dealership it was given for (`agent_dealership_id`). The owner is shown that dealership, not the home dealership of a group manager. Covers saved before that field existed show the dealer's own dealership.
+
 ## Revision history
 
 | Date | Version | Change |

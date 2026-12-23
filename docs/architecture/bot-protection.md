@@ -250,6 +250,10 @@ The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits f
 
 The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
 
+## Deleting an account closes its covers (#1499, in review)
+
+`DELETE /api/auth/me` ([auth](../../backend/routes/auth.py)) keeps its password check and its limit of five tries in 15 minutes, counted together with Change password. A refused try changes nothing. Only after the password is accepted does the removal transaction also close the dealer's open covers and queue the notices to the cars' owners, so a guessing attempt can't close a cover or send a message.
+
 ## Revision history
 
 | Date | Change |

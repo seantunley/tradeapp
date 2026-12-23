@@ -219,7 +219,8 @@ price, inspection revision and editor. Managers can read the vehicle log under i
 dealership scope. The confirmation discloses only the number of active covers and a fingerprint
 of their versions. Notices use the individual covering account's email and device routing.
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
-accounts that have moved from the recorded dealership.
+accounts that no longer act for the recorded dealership. A group manager who covered for a branch
+still does, and is told (#1499, in review).
 
 An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
 "vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
@@ -296,6 +297,12 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 ## Dependency advisory exceptions (#1453)
 
 [The exceptions file](../../.github/audit-exceptions.json) holds three entries, each until 31 January 2027. One is Pillow's `ImageMath` advisory: no fix is released and the server never uses `ImageMath`. Two are `domutils` advisories (#1489): the icon-drawing library can't take the fixed version yet and the app never calls the affected functions. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
+
+## Automatic closes and removed accounts (#1499, in review)
+
+A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
+
+Deleting a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
 ## Revision history
 

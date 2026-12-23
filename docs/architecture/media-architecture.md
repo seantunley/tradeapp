@@ -235,6 +235,10 @@ For ordinary home dealership display galleries, [the account lookup](../../backe
 
 A light detail request from a home dealer can bundle the display links. The [gallery read](../../backend/routes/submissions.py) checks vehicle ownership and submitter consistency and confirms the absence of orders or covers within its snapshot before omitting those follow-up reads. Populated lists use their normal enrichment. Legacy or malformed descriptors fall back. The browser still revalidates protected photos. Test a removed gallery, an older server and access loss.
 
+## First report and saved searches (#1499, in review)
+
+[Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car queues one saved-search scan in the same transaction. The scan reads the car's fields, never the PDF or a photo, and stored versions, limits and object names are unchanged. A covering dealer's copy and the reconditioning sheet queue nothing.
+
 ## Revision history
 
 | Date | Version | Change |

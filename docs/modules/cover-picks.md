@@ -191,6 +191,10 @@ Ranking, filtering and the membership check read the light copy of each car, whi
 
 The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Which cars are candidates (#1499, in review)
+
+Two rules changed before ranking starts; the ranking itself didn't. A car whose dealership is switched off is no candidate. A car that the dealer covered after swiping it away is one again once that cover is declined or cancelled, and it stands with the cars that need another price unless the dealer swipes it away again.
+
 ## Revision history
 
 | Date | Change |

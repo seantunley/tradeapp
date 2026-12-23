@@ -991,6 +991,15 @@ The widget script is shared across mounts. A failed load releases the shared pro
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
+## What the app shows after the cover corrections (#1499, in review)
+
+No app code changed, so app versions already installed show the same. The phone and desktop layouts read the same answers.
+
+- Car pages, lists, cover rows and shared pages show the dealership's present name, and a cover names the branch it was given for.
+- A car that the dealer swiped away and later covered comes back to Waiting when that cover is declined or cancelled.
+- On a car whose dealership is switched off, the Give cover controls are shut as they are after the last feed day (`can_place_cover` false).
+- The [Deal log](../../mobile/src/redesign/vehicle/DealLog.tsx) prints the lines the server sends, so "Closed automatically, no outcome recorded" appears there by TradeAPP.
+
 ## Revision history
 
 | Date | Version | Change |

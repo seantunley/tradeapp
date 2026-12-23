@@ -330,6 +330,13 @@ Charges follow the billing rule. Each is recorded only for what the dealer recei
 
 Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
 
+## Names and dates on the printed documents (#1499, in review)
+
+- **One dealership name.** The Trust Report's [header](../../backend/pdf_valuation/header.py) prints the same present name as its dealership block. The valuation layout version moved on, so a stored report with the older name is built again when it is next opened.
+- **The archive date.** An archived car's report gives the day the car left the lists, worked out by [the same rule](../../backend/core/deals.py) as the lists. It used to print the day the car was loaded or priced.
+- **The panel.** The [reconditioning sheet](../../backend/pdf_documents/reconditioning.py) names the panel on each panel line, as the Trust Report does.
+- **Invoice details.** The dealer's own [invoice details PDF](../../backend/routes/account.py) prints names, addresses and notes exactly as typed, including `&` and `<`.
+
 ## Revision history
 
 | Date | Version | Change |
