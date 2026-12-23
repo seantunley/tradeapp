@@ -389,8 +389,14 @@ def test_without_finance_history_no_label_column_or_line_gives_a_finance_value()
     split = [["Title Holder:", ""], ["SAMPLE CAPITAL", ""], ["Colour", "WHITE"], ["Financial Interest"], ["", "SAMPLE LTD"], ["Year", "2020"]]
     assert without_finance([{"heading": "Vehicle Check", "columns": ["Description", "Value"], "rows": split}])[0]["rows"] == [
         ["Colour", "WHITE"], ["Year", "2020"]]
-    assert left("Ownership History", "KEPT FINANCE CC", "Financial Interest: SAMPLE CREDIT",
-                "SAMPLE [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026") == ["KEPT FINANCE CC"]
+    # In a section that mentions finance a bare name could be anyone's, so only an owner's complete row or line stays.
+    assert left("Ownership History", "SAMPLE ON ITS OWN", "Owner: KEPT FINANCE CC", "Financial Interest: SAMPLE CREDIT",
+                "SAMPLE [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026") == ["Owner: KEPT FINANCE CC"]
+    assert left("Ownership History", "KEPT WITHOUT ANY MENTION") == ["KEPT WITHOUT ANY MENTION"]
+    # Fields printed without a colon stay, but never as the value of an empty finance label.
+    assert left("Vehicle Check", "Colour WHITE", "Title Holder SAMPLE CAPITAL", "Year 2020", "No records found") == [
+        "Colour WHITE", "Year 2020", "No records found"]
+    assert left("Vehicle Check", "Title Holder", "IMPORT SAMPLE CAPITAL", "Colour WHITE") == ["Colour WHITE"]
     # The supplier's legal limitations are not about this car's finance.
     assert left("Disclaimer", "No liability to financial institutions.", legal=True) == ["No liability to financial institutions."]
 
@@ -437,6 +443,60 @@ def test_a_title_holder_split_from_its_label_in_the_pdf_never_prints_without_fin
         assert kept in text, kept
     full = " ".join(pdf_text(render_ownership_report(SUB, None, buf.getvalue())).split())
     assert "SAMPLE CAPITAL" in full and "KEPTWHITE" in full and "KEPTYEAR" in full
+
+
+OWNER_ROW = "KEPTOWNER ONE [HIDDEN] CURRENT OWNER 01/02/2024"
+BROKEN_ROWS = {  # the title holder's row in the ownership table, as the PDF may break it
+    "whole": ["SAMPLE CAPITAL [HIDDEN] CURRENT TITLE_HOLDER 18/09/2024"],
+    "before CURRENT": ["SAMPLE CAPITAL [HIDDEN]", "CURRENT TITLE_HOLDER 18/09/2024"],
+    "before TITLE_HOLDER": ["SAMPLE CAPITAL [HIDDEN] CURRENT", "TITLE_HOLDER 18/09/2024"],
+    "before the date": ["SAMPLE CAPITAL [HIDDEN] CURRENT TITLE_HOLDER", "18/09/2024"],
+    "in the name": ["SAMPLE", "CAPITAL [HIDDEN] CURRENT TITLE_HOLDER 18/09/2024"],
+    "name after": ["SAMPLE [HIDDEN] CURRENT TITLE_HOLDER 18/09/2024", "CAPITAL (PTY) LTD"],
+    "in the role": ["SAMPLE CAPITAL [HIDDEN] CURRENT TITLE_", "HOLDER 18/09/2024"],
+    "every cell": ["SAMPLE CAPITAL", "[HIDDEN]", "CURRENT", "TITLE_HOLDER", "18/09/2024"]}
+LONG_VALUES = {  # a finance field over several lines, in a section of fields
+    "three plain lines": [("Title Holder", PLAIN), ("FIRST SAMPLE", PLAIN), ("SAMPLE CAPITAL", PLAIN)],
+    "plain then bold": [("Title Holder:", PLAIN), ("FIRST SAMPLE", PLAIN), ("SAMPLE CAPITAL", BOLD)],
+    "plain then two bold": [("Title Holder:", PLAIN), ("FIRST SAMPLE", PLAIN), ("SAMPLE", BOLD), ("CAPITAL", BOLD)],
+    "same line then bold": [("Title Holder: FIRST SAMPLE", PLAIN), ("SAMPLE CAPITAL", BOLD)],
+    "a name field then bold": [("Title Holder:", PLAIN), ("Name: FIRST SAMPLE", PLAIN), ("SAMPLE CAPITAL", BOLD)]}
+
+
+@pytest.mark.parametrize("style", [PLAIN, BOLD], ids=["plain", "bold name"])
+@pytest.mark.parametrize("layout", [*BROKEN_ROWS, *LONG_VALUES])
+def test_the_dealers_download_never_names_the_title_holder_however_the_pdf_breaks_it(monkeypatch, layout, style):
+    """#1488 re-review: through the dealer's own route. The owner's rows, one of them broken too, and the car's fields stay."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    if layout in BROKEN_ROWS:
+        first, *rest = BROKEN_ROWS[layout]
+        page = [("Ownership History", HEAD), ("Name ID Status Type Date", PLAIN), (OWNER_ROW, PLAIN), (first, style),
+                *((ln, PLAIN) for ln in rest), ("KEPTOWNER TWO [HIDDEN] PREVIOUS", PLAIN), ("OWNER 03/04/2020", PLAIN),
+                ("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), ("Year KEPTYEAR", PLAIN)]
+        kept = ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTWHITE", "KEPTYEAR")
+    else:
+        page = [("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), *LONG_VALUES[layout], ("Year: KEPTYEAR", PLAIN),
+                ("Ownership History", HEAD), (OWNER_ROW, PLAIN)]
+        kept = ("KEPTWHITE", "KEPTYEAR", "KEPTOWNER ONE")
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    for n, (text, (font, size)) in enumerate(page):
+        c.setFont(font, size)
+        c.drawString(40, 780 - 20 * n, text)
+    c.save()
+    report = {**STORED, "pdf_b64": base64.b64encode(buf.getvalue()).decode(), "callback_payload": None}
+    _stamp(report)
+
+    def download(bought):
+        routes, _, user = _routes(monkeypatch, "dealer", sub_extra={"trust_report_sections": bought,
+                                                                    "reports": {"kredo_cartrust": {**report, "sections": bought}}})
+        return pdf_text(asyncio.run(routes.kredo_cartrust_pdf("S1", original=False, current=user)).body)
+    text, full = download(["ownership"]), download(["ownership", "finance"])
+    assert "SAMPLE" not in text and "CAPITAL" not in text
+    assert "SAMPLE" in full and "CAPITAL" in full
+    for value in kept:
+        assert value in text and value in full, value
 
 
 def test_a_bold_value_stays_with_its_label_and_a_heading_stays_a_heading():
