@@ -79,7 +79,14 @@ test("nothing is served or accepted in the clear or over old TLS (#1503)", async
   const page = await at(HOST.replace("https:", "http:") + "/api/outside-guest/");
   assert.equal(page.status, 308);
   assert.equal(page.headers.get("Location"), HOST + "/api/outside-guest/");
-  assert.equal((await at(HOST.replace("https:", "http:") + "/api/outside-guest/sms", { method: "POST" })).status, 403);
+  // Only the page is sent to https. A step, or any other path, is refused however it is asked for.
+  for (const path of ["/api/outside-guest/sms", "/api/example", "/"]) {
+    for (const method of ["GET", "HEAD", "POST"]) {
+      const r = await at(HOST.replace("https:", "http:") + path, { method });
+      assert.equal(r.status, 403, method + " " + path);
+      assert.equal(r.headers.get("Location"), null);
+    }
+  }
   assert.equal((await at(HOST + "/api/outside-guest/", {}, "TLSv1.1")).status, 403);
   assert.equal(sent.length, 0);
   assert.equal((await at(HOST + "/api/outside-guest/", {}, "TLSv1.3")).status, 200);

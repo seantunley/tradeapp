@@ -29,8 +29,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const read = request.method === "GET" || request.method === "HEAD";
-    // Nothing in the clear, nor over TLS older than 1.2 (#1503). The buyer's page goes to https; a step is refused.
-    if (url.protocol === "http:" && read) {
+    // Nothing in the clear, nor over TLS older than 1.2 (#1503). The buyer's page goes to https; anything else is refused.
+    if (url.protocol === "http:" && read && PAGE.test(url.pathname)) {
       url.protocol = "https:";
       return new Response(null, { status: 308, headers: { Location: url.toString(), "Cache-Control": "no-store" } });
     }

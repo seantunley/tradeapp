@@ -128,4 +128,4 @@ Directory and outside-sales selectors use the shared dealer control palette on d
 
 ### The buyer's page is https only (#1503)
 
-The buyer-confirmation worker sends a page opened over `http:` to https, and refuses a step sent over `http:` or over TLS older than 1.2. Links in SMS and email already use https.
+The buyer-confirmation worker sends a page opened over `http:` to https, and refuses everything else sent over `http:`, and anything over TLS older than 1.2. Links in SMS and email already use https.
