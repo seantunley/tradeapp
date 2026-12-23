@@ -41,13 +41,16 @@ async def get_live_listings(
     current: dict = Depends(get_current_user),
     card: bool = False,
     card_year: Optional[int] = None,
+    car_year: Optional[int] = None,
     poll: bool = False,
 ):
     """`year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records
     them; they are normalised (Petrol, Diesel, Hybrid, Electric; Automatic, Manual) and anything else is ignored.
     `model_name`: the car's own model name as recorded (`model` is the site's), read only for its generation, drive
     and body. `submission_id`: the car being viewed (one the caller may see). While it is open for cover, its own dealership's
-    search is kept, so the vehicle market database re-checks it (services.market_listings, #345)."""
+    search is kept, so the vehicle market database re-checks it (services.market_listings, #345). `car_year` (or the
+    tile's `card_year`): the car's own year, searched first; the production years only when it has no exact advert
+    (live_listings.search_own_year_first, #1483)."""
     # card_year opts into the compact tile response. Older app versions still read the per-advert card.
     year_to = year_to or year
     if not 1950 <= year <= year_to <= date.today().year + 1 or year_to - year > 15:
@@ -73,7 +76,9 @@ async def get_live_listings(
     async def save():
         try:
             with live_listings.timed("remember_search"):
-                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c, derivative)
+                # The search the screens read first (#1483), so the recheck keeps that one fresh.
+                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(),
+                                                      live_listings.own_year(c, car_year or card_year) or c, derivative)
         except Exception:
             logger.exception("Live listings: the search for re-checking was not saved")
 
@@ -91,8 +96,8 @@ async def get_live_listings(
             # the returned adverts. Start both after authorisation, with the same per-source budgets.
             drive = asyncio.create_task(_catalogue_drive(sub, scope=scope))
         with live_listings.timed("search"):
-            return await live_listings.search(
-                source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
+            return await live_listings.search_own_year_first(
+                source, make.strip(), model.strip(), c, car_year or card_year, derivative=derivative, user_id=current["id"],
                 dealership_id=current.get("dealership_id"), submission_id=submission_id,
                 car_model=model_name, drive_lookup=drive, card=card, card_year=card_year,
                 defer=True, poll=poll, lazy_drive=lazy_drive)
