@@ -97,6 +97,27 @@ def test_busy_database_and_request_bursts_get_a_503(monkeypatch):
     assert live == 200  # liveness is never held back
 
 
+def test_a_kept_statement_is_planned_for_its_own_values(monkeypatch):
+    import docstore
+
+    async def scenario():
+        client = docstore.AsyncIOMotorClient(URL)
+        try:
+            async with docstore._pooled(await client._pool.get()) as conn:
+                sql = "SELECT count(*) FROM pg_class WHERE relname = $1::text"
+                for i in range(9):  # Postgres considers one plan for all values from the sixth call
+                    await conn.fetchval(sql, f"t{i}")
+                return dict(await conn.fetchrow(
+                    "SELECT custom_plans, generic_plans FROM pg_prepared_statements WHERE statement = $1", sql))
+        finally:
+            await docstore.close_loop_pools()
+
+    assert asyncio.run(scenario()) == {"custom_plans": 9, "generic_plans": 0}
+    for name in ("DB_STATEMENT_TIMEOUT_MS", "DB_LOCK_TIMEOUT_MS", "DB_IDLE_TX_TIMEOUT_MS"):
+        monkeypatch.setenv(name, "")
+    assert docstore._limits() == {"server_settings": {}}  # a pooler that refuses start-up settings gets none
+
+
 @pytest.mark.parametrize("value, sent", [("", None), ("0", "0"), ("1500", "1500")])
 def test_limits_can_be_off_or_left_to_the_role(monkeypatch, value, sent):
     import docstore

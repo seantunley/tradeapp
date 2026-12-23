@@ -80,7 +80,12 @@ def _limits() -> dict:
     settings = {"statement_timeout": os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"),
                 "lock_timeout": os.environ.get("DB_LOCK_TIMEOUT_MS", "10000"),
                 "idle_in_transaction_session_timeout": os.environ.get("DB_IDLE_TX_TIMEOUT_MS", "120000")}
-    return {"server_settings": {k: str(int(v)) for k, v in settings.items() if v.strip()}}
+    sent = {k: str(int(v)) for k, v in settings.items() if v.strip()}
+    if sent:
+        # After five calls Postgres may keep one plan for every caller of a kept statement. That plan can't know whose
+        # rows are asked for, and read every car to find one dealer's (#1444). Planning each call costs a few ms at most.
+        sent["plan_cache_mode"] = "force_custom_plan"
+    return {"server_settings": sent}
 
 
 # Index builds and the start-up lock may legitimately take longer than a request's limits (#105).
