@@ -31,6 +31,7 @@ jest.mock("expo-router", () => {
 });
 
 const POLL = "/api/scan-links/L1";
+const CARS = "/api/vehicle-page";
 const calls = (path: string) => mockApiFetch.mock.calls.filter((c) => c[0] === path).length;
 async function reply(path: string, value: unknown, fail = false) {
   const i = mockPending.findIndex((p) => p.path === path);
@@ -41,7 +42,7 @@ async function reply(path: string, value: unknown, fail = false) {
 const status = (code: number) => Object.assign(new Error(`HTTP ${code}`), { status: code });
 const tick = () => act(async () => { jest.advanceTimersByTime(POLL_MS); });
 async function lists(draft = "Polo") {
-  await reply("/api/submissions/my?cover_activity=1&pictures=0", { submissions: [] });
+  await reply(CARS, { submissions: [], total: 0, next_offset: null });
   await reply("/api/drafts", { drafts: [{ id: "d1", title: draft }] });
 }
 async function send(id = "L1") {
@@ -98,7 +99,9 @@ describe("Get cover desktop", () => {
   it("shows the latest activity in SAST, with the day unless it was today, and opens the valuation", async () => {
     jest.setSystemTime(new Date("2026-12-11T09:00:00Z"));
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my?cover_activity=1&pictures=0", { change_version: "ea.01", submissions: [
+    expect(JSON.parse((mockApiFetch.mock.calls.find(([path]) => path === CARS)![1] as { body: string }).body)).toEqual(
+      { outcome: "progress", current: true, sort: "feed", direction: 1, pictures: false, offset: 0, limit: 40 });
+    await reply(CARS, { change_version: "ea.01", total: 5, next_offset: null, submissions: [
       { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo", last_cover_at: "2026-12-11T08:07:00Z", last_cover_activity: "raised" },
       { id: "s2", status: "pending", reference: "TA-12345" },
       // Either side of midnight in SAST, both on 10 December in UTC.
@@ -108,7 +111,7 @@ describe("Get cover desktop", () => {
     ] });
     await reply("/api/drafts", { drafts: [] });
     await act(async () => mockWatch("ea.01"));
-    expect(calls("/api/submissions/my?cover_activity=1&pictures=0")).toBe(1);
+    expect(calls(CARS)).toBe(1);
     const ford = screen.getByTestId("current-row-s1");
     expect(within(ford).getByText("2021 Ford Ranger")).toBeTruthy();
     expect(within(ford).getByText("2.0 Bi-Turbo")).toBeTruthy();

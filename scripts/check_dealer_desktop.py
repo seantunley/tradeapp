@@ -48,16 +48,19 @@ def with_dealer_lists(context, data, dense=False):
     }
     replies = {
         "/api/submissions/my": {"submissions": [car]},
+        "/api/vehicle-page": {"submissions": [car], "total": 1, "limit": 40, "offset": 0, "next_offset": None,
+                              "facets": {"all": 1, "progress": 1, "done": 0, "nodeal": 0, "check": 0}},
         "/api/drafts": {"drafts": [draft]},
         "/api/drafts/mock-draft": {"draft": draft},
         "/api/history": {"submissions": [car]},
-        "/api/stats/deal-outcomes/list": {
+        "/api/stats/deal-outcomes/page": {
             "period_days": 90,
             "counts": {"pending": 1, "deal_done": 0, "no_deal": 0},
             "percentages": {"deal_done": 0, "no_deal": 0},
-            "pending": [car],
-            "deal_done": [],
-            "no_deal": [],
+            "submissions": [car],
+            "total": 1,
+            "next_offset": None,
+            "auto_expired": False,
         },
         "/api/cover/submissions": {"submissions": [queue_car]},
         "/api/cover/submissions/mock-queue": {
@@ -102,11 +105,10 @@ def with_dealer_lists(context, data, dense=False):
         def repeat(item, **extra):
             return [dict(item, **extra, id=f'{item["id"]}-{i}') for i in range(24)]
         own = [car, *repeat(car, created_at=created, feed_until=end)]
-        for path in ("/api/submissions/my", "/api/history"):
+        for path in ("/api/submissions/my", "/api/history", "/api/vehicle-page", "/api/stats/deal-outcomes/page"):
             replies[path]["submissions"] = own
         replies["/api/cover/submissions"]["submissions"] += repeat(queue_car, created_at=created, open_until=end)
         replies["/api/drafts"]["drafts"] += repeat(draft)
-        replies["/api/stats/deal-outcomes/list"]["pending"] = own
         replies["/api/vin-reports/mine"]["orders"] = repeat({"id": "vin", "vin": "WBA00000000000001", "make": "BMW",
             "status": "completed", "ordered_at": created})
         replies["/api/suppliers"]["suppliers"] += repeat(replies["/api/suppliers"]["suppliers"][0])

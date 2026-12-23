@@ -6,12 +6,12 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
-const mockApi = jest.fn<(path: string) => Promise<any>>();
+const mockApi = jest.fn<(path: string, init?: { body?: string }) => Promise<any>>();
 const mockPush = jest.fn();
 let mockDesk = false;
 let mockRole = "dealer";
 let mockParams: Record<string, string> = {};
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { body?: string }) => mockApi(path, init) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockRole ? { id: "u1", role: mockRole } : null }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 let mockUpdate: (version: string) => void;
@@ -41,15 +41,26 @@ const REPORT = {
   period_days: 90,
   counts: { pending: 1, deal_done: 2, no_deal: 1 },
   percentages: { deal_done: 66.7, no_deal: 33.3 },
+};
+const ROWS: Record<string, any[]> = {
   pending: [car("p1", { auto_expired: true })],
   deal_done: [car("d1", { sold: true }), car("d2")],
   no_deal: [car("n1")],
+};
+const PAGE = "/api/stats/deal-outcomes/page";
+const asked = () => mockApi.mock.calls.filter(([path]) => path === PAGE).map(([, init]) => JSON.parse(init!.body!));
+/** One page of the bucket asked for, as the server answers. */
+const reply = (init?: { body?: string }, rows = ROWS, extra: object = {}) => {
+  const { bucket, offset, limit } = JSON.parse(init!.body!);
+  const all = rows[bucket];
+  return { ...REPORT, submissions: all.slice(offset, offset + limit), total: all.length,
+    next_offset: offset + limit < all.length ? offset + limit : null, auto_expired: all.some(row => row.auto_expired), ...extra };
 };
 
 beforeEach(() => {
   mockApi.mockReset();
   mockPush.mockClear();
-  mockApi.mockResolvedValue(REPORT);
+  mockApi.mockImplementation(async (path, init) => path === PAGE ? reply(init) : { ...REPORT, ...ROWS });
   mockDesk = false;
   mockRole = "dealer";
   mockParams = {};
@@ -61,13 +72,13 @@ async function open() {
 }
 
 it("mounts a bounded initial window of a large phone outcome list", async () => {
-  mockApi.mockResolvedValueOnce({
-    ...REPORT, pending: Array.from({ length: 200 }, (_, i) => car(String(i))),
-    counts: { ...REPORT.counts, pending: 200 },
-  });
+  const pending = Array.from({ length: 200 }, (_, i) => car(String(i)));
+  mockApi.mockImplementation(async (_, init) => reply(init, { ...ROWS, pending }));
   await open();
   expect(screen.getByTestId("outcome-row-TA-0")).toBeTruthy();
   expect(screen.queryByTestId("outcome-row-TA-199")).toBeNull();
+  await act(async () => { screen.getByTestId("outcomes-page").props.onEndReached?.(); });
+  expect(asked().map(({ offset, limit }) => [offset, limit])).toEqual([[0, 40], [40, 40]]);
 });
 
 describe("deal outcomes wording", () => {
@@ -75,8 +86,8 @@ describe("deal outcomes wording", () => {
     expect(outcomeSummary(REPORT)).toBe("3 answered · 66.7% deal done · 33.3% no deal");
   });
   it("shows the recorded value whatever the outcome, never a profit (#833)", () => {
-    expect(outcomeFigure(REPORT.deal_done[0])).toBe("R 338 000");
-    expect(outcomeFigure(REPORT.no_deal[0])).toBe("R 338 000");
+    expect(outcomeFigure(ROWS.deal_done[0])).toBe("R 338 000");
+    expect(outcomeFigure(ROWS.no_deal[0])).toBe("R 338 000");
     expect(outcomeFigure({ id: "x" })).toBe("—");
     expect(outcomeFigure({ id: "y", price: 338000, profit_zar: 12000 } as any)).toBe("R 338 000"); // an old server's profit is ignored
   });
@@ -87,31 +98,31 @@ describe("Deal outcomes", () => {
     mockDesk = desk as boolean;
     const photo = "data:image/jpeg;base64,QQ==";
     let answer!: (value: unknown) => void;
-    mockApi.mockImplementation(path => path.startsWith("/api/submissions/photos") ? new Promise(resolve => { answer = resolve; })
-      : Promise.resolve({ ...REPORT, counts: { ...REPORT.counts, pending: 3 }, pending: [
+    mockApi.mockImplementation((path, init) => path.startsWith("/api/submissions/photos") ? new Promise(resolve => { answer = resolve; })
+      : Promise.resolve(reply(init, { ...ROWS, pending: [
         car(id + "a", { front_photo: null, thumbnail_pending: true }), car(id + "b", { front_photo: null, thumbnail_pending: true }),
-        car("c", { front_photo: photo + "c" })] })); // an older server still sends it in the list
+        car("c", { front_photo: photo + "c" })] })));
     await open();
     const drawn = () => screen.container.queryAll(node => !!node.props.source?.uri).map(node => node.props.source.uri);
     expect(screen.getAllByText(new RegExp("TA-" + id + "a")).length).toBeGreaterThan(0);
     expect(mockApi.mock.calls.map(([path]) => path)).toEqual(
-      ["/api/stats/deal-outcomes/list?pictures=0", `/api/submissions/photos?ids=${id}a&ids=${id}b`]);
+      [PAGE, `/api/submissions/photos?ids=${id}a&ids=${id}b`]);
     expect(drawn()).toEqual([photo + "c"]);
     await act(async () => { answer({ submissions: [{ id: id + "a", thumbnail: photo + "a" }, { id: id + "b", thumbnail: null }] }); });
     expect(drawn()).toEqual([photo + "a", photo + "c"]);
     expect(mockApi).toHaveBeenCalledTimes(2);
   });
   it("reads a snapshot after a dealership change without repeating the expiry sweep", async () => {
-    mockApi.mockResolvedValueOnce({ ...REPORT, change_version: "a.11" });
+    mockApi.mockImplementationOnce(async (_, init) => reply(init, ROWS, { change_version: "a.11" }));
     await open();
     await act(async () => { mockUpdate("a.11"); });
     expect(mockApi).toHaveBeenCalledTimes(1);
     await act(async () => { mockUpdate("a.22"); });
-    expect(mockApi).toHaveBeenLastCalledWith("/api/stats/deal-outcomes/list?pictures=0&snapshot=1");
+    expect(asked().map(({ snapshot }) => snapshot)).toEqual([undefined, true]);
   });
   it("phone: the summary, Pending first, the auto-expired note, and a row opens the car", async () => {
     await open();
-    expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list?pictures=0");
+    expect(asked()).toEqual([{ bucket: "pending", offset: 0, limit: 40 }]);
     expect(screen.getByText("Your dealership · last 90 days")).toBeTruthy();
     expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
     expect(screen.getByText("66.7%")).toBeTruthy();
@@ -149,6 +160,25 @@ describe("Deal outcomes", () => {
     expect(screen.queryByText("Profit")).toBeNull();
     await fireEvent.press(screen.getByTestId("outcomes-table-row-d2"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/d2");
+  });
+
+  it("desktop: the server searches and sorts the whole bucket, and the figures stay while it does", async () => {
+    mockDesk = true;
+    await open();
+    await fireEvent.press(screen.getByTestId("outcomes-table-sort-fig"));
+    await act(async () => {});
+    expect(asked().at(-1)).toEqual({ bucket: "pending", sort: "fig", direction: 1, offset: 0, limit: 40 });
+    let answer!: () => void;
+    mockApi.mockImplementationOnce((_, init) => new Promise(resolve => {
+      answer = () => resolve({ ...reply(init), submissions: [], total: 0 });
+    }));
+    await fireEvent.changeText(screen.getByTestId("outcomes-search"), " Polo ");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 260)); });
+    expect(asked().at(-1)).toMatchObject({ q: "Polo", sort: "fig" });
+    expect(screen.getByText("Loading your deal outcomes…")).toBeTruthy();
+    expect(screen.getByTestId("outcomes-summary")).toBeTruthy();
+    await act(async () => answer());
+    expect(screen.getByText("No deal outcomes match your search.")).toBeTruthy();
   });
 
   it("a failed load offers Retry", async () => {
