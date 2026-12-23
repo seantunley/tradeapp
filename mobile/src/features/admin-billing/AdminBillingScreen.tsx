@@ -1,6 +1,6 @@
 /**
  * Cockpit > Billing (#886): prices, clients and who pays, balances (#1188), invoices with their payments, overdue invoices and holds,
- * and the Lago sync's state. Built on the billing admin API (#862, #872), which exists only while billing is on.
+ * prepaid credits (#1479), and the Lago sync's state. Built on the billing admin API (#862, #872), which exists only while billing is on.
  *
  * Speed and cost: only the open tab is mounted, so only its data is read. The sync state is read when the screen
  * opens; after "Sync now" it is re-read every POLL_MS (a small status read, never a full record) until the sync has
@@ -16,7 +16,8 @@ import { BASE, send, useBillingRead, type Client, type SyncStatus } from "./api"
 import { apiFetch } from "@/src/api";
 import { when } from "./money";
 import { PricesTab } from "./PricesTab";
-import { ClientsTab } from "./ClientsTab";
+import { ClientsTab, payersOf } from "./ClientsTab";
+import { CreditsTab } from "./CreditsTab";
 import { InvoicesTab } from "./InvoicesTab";
 import { OverdueTab } from "./OverdueTab";
 import { BalancesTab } from "./BalancesTab";
@@ -24,7 +25,7 @@ import { BalancesTab } from "./BalancesTab";
 export const POLL_MS = 3000;
 export const POLL_TRIES = 10;
 
-type Tab = "prices" | "clients" | "balances" | "invoices" | "overdue";
+type Tab = "prices" | "clients" | "balances" | "invoices" | "overdue" | "credits";
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   const { c, s } = useAdminUi();
@@ -85,6 +86,7 @@ export default function AdminBillingScreen() {
     }
     return m;
   }, [clients.data]);
+  const payers = useMemo(() => (clients.data?.clients ?? []).flatMap((cl) => payersOf(cl).map((p) => p.id)), [clients.data]);
 
   const syncNow = useCallback(async () => {
     setSyncing(true);
@@ -147,6 +149,7 @@ export default function AdminBillingScreen() {
         { value: "balances", label: "Balances", testID: "billing-tab-balances" },
         { value: "invoices", label: "Invoices", testID: "billing-tab-invoices" },
         { value: "overdue", label: "Overdue and holds", testID: "billing-tab-overdue" },
+        { value: "credits", label: "Credits", testID: "billing-tab-credits" },
       ]} />
       {tab === "prices" ? <PricesTab /> : null}
       {tab === "clients" ? (
@@ -155,6 +158,7 @@ export default function AdminBillingScreen() {
       {tab === "balances" ? <BalancesTab /> : null}
       {tab === "invoices" ? <InvoicesTab names={names} payer={invoicePayer} onPayer={setInvoicePayer} /> : null}
       {tab === "overdue" ? <OverdueTab names={names} /> : null}
+      {tab === "credits" ? <CreditsTab names={names} payers={payers} /> : null}
     </AdminPage>
   );
 }

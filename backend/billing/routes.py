@@ -1,7 +1,7 @@
 """The billing admin API, registered only when billing is on (install in __init__.py). Admins only; none of it is cached.
 
-    GET   /api/admin/billing/items                      the items (on or off, price) and the monthly subscription amount
-    PUT   /api/admin/billing/items                      change them; the sync job pushes them to Lago
+    GET   /api/admin/billing/items                      the items (on or off, rand and credit price) and the monthly subscription
+    PUT   /api/admin/billing/items                      change them; the sync job pushes on/off and rand prices to Lago
     GET   /api/admin/billing/clients                    every client with its billing fields
     PATCH /api/admin/billing/clients/{id}               who pays, billing email, VAT number, the client's own prices
     POST  /api/admin/billing/clients/{id}/start|stop    start or stop billing a client
@@ -41,6 +41,7 @@ class ItemChange(BaseModel):
     code: str
     enabled: Optional[bool] = None
     price_cents: Optional[int] = None
+    credit_price: Optional[int] = Field(default=None, ge=0, le=items.MAX_CREDITS)  # whole credits; 0: not paid with credits
 
 
 class ItemsIn(BaseModel):
@@ -70,7 +71,8 @@ async def put_items(payload: ItemsIn, response: Response, current: dict = Depend
     for c in payload.items:
         if c.code not in items.ITEMS:
             raise HTTPException(400, f"Unknown item: {c.code[:40]}")
-        change = {k: v for k, v in (("enabled", c.enabled), ("price_cents", c.price_cents)) if v is not None}
+        change = {k: v for k, v in (("enabled", c.enabled), ("price_cents", c.price_cents), ("credit_price", c.credit_price))
+                  if v is not None}
         if "price_cents" in change:
             _cents(change["price_cents"])
         changes[c.code] = change
@@ -78,7 +80,7 @@ async def put_items(payload: ItemsIn, response: Response, current: dict = Depend
         _cents(payload.subscription_cents)
     await items.save(payload.subscription_cents, changes)
     capture._wake()
-    return {**await items.current(), "lago_pending": True}
+    return await get_items(response, current)
 
 
 async def _known(client_id: str) -> dict:

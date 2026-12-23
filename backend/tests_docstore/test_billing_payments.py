@@ -197,8 +197,9 @@ def test_an_invoice_is_kept_trimmed_with_its_due_date_on_the_7th(monkeypatch):
         "due_date": "2026-12-07", "subtotal_cents": 10000, "vat_cents": 1500, "total_cents": 11500,
         "lines": [{"type": "subscription", "code": config.plan_code("dlr-DA"), "name": config.SUBSCRIPTION_NAME, "units": 1.0,
                    "amount_cents": 10000, "vat_cents": 1500},
-                  {"type": "charge", "code": "vin_report", "name": "VIN report", "units": 2.0, "amount_cents": 0, "vat_cents": 0},
-                  {"type": "charge", "code": "trust_report", "name": "TradeAPP Trust Report", "units": 1.0, "amount_cents": 0,
+                  {"type": "charge", "code": "vin_report", "name": "Spec data report", "units": 2.0, "amount_cents": 0,
+                   "vat_cents": 0},
+                  {"type": "charge", "code": "trust_report", "name": "Trust Report fee", "units": 1.0, "amount_cents": 0,
                    "vat_cents": 0}],
         "lago_status": "finalized", "lago_payment_status": "pending", "lago_updated_at": "2026-12-01T00:05:00Z",
         "state": "open", "paid_cents": 0, "check": "pending"}
@@ -336,7 +337,7 @@ def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told
     e = fake.events["trust:s1:late"]
     assert (e["code"], e["external_subscription_id"]) == ("trust_report", "sub-dlr-DA") and e["timestamp"] > 1_790_000_000
     assert "late" not in rows["report:dec"] and "late" not in rows["report:bad"]  # December's own and a refused one: untouched
-    assert len(owner) == 1 and "VIN report" in owner[0]["payload"]["html"] and owner[0]["to"] == "owner@tradeapp.example"
+    assert len(owner) == 1 and "Spec data report" in owner[0]["payload"]["html"] and owner[0]["to"] == "owner@tradeapp.example"
     assert later == {"missed": None, "check": "done"}
 
 

@@ -1,8 +1,8 @@
 /**
  * Cockpit > Billing (#886): money shown as "R 1 234.56" from cents and typed rands sent as cents; prices sent only when
  * changed; a client's payer, email and own prices; invoices with a validated manual payment; suspending only after a
- * confirmation; "Sync now" re-reading only the small status until the sync has run; and billing switched off. Backend
- * mocked.
+ * confirmation; "Sync now" re-reading only the small status until the sync has run; and billing switched off. Credits
+ * (#1479): whole-credit prices, the bundle editor and an adjustment with its reason. Backend mocked.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -13,9 +13,15 @@ import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen"
 const ITEMS = () => ({
   subscription_cents: 99900, currency: "ZAR", vat_percent: 15, lago_synced_at: "2026-12-10T08:00:00Z", lago_pending: false,
   items: [
-    { code: "vin_report", name: "VIN report", enabled: true, price_cents: 5000 },
-    { code: "trust_report", name: "TradeAPP Trust Report", enabled: false, price_cents: 0 },
+    { code: "vin_report", name: "Spec data report", enabled: true, price_cents: 5000, credit_price: 0 },
+    { code: "trust_report", name: "Trust Report fee", enabled: false, price_cents: 0, credit_price: 2 },
   ],
+});
+const CREDITS = () => ({
+  bundles: [{ id: "b-1", name: "Starter", credits: 10, price_cents: 45000, enabled: true }],
+  balances: [{ payer: "grp-g1", balance: 4, updated_at: "2026-12-20T08:00:00Z" }],
+  requests: [{ id: "cr-1", payer: "grp-g1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-20T08:00:00Z",
+    state: "refused", error: "Couldn't issue the invoice" }],
 });
 const CLIENTS = () => ({
   clients: [
@@ -45,8 +51,10 @@ jest.mock("@/src/api", () => ({
       return mockStatus;
     }
     if (method === "POST" && p === "/sync") return { ok: true, requested_at: "2026-12-11T08:00:00+00:00" };
+    if (method === "POST" && p === "/credits/grp-g1/adjust") return { payer: "grp-g1", balance: 4 + body.credits };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
+    if (p === "/credits") return CREDITS();
     if (p === "/clients") return CLIENTS();
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
@@ -157,6 +165,52 @@ describe("cockpit Billing", () => {
     expect(calls("PUT", "/items")[0].body).toEqual({
       items: [{ code: "vin_report", price_cents: 7550 }, { code: "trust_report", enabled: true }],
     });
+  });
+
+  test("credit prices: whole credits only, sent only when changed", async () => {
+    await open();
+    await fireEvent.changeText(await screen.findByTestId("billing-item-credits-vin_report"), "1.5");
+    expect(screen.getByTestId("billing-prices-problem")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("billing-item-credits-vin_report"), " 3 ");
+    await fireEvent.press(screen.getByTestId("billing-prices-save"));
+    await waitFor(() => expect(calls("PUT", "/items")).toHaveLength(1));
+    expect(calls("PUT", "/items")[0].body).toEqual({ items: [{ code: "vin_report", credit_price: 3 }] });
+  });
+
+  test("credits: bundles are edited and saved whole; a balance is adjusted with a reason and a once-only key", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    expect(await screen.findByTestId("billing-credits-grp-g1")).toBeTruthy();
+    expect(screen.getByText("4 credits")).toBeTruthy();
+    expect(screen.getByTestId("billing-credit-request-cr-1")).toBeTruthy();
+    expect(screen.getByText("Refused by Lago")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-name-0"), " ");
+    expect(screen.getByTestId("billing-bundles-problem")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-name-0"), "Starter pack");
+    await fireEvent(screen.getByTestId("billing-bundle-on-0"), "valueChange", false);
+    await fireEvent.press(screen.getByTestId("billing-bundle-add"));
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-name-1"), "Big");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-credits-1"), "50");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-price-1"), "0");
+    expect(screen.getByTestId("billing-bundles-problem")).toBeTruthy(); // never a free bundle
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-price-1"), "1 800");
+    await fireEvent.press(screen.getByTestId("billing-bundles-save"));
+    await waitFor(() => expect(calls("PUT", "/credits/bundles")).toHaveLength(1));
+    expect(calls("PUT", "/credits/bundles")[0].body).toEqual({ bundles: [
+      { id: "b-1", name: "Starter pack", credits: 10, price_cents: 45000, enabled: false },
+      { name: "Big", credits: 50, price_cents: 180000, enabled: true },
+    ] });
+
+    await fireEvent.press(screen.getByTestId("billing-credits-adjust-grp-g1"));
+    await fireEvent.changeText(screen.getByTestId("billing-credits-adjust-amount"), "-2");
+    await fireEvent.press(screen.getByTestId("billing-credits-adjust-confirm"));
+    expect(calls("POST", "/adjust")).toHaveLength(0); // no reason yet
+    await fireEvent.changeText(screen.getByTestId("billing-credits-adjust-reason"), "Report not delivered");
+    await fireEvent.press(screen.getByTestId("billing-credits-adjust-confirm"));
+    await waitFor(() => expect(calls("POST", "/credits/grp-g1/adjust")).toHaveLength(1));
+    const sent = calls("POST", "/credits/grp-g1/adjust")[0].body;
+    expect(sent).toEqual({ credits: -2, reason: "Report not delivered", key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
   });
 
   test("clients: who pays, the billing email and an own price are saved; starting billing is confirmed", async () => {

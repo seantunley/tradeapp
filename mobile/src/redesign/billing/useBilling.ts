@@ -11,7 +11,7 @@ import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
 import { useScopedLoad } from "../useScopedLoad";
-import { canSeeBilling, type Account, type Invoice, type InvoiceDetail } from "./model";
+import { canSeeBilling, type Account, type Credits, type Invoice, type InvoiceDetail } from "./model";
 
 /** null: not a manager, or billing is off on this server. The server says so in its app settings (#924), so the
  *  account isn't asked for on every screen change; until they answer nothing is decided. An older server, or settings
@@ -70,3 +70,22 @@ export function useInvoices(stamp: string | null) {
 }
 
 export type Invoices = ReturnType<typeof useInvoices>;
+
+/** The payer's credits (#1479): read once when the Billing section is shown, and again after a request. Never on a timer. */
+export function useCredits() {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ data: Credits | null; error: boolean }>({ data: null, error: false });
+  useEffect(() => {
+    let live = true;
+    apiFetch("/api/billing/credits").then(
+      (r: any) => { if (live) setState({ data: r as Credits, error: false }); },
+      () => { if (live) setState((s) => ({ data: s.data, error: true })); },
+    );
+    return () => { live = false; };
+  }, [attempt]);
+  const request = useCallback(async (bundleId: string) => {
+    await apiFetch("/api/billing/credits/requests", { method: "POST", body: JSON.stringify({ bundle_id: bundleId }) });
+    setAttempt((n) => n + 1);
+  }, []);
+  return { ...state, request, retry: useCallback(() => setAttempt((n) => n + 1), []) };
+}

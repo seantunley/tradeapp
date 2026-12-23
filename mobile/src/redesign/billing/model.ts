@@ -8,7 +8,19 @@ export type Invoice = {
   state?: "open" | "paid" | "void"; paid_at?: string | null;
   /** Set once the sealed tax invoice PDF is stored (#864): only then is it offered for download. */
   pdf_at?: string | null;
+  /** A credit invoice (#1479): the credits it adds once it is paid. */
+  credits?: number | null;
 };
+
+/** Prepaid credits (#1479): the payer's balance, the bundles on offer, and the latest movements. */
+export type CreditBundle = { id: string; name: string; credits: number; price_cents: number };
+export type CreditMove = { kind: "purchase" | "use" | "adjust"; delta: number; balance: number; at: string; name?: string | null };
+export type CreditRequest = { id: string; name: string; credits: number; price_cents: number; at: string; state: string };
+export type Credits = { available: boolean; balance: number; bundles: CreditBundle[]; history: CreditMove[]; requests: CreditRequest[] };
+
+/** What a movement was, in plain words: "Bought", "Adjusted by TradeAPP", or the report it paid for. */
+export const moveLabel = (m: CreditMove) =>
+  m.kind === "purchase" ? "Bought" : m.kind === "adjust" ? "Adjusted by TradeAPP" : m.name || "Report";
 export type InvoiceLine = { name?: string | null; units?: number | null; amount_cents?: number | null; vat_cents?: number | null };
 export type InvoiceDetail = Invoice & { lines?: InvoiceLine[] };
 export type Account = {
