@@ -7,7 +7,8 @@ A pass, under a lease so only one server runs it at a time (renewed before every
 3. once a day, reconciliation: refused charges go back to pending (a few times), and the last two days' sent ones are sent
    again, which Lago ignores unless it never got them;
 4. the pending charges of payers Lago knows, in batches, as events whose `transaction_id` is the charge's key (a repeat is
-   never counted twice). Lago's refusals are kept on the row, with its reason;
+   never counted twice). Lago's refusals are kept on the row, with its reason. A charge paid with credits (status
+   "credits", #1479) is never pending, sent or reconciled: it never reaches Lago or the monthly invoice;
 5. subscriptions of stopped clients, and of payers a client no longer bills through, are ended once all their usage has
    reached Lago (Lago invoices the days used); until then they stay known and their charges keep being sent.
 A call Lago couldn't answer ends the pass with the circuit open: nothing more is called until the next pass (later, and
@@ -243,7 +244,9 @@ async def run_pass(lago: Lago) -> None:
     try:
         plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1, "metric_ids": 1}) or {}
         todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
-        if plan.get("catalogue_dirty") or (todo and not plan.get("metric_ids")):  # metric ids are needed for every payer plan
+        # Metric ids are needed for every payer plan: also when an item was added after the last catalogue push (#1479).
+        stale = not set(items.ITEMS) <= set(plan.get("metric_ids") or {})
+        if plan.get("catalogue_dirty") or (stale and (todo or plan.get("metric_ids"))):
             cat = await items.current()
             await _hold()
             ids = await provision.ensure_catalogue(lago, cat)

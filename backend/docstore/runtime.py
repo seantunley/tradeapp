@@ -14,6 +14,8 @@ TX_COLLECTIONS = [
     "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "password_resets", "photo_blobs", "photo_uploads", "push_tokens", "r2_copies", "report_ai_jobs", "report_orders", "reward_ledger", "reward_redemptions", "saved_cars", "saved_searches", "scan_event_quota",
     "scan_events", "scan_links", "security_approvals", "security_events", "session_families", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
     "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
+    # #1479: a credit debit commits with its charge; a paid credit invoice adds its credits and closes its request
+    "billing_charges", "billing_credits", "billing_credit_ledger", "billing_credit_requests",
     "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
     "alerts",  # #449: kept with the push notice it records, in the same transaction
     "notification_deliveries", "notification_settings",  # #866: written with their outbox row and their audit event
