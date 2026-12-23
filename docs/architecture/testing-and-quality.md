@@ -599,7 +599,7 @@ Compare successful Railway requests by deployment and endpoint. Separate conditi
 
 ## Loading and response times (#1444)
 
-The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rotated images, out-of-order work and rejection. The [Home read tests](../../backend/tests_docstore/test_dealer_summary_reads.py) check scope and aggregate parity. Browser comparisons need matched worker state, viewport, CPU and network settings, with first contentful paint and authenticated loading reported separately.
+The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rotated images, out-of-order work and rejection. The [Give Cover list tests](../../backend/tests_docstore/test_give_cover_lists.py) check that Home's Give Cover count equals the Waiting tab's (#1493). The [Home read tests](../../backend/tests_docstore/test_dealer_summary_reads.py) check scope and aggregate parity. Browser comparisons need matched worker state, viewport, CPU and network settings, with first contentful paint and authenticated loading reported separately.
 
 ## Give Cover verification (#1444)
 

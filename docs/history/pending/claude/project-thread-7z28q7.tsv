@@ -7,3 +7,9 @@ docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The disc 
 docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Desktop trade and retail sit above Covers received (#1493). |
 docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The vehicle page browser check covers where trade and retail sit (#1493). |
 docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-23 | {version} | Reading another disc replaces the earlier one's plate and text (#1493). Only this section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | `totals.platform` is removed; `available` feeds the Give Cover tile (#1493). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The Give Cover tile counts the Waiting list (#1493). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | The Give Cover tile and the Waiting tab count the same cars (#1493). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | The Give Cover tile uses the agent's own queue total (#1493). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The 60 second count of open cars is removed (#1493). |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | A test holds the Give Cover tile to the Waiting tab's count (#1493). |

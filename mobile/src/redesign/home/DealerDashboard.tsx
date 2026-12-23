@@ -268,13 +268,13 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
-  // Get Cover: my cars open for covers. Give Cover: every car open for cover on the platform. My Valuations: every
-  // valuation its list shows. My Covers: the covers I gave that are still open.
+  // Get Cover: my cars open for covers. Give Cover: the cars in its Waiting list. My Valuations: every
+  // valuation its list shows under All. My Covers: the covers I gave that are still open.
   const totals = data?.totals ?? { ...h.early?.mine?.totals, ...h.early?.queue };
   const tile = (n: number | undefined, unit: string, more = false): TileCount =>
     n == null ? null : { value: `${n}${more ? "+" : ""}`, unit };
   const tiles = {
-    get: tile(totals.open, "open"), give: tile(totals.platform, "open"), tu: null,
+    get: tile(totals.open, "open"), give: tile(totals.available, "waiting"), tu: null,
     submissions: tile(totals.listed, "total"), cover: tile(data?.standing.length, "open", data?.standingCut),
   };
 

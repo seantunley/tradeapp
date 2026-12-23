@@ -414,8 +414,8 @@ three deal categories. The entire ticker and its controls should be visible with
 The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
 giving with blue. Each action has a text label, icon and visible keyboard focus.
 The Get Cover, Give Cover, My Valuations and My Covers tiles show a count at the bottom right:
-the dealer's cars open for covers, every car open for cover on the platform, all listed valuations,
-and the dealer's covers still open. A tile shows no figure until its own count is known. The first
+the dealer's cars open for covers, the cars in Give Cover's Waiting list, all listed valuations
+(the All count on My Valuations) and the dealer's covers still open. A tile shows no figure until its own count is known. The first
 three come from the [totals](api-architecture.md) on Home's existing list reads.
 The My Covers tile opens History on Covers given (`/history?tab=given`). History uses the
 parameter once and removes it, so a later tab choice stays. The sidebar's My Covers opens the

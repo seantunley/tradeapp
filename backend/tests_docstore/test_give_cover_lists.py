@@ -770,12 +770,11 @@ def test_dashboard_windows_match_browse_without_card_enrichment(monkeypatch):
         await db.cover_vehicle_views.insert_many([
             {"user_id": user, "dealership_id": dealer, "submission_id": sid}
             for user, dealer, sid in [("ua", "DA", "legacy"), ("ub", "DB", "redo"), ("ua", "DB", "relisted")]])
-        monkeypatch.setattr(cover, "_platform_open", {})
         small = await get(paths[-1] + "&dashboard=1&totals=1")
-        # Every car open for cover, my own and those I covered or hid included; kept for a minute.
-        open_now = [s["id"] for s in await db.submissions.find({}, {"_id": 0}).to_list(None) if cover.open_for_cover(s)
-                    and s.get("status") in ("pending", "priced") and s.get("dealership_id")]
-        assert small["totals"]["platform"] == len(open_now) > small["totals"]["available"]
+        # The Give Cover tile (#1493) is the screen's own Waiting count: not my cars, nor those I covered or declined.
+        screen = await get("submissions?worklist=1&personal=1&window=40")
+        assert small["totals"]["available"] == screen["unfiltered_total"] == len(screen["submissions"])
+        assert not {"own", "placed", "hidden"} & {row["id"] for row in screen["submissions"]}
         assert len(small["submissions"]) == 2 and small["truncated"]
         assert small["totals"]["available"] == 4 and small["totals"]["viewed"] == 1
         assert small["totals"]["unseen"] == 3 and small["totals"]["queueDue"] == 0

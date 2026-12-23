@@ -908,8 +908,8 @@ covers) and `listed` (in progress plus cars with an outcome that are not archive
 candidate records or uncertain offer totals restore the ordinary bounded contract.
 
 With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
-`queueDue`, `today` (SAST) and `platform` under `totals`. `platform` counts every car open for
-cover, the caller's own included. It is a number only, held in memory for 60 seconds for all callers. Its query uses the same eligible stock for
+`queueDue` and `today` (SAST) under `totals`. `available` equals the Waiting tab's
+`unfiltered_total` and is the Give Cover tile's figure (#1493). The query uses the same eligible stock for
 the counts and ordered keys. Views are limited to this user and visible dealerships.
 In either response `truncated` describes the rows. Missing or null totals mean that only
 the rows can be used. An unsuccessful membership recheck discards the aggregate.
