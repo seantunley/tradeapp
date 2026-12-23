@@ -103,7 +103,9 @@ Every outbound request already passes one [counter](../../backend/core/ops_telem
 | BMW factory options | Bimmervin `/vehicle-order-json` |
 | SMS messages | BulkSMS `/messages` |
 
-Open **Paid supplier calls** and enter what each supplier charges for one answered call, in rand before VAT. Contracts are private, so no price is in the code. The amount is answered calls times that price. The forecast divides by the time since the first counted call of the month and later months count from the first. A service with calls and no price shows **Add prices**, counts as incomplete and is never treated as free. Enter zero for a call that is free. Production view multiplies supplier calls by the same volume as the AI calls. A month that closes keeps its supplier amount and the number of services without a price.
+Open **Paid supplier calls** and enter what each supplier charges for one answered call, in rand before VAT. Contracts are private, so no price is in the code. The amount is answered calls times that price. The forecast divides by the time since the first counted call of the month and later months count from the first. A service with calls and no price shows **Add prices**, counts as incomplete and is never treated as free. Enter zero for a call that is free. Production view multiplies supplier calls by the same volume as the AI calls.
+
+A closed month keeps its own supplier prices and exchange rate, saved with it in the encrypted history. A call that arrives late is added at those prices. Changing a price or the rate affects the current month only. A service that had no price when its month closed stays incomplete there. The dashboard's answer leaves the saved price lists out, because only closing a month needs them.
 
 Compare the counts with each invoice, because the counter sees the HTTP answer and not the bill:
 

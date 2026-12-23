@@ -21,11 +21,13 @@ def check(user):
 
 def present(book, meter):
     prefs = effective(book.get("preferences", {}))
+    history = {month: {k: v for k, v in entry.items() if k != "supplier_prices"}  # only closing a month needs them
+               for month, entry in book.get("history", {}).items()}
     return {**snapshot(book.get("readings", {}), prefs, datetime.now(timezone.utc), meter),
             "commercial": commercial(),
             "long_text_rates": {m: tokens.prices(m, "", True) for m in tokens.TEXT},
             "text_rates": tokens.TEXT, "checked": book.get("checked"), "revision": book.get("revision", 0),
-            "preferences": prefs.model_dump(), "history": book.get("history", {})}
+            "preferences": prefs.model_dump(), "history": history}
 
 
 @router.get("/running-costs")

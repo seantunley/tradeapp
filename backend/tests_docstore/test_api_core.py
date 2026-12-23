@@ -49,11 +49,14 @@ def run(monkeypatch, scenario):
             return await scenario(api, tokens, db)
         finally:
             await api.aclose()
-            # The in-process client has no lifespan worker. Let after-commit delivery finish
-            # before taking the schema's exclusive locks (concurrent writes can deadlock DROP).
+            # The in-process client has no lifespan worker. Let after-commit delivery and the work Forgot password
+            # does after its answer (#1459) finish before taking the schema's exclusive locks (concurrent writes can
+            # deadlock DROP).
             from core import notify_outbox
+            from routes import auth as auth_routes
             loop = asyncio.get_running_loop()
-            while pending := [t for t in notify_outbox._BACKGROUND if t.get_loop() is loop and not t.done()]:
+            while pending := [t for t in (*auth_routes._RESET_MAILS, *notify_outbox._BACKGROUND)
+                              if t.get_loop() is loop and not t.done()]:
                 await asyncio.gather(*pending)
             pool = await client._pool.get()
             async with pool.acquire() as c:

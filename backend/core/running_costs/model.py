@@ -147,7 +147,9 @@ def _suppliers(view):
 
 
 def close_month(book, meter):
-    """Update only the AI and supplier parts. Keep the archived cloud figures and exchange rate."""
+    """Update only the AI and supplier parts. Keep the archived cloud figures, and price the calls as that month did: at
+    the supplier prices and exchange rate saved with it, not today's. A month closes again for each late call, and for each
+    pass or change of settings until the next month's first call."""
     month = meter["month"]
     year, number = map(int, month.split("-"))
     days = monthrange(year, number)[1]
@@ -156,6 +158,8 @@ def close_month(book, meter):
     history = book.setdefault("history", {})
     entry = history.setdefault(month, {"missing": len(ORDER), "trial": None, "total": 0,
                                        "fx": prefs.fx, "at": end.isoformat(), "subscription": prefs.subscription})
+    prefs.fx = entry["fx"]
+    prefs.supplier_prices = entry.setdefault("supplier_prices", prefs.supplier_prices)
     prefs.production_model = entry.get("production_model", prefs.production_model)
     prefs.volume = entry.get("volume", prefs.volume)
     ai = tokens.summary(meter, end, prefs, days)
@@ -186,7 +190,8 @@ def record_month(book, now, meter):
     history = book.setdefault("history", {})
     history[view["month"]] = _cloud(view, history.get(view["month"], {}), prefs)
     ai = view["ai"]
-    history[view["month"]].update(**_suppliers(view["suppliers"]), fx=prefs.fx, at=now.isoformat(), ai=ai["monthly"], production=ai["production"],
+    history[view["month"]].update(**_suppliers(view["suppliers"]), supplier_prices=prefs.supplier_prices, fx=prefs.fx,
+                                  at=now.isoformat(), ai=ai["monthly"], production=ai["production"],
                                   production_model=prefs.production_model, volume=prefs.volume,
                                   subscription=prefs.subscription, partial=bool(ai["missing"] or any(
                                       row["actual"] is None or row["production"] is None for row in ai["groups"])))
