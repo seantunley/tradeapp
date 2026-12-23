@@ -3,3 +3,4 @@ docs/architecture/configuration-register.md	| 2026-12-23 | {version} | What MAX_
 docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Which endpoints take a large request (#1508). |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Large requests are refused before they are read (#1508). |
 docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | What to check after releasing the request limits (#1508). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Which tokens count as a session (#1508). Only that paragraph was checked. |
