@@ -533,6 +533,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
 | GET | `/api/operations/ownership` | admin |  |
 | PATCH | `/api/operations/ownership` | security operator, recent step-up |  |
+| GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
+| POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
 | GET | `/api/operations/ready` | no session |  |
 | GET | `/api/operations/remediation` | admin |  |

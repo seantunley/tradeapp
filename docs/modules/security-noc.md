@@ -251,6 +251,12 @@ The wall lists events from the last 15 minutes, so a critical finding used to le
 
 The count is one more read on the connection the wall already holds, with the same 1,250 ms limit. On a local PostgreSQL with synthetic data the local part went from 23 to 25 ms. A failure of this read leaves the other sources as they were.
 
+## Colour and alerts on the NOC overview (#1468)
+
+The [NOC overview](noc-status.md) counts open critical and high findings with one read, `security_wall.open_findings`. An open critical finding or a failed check of the audit trail is red and sends a push. High findings and a failing scan are amber. So is an audit trail with no verdict, either because no check has run since the last restart or because the check could not finish. A failure that was told stays open until a check passes. There is no extra email, because the scan already emails each serious finding.
+
+`/operations?panel=security` opens this panel directly. The close button now says **Back** and returns to where the panel was opened from.
+
 ## Revision history
 
 | Date | Version | Change |

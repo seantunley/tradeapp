@@ -275,6 +275,13 @@ async def _still_open(conn, db):
     return dict(row)
 
 
+async def open_findings(db):
+    """The same counts on their own, for the panels' status and its alerts (core/noc_status, #1468)."""
+    pool = await db[docstore.AUDIT_COLLECTION]._pool.get()
+    async with docstore._pooled(pool) as conn:
+        return await _still_open(conn, db)
+
+
 async def _local(db, start, end, replay, operator, still_open=None):
     result = []
     status = {"audit": "unavailable", "threats": "unavailable", "findings": "unavailable"}

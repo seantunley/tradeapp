@@ -261,10 +261,10 @@ describe("opening a tapped notification", () => {
 
   it("only the paths the server sends are opened", async () => {
     for (const url of ["https://evil.example/x", "https://app.tradeapp.co.za/help", "//evil.example", "javascript:alert(1)",
-      "/(auth)/login", "/rewards/../../x", "/vehicle/", "/vehicle/a/b", "/submissions", "/cover?x=1"]) {
+      "/(auth)/login", "/rewards/../../x", "/vehicle/", "/vehicle/a/b", "/status/x", "/operations", "/submissions", "/cover?x=1"]) {
       expect(safeTarget(url)).toBeNull();
     }
-    for (const url of ["/cover", "/history", "/rewards", "/admin/rewards", "/covers/abc-1", "/vehicle/0b9f_2", "/cover/abc-1"]) {
+    for (const url of ["/cover", "/history", "/rewards", "/status", "/admin/rewards", "/covers/abc-1", "/vehicle/0b9f_2", "/cover/abc-1"]) {
       expect(safeTarget(url)).toBe(url);
     }
     answer(async () => ({ action_url: "https://evil.example/phish" }));
