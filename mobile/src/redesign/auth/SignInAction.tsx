@@ -1,7 +1,7 @@
 /** The sign-in panel's two buttons: mint (primary action) and dark (alternative). The passkey offer after
  * sign-in uses them too, so it looks like the sign-in screen (#1308). */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import ScanFace from "lucide-react-native/icons/scan-face";
@@ -16,6 +16,7 @@ export function SignInAction({ label, disabled, onPress, passkey = false, second
   const ink = secondary ? C.white : disabled ? "#bac8c3" : "#062019";
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+      {...(Platform.OS === "web" && !secondary && !disabled ? { dataSet: { signinPrimary: "true" } } : {})}
       testID={testID ?? (passkey ? "login-passkey-button" : "login-submit-button")}
       disabled={disabled} onPress={disabled ? undefined : onPress}
       style={({ pressed }) => [s.button, secondary ? s.secondary : { borderColor: disabled ? "#41554f" : "#9afbd6" },

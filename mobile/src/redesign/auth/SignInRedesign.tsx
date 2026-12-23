@@ -28,6 +28,7 @@ import { useSecurityCheck } from "./securityCheck";
 import { SecondStepRedesign } from "./SecondStepRedesign";
 import { SignInImage } from "./SignInImage";
 import { SignInAction } from "./SignInAction";
+import { signInMotion } from "./signInMotion";
 
 /** Original Hilux for the other signed-out screens. */
 export { SIGN_IN_PHOTO } from "./AccessLayout";
@@ -210,8 +211,12 @@ function Photo({ desk }: { desk: boolean }) {
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]}
         locations={[0, desk ? 0.72 : 0.45, 1]} style={[s.scrim, desk && { height: "55%" }]} />
       <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
-        {desk && <View style={s.accent} />}
-        <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : s.mobileTitle, { color: C.white }]}>{"Get cover.\nGive cover."}</Text>
+        {desk && <View nativeID="signin-accent" style={s.accent} />}
+        <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : s.mobileTitle, { color: C.white }]}>
+          {desk && Platform.OS === "web"
+            ? <><span className="signin-line">Get cover.</span><span className="signin-line">Give cover.</span></>
+            : "Get cover.\nGive cover."}
+        </Text>
       </View>
     </View>
   );
@@ -231,10 +236,11 @@ function SignIn() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.void }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         <View style={[s.si, desk && s.siDesk]}>
+          {desk && Platform.OS === "web" && <style>{signInMotion}</style>}
           <Photo desk={desk} />
           <View style={desk ? s.formDesk : [s.formPhone, small && { paddingHorizontal: 6 }]}>
             <LinearGradient colors={["#eef6fb", "#788790", "#343b40", "#69777e"]} locations={[0, 0.18, 0.55, 1]}
-              start={{ x: 0.06, y: 0 }} end={{ x: 0.85, y: 1 }} style={[s.rim, desk && s.rimDesk]} testID="login-panel">
+              start={{ x: 0.06, y: 0 }} end={{ x: 0.85, y: 1 }} style={[s.rim, desk && s.rimDesk]} testID="login-panel" nativeID="signin-panel">
               <LinearGradient colors={["#262c30", "#15191b", "#0e1012"]} locations={[0, 0.48, 1]}
                 start={{ x: 0, y: 0 }} end={{ x: 0.96, y: 0.68 }}
                 style={[s.panel, desk && s.panelDesk, small && { paddingHorizontal: 12 }]}>

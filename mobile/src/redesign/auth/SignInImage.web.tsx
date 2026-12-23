@@ -45,7 +45,8 @@ function DesktopImage() {
   const [failed, setFailed] = useState<typeof photo>();
   const fallback = failed === photo;
   const src = Asset.fromModule(fallback ? require("@/assets/images/stock/hilux-white.jpg") : photo.asset).uri;
-  return <img src={src} alt="" fetchPriority="high" style={{ ...fill, objectPosition: fallback ? "center" : photo.position }}
+  return <img className="signin-vehicle" src={src} alt="" fetchPriority="high" style={{ ...fill, objectPosition: fallback ? "center" : photo.position }}
+    onLoad={e => { e.currentTarget.dataset.loaded = "true"; }}
     onError={fallback ? undefined : () => setFailed(photo)} />;
 }
 

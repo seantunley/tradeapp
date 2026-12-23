@@ -721,7 +721,8 @@
         "mobile/src/utils/vehicle-detail.ts",
         "mobile/src/utils/vin.ts",
         "mobile/src/utils/whatsapp.ts",
-        "mobile/types/pressable-web.d.ts"
+        "mobile/types/pressable-web.d.ts",
+        "scripts/check_signin_motion.py"
       ]
     },
     {
