@@ -258,7 +258,12 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const desktop = useDesk() && !isAdmin && !isCoverMode;
   const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null; loadedAt: string | null; open?: number } | null>(null);
   const loadCoverOffers = useCallback(async (withActivity = false) => {
-    if (!coverSubId) return false;
+    if (!coverSubId) { // no car, or its own read failed: covers that answered early must not wait for a retry (#1515)
+      setCoverOffers([]);
+      setTotalCoverOffers(null);
+      setActivitySnapshot(null);
+      return false;
+    }
     // After opening the desk, subsequent reloads for this car (including a sale conflict) keep the same payload.
     if (withActivity) activityScope.current = coverScope;
     const query = activityScope.current === coverScope ? "?activity=1" : "";
