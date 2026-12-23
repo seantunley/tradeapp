@@ -185,7 +185,7 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 - **Reconditioning** is the total that the Reconditioning section prints, from the same function.
 - A car that nobody rated, such as a public lead, gets neither "None marked" nor "None listed". An unseen car has no condition block.
 
-The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings together on the vehicle page, so the headline and the areas stay in step.
+The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings in one place, the condition step of the Submit form that Edit opens.
 
 ## Recon images in exports (#609, in review)
 
@@ -250,6 +250,8 @@ Lists and reports that show a car's list photo now show its Front Quarter photo 
 The covering dealer's first copy is separate from the owner's editions. The server keys it by agent and a fingerprint including the filtered vehicle, reports, display manifest, legacy inline inputs, repair positions and projection code. The new key retires older covering copies on first access. Access and input checks still run before returning a saved PDF. A changed record fails the final check. On a miss, the renderer restores validated display images once and applies the dealer projection before building the document. Owner report preparation is unchanged.
 
 The VIN list and order form use a summary projection. A successful order still stores the complete answer before returning its confirmation. A repeated request ID still identifies the original order. Only the individual report view needs the contents and records a view.
+
+Apart from the Trust Report sheet, which opens a link of its own, the app opens report PDFs through [one helper](../../mobile/src/utils/guardedPdf.ts). Since #1499 the admin phone's valuation and reconditioning PDFs use it too. In a browser it takes the tab at the press and says so when the browser refused it. On a phone the admin's PDF opens in the browser, or is offered for sharing when that fails. A refusal is told in plain words. Only an account on hold gets the server's own message.
 
 ## Opening stored reports under load (#1304)
 

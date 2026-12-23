@@ -1,11 +1,13 @@
-docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The key on a submission and a re-submission is tied to the vehicle's details; numbered draft saves (#1499). Only those rows were checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The key on a submission and a re-submission is tied to the vehicle's details; numbered draft saves; the app no longer calls the condition route (#1499). Only those rows were checked. |
 docs/architecture/configuration-register.md	| 2026-12-23 | {version} | Repeated saves and submissions have no setting (#1499). |
-docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | One form for each vehicle, screens that can't be fetched, starting without a signal, and turning push on (#1499). Only those sections were checked. |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | What updates the area ratings: the condition route, not an app screen (#1499). Only that line was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | One form for each vehicle, screens that can't be fetched, starting without a signal, and turning push on. The old submit form and the vehicle page's condition editors are gone, and an order found late names its VIN (#1499). Only those sections were checked. |
 docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | The app opens every screen a push names (#1499). Only that line was checked. |
 docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-23 | {version} | Another car's disc opens its own form or replaces the vehicle in it (#1499). Only this section was checked. |
 docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Which saved photos a draft reuses after a lost answer (#1499). Only this section was checked. |
-docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | Sign-out on a connection that hangs, and opening without a signal (#1499). Only those paragraphs were checked. |
+docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | Sign-out on a connection that hangs, opening without a signal, and more PDFs that open in a tab taken at the press (#1499). Only those paragraphs were checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | How the app opens a report PDF, and where the condition words are edited (#1499). Only those lines were checked. |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Session changes and open forms (#1499). Only this section was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | An unfinished form and a repeated submission stay with their dealership (#1499). Only that paragraph was checked. |
-docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Lost answers on drafts, submissions and re-submissions (#1499). Only those lines were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Lost answers on drafts, submissions and re-submissions, and how a submitted vehicle's condition is changed (#1499). Only those lines were checked. |
 docs/modules/inspection-assistance.md	| 2026-12-23 | {version} | Spoken notes stay with the form until they are used (#1499). |

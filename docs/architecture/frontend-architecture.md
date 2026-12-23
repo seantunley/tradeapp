@@ -13,7 +13,7 @@
 
 [useCoverSignal](../../mobile/src/redesign/useCoverSignal.ts) subscribes to the existing shared change check while the route has focus. A return to the route or foreground requests a fresh check. The listener retains an update during a slow read and tries a transient failure at most three times with short delays. A busy read gets another chance after 150 ms. The ordinary owner view pauses while desktop Cover history owns the refresh. A matching dealership version saves an offer read on the first check.
 
-[Reports](../../mobile/src/redesign/vin/useVinReports.ts) checks saved summaries every 30 seconds while a pending order is visible on the focused screen, for at most 60 active checks per visit. A changed status causes an open report sheet to fetch the stored order again. These checks never submit an order.
+[Reports](../../mobile/src/redesign/vin/useVinReports.ts) checks saved summaries every 30 seconds while a pending order is visible on the focused screen, for at most 60 active checks per visit. A changed status causes an open report sheet to fetch the stored order again. These checks never submit an order. An order whose answer was lost can be found in the list later, when another car is already on the form. The message then names the VIN it was for, and that car's form stays as it is (#1499). A disc read before the list of makes has loaded fills its make in when the list arrives.
 
 ## Optional inspection estimates (#1414, in review)
 
@@ -490,23 +490,21 @@ The admin car page's TransUnion card (`tuCard` in [model.ts](../../mobile/src/fe
 
 ## Vehicle condition editor (#965, #1012, #1027, #1033)
 
-[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid. The [edit sheet](../design/vehicle-condition/README.md) keeps the marked count beside Total recon in the phone footer. On desktop the count sits beside the title and all five tabs stay visible below it while the inspection scrolls. Standalone read-only diagrams include the existing manual Valet in the Detailing subtotal.
+[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid. Standalone read-only diagrams include the existing manual Valet in the Detailing subtotal.
 
-Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and three rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
+Take-on and viewing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and three rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
 
-[ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view. The same [editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) detects changes to just the tread or description and adds manual rows to the live total once.
+[ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view.
 
-The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first. A marked part takes up to three photos. `PartPhotos` shows one Add photo tile: the camera on a touch screen, the file picker on a computer. A touch screen also gets a round photo library button in the tile's corner, as on the Photos step (#1076). Test: extrasPanels.
+The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit accepts no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first. A marked part takes up to three photos. `PartPhotos` shows one Add photo tile: the camera on a touch screen, the file picker on a computer. A touch screen also gets a round photo library button in the tile's corner, as on the Photos step (#1076). Test: extrasPanels.
 
-After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
+After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. On the vehicle page, signed links load when requested and only selected images render.
 
 ### Overall condition and the four areas (#1037)
 
-**No edit on the vehicle page (owner, 18 Dec 2026, #1330).** The vehicle page's Condition & recon panel ([Tabs.tsx](../../mobile/src/redesign/vehicle/Tabs.tsx) `VehicleRecon`, desktop and phone) has no Edit button, and its View condition window no Edit condition: the page no longer passes the owner controls to the panel, so the editors below are not reached from the vehicle page. A car loaded as "Vehicle unseen" shows only "Subject to View" in the panel (and as the phone section's summary): no Overall, service history, extras, vehicle condition, recon lines or estimate. The same rule holds wherever the shared `ConditionService` and `Recon` sections draw an unseen car ([DetailSections.tsx](../../mobile/src/redesign/give/DetailSections.tsx) `SubjectToView`): the Give cover page on phone (one line under its Condition & recon heading) and computer, and the shared Trust Report link.
+**No edit on the vehicle page (owner, 18 Dec 2026, #1330).** The vehicle page's Condition & recon panel ([Tabs.tsx](../../mobile/src/redesign/vehicle/Tabs.tsx) `VehicleRecon`, desktop and phone) has no Edit button, and its View condition window no Edit condition. The two edit sheets behind those buttons left the app with #1499. A submitted vehicle is changed on a computer with Edit, which opens Submit (#1117). A car loaded as "Vehicle unseen" shows only "Subject to View" in the panel (and as the phone section's summary): no Overall, service history, extras, vehicle condition, recon lines or estimate. The same rule holds wherever the shared `ConditionService` and `Recon` sections draw an unseen car ([DetailSections.tsx](../../mobile/src/redesign/give/DetailSections.tsx) `SubjectToView`): the Give cover page on phone (one line under its Condition & recon heading) and computer, and the shared Trust Report link.
 
-**Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. The band an area was saved with always keeps its stored number, also after another band was tried, so an area that ends where it started is not sent and Save stays off. A vehicle submitted unseen does not show the areas.
-
-The deal log words these changes as Good, Fair or Poor, and leaves out the weighted number that follows from them.
+On Submit, choosing an overall word suggests a rating for each of the four areas, from `AREAS`, `PRESET` and `PILL_SCORE`. A rating that was saved or that the dealer chose stays, until **Reset all ratings** is confirmed. The deal log words a change to an area as Good, Fair or Poor, and leaves out the weighted number that follows from them.
 
 ## Dealer sign-in panel (#398)
 
@@ -579,13 +577,12 @@ Do not add a separate outline to a component; this rule wins.
 
 [carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. It picks one model from a list only when the derivative says that model's whole name ("Z4 M40i" is "Z4"; "A3 35 TFSI" doesn't say whether it is the Sportback or the sedan, so the list stays). A generation on its own is never the model: "7 1.4 TSI" under that Golf list is "GOLF 7 1.4 TSI". `modelLabel` is unchanged and is what the listing searches use.
 
-## Cover confirmation in both condition editors (#873)
+## Cover confirmation when a vehicle is edited (#873, #1117)
 
-The vehicle and recon sheets share [one save handler](../../mobile/src/redesign/vehicle/useConditionEdit.ts).
-A confirmation response opens a second sheet with the active count and **Change and cancel covers**. The history and Give cover views label these covers cancelled. Dismissing it preserves the
-draft. A changed count or price prompts again. On success, the buyer picker drops the closed
-prices immediately and reloads the cover list. Give cover retains the old amount in history and
-starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
+Sending an edited vehicle that has active covers opens [a second sheet](../../mobile/src/redesign/submit/ConfirmEditCovers.tsx)
+with the active count and **Change and cancel covers**. Dismissing it keeps the covers and the form. A changed count or
+price prompts again. The history and Give cover views label these covers cancelled. Give cover retains the old amount in
+history and starts a fresh price entry. The condition editors that asked the same question left the app with #1499.
 
 ## Recon photos while loading a car (#1029)
 
@@ -687,7 +684,9 @@ After an interruption, open Get cover → Saved drafts → Resume. The time show
 
 ## One form for each vehicle (#1499)
 
-A disc read from Get cover or Home, New valuation and Enter manually open Submit at an address of their own (`newCar` in [nav.ts](../../mobile/src/redesign/nav.ts)). The form starts empty, on the phone, on the computer and in the installed web app. Reset, Save draft and a finished submission clear one list of fields (`resetAll` in [useSubmitFields](../../mobile/src/features/submit/hooks/useSubmitFields.tsx)), so nothing of the last car stays, its plate included. An opened draft sets every one of them. The vehicle left unfinished goes to its own draft. If that can't be saved yet, [finishDraft](../../mobile/src/features/submit/finishDraft.ts) says so and tries again when the connection returns or the app comes to the front, and more slowly in between. Until then its changes are only in this app's memory.
+A disc read from Get cover or Home, New valuation and Enter manually open Submit at an address of their own (`newCar` in [nav.ts](../../mobile/src/redesign/nav.ts)). The form starts empty, on the phone, on the computer and in the installed web app. Reset, Save draft and a finished submission clear one list of fields (`resetAll` in [useSubmitFields](../../mobile/src/features/submit/hooks/useSubmitFields.tsx)), so nothing of the last car stays, its plate included. An opened draft sets every one of them. The vehicle left unfinished goes to its own draft. If that can't be saved yet, [finishDraft](../../mobile/src/features/submit/finishDraft.ts) says so and tries again when the connection returns or the app comes to the front, and more slowly in between. Until then its changes are only in this app's memory. The Submit tab opened by itself keeps one form: a saved draft asked for there saves the vehicle already in that form first, before it is read ([useAutoDraft](../../mobile/src/features/submit/hooks/useAutoDraft.ts)).
+
+Submit is a dealer's screen. Anyone else who opens its address goes Home, because the server takes a vehicle from a dealer only. The older form that an admin could still open, and the Re-submit button on an admin's expired vehicle, left the app with #1499.
 
 Re-scan inside a form comes back to that form. A disc from another car replaces the registration, VIN, make and colour. The model, derivative, years, fuel, gearbox and body type are emptied, and the dealer is asked to check the mileage, photos and condition.
 
@@ -1225,7 +1224,7 @@ The form tracks its own lifetime and the sign-in generation. Leaving the session
 
 ### Retired extras entry (#1372)
 
-The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. The condition editor no longer offers extras inputs or sends extras changes. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; historical vehicle/report displays and server validation are unchanged. No new requests or schema changes.
+The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; historical vehicle/report displays and server validation are unchanged. No new requests or schema changes.
 
 
 ### Desktop Give Cover valuation context (#1374)
@@ -1235,7 +1234,7 @@ The full desktop Give Cover detail places the source wordmark or estimate/unavai
 
 ### Condition rating blocks (#1375)
 
-The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state and a tick. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10). Stored 7–9 remain Good and 10 is Excellent. Overall Excellent suggests 10 in each area. The condition editor uses the same area rating blocks and preserves stored scores on unchanged bands.
+The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state and a tick. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10). Stored 7–9 remain Good and 10 is Excellent. Overall Excellent suggests 10 in each area.
 
 ### Inspection corrections and phone review (#1385)
 
@@ -1269,7 +1268,7 @@ The Give Cover mobile/PWA and desktop detail screens use a server-owned `can_dow
 
 ### Condition question grouping (#1376)
 
-Each conditional answer in the shared Get Cover condition form stays inside its parent question's grid cell: Paint repair quality immediately follows Evidence of paint work, and Type of damage immediately follows Previous accident damage. The grid stacks those groups on narrow phones and places them side by side on wider mobile and desktop screens. Each follow-up is independently visible only when its own answer is Yes. The older SubmitReconditioning form and vehicle condition detail rows already group their dependent fields; no duplicate implementation is added. This changes rendering only; options, state setters, draft/submission validation and API contracts remain unchanged. Regression coverage checks each combination and both column arrangements; physical-device/browser verification remains pending.
+Each conditional answer in the shared Get Cover condition form stays inside its parent question's grid cell: Paint repair quality immediately follows Evidence of paint work, and Type of damage immediately follows Previous accident damage. The grid stacks those groups on narrow phones and places them side by side on wider mobile and desktop screens. Each follow-up is independently visible only when its own answer is Yes. The vehicle condition detail rows already group their dependent fields; no duplicate implementation is added. This changes rendering only; options, state setters, draft/submission validation and API contracts remain unchanged. Regression coverage checks each combination and both column arrangements; physical-device/browser verification remains pending.
 
 ### Home TransUnion lookup mark (#1382)
 

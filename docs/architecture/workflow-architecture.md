@@ -494,11 +494,11 @@ In Tyres & Rims choose either part at a wheel position. Tread depth is optional 
 
 After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new paint measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
-Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
+Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
 ### Changing the overall condition (#1037)
 
-In **Edit condition & recon** the dealer picks the overall word, and the four areas fill in to match. The dealer can change any area before saving. Saving a changed word or area cancels active covers after confirmation, as other condition changes do, and the market estimate is out of date until it is run again. The next Trust Report prints the new word and areas.
+The dealer changes it with Edit on a computer, which opens Submit. The saved ratings of the four areas stay when the overall word changes; **Reset all ratings** replaces them with the suggestions for the new word, and each can be changed on its own before the vehicle is sent again. A changed word or area cancels active covers after confirmation, as other condition changes do. The next Trust Report prints the new word and areas.
 
 ## Regional invitation storage at startup
 
@@ -512,9 +512,10 @@ Cover messages, saved-search alerts and reports name a car with [car_name.py](..
 
 ## Condition changes with active covers (#873)
 
-When the dealer saves a changed inspection, service history, extras, panel or recon line, the
-[condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
-if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
+When a changed inspection, service history, extras, panel or recon line is saved, the
+[condition route](../../backend/routes/submission_condition.py) asks for confirmation only
+if active covers exist. No screen of the app calls that route since its edit buttons went (#1330) and the sheets
+behind them were removed (#1499): the dealer edits the vehicle in Submit, which asks the same question (#1117). Cancel keeps the draft. Confirmation cancels each active cover, restarts
 the live feed for the car's own number of days and queues dealer notices. The dealer must check the updated vehicle
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the

@@ -221,9 +221,7 @@
         "backend/server.py",
         "mobile/src/context/**",
         "mobile/src/redesign/trading-desk/**",
-        "mobile/src/redesign/vehicle/ConditionEditor.tsx",
-        "mobile/src/redesign/vehicle/DealLog.tsx",
-        "mobile/src/redesign/vehicle/useConditionEdit.ts"
+        "mobile/src/redesign/vehicle/DealLog.tsx"
       ]
     },
     {
@@ -597,7 +595,6 @@
         "mobile/src/components/vehicle/DealOutcomeCard.tsx",
         "mobile/src/components/vehicle/DealerOfferCard.tsx",
         "mobile/src/components/vehicle/DetailRow.tsx",
-        "mobile/src/components/vehicle/EditResubmitCard.tsx",
         "mobile/src/components/vehicle/HeroPill.tsx",
         "mobile/src/components/vehicle/IdentityLicenseSection.tsx",
         "mobile/src/components/vehicle/LiveListingsResults.tsx",
@@ -1173,9 +1170,7 @@
         "backend/routes/trading_desk.py",
         "backend/routes/vehicles.py",
         "mobile/src/redesign/trading-desk/**",
-        "mobile/src/redesign/vehicle/ConditionEditor.tsx",
-        "mobile/src/redesign/vehicle/DealLog.tsx",
-        "mobile/src/redesign/vehicle/useConditionEdit.ts"
+        "mobile/src/redesign/vehicle/DealLog.tsx"
       ]
     },
     {

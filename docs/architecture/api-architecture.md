@@ -718,7 +718,8 @@ Every change is written in the same transaction as its audit event (`notificatio
 A material `PATCH /api/submissions/{sub_id}/condition` with active covers returns HTTP 409 with
 `detail.code = confirm_cover_cancellation`, a count and an opaque token before saving. On approval
 send the same patch and revision with `confirm_covers` set to that token. A new or repriced cover
-requires fresh consent. A stale inspection revision requires reopening the editor. Success includes
+requires fresh consent. A stale inspection revision requires reading the condition again. The app itself no longer calls
+this route: its last screen for it left with #1499, and a dealer edits a vehicle by sending it again. Success includes
 the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover_revision` from
 `GET /api/cover/submissions/{sub_id}` on the cover POST. A stale page receives HTTP 409.
 [API tests](../../backend/tests_docstore/test_submission_condition.py) cover changed prices, audit rollback and renewal.
