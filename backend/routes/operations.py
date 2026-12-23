@@ -181,10 +181,11 @@ async def collect(*, background: bool = False):
     # Providers are judged on whole 5-minute blocks that don't overlap (the last complete one), so two readings
     # in a row are two separate stretches of calls, not the same calls counted twice.
     block = int(time.time() // 300)
+    supplier_calls = ops_telemetry.gateway_rows(5, now=block * 300 - 1)
     incidents, clear = ops_alerts.evaluate(
         db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"
                                or (p["id"] == "backups" and p.get("recovery"))] + backup_monitor.probe(), jobs=jobs,
-        flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
+        flows=supplier_calls, minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
     if "database" in raised and db["status"] == "healthy":
@@ -203,6 +204,7 @@ async def collect(*, background: bool = False):
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.gateway_rows(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
+            "good_calls": ops_alerts.good_calls(supplier_calls, str(block - 1)),
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy",
                           **({"note": "one slow minute, not repeated: degraded only after two in a row"}
                              if api_slow_alone else {})},
@@ -286,7 +288,8 @@ async def collector_loop():
                     _check_certificates()
                     snap = await collect(background=True)
                     # Opened or cleared only on CONFIRM distinct readings in a row (core/ops_alerts.Evidence).
-                    snap["incidents"], snap["cleared"] = _evidence.update(snap["incidents"], snap.pop("clear"))
+                    snap["incidents"], snap["cleared"] = _evidence.update(snap["incidents"], snap.pop("clear"),
+                                                                          snap.pop("good_calls"))
                     await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
                     last_warning = None

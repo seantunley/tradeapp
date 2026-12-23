@@ -105,6 +105,25 @@ def test_evidence_needs_two_distinct_readings_to_open_and_to_close():
     assert cached._see("disk", "failing", "r2", now=ops_alerts.EVIDENCE_FRESH + 2) == 1  # and it didn't refresh r1
 
 
+def test_a_quiet_supplier_clears_after_five_good_calls_however_long_they_take():
+    """M40 of #1499: with 0 to 4 calls in five minutes a supplier's incident never closed, so its next outage was not
+    told either."""
+    ev = ops_alerts.Evidence()
+
+    def block(n, calls, failures=0):
+        flows = [{"key": "Kredo", "requests": calls, "failures": failures}] if calls else []
+        incidents, clear = ops_alerts.evaluate(db={"status": "unknown"}, api={}, probes=[], jobs=[], flows=flows, th=TH,
+                                               minute=str(n))
+        return ev.update(incidents, clear, ops_alerts.good_calls(flows, str(n)))
+    assert not block(1, 6, 6)[0] and [i["service"] for i in block(2, 6, 6)[0]] == ["provider:Kredo"]
+    assert block(3, 4)[1] == []  # four good calls in one block: not enough, and only one block
+    assert block(3, 4)[1] == []  # the same block read again counts once
+    assert block(4, 2, 1)[1] == []  # one failed: the count starts again
+    assert [block(n, 2 if n % 100 == 0 else 0)[1] for n in (100, 101, 200, 250)] == [[]] * 4
+    assert block(300, 2)[1] == ["provider:Kredo"]  # six good calls since, hours apart
+    assert block(301, 0)[1] == []  # no calls: nothing to say, as before
+
+
 def test_certificates_read_hourly_still_confirm_recovery():
     """#109: healthy certificates are re-read hourly, so two good readings are an hour apart; the evidence for them
     must outlast that, or a certificate incident never closes on its own. Each host's re-read is a new reading."""

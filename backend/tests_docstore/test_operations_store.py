@@ -181,6 +181,64 @@ def test_job_handover_recovers_on_the_only_replacement_without_clearing_live_pee
     asyncio.run(run())
 
 
+def test_a_release_on_another_machine_closes_or_continues_what_was_handed_over(monkeypatch):
+    """M40 of #1499: every release moves the server to another machine, and a slow-API, disk or connections incident
+    that was open then never closed. The only server left may now close it on good readings taken after the hand-over,
+    or go on with it if it still fails. Not with another server reporting, nor after a crash."""
+    import asyncpg
+    from core import operations_store as ops, ops_lifecycle as lifecycle
+
+    async def go():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        rest = ["api", "disk", "database_pool"]
+
+        async def left(ago, *services, handed=True):
+            for service in services:
+                await lifecycle.raise_(conn, "old", {"service": service, "severity": "P2", "message": "slow"}, "machine-a",
+                                       datetime.now(timezone.utc) - timedelta(hours=1))
+            if handed:
+                await lifecycle.hand_over(conn, ["old"], "system", "Server shut down (restart or release)")
+                await conn.execute("UPDATE ops.incidents SET handed_over_at=now()-$1::interval WHERE instance='old'",
+                                   timedelta(minutes=ago))
+
+        async def still_open():
+            return sorted(r["service"] for r in await conn.fetch("SELECT service FROM ops.incidents WHERE resolved_at IS NULL"))
+        try:
+            await left(1, *rest)
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == sorted(rest)  # just released: these readings may be from before
+            await conn.execute("UPDATE ops.incidents SET handed_over_at=now()-interval '6 minutes'")
+            await conn.execute("INSERT INTO ops.snapshots VALUES('other',now(),$1::jsonb)",
+                               json.dumps({"instance": {"id": "other", "host": "machine-c"}}))
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == sorted(rest)  # another server reports: whose successor is this?
+            await conn.execute("DELETE FROM ops.snapshots WHERE instance='other'")
+            await store.publish(_snap(ops, cleared=["api"]))
+            assert await still_open() == ["database_pool", "disk"]  # only what was read as good
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == []
+            assert (await _events(conn))[-1] == ("resolved", "P2")
+            # Still failing after the release: the same incident goes on, with no second alert.
+            await conn.execute("UPDATE ops.incidents SET resolved_at=now()-interval '1 hour'")
+            await left(1, "api")
+            before = len(await _events(conn))
+            await store.publish(_snap(ops, [("P2", "api")]))
+            row = await conn.fetchrow("SELECT count(*) AS n, min(instance) AS instance FROM ops.incidents WHERE resolved_at IS NULL")
+            assert (row["n"], row["instance"]) == (1, ops.INSTANCE) and len(await _events(conn)) == before
+            # A crash: nothing was handed over, so good readings elsewhere close nothing.
+            await conn.execute("UPDATE ops.incidents SET resolved_at=now()-interval '1 hour' WHERE resolved_at IS NULL")
+            await left(9, "api", handed=False)
+            await store.publish(_snap(ops, cleared=["api"]))
+            assert await still_open() == ["api"]
+        finally:
+            await store.close()
+            await conn.close()
+    asyncio.run(go())
+
+
 def test_incident_lifecycle_and_alert_events(monkeypatch):
     """Every change becomes an event; a problem back worse within 15 minutes is sent; unknown closes nothing; a
     shutdown during an outage hands over and the next server adopts it without a second page."""

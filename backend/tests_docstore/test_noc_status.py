@@ -46,6 +46,20 @@ def test_operations_counts_a_fault_once_and_leaves_backups_to_their_own_panel():
     assert quiet["tone"] == "amber" and quiet["headline"] == "2 technical alerts never arrived in the last 7 days"
 
 
+def test_a_failure_beside_one_a_server_left_behind_is_told():
+    """M40 of #1499: a problem left open by a server that is gone hid the next one of the same kind."""
+    def reading(*rows):
+        return status.operations({"reporting": True, "undelivered": 0, "incidents": [
+            {**incident("api"), "handed_over": left} for left in rows]}, {})
+    told, kind, _ = noc_alerts.step({}, reading(True), 0, 600)
+    assert kind == "red" and told["open"] == {"api": 1}
+    told, kind, _ = noc_alerts.step(told, reading(True), 1000, 600)
+    assert kind is None
+    told, kind, fresh = noc_alerts.step(told, reading(True, False), 1100, 600)
+    assert kind == "red" and [p["key"] for p in fresh] == ["api"]
+    assert reading(False, False)["problems"][0]["n"] == 1  # two running servers with one fault: still one problem
+
+
 def test_silence_is_unknown_never_green():
     got = status.operations({"reporting": False, "undelivered": 0, "incidents": []}, {})
     assert got["tone"] == "unknown"
@@ -472,7 +486,7 @@ def test_open_incidents_come_from_the_operations_store(monkeypatch):
     assert silent == {"incidents": [], "reporting": False, "undelivered": 0}
     assert found["undelivered"] == 1
     assert found["reporting"] and [i["service"] for i in found["incidents"]] == ["database", "api"]
-    assert found["incidents"][0] == {"service": "database", "severity": "P1", "message": "m"}
+    assert found["incidents"][0] == {"service": "database", "severity": "P1", "message": "m", "handed_over": False}
 
 
 def test_ringing_without_the_database_sends_the_label_alone(monkeypatch):

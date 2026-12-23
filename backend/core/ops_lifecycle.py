@@ -6,8 +6,10 @@ check) is the same thing for every server, so any server's confirmed reading can
 raised it: when that server is gone, only its successor may adopt or close it. The successor is the server named
 when it was replaced, or the next one started on the same machine after it handed over. Any other server's reading
 says nothing about it, so it stays open (handed over, unconfirmed) until the successor confirms or an operator
-retires it. Job recovery has one narrow exception for a clean shutdown on a
-different host with a sole replacement and a newer success (clear_jobs).
+retires it. A release usually moves the server to another machine, so there is one narrow exception for a clean
+shutdown there: the only server still reporting may adopt what was handed over, and may close it on its own good
+readings once SETTLED has passed since the hand-over (_SOLE; clear_jobs for a job, which needs a newer success).
+A server that crashed never handed over, and its last report stays, so both still wait for an operator.
 
 - raise_(): a confirmed failing condition. This server's open incident is updated (worse: 'escalated'); else a
   handed-over one it may adopt continues (worse: 'escalated'; no new page otherwise); else one closed within REOPEN
@@ -28,6 +30,7 @@ from datetime import datetime, timedelta
 from core.ops_jobs import JOB_PREFIX
 
 REOPEN = "15 minutes"
+SETTLED = "5 minutes"  # so the good readings that close a handed-over incident were taken after the hand-over
 LOCAL = frozenset({"disk", "database_pool", "api", "background_jobs"})
 
 
@@ -37,8 +40,12 @@ def _local(service: str) -> list[str]:
 
 # Which handed-over incidents this server may adopt or close: any, for a shared service; for a local one, only
 # those of the server it succeeded on this machine. Parameters: :local (LOCAL), :me, :host, :started.
+# _SOLE: a clean shutdown elsewhere, with nobody named to follow it and no other server's report left.
+_SOLE = """(service IN ('api', 'disk', 'database_pool') AND successor IS NULL
+    AND NOT EXISTS (SELECT 1 FROM ops.snapshots WHERE instance <> :me))"""
 _MAY_TAKE = """handed_over_at IS NOT NULL AND (NOT (service = ANY(:local::text[]))
-    OR (host = :host AND (successor = :me OR (successor IS NULL AND handed_over_at <= :started))))"""
+    OR (host = :host AND (successor = :me OR (successor IS NULL AND handed_over_at <= :started)))
+    OR (""" + _SOLE + """{settled}))"""
 
 
 def _sql(text: str, names: list[str]) -> str:
@@ -66,7 +73,7 @@ async def raise_(conn, instance: str, item: dict, host: str | None = None, start
             await event(conn, mine["id"], "escalated")
         return mine["id"]
     handed = await conn.fetchrow(_sql(f"""SELECT id, severity FROM ops.incidents WHERE service=:service
-        AND resolved_at IS NULL AND {_MAY_TAKE} ORDER BY opened_at LIMIT 1 FOR UPDATE""",
+        AND resolved_at IS NULL AND {_MAY_TAKE.format(settled="")} ORDER BY opened_at LIMIT 1 FOR UPDATE""",
         ["service", "local", "me", "host", "started"]), service, local, instance, host, started)
     if handed:  # the outage its predecessor raised continues: the same incident, no new page unless worse
         await conn.execute("""UPDATE ops.incidents SET instance=$2, host=$3, handed_over_at=NULL, successor=NULL,
@@ -95,8 +102,9 @@ async def raise_(conn, instance: str, item: dict, host: str | None = None, start
 
 
 async def clear(conn, instance: str, service: str, host: str | None = None, started: datetime | None = None) -> list[str]:
+    may = _MAY_TAKE.format(settled=f" AND handed_over_at <= now() - interval '{SETTLED}'")
     closed = await conn.fetch(_sql(f"""UPDATE ops.incidents SET resolved_at=now(), unconfirmed_since=NULL
-        WHERE service=:service AND resolved_at IS NULL AND (instance=:me OR ({_MAY_TAKE})) RETURNING id""",
+        WHERE service=:service AND resolved_at IS NULL AND (instance=:me OR ({may})) RETURNING id""",
         ["service", "local", "me", "host", "started"]), service, _local(service), instance, host, started)
     for row in closed:
         await event(conn, row["id"], "resolved")

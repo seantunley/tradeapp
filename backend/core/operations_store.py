@@ -350,7 +350,8 @@ class OperationsStore:
         if not await self.connect():
             return None
         async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""SELECT service, severity, left(message, 300) AS message FROM ops.incidents
+            rows = await conn.fetch("""SELECT service, severity, left(message, 300) AS message,
+                    handed_over_at IS NOT NULL AS handed_over FROM ops.incidents
                 WHERE resolved_at IS NULL ORDER BY severity, opened_at LIMIT 200""")
             state = await conn.fetchrow(f"""SELECT
                 coalesce((SELECT max(observed_at) FROM ops.snapshots) >= now()-interval '{STALE}', false) AS reporting,

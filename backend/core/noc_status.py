@@ -90,11 +90,16 @@ def operations(found: dict, minute: dict) -> dict:
     P0 to P2 are red. P3 is one server of several going quiet, as each release does: amber."""
     if not found["reporting"]:
         return panel("operations", [], tone="unknown", headline="The server's own checks are not reporting")
-    problems = {}
+    problems, states = {}, {}
     for row in found["incidents"]:  # worst first; the same fault on two servers is one problem
-        if not _is_backup(row["service"]) and row["service"] not in problems:
+        if _is_backup(row["service"]):
+            continue
+        # A fault that a server left behind and one that a running server sees now are two: the second is news.
+        states.setdefault(row["service"], set()).add(bool(row.get("handed_over")))
+        if row["service"] not in problems:
             problems[row["service"]] = problem(row["service"], "red" if row["severity"] <= "P2" else "amber",
                                                incident_title(row["service"]), detail=row["message"])
+        problems[row["service"]]["n"] = len(states[row["service"]])
     out = list(problems.values())
     if found["undelivered"]:
         out.append(problem("undelivered", "amber", many(found["undelivered"], "technical alert")
