@@ -324,7 +324,7 @@ replaces is still there. A sign-out the server has not confirmed is kept and sen
 | X-Session-Transport | cookie | Only optional web session flow |
 | X-Session-Reference | Session and rotation selector | Requires the matching HttpOnly cookie and transport header |
 | X-Dealership-Id | Acting dealer scope | Validated by server |
-| Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it: submissions, voucher requests, credit requests and helpdesk tickets (#1499) |
+| Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
 | Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
 | X-Request-Id | Correlation where returned | No authorization or deduplication effect |
 | If-None-Match / ETag | Private media validation | Access rechecked before 304 |

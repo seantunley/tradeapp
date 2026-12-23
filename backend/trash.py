@@ -134,13 +134,13 @@ async def restore(db, trash_id: str) -> Optional[dict]:
             raise RestoreConflict("Protected content could not be verified. Nothing was restored.") from None
         if any(p["collection"] in _holders() for p in entry["bundle"]):
             await _hold_photo_sweep()  # a reference to photo store files moves from the trash to live: never mid-sweep
+        members = sorted({i for p in entry["bundle"] if p["collection"] == "dealer_groups"
+                          for g in p["documents"] for i in g.get("dealership_ids") or []})
+        was = await group_billing.before(members) if members else {}
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
                 raise RestoreConflict(f"A {part['collection']} record from this entry already exists again.")
-        members = sorted({i for p in entry["bundle"] if p["collection"] == "dealer_groups"
-                          for g in p["documents"] for i in g.get("dealership_ids") or []})
-        was = await group_billing.before(members) if members else {}
         try:
             for part in entry["bundle"]:
                 await db[part["collection"]].insert_many(part["documents"])
