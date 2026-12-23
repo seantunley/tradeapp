@@ -737,12 +737,6 @@ Support agents and managers work from the ticket queue. [Session validation](../
 
 A deploy between two billing passes sends nothing early: the [sync worker](../../backend/billing/sync.py) waits for the next 15:00 SAST. The operator's view now matches that. The billing job shows the last finished pass and the next planned one instead of an unknown state. A pass that is due, stopped at its limit, or falls on a month's last day still runs at once, and shows as running. **Sync now** is unchanged.
 
-## Ordering an ownership report without a plate (#1459, in review)
-
-An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
-
-The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
-
 ## Editing a car that has reports (#1499, in review)
 
 - **Same VIN.** The bought reports, an ownership report still on its way and the Trust Report's picks move to the new version. So does an answer that was paid for but couldn't be saved. Nothing is ordered or charged again.
@@ -754,6 +748,12 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 The rules and their locks are in [report_carry.py](../../backend/core/report_carry.py). See also the [reporting reference](reporting-architecture.md#reports-of-an-edited-car-1499-in-review).
 
 The TransUnion value lookups on Home and on the admin phone ask for the year of production. The VIN's year letter is used only when it can mean one year ([vin_match.py](../../backend/core/vin_match.py)). The lookup used to work a year out by a North American rule, so a 2014 Polo was looked up as a 1984 car.
+
+## Ordering an ownership report without a plate (#1459, in review)
+
+An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
+
+The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
 
 ## Revision history
 

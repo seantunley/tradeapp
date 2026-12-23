@@ -281,6 +281,40 @@ A report still reads the full car record, photos and stored supplier reports inc
 
 The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Reports of an edited car (#1499, in review)
+
+A dealer who edits a car loads it again as a new version. The bought reports belong to the car, so while the VIN is unchanged [report_carry.py](../../backend/core/report_carry.py) moves them to the new version, in the transaction that saves it:
+
+- the stored reports, their `report_orders` rows and `trust_report_sections`;
+- an ownership order still on its way, whose report then arrives on the new version, because it is matched by the order's own reference;
+- the tyres and recall analysis, made or still to be made. The Trust Report prints it only while it is for the car's present details, as before.
+
+An answer that was paid for but couldn't be saved is kept on its order (next section), so it moves too. The market estimate and the advert text stay behind, because they are made for one version's details. With another VIN nothing moves. The old version keeps its reports, and the dealer is told which ones. A car edited before this change keeps its reports on its old version.
+
+VIN Reports orders belong to the dealer, not to a car, so an edit doesn't touch them. An ownership order from that page whose answer was lost stays in the list as not confirmed (`vin_ownership.progress`) and is completed by its report.
+
+The admin route `/api/admin/report-orders` and its file are removed. An admin still sees every VIN Reports order on that page.
+
+Tests: [test_vehicle_edit.py](../../backend/tests_docstore/test_vehicle_edit.py) and [test_paid_order_kept.py](../../backend/tests_docstore/test_paid_order_kept.py).
+
+## Reports that were paid for but couldn't be saved (#1499, in review)
+
+The delivery, the charge and the audit event are one transaction, so when it fails nothing is delivered. The supplier has been paid by then. The answer is therefore kept, in up to three tries, in the `answer` field of the order's own row, and the row's status becomes `interrupted`. No table, column or index was added.
+
+| Report | Where the answer is kept | What delivers it |
+| --- | --- | --- |
+| Factory options and service history on a car | The car's `report_orders` row | The next order for that car and report |
+| Accident and claims on a car | The car's `report_orders` row, made at that moment for a first order. After a refresh the row stays `delivered`, with the report the car has | The next order for that car and VIN, or the next refresh |
+| Any VIN Reports order except ownership | The `vin_report_orders` row | The next order by the same person for the same dealership, VIN and report |
+
+- **What is kept** is what the finished report would hold, stored the same way: for accident and claims the cleaned list, for service history the supplier's answer as the finished order stores it. Nothing more is kept in plain text than a finished report has.
+- **No screen, list, report or PDF shows it.** `shown_orders` and `SHOWN_FIELDS` in [report_catalog.py](../../backend/core/report_catalog.py) leave it out for a car, for its owner and for covering dealers. VIN Reports leaves the field out of every read. The audit trail records it as it records a finished report's contents.
+- **On VIN Reports** the order reads as failed: "The report came back but couldn't be saved. Please order it again: it won't be charged twice." An order cut off more than 10 minutes ago reads as failed too, with "Nothing was charged. Please order it again." (`_ended` in [vin_reports.py](../../backend/routes/vin_reports.py)). Both used to read "Processing" for good.
+- **It has no end date.** An answer waits until that report is ordered again, however long that takes.
+- **If all three tries fail**, the answer is lost, the server log says so, and a new order is a new call.
+
+Ownership reports arrive by callback and have rules of their own: see [orders without an answer](../modules/ownership-hours.md#orders-without-an-answer-1499-in-review).
+
 ## The Trust Report's picked reports (#1479, in review)
 
 The owner decided this on 23 December 2026. When the owning dealer builds the Trust Report in the [builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx), they tick which reports it includes. The choices are Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, and a **Run all** control ticks every one still open. Purchase Offer and Covers Received are unchanged. The screen shows no prices.
@@ -330,40 +364,6 @@ Charges follow the billing rule. Each is recorded only for what the dealer recei
 - There is no new table, index or setting.
 
 Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
-
-## Reports of an edited car (#1499, in review)
-
-A dealer who edits a car loads it again as a new version. The bought reports belong to the car, so while the VIN is unchanged [report_carry.py](../../backend/core/report_carry.py) moves them to the new version, in the transaction that saves it:
-
-- the stored reports, their `report_orders` rows and `trust_report_sections`;
-- an ownership order still on its way, whose report then arrives on the new version, because it is matched by the order's own reference;
-- the tyres and recall analysis, made or still to be made. The Trust Report prints it only while it is for the car's present details, as before.
-
-An answer that was paid for but couldn't be saved is kept on its order (next section), so it moves too. The market estimate and the advert text stay behind, because they are made for one version's details. With another VIN nothing moves. The old version keeps its reports, and the dealer is told which ones. A car edited before this change keeps its reports on its old version.
-
-VIN Reports orders belong to the dealer, not to a car, so an edit doesn't touch them. An ownership order from that page whose answer was lost stays in the list as not confirmed (`vin_ownership.progress`) and is completed by its report.
-
-The admin route `/api/admin/report-orders` and its file are removed. An admin still sees every VIN Reports order on that page.
-
-Tests: [test_vehicle_edit.py](../../backend/tests_docstore/test_vehicle_edit.py) and [test_paid_order_kept.py](../../backend/tests_docstore/test_paid_order_kept.py).
-
-## Reports that were paid for but couldn't be saved (#1499, in review)
-
-The delivery, the charge and the audit event are one transaction, so when it fails nothing is delivered. The supplier has been paid by then. The answer is therefore kept, in up to three tries, in the `answer` field of the order's own row, and the row's status becomes `interrupted`. No table, column or index was added.
-
-| Report | Where the answer is kept | What delivers it |
-| --- | --- | --- |
-| Factory options and service history on a car | The car's `report_orders` row | The next order for that car and report |
-| Accident and claims on a car | The car's `report_orders` row, made at that moment for a first order. After a refresh the row stays `delivered`, with the report the car has | The next order for that car and VIN, or the next refresh |
-| Any VIN Reports order except ownership | The `vin_report_orders` row | The next order by the same person for the same dealership, VIN and report |
-
-- **What is kept** is what the finished report would hold, stored the same way: for accident and claims the cleaned list, for service history the supplier's answer as the finished order stores it. Nothing more is kept in plain text than a finished report has.
-- **No screen, list, report or PDF shows it.** `shown_orders` and `SHOWN_FIELDS` in [report_catalog.py](../../backend/core/report_catalog.py) leave it out for a car, for its owner and for covering dealers. VIN Reports leaves the field out of every read. The audit trail records it as it records a finished report's contents.
-- **On VIN Reports** the order reads as failed: "The report came back but couldn't be saved. Please order it again: it won't be charged twice." An order cut off more than 10 minutes ago reads as failed too, with "Nothing was charged. Please order it again." (`_ended` in [vin_reports.py](../../backend/routes/vin_reports.py)). Both used to read "Processing" for good.
-- **It has no end date.** An answer waits until that report is ordered again, however long that takes.
-- **If all three tries fail**, the answer is lost, the server log says so, and a new order is a new call.
-
-Ownership reports arrive by callback and have rules of their own: see [orders without an answer](../modules/ownership-hours.md#orders-without-an-answer-1499-in-review).
 
 ## Revision history
 

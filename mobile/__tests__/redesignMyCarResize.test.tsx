@@ -5,7 +5,7 @@
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 let mockDesk = true;
@@ -749,6 +749,7 @@ describe("Condition & recon panel (#1330)", () => {
 });
 
 it("offers the ownership report again once the server takes a new order for it (M5, #1499)", async () => {
+  const { renderHook } = require("@testing-library/react-native");
   const { useVehicleScreen } = require("@/src/redesign/vehicle/useVehicleScreen");
   const row = async (cartrust: object) => {
     const v = { ...view(), canOrderReports: true, setConfirmReport: jest.fn(), cartrustArriving: false, cartrustLoading: false, REPORT_CATALOG: { kredo_cartrust: { name: "Ownership report" } }, cartrust };

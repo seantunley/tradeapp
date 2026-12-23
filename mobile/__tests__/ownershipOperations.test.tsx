@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 test("shows SAST, distinguishes no sample from zero and limits edits to verified operators", async () => {
-  mockQueue.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "mfa" });
+  mockApiFetch.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "mfa" });
   await render(<OwnershipView />);
   expect(await screen.findByText("Service closed")).toBeTruthy();
   expect(screen.getByText("Next opening · 21 Dec, 08:00 SAST")).toBeTruthy();

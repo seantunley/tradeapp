@@ -987,10 +987,6 @@ The widget script is shared across mounts. A failed load releases the shared pro
 - `useAdminFace` in `AdminText.tsx` holds the cockpit's typeface and focus ring, shared by the cockpit bar and this page.
 - `useDevicePush` holds the logic of the dealer's **This device** line. `DevicePush.tsx` and the alert settings both use it. The dealer's card looks and behaves as before.
 
-## Live listings send the car's year (#1483)
-
-[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
-
 ## Report orders on the car page and VIN Reports (#1499, in review)
 
 - **Ownership row.** [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) shows "Order again" once the server answers `can_reorder`, with "The ownership report never arrived. You can order it again." An order that isn't confirmed shows "Your order isn't confirmed yet" and can't be pressed.
@@ -1000,6 +996,10 @@ The widget script is shared across mounts. A failed load releases the shared pro
 - **Operations.** [OwnershipView](../../mobile/src/features/operations/views/OwnershipView.tsx) has the cards for unconfirmed orders and unmatched reports.
 
 Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, `submitDealershipScope`, `ownershipOperations`, `tuLookupModel` and `adminTuLookup`.
+
+## Live listings send the car's year (#1483)
+
+[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
 ## Revision history
 

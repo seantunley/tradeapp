@@ -107,12 +107,13 @@ async def _whatsapp(phone: str, name: str, car: str) -> bool:
 
 
 # ─── Alerts, through core/notify_outbox (review of #220, #235) ──
-# A new car, and an edited one (#1499: a new version, which may match other searches now), queues one "saved_search_scan"
-# row in the transaction that inserts it (routes/submissions.py). The worker runs the scan, which queues one row per
-# dealer per channel (keyed car:dealer:channel, so several matching searches send one alert; the car is the same in
-# every version, so nobody is alerted twice about it). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
+# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py). The worker
+# runs the scan, which queues one row per dealer per channel (keyed car:dealer:channel, so several matching searches
+# send one alert). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
 # unlocked cover agent at a live dealership, outside the car's own dealership or group, who hasn't turned these
 # alerts off. A failure on one channel never holds up another.
+# An edited car is scanned too (#1499): the new version may match other searches now. In the keys a car is its first
+# version, the same in every later one, so nobody is alerted twice about it.
 PREF = "cover_wanted"  # "Vehicles waiting for my cover" in Profile; on unless the dealer turns it off
 
 
@@ -126,6 +127,18 @@ def channels_of(search: dict) -> list:
 def _car_title(sub: dict) -> str:
     return car_name(sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"), sub.get("derivative_name")) \
         or sub.get("reference") or "A vehicle"
+
+
+async def _covered_before(sub: dict) -> set:
+    """Who gave a cover on an earlier version of the car: they were told about the edit when their cover was cancelled."""
+    earlier, prev = [], sub.get("replaces_id")
+    while prev and prev not in earlier:
+        earlier.append(prev)
+        prev = (await db.submissions.find_one({"id": prev}, {"_id": 0, "replaces_id": 1}) or {}).get("replaces_id")
+    if not earlier:
+        return set()
+    return {c.get("agent_user_id") for c in await db.cover_offers.find(
+        {"submission_id": {"$in": earlier}}, {"_id": 0, "agent_user_id": 1}).to_list(None)}
 
 
 async def may_receive(user: Optional[dict], sub: dict) -> bool:
@@ -150,18 +163,6 @@ async def may_see(user: Optional[dict], sub: dict) -> bool:
     return sub.get("dealership_id") not in set(await dealership_scope(user) or [])
 
 
-async def _covered_before(sub: dict) -> set:
-    """Who gave a cover on an earlier version of the car: they were told about the edit when their cover was cancelled."""
-    earlier, prev = [], sub.get("replaces_id")
-    while prev and prev not in earlier:
-        earlier.append(prev)
-        prev = (await db.submissions.find_one({"id": prev}, {"_id": 0, "replaces_id": 1}) or {}).get("replaces_id")
-    if not earlier:
-        return set()
-    return {c.get("agent_user_id") for c in await db.cover_offers.find(
-        {"submission_id": {"$in": earlier}}, {"_id": 0, "agent_user_id": 1}).to_list(None)}
-
-
 async def queue_alerts(sub_id: str) -> int:
     """The scan: for each dealer whose saved search (alerts on) matches this car, keep an alert in their alert centre
     and queue a message per channel if their switch is on. Returns how many messages."""
@@ -173,11 +174,11 @@ async def queue_alerts(sub_id: str) -> int:
     if not sub or not open_for_cover(sub):
         return 0
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
+    queued = 0
     car = sub.get("original_id") or sub_id  # its first version: the same car however often it is edited
     key, link = f"search:{car}", f"/cover/{sub_id}"
     told: set = set()  # alerted about an earlier version: that alert opens this one now, and nothing is sent again
     covered = await _covered_before(sub)
-    queued = 0
     with_report = None
     async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
         filters = s.get("filters") or {}

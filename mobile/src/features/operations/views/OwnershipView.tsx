@@ -3,8 +3,8 @@ import { Text, TextInput, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { formatDateTime, parseTime } from "../model";
 import { useInsight } from "../noc/useInsight";
-import { FixForm, NEEDS, remediate } from "../remediation";
 import { Button, Card, DesktopBadge, useOpsStyles } from "../ui";
+import { FixForm, NEEDS, remediate } from "../remediation";
 
 const PATH = "/api/operations/ownership";
 const DAYS = [["weekdays", "Monday to Friday"], ["saturday", "Saturday"], ["sunday", "Sunday"]] as const;
@@ -137,7 +137,9 @@ function UnresolvedCards() {
   const act = (path: string, body: object) => (reason: string) => remediate(PATH + path, { ...body, reason });
   const done = () => { setOpen(null); reload(); };
   const cancel = () => setOpen(null);
-  const start = (key: string, label: string) => data.can_change && open !== key
+  // An operator whose last passkey or code is too old still gets the buttons: the server asks for it on the change.
+  const canAct = data.can_change || data.change_needs === "mfa";
+  const start = (key: string, label: string) => canAct && open !== key
     ? <Button label={label} testID={"own-" + key} onPress={() => setOpen(key)} /> : null;
   const block = [s.row, { flexDirection: "column", alignItems: "stretch", gap: 6 }] as const;
   return <>
@@ -158,8 +160,7 @@ function UnresolvedCards() {
         </View>;
       })}
       {!data.orders.length && <Text style={s.body}>None. Every order was answered.</Text>}
-      {data.change_needs && !!(data.orders.length || data.reports.length)
-        && <Text style={s.hint}>{NEEDS[data.change_needs]}</Text>}
+      {!canAct && !!(data.orders.length || data.reports.length) && <Text style={s.hint}>{NEEDS.operator}</Text>}
     </Card>
     <Card title="Reports without an order"
       hint="The supplier sent these with a reference we don't know. Put each one on the order it belongs to, or dismiss it.">

@@ -210,6 +210,14 @@ The ticket transaction queues a helpdesk_email row per recipient. Only visible s
 
 The [running-costs pass](../../backend/core/running_costs/store.py) still claims each UTC date once. If a free reading failed, the book also stores when to try those services again: one hour later, at most twice a day. A server that finds the retry already taken does nothing. AWS Cost Explorer charges for each request and is never retried. The loop picks its next wake-up from its own copy of that time, so choosing it reads nothing from the database.
 
+## Saved searches after an edit (#1499, in review)
+
+An edited car queues `saved-search-scan:<new version>` in the transaction that saves it, as a new car does. The scan skips a dealer who was alerted about an earlier version, or gave a cover on one, and points the alert they have at the current version. Its message rows are keyed by the car's first version, so a retry or a later edit adds none.
+
+A message still waiting when its car is edited is sent about the current version: the sender follows `replaced_by_id`. While the edit is being saved it raises `Retry` and goes out with the next attempt. Before this change such a message was dropped.
+
+One scan per edit reads the saved searches with alerts on once, on the worker, as for a new car. No timer or job is added.
+
 ## NOC alert jobs (#1468)
 
 Two jobs compare the NOC panels with what administrators were last told. See [the rules](../modules/noc-status.md).
@@ -218,14 +226,6 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 - `noc_watch` reads Operations and Backups every 30 seconds. Its schedule is `always`, because it reads the operations store alone, which economy mode doesn't put to sleep. It starts only when `OPS_DATABASE_URL` is set.
 
 A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
-
-## Saved searches after an edit (#1499, in review)
-
-An edited car queues `saved-search-scan:<new version>` in the transaction that saves it, as a new car does. The scan skips a dealer who was alerted about an earlier version, or gave a cover on one, and points the alert they have at the current version. Its message rows are keyed by the car's first version, so a retry or a later edit adds none.
-
-A message still waiting when its car is edited is sent about the current version: the sender follows `replaced_by_id`. While the edit is being saved it raises `Retry` and goes out with the next attempt. Before this change such a message was dropped.
-
-One scan per edit reads the saved searches with alerts on once, on the worker, as for a new car. No timer or job is added.
 
 ## Revision history
 
