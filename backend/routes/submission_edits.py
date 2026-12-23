@@ -45,7 +45,8 @@ async def update_submission_deal(
         the submission read endpoints.
 
     Timestamps `purchased_at` / `sold_at` / `dealer_offer_at` are
-    stamped automatically the first time each stage is set. Fields
+    stamped automatically when each stage is recorded; correcting a
+    standing sale keeps its dates, and undoing it clears them. Fields
     remain fully editable so mistakes can be corrected.
     """
     if current.get("role") != "dealer":
@@ -153,10 +154,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         if prev.get("auto_expired"):
             deal["auto_expired"] = False
             deal["expired_at"] = None
-        if done_val is True and not prev.get("purchased_at"):
+        # The dates belong to the outcome that stands: a correction keeps them, one recorded after the deal was opened
+        # again is dated anew (#1499), also on a deal reopened before its old dates were cleared.
+        if done_val is True and (prev.get("done") is not True or not prev.get("purchased_at")):
             deal["purchased_at"] = now_iso
-        if done_val is not True:  # no deal, or the outcome reopened: the sale and its buyer go; the buy-in stays
-            deal["sold"] = None
+        if done_val is not True:  # no deal, or the outcome reopened: the sale, its dates and buyer go; the buy-in stays
+            deal["sold"] = deal["sold_at"] = deal["purchased_at"] = None
             deal["recon_cost_zar"] = None
             deal["sale_price_zar"] = None
 
@@ -176,7 +179,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         if sold_val is True and deal.get("done") is not True:
             raise HTTPException(400, "Mark the purchase as done before recording a sale.")
         deal["sold"] = sold_val
-        if sold_val is True and not prev.get("sold_at"):
+        if sold_val is True and (prev.get("sold") is not True or not prev.get("sold_at")):
             deal["sold_at"] = now_iso
         if sold_val is False:
             deal["recon_cost_zar"] = None
