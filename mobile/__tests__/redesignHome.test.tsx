@@ -963,7 +963,7 @@ describe("Home screen", () => {
   });
 
   it.each([0, 2])("warms only route code when the worklist has %i owner rows", async mine => {
-    const warm = jest.spyOn(nav, "warmDealerRoute").mockImplementation(() => {});
+    const warm = jest.spyOn(nav, "warmDealerRoute").mockImplementation(async () => {});
     try {
       mockView = "worklist";
       await render(<HomeRedesign />);
