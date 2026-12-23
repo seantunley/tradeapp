@@ -297,10 +297,13 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | audit_events, system_logs, scan_events | at |
 | market_listings | first_seen_at, last_seen_at |
 | market_searches | checked_at |
+| security_events | One expression index on the whole second of `at` (#1465) |
 
 `submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID and a GIN index there (#1459, in review).
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
+
+`security_events` is the exception: its `at` is an Extended JSON date, read only by the Security NOC's own SQL. It has the single B-tree `security_events__at_second` on `left(doc->'at'->>'$date', 19)` with byte-wise comparison and none of the helper indexes, because the table takes a write for each threat.
 
 ### Agent history indexes (#856)
 
