@@ -198,6 +198,8 @@ describe.each(Object.keys(SCREENS))("%s, with a passkey or code over 10 minutes 
       if (p.startsWith("/api/operations/thresholds"))
         return { thresholds: DEFAULT_THRESHOLDS, revision: 3, can_change: mockFresh, change_needs: needs() };
       if (p === "/api/operations/ownership") return { ...OWNERSHIP, can_change: mockFresh, change_needs: needs() };
+      if (p === "/api/operations/ownership/unresolved") // the orders to sort out, on the same page
+        return { orders: [], reports: [], can_change: mockFresh, change_needs: needs() };
       if (p.startsWith("/api/operations/snapshot")) return SNAPSHOT;
       return { points: [] };
     });
