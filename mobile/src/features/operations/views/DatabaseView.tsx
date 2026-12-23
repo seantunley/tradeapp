@@ -130,10 +130,10 @@ export function DatabaseView() {
                   intro="Cancel stops this statement and rolls back its transaction; the connection stays. End connection also closes the connection, for a session stuck in a transaction or one that ignores a cancel. Only this exact statement is stopped: if it has finished or changed, nothing is."
                   placeholder="For example: a report query holding locks for 10 minutes"
                   actions={[
-                    { label: "Cancel statement", primary: true, run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
-                      { mode: "cancel", execution_id: pinned, reason }) },
-                    { label: "End connection", run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
-                      { mode: "terminate", execution_id: pinned, reason }) },
+                    { label: "Cancel statement", primary: true, run: (reason, generation) => remediate(`/api/operations/queries/${q.pid}/stop`,
+                      { mode: "cancel", execution_id: pinned, reason }, generation) },
+                    { label: "End connection", run: (reason, generation) => remediate(`/api/operations/queries/${q.pid}/stop`,
+                      { mode: "terminate", execution_id: pinned, reason }, generation) },
                   ]}
                   onDone={() => { setStopping(null); got.reload(); }} onCancel={() => setStopping(null)} />
               ) : null}

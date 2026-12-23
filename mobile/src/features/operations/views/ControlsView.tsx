@@ -53,7 +53,7 @@ export function ControlsView({ openView }: { openView: (view: string) => void })
                     : "Takes effect on this server at once. Your name, the time and the reason are recorded."}
                   placeholder={sw.engaged ? "For example: the site answers normally again" : "For example: the site is refusing our reads"}
                   actions={[{ label: sw.engaged ? "Release switch" : "Pull switch", primary: true,
-                    run: (reason) => remediate(`/api/operations/switches/${sw.name}`, { engage: !sw.engaged, reason }) }]}
+                    run: (reason, generation) => remediate(`/api/operations/switches/${sw.name}`, { engage: !sw.engaged, reason }, generation) }]}
                   onDone={() => { setEditing(null); got.reload(); }} onCancel={() => setEditing(null)} />
               ) : null}
             </View>

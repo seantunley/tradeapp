@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { radius } from "@/src/theme";
 import { useInsight } from "./noc/useInsight";
 import { Button, useOpsStyles } from "./ui";
@@ -33,19 +36,22 @@ export function refusal(e: any): string {
   return "Try again.";
 }
 
-/** POST a fix. Resolves to null when it worked, or the reason it didn't. */
-export async function remediate(path: string, body: object): Promise<string | null> {
+/** POST a fix under session `generation`. Resolves to null when it worked, or the reason it didn't; throws when the
+ *  server wants a passkey or authenticator code first, for FixForm to ask. */
+export async function remediate(path: string, body: object, generation: number): Promise<string | null> {
   try {
-    await apiFetch(path, { method: "POST", body: JSON.stringify(body) });
+    await apiFetch(path, { method: "POST", body: JSON.stringify(body), generation });
     return null;
   } catch (e) {
+    if (needsStepUp(e)) throw e;
     return refusal(e);
   }
 }
 
 /**
- * A reason for the audit record and one or more confirming buttons, each saying exactly what it does. Shows the
- * server's refusal and stays open; closes after a fix that worked.
+ * A reason for the audit record and one or more confirming buttons, each saying exactly what it does. When the server
+ * wants a passkey or authenticator code it asks in place and sends the fix once more; cancelling that changes nothing
+ * and keeps the reason. Shows any other refusal and stays open; closes after a fix that worked.
  */
 export function FixForm({
   intro,
@@ -57,7 +63,8 @@ export function FixForm({
 }: {
   intro: string;
   placeholder: string;
-  actions: { label: string; primary?: boolean; run: (reason: string) => Promise<string | null> }[];
+  /** `generation`: the session to send under; pass it to `remediate`. */
+  actions: { label: string; primary?: boolean; run: (reason: string, generation: number) => Promise<string | null> }[];
   onDone: () => void;
   onCancel: () => void;
   testID?: string;
@@ -66,8 +73,18 @@ export function FixForm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const stepUp = useStepUp();
+  const fix = async (run: (reason: string, generation: number) => Promise<string | null>) => {
+    setBusy(true);
+    setError(null);
+    const why = await stepUp.send(authGeneration(), (generation) => run(reason.trim(), generation)).catch(refusal);
+    setBusy(false);
+    if (why) setError(why);
+    else if (why === null) onDone(); // undefined: the check was cancelled, and nothing was sent
+  };
   return (
     <View style={{ gap: 8 }}>
+      {stepUp.prompt}
       <Text style={s.meta}>{intro}</Text>
       <TextInput
         testID={testID ? testID + "-reason" : undefined}
@@ -85,14 +102,7 @@ export function FixForm({
         {actions.map((a, i) => (
           <Button key={a.label} testID={testID ? `${testID}-go-${i}` : undefined} label={a.label} primary={a.primary}
             disabled={busy || reason.trim().length < 5}
-            onPress={async () => {
-              setBusy(true);
-              setError(null);
-              const why = await a.run(reason.trim());
-              setBusy(false);
-              if (why) setError(why);
-              else onDone();
-            }} />
+            onPress={() => void fix(a.run)} />
         ))}
         <Button label="Cancel" onPress={onCancel} />
       </View>

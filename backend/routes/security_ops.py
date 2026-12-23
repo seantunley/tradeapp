@@ -1,12 +1,12 @@
 """Operations console, Security: what threat detection found (core/threat.py) and the responses to it.
 
 Reading is for admins. Every action (on a user, an address or a finding) needs a reason, a security operator, and a
-passkey or authenticator-code sign-in in the last 10 minutes (routes/security_operators.py; no password fallback, so
-until passkeys and MFA (#80) are live the actions are unavailable). Acting on another admin also needs a second
-operator's approval, and nobody locks themselves. The last admin who can sign in is never locked: the actor is
-re-checked as an unlocked admin under a row lock, and every security action takes one advisory lock, so two admins
-can't lock each other at once. The target is re-read under its row lock too, and the change and its audit record
-commit together or not at all.
+passkey or authenticator-code sign-in in the last 10 minutes (routes/security_operators.py; no password fallback).
+The console takes the passkey or code in place when an action is refused for want of one. Acting on another admin
+also needs a second operator's approval, and nobody locks themselves. The last admin who can sign in is never locked:
+the actor is re-checked as an unlocked admin under a row lock, and every security action takes one advisory lock, so
+two admins can't lock each other at once. The target is re-read under its row lock too, and the change and its audit
+record commit together or not at all.
 
 An operator can also block an address by hand for up to a day (#96). That block, a release and an unlock hold on every
 server (core/threat.py), and a block made by hand also outlives a restart."""

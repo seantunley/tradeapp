@@ -6,7 +6,7 @@ import { fonts } from "@/src/theme";
 import { formatClock, formatDateTime, parseTime, type Level } from "../model";
 import { Button, Card, DesktopConsole, Empty, Row, Segmented, StatusLabel, useLayout, useOpsStyles } from "../ui";
 import { useSecurityData, type SecurityEvent, type Target, type UserAction } from "../useSecurityData";
-import { ConfirmAction, MFA_UNAVAILABLE } from "./ConfirmAction";
+import { ConfirmAction } from "./ConfirmAction";
 import { FixForm, remediate } from "../remediation";
 
 const SIGNAL: Record<SecurityEvent["signal"], { title: string; detail: string }> = {
@@ -75,11 +75,6 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
       </Text>
       {d.mode === "observe" ? (
         <Text style={s.meta}>Observe mode: threat detection records findings without automatic throttling, holds or locks. Independent sign-in and API protections still apply.</Text>
-      ) : null}
-      {sec.needsMfa ? (
-        <Text accessibilityLiveRegion="polite" style={[s.meta, { color: c.danger }]}>
-          {`Actions need a passkey or authenticator-code sign-in in the last 10 minutes. ${MFA_UNAVAILABLE}`}
-        </Text>
       ) : null}
       {sec.outcome ? (
         <Text accessibilityLiveRegion="polite" style={[s.body, sec.outcome.tone !== "ok" && { color: c.danger }]}>
@@ -225,8 +220,8 @@ function BlockAddress({ disabled, onDone }: { disabled: boolean; onDone: () => v
       <FixForm testID="sec-block"
         intro="Signed-out requests from this address are refused until then. Signed-in people are never refused by address: lock the account instead. Private addresses and your own can't be blocked."
         placeholder="For example: tripwire hits from this address every few minutes"
-        actions={[{ label: "Block address", primary: true, run: (reason) => ip.trim()
-          ? remediate(`/api/operations/security/addresses/${encodeURIComponent(ip.trim())}/block`, { reason, hours })
+        actions={[{ label: "Block address", primary: true, run: (reason, generation) => ip.trim()
+          ? remediate(`/api/operations/security/addresses/${encodeURIComponent(ip.trim())}/block`, { reason, hours }, generation)
           : Promise.resolve("Enter the address first.") }]}
         onDone={() => { setOpen(false); setIp(""); onDone(); }} onCancel={() => setOpen(false)} />
     </View>

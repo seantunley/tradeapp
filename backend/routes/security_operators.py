@@ -3,9 +3,8 @@
 - Security operator: an admin with `security_operator: true`, granted or removed by another admin
   (PUT /api/admin/users/{id}/security-operator, with a reason; never on yourself). Every security action needs it.
 - Strong, recent sign-in: the session's `amr` names a passkey ("hwk") or an authenticator code ("otp") and its
-  `auth_time` is within 10 minutes (core.auth.recent_strong_auth). There is no password fallback. Those claims are
-  issued by passkeys and MFA (#80); until #80 is merged no session carries them, so these actions are unavailable
-  (403 {"step_up": "mfa"}) rather than weakly protected.
+  `auth_time` is within 10 minutes (core.auth.recent_strong_auth). There is no password fallback: without them the
+  action is refused (403 {"step_up": "mfa"}), and the console asks for the passkey or code and sends it once more.
 - Two-person rule (break-glass): acting on another admin needs a second operator's approval
   (POST /api/operations/security/approvals) naming the target, the action and the operator who will act. It lasts
   10 minutes, is used once, never by the approver, and only while the approver's session it was given in is still
