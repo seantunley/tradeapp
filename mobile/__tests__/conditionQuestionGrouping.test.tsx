@@ -4,8 +4,6 @@ import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { StepCondition } from "@/src/redesign/submit/StepCondition";
 
-jest.mock("@/src/redesign/submit/PanelMap", () => ({ PanelMap: () => null }));
-jest.mock("@/src/redesign/submit/GuidedInspection", () => ({ GuidedInspection: () => null }));
 const mockConfirm = jest.fn<() => Promise<boolean>>();
 jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
 
