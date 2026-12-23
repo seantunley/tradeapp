@@ -36,7 +36,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
@@ -998,7 +998,7 @@ async def decline_cover_submission(
                 "submission_id": sub_id,
                 "declined_at": datetime.now(timezone.utc).isoformat(),
             }},
-            upsert=True,
+            upsert=True, join_transaction=True,
         )
         await business_events.emit("cover.declined", f"Declined to cover submission {sub_id}", "submissions", sub_id,
                                    dealership_id=current.get("dealership_id"), owner_dealership_id=sub.get("dealership_id"))
@@ -1211,12 +1211,14 @@ class CoverOfferIn(BaseModel):
 async def place_cover_offer(
     sub_id: str,
     payload: CoverOfferIn,
+    background: BackgroundTasks,
     current: dict = Depends(require_pricing_agent),
 ):
     """Place OR update a binding cover offer.
 
     An agent has one cover per car; placing again updates it. Previous prices are pushed onto the offer's
-    `history[]` for full auditability.
+    `history[]` for full auditability. The owner's push goes out after the answer: the agent never waits for the
+    push provider (#1444).
     """
     price = payload.price_zar
     # Defense in depth — a suspended agent cannot place / update covers.
@@ -1251,12 +1253,14 @@ async def place_cover_offer(
             await docstore.lock(cover_state_lock(sub_id))
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
-            car = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+            cars, mine = await docstore.read_together(db, [
+                ("submissions", {"id": sub_id}),
+                ("cover_offers", {"submission_id": sub_id, "agent_user_id": current["id"]})], projections=[_CAR_CHECK, None])
+            car, existing = cars[0] if cars else None, mine[0] if mine else None
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
                 raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")
-            existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
             # Stamp the version in the locked write order, even when requests waited for the lock.
             now_iso = now_utc()
             if existing:
@@ -1292,14 +1296,14 @@ async def place_cover_offer(
                         activity["last_price_change"] = previous_change
                 if had_price and price != was_price:
                     activity["last_price_change"] = {"at": now_iso, "previous": was_price, "amount": price}
+                changed = {"price_zar": price, "note": note, "status": "active", "updated_at": now_iso,
+                           "history": prev_history, **activity}
+                # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
+                over = dict.fromkeys(("expired_at", "declined_at", "declined_by", "cancelled_at", "cancelled_reason"), "")
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
-                    {"$set": {"price_zar": price, "note": note, "status": "active",
-                              "updated_at": now_iso, "history": prev_history, **activity},
-                     # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
-                     "$unset": {"expired_at": "", "declined_at": "", "declined_by": "",
-                                "cancelled_at": "", "cancelled_reason": ""}},
-                )
+                    {"$set": changed, "$unset": over}, join_transaction=True)
+                offer = {k: v for k, v in {**existing, **changed}.items() if k not in over}
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
                 moved = ("raised" if had_price and price > was_price
@@ -1360,7 +1364,7 @@ async def place_cover_offer(
                         "reconditioning) are accurate."
                     ),
                 }
-                await db.cover_offers.insert_one(offer)
+                await db.cover_offers.insert_one(offer, join_transaction=True)
                 await business_events.emit(
                     "cover.placed", f"Cover of {business_events.rand(price)} placed on {sub.get('reference') or sub_id}",
                     "cover_offers", cover_id, dealership_id=current.get("dealership_id"), submission_id=sub_id,
@@ -1371,62 +1375,50 @@ async def place_cover_offer(
                                                 "car": _car_title(car), "path": f"/vehicle/{sub_id}"})
     except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
         raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
+    offer.pop("_id", None)  # the cover as committed, so the app can refresh without another read
     if existing:
-        cover_id = existing["id"]
         # A binding cover that drops is news to the owner (#161): they may be relying on the higher figure.
         was = existing.get("price_zar")
         # A re-price after a decline was told to the owner by the notice queued with it (#443 review).
         if existing.get("status") not in ("declined", "cancelled") and isinstance(was, int) and price < was and sub.get("dealer_id"):
-            try:
-                await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
-                    "title": "Cover reduced",
-                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
-                    "action_url": f"/vehicle/{sub_id}", "kind": "down", "dealership_id": sub.get("dealership_id")})
-            except Exception:
-                logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
+            background.add_task(send_push_gated, [sub["dealer_id"]], "cover_offer_received", data={
+                "title": "Cover reduced",
+                "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
+                "action_url": f"/vehicle/{sub_id}", "kind": "down", "dealership_id": sub.get("dealership_id")})
         if isinstance(was, int) and price != was and sub.get("dealer_id"):
             # Every price change, up or down, also by email (#1130 part C); a raise gets the push it never had.
             if price > was and existing.get("status") not in ("declined", "cancelled"):
-                try:
-                    await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
-                        "title": "Cover raised",
-                        "message": f"A cover on {sub.get('reference') or 'your vehicle'} was raised from R{was:,} to R{price:,}",
-                        "action_url": f"/vehicle/{sub_id}", "kind": "up", "dealership_id": sub.get("dealership_id")})
-                except Exception:
-                    logger.warning("Cover raise push failed (non-blocking)", exc_info=True)
+                background.add_task(send_push_gated, [sub["dealer_id"]], "cover_offer_received", data={
+                    "title": "Cover raised",
+                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was raised from R{was:,} to R{price:,}",
+                    "action_url": f"/vehicle/{sub_id}", "kind": "up", "dealership_id": sub.get("dealership_id")})
         owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the changed cover, once committed (#332)
         docstore.after_commit(lambda: live_changes.bump(owner))
-        fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
-        return {"ok": True, "cover": fresh}
+        return {"ok": True, "cover": offer}
     owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the new cover, once committed (#332)
     docstore.after_commit(lambda: live_changes.bump(owner))
-    # First-time cover. Return the fresh cover doc so the UI can refresh without re-fetching.
-    fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
     # Notify the owning dealer that a new binding cover has landed on
     # their submission. Only fires on first-time placement (update path
     # returned early above). Recipient = the dealer who owns the sub;
     # gated by the `cover_offer_received` per-user preference.
-    try:
-        agent_info = current.get("dealer_info") or {}
-        agent_first = agent_info.get("first_name") or "A pricing agent"
-        company = current.get("company_info") or {}
-        agent_company = company.get("company_name") or ""
-        agent_label = f"{agent_first}" + (f" · {agent_company}" if agent_company else "")
-        await send_push_gated(
-            [sub.get("dealer_id")] if sub.get("dealer_id") else [],
-            "cover_offer_received",
-            data={
-                "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
-                "action_url": f"/vehicle/{sub_id}",
-                "kind": "cover",
-                "dealership_id": sub.get("dealership_id"),
-            },
-        )
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning(f"Cover push failed (non-blocking): {e}")
-    return {"ok": True, "cover": fresh}
+    agent_info = current.get("dealer_info") or {}
+    agent_first = agent_info.get("first_name") or "A pricing agent"
+    company = current.get("company_info") or {}
+    agent_company = company.get("company_name") or ""
+    agent_label = f"{agent_first}" + (f" · {agent_company}" if agent_company else "")
+    background.add_task(
+        send_push_gated,
+        [sub.get("dealer_id")] if sub.get("dealer_id") else [],
+        "cover_offer_received",
+        data={
+            "title": "New Cover Offer",
+            "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
+            "action_url": f"/vehicle/{sub_id}",
+            "kind": "cover",
+            "dealership_id": sub.get("dealership_id"),
+        },
+    )
+    return {"ok": True, "cover": offer}
 
 
 def _agent_label(agent: dict) -> str:

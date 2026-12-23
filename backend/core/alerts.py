@@ -18,7 +18,6 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-import docstore
 from pymongo.errors import DuplicateKeyError
 
 from core.db import db
@@ -73,13 +72,12 @@ async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None)
     coll = await _coll()
     for uid in ids:
         aid = f"{uid}:{key}"
-        try:
-            async with docstore.transaction(db):
-                await coll.insert_one({
-                    "_id": aid, "id": aid, "user_id": uid, "dealership_id": about or homes.get(uid),
-                    "kind": data.get("kind") or "update", "title": title,
-                    "message": data.get("message") or data.get("body") or "", "action_url": data.get("action_url"),
-                    "created_at": now, "k": _stamp(now) + "|" + aid, "read": False})
+        try:  # one write: a savepoint of its own inside a transaction, and no transaction to open outside one
+            await coll.insert_one({
+                "_id": aid, "id": aid, "user_id": uid, "dealership_id": about or homes.get(uid),
+                "kind": data.get("kind") or "update", "title": title,
+                "message": data.get("message") or data.get("body") or "", "action_url": data.get("action_url"),
+                "created_at": now, "k": _stamp(now) + "|" + aid, "read": False})
         except DuplicateKeyError:
             pass
 

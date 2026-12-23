@@ -95,7 +95,7 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
            "next_at": _now().isoformat(), "lease_token": None, "lease_until": None, "created_at": _now().isoformat()}
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
-            await db[COLL].insert_one(doc)
+            await db[COLL].insert_one(doc, join_transaction=True)
             if channel == "push":  # the alert centre keeps it whatever the dealer's switches say (#449)
                 from core import alerts
                 await alerts.record(to or [], payload, key)

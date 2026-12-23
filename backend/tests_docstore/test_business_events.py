@@ -360,6 +360,48 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
     assert any("Sign-out: the session could not be read" in r.getMessage() for r in caplog.records)
 
 
+def test_giving_a_cover_takes_few_trips_and_never_waits_for_the_owners_push(monkeypatch, sent):
+    """Each cover took 22 round trips, two of them a savepoint for every write, and then the push provider (#1444)."""
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        ann, pushed, answered = auth(tokens["a"]), [], []
+
+        async def push(users, pref, data):
+            pushed.append((users, pref, data["title"], len(sent), list(answered)))
+        monkeypatch.setattr(cover, "send_push_gated", push)
+        real = cover.live_changes.bump
+        monkeypatch.setattr(cover.live_changes, "bump", lambda who: (answered.append(1), real(who))[1])
+
+        async def give(price):
+            sent.clear(), answered.clear()
+            r = await api.post("/api/submissions/sub-b/covers", headers=ann, json={"price_zar": price})
+            assert r.status_code == 200, r.text
+            stored = await db.cover_offers.find_one({"submission_id": "sub-b"}, {"_id": 0})
+            assert r.json()["cover"] == stored  # answered from what was written, not read again
+            return pushed[-1]
+
+        await give(100000)
+        users, pref, title, trips, after = await give(110000)
+        assert (users, pref, title) == (["ub"], "cover_offer_received", "Cover raised")
+        assert after and trips <= 14, trips  # committed and answered first
+        await db.cover_offers.update_one({"submission_id": "sub-b"}, {"$set": {"status": "declined", "declined_by": "ub", "declined_at": "x"}})
+        await give(120000)
+        assert [p[2] for p in pushed] == ["New Cover Offer", "Cover raised"]  # after a decline: the queued notice instead
+        assert await db.audit_events.count_documents({"event": "cover.raised"}) == 2
+        counts = []
+        for _ in range(2):  # the second finds the tables open
+            await db.cover_declines.delete_many({})
+            for _ in range(2):  # a new decline, then the same one again
+                sent.clear()
+                assert (await api.post("/api/cover/submissions/sub-b/decline", headers=ann)).status_code == 200
+                counts.append(len(sent))
+        assert counts[2] <= 10 and counts[3] <= 8, counts  # one of them the request's own audit entry, after the answer
+
+    run(monkeypatch, _with_trail(scenario))
+
+
 def test_a_cover_whose_stored_price_is_not_a_whole_number_is_still_raised_or_reduced(monkeypatch):
     """New covers are whole rand, but an older stored price may be a float: it is still a price to compare with."""
     async def scenario(api, tokens, db):
