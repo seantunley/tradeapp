@@ -18,9 +18,10 @@ const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body
   if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus, ...mockSchedule }] : [] };
   if (path === "/api/vin-reports/makes") {
     if (failMakeList) throw new Error("Make list unavailable");
-    return { makes: ["Volkswagen"] };
+    return { makes: ["Volkswagen", "Toyota"] };
   }
-  if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims linked to the VIN." }] };
+  if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims linked to the VIN." },
+    { id: "kredo_cartrust", label: "Ownership history", blurb: "" }] };
   if (path === "/api/vin-reports/order") return { order: { id: "o1", status: "pending" } };
   throw new Error(`unexpected ${path}`);
 });
@@ -29,13 +30,22 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockA
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
-jest.mock("@/src/features/scan/discScan", () => ({ takeScannedDisc: () => Promise.resolve(null) }));
+/** The disc waiting for this form: taken once, when the screen is next in focus (`scan`). */
+let mockDisc: object | null = null;
+let mockVisits = 0;
+const mockVisitors = new Set<() => void>();
+jest.mock("@/src/features/scan/discScan", () => ({ takeScannedDisc: async () => { const disc = mockDisc; mockDisc = null; return disc; } }));
 jest.mock("@/src/utils/vinReportPdf", () => ({ openVinReportPdf: jest.fn() }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react");
-  return { useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }), useLocalSearchParams: () => ({}), useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]) };
+  const subscribe = (fn: () => void) => { mockVisitors.add(fn); return () => { mockVisitors.delete(fn); }; };
+  return { useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }), useLocalSearchParams: () => ({}), useFocusEffect: (fn: () => void | (() => void)) => {
+    const visit = React.useSyncExternalStore(subscribe, () => mockVisits);
+    React.useEffect(fn, [fn, visit]);
+  } };
 });
+const scan = (disc: { vin: string; plate: string; make: string }) => act(async () => { mockDisc = disc; mockVisits++; mockVisitors.forEach(fn => fn()); });
 // The page frame and the phone's wheel picker are not under test: a plain frame, and a make picker that picks on press.
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -61,7 +71,7 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; });
+beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; mockDisc = null; });
 
 it("waits for the scheduled opening before refreshing the VIN list without placing another order", async () => {
   jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
@@ -107,6 +117,46 @@ it("rechecks a pending summary, stops when ready and never orders again", async 
     (AppState as any).currentState = initial;
     jest.useRealTimers();
   }
+});
+
+describe("VIN reports order: one disc is one car (#1499)", () => {
+  const golf = { vin: "WVWZZZ1KZAW000001", plate: "AAA111GP", make: "VOLKSWAGEN" };
+  const hilux = { vin: "AHTKB3CD702614573", plate: "BBB222GP", make: "TOYOTA" };
+  const shown = () => ["vin-input", "vin-plate", "vin-km"].map(id => screen.getByTestId(id).props.value);
+
+  it("a second car's disc replaces the first car's plate, make and mileage, and orders only its own", async () => {
+    await ready();
+    await scan(golf);
+    await fireEvent.changeText(screen.getByTestId("vin-km"), "120000");
+    expect(shown()).toEqual([golf.vin, golf.plate, "120 000"]);
+    await scan(hilux);
+    expect(shown()).toEqual([hilux.vin, hilux.plate, ""]);
+    await fireEvent.press(await screen.findByTestId("vin-report-kredo_cartrust"));
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    expect(orders()).toEqual([]); // the mileage was the first car's: asked again
+    await fireEvent.changeText(screen.getByTestId("vin-km"), "45000");
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    await waitFor(() => expect(orders()).toHaveLength(1));
+    expect(JSON.parse(orders()[0].init!.body!)).toMatchObject({ vin: hilux.vin, make: "Toyota", registration_number: hilux.plate, mileage: 45000 });
+  });
+
+  it("a disc without a readable plate never keeps another car's", async () => {
+    await ready();
+    await scan(golf);
+    await scan({ ...hilux, plate: "" });
+    expect(shown()).toEqual([hilux.vin, "", ""]);
+  });
+
+  it("the same car's disc, or a first disc, keeps the mileage and make already entered", async () => {
+    await ready(); // Volkswagen picked
+    await fireEvent.changeText(screen.getByTestId("vin-km"), "45000");
+    await scan(golf);
+    await scan({ vin: golf.vin, plate: "", make: "" });
+    expect(shown()).toEqual([golf.vin, golf.plate, "45 000"]);
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    await waitFor(() => expect(orders()).toHaveLength(1));
+    expect(JSON.parse(orders()[0].init!.body!).make).toBe("Volkswagen");
+  });
 });
 
 describe("VIN reports order: the VIN as typed (#457, review on #499)", () => {

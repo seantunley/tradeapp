@@ -237,6 +237,19 @@ describe("scan screen", () => {
     jest.restoreAllMocks();
   });
 
+  test("a disc for a report form goes back to the form it was opened from, which keeps what was typed (#1499)", async () => {
+    mockParams = { returnPath: "vinReports" };
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+    expect(await takeScannedDisc("u1", "vinReports")).toEqual({ vin: "AHTKB3CD702614573", make: "TOYOTA", plate: "CA 482-913" });
+  });
+
   test("a failed hand-over is said, and Continue works again", async () => {
     mockFetch.mockResolvedValue(GOOD);
     await open();

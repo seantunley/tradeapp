@@ -494,8 +494,9 @@ export function ScanRedesign() {
       const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
       if (kept && current()) {
         const target = scanReturnTarget(params);
-        // The lookup is a sheet on Home, still open underneath: back to it, and it takes the disc (#1231).
-        if (params.returnPath === "tuLookup") close();
+        // The lookup is a sheet on Home, still open underneath: back to it, and it takes the disc (#1231). A report form
+        // is still open too, with what was typed on it; after a reload there is none, and the scan opens a new one.
+        if (params.returnPath === "tuLookup" || (params.returnPath === "vinReports" && router.canGoBack())) close();
         else if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
         else enterWizard();
       }

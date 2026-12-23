@@ -19,7 +19,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { typedVin } from "@/src/utils/vin";
 import { useScopedLoad } from "../useScopedLoad";
-import { CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
+import { afterDisc, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "./order";
 import { reportCaught } from "@/src/utils/reportError";
 
@@ -91,18 +91,23 @@ export function useVinReports(onOrdered?: () => void) {
     return () => c.abort();
   }, [make, tries]);
 
-  // A disc scanned for this form, left for this user on this screen (takeScan, #225).
+  // A disc scanned for this form, left for this user on this screen (takeScan, #225). The report picked stays: if the
+  // new car's make doesn't offer it, Order asks for a report.
+  const form = useRef({ vin, plate, km, make, makes });
+  useEffect(() => { form.current = { vin, plate, km, make, makes }; });
   useFocusEffect(useCallback(() => {
     let live = true;
     takeScannedDisc(owner).then((d) => {
       if (!live || !d) return;
-      if (d.vin) setVin(d.vin);
-      if (d.plate) setPlate((p) => p || d.plate);
-      const found = makes.find((m) => m.toUpperCase() === d.make.toUpperCase());
-      if (found) setMakeRaw((m) => m || found);
+      const next = afterDisc(form.current, { ...d, make: form.current.makes.find((m) => m.toUpperCase() === d.make.toUpperCase()) ?? "" });
+      setVin(next.vin);
+      setPlate(next.plate);
+      setKm(next.km);
+      setMakeRaw(next.make);
+      if (!next.sameCar) setFailed(null); // it was about the car before
     }).catch(reportCaught("read the scanned licence disc"));
     return () => { live = false; };
-  }, [makes, owner]));
+  }, [owner]));
 
   const ready = !!make && avail?.make === make && !avail.failed;
   const reports = ready ? avail!.list : [];
