@@ -813,7 +813,7 @@ async def run_script(name: str, main):
     every entry attributed to `script:<name>` and the operating-system user who ran it. A script run on its own
     never calls start(), so before this its changes left no trace.
 
-        asyncio.run(governance.run_script("purge-test-dealers", main))"""
+        asyncio.run(governance.run_script("seed-test-dealers", main))"""
     import getpass
     try:
         who = getpass.getuser()

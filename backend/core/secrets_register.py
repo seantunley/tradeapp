@@ -484,7 +484,8 @@ ENTRIES: tuple = (
            "with it set.",
            ("tests",), "Leave it empty on every hosted server.", variables=("TURNSTILE_TEST_BYPASS_TOKEN",)),
     _entry("test-passwords", "testing", "Live-server test account passwords",
-           "Passwords of real accounts used by the older live-server tests. Never set on a hosted server.",
+           "Passwords of the accounts used by the older live-server tests, and of the local test dealers the seeding "
+           "script makes (it refuses a hosted database). Never set on a hosted server.",
            ("tests",), "Change the accounts' passwords in the app and update the test machine.",
            variables=("TRADEAPP_TEST_ADMIN_PASSWORD", "TRADEAPP_TEST_DAVE_PASSWORD", "TRADEAPP_TEST_DEALER_PASSWORD")),
 )
