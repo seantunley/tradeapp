@@ -406,6 +406,8 @@ async def prepare_values(values: dict, display: bool = True, edge: Optional[int]
 async def store_blobs(blobs: dict) -> None:
     """Store prepared bytes, inside the caller's transaction, which writes (or has locked) the row naming them: row
     locks first, then the sweep lock, as `put` takes them, so the sweep never sees the bytes without their reference."""
+    if not blobs:
+        return
     import docstore
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)
