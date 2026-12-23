@@ -253,7 +253,8 @@ def _has_price(path: str) -> str:
 
 def _queue_sql(table: str) -> str:
     """compute_bucket and queue_state as one row of plain columns per car (#1444): the counts cover every car, and a page
-    reads only its own rows. test_admin_queue_sql holds the two together, and the list judges each row it shows again."""
+    reads only its own rows. test_admin_queue_sql holds the two together, and the list judges each row it shows again.
+    `cars` unpacks each car once: Postgres otherwise does it again for every field read."""
     date, status = cover_browse._date, "coalesce(nullif(doc->>'status', ''), 'pending')"
     sent = "coalesce(nullif(doc->>'created_at', ''), nullif(doc->>'submitted_at', ''))"
     decided = "CASE doc->>'status' WHEN 'declined' THEN doc->>'declined_at' ELSE doc->>'priced_at' END"
@@ -277,7 +278,7 @@ def _queue_sql(table: str) -> str:
                                  AND (doc->>'feed_days')::int BETWEEN 1 AND {MAX_FEED_DAYS} THEN (doc->>'feed_days')::int END, {COVER_FEED_DAYS}) AS feed,
                                doc->>'tu_values_trade' IS NULL OR (coalesce(doc #>> '{{tu_values_attempt,at}}', '')
                                  > coalesce(doc->>'tu_values_fetched_at', '') COLLATE "C" AND {no_price}) AS unvalued
-                          FROM {table} OFFSET 0) facts OFFSET 0) judged"""
+                          FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {table} OFFSET 0) cars OFFSET 0) facts OFFSET 0) judged"""
 
 
 _ACTIVE = "bucket IN ('incoming', 'priced')"
