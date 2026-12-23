@@ -303,29 +303,40 @@ def test_two_accident_orders_at_once_pay_once(monkeypatch):
 
 
 def test_an_ownership_order_never_answered_does_not_hold_the_pdf_for_good(monkeypatch):
-    """Its row stays on its way (never bought twice), but the report may be made. One still being placed takes no
-    pick: the dealer is told, rather than the pick being lost when the order is stored."""
+    """The report may be made, and after the server's 24 hours the row can be picked again (M5, #1499; it stayed on its
+    way for good). One still being placed takes no pick: the dealer is told, rather than the pick being lost when the
+    order is stored."""
     calls: list = []
     _suppliers(monkeypatch, calls)
 
     async def scenario(api, tokens, db):
         from core.util import now_utc
         old = {"status": "pending", "sections": ["ownership"], "ordered_at": "2026-01-02T08:00:00+00:00"}
+        checked = {**old, "reconcile": {"at": now_utc()}}  # staff check this one with the supplier first
         placing = {"status": "ordering", "sections": ["ownership"], "ordered_at": now_utc()}
         await db.submissions.insert_many([
             {**BMW, "reports": {"kredo_cartrust": old}},
+            {**BMW, "id": "sub-w", "reports": {"kredo_cartrust": checked}},
             {**BMW, "id": "sub-y", "reports": {"kredo_cartrust": placing}}])
         a = auth(tokens["a"])
         late = (await api.get("/api/submissions/sub-x/trust-report/sections", headers=a)).json()
+        assert _states((await api.get("/api/submissions/sub-w/trust-report/sections", headers=a)).json())["ownership"] == "arriving"
+        rows = [(await api.get(f"/api/kredo/cartrust/status/{i}", headers=a)).json().get("can_reorder") for i in ("sub-x", "sub-w", "sub-y")]
+        assert rows == [True, None, None]
         told = (await api.post("/api/submissions/sub-y/trust-report/sections", headers=a, json={"sections": ["finance"]})).json()
         car = await db.submissions.find_one({"id": "sub-y"}, {"_id": 0})
+        assert calls == []
+        again = (await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json={"sections": ["finance"]})).json()
+        new = (await db.submissions.find_one({"id": "sub-x"}))["reports"]["kredo_cartrust"]
+        assert again["errors"] == {} and calls == ["ownership"] and sorted(new["sections"]) == ["finance", "ownership"]
+        assert new["ordered_at"] > old["ordered_at"]
         return late, told, car
 
     late, told, car = run(monkeypatch, scenario)
-    assert _states(late)["ownership"] == "arriving" and late["arriving"] is False
+    assert _states(late)["ownership"] == "available" and late["arriving"] is False
     assert told["errors"] == {"finance": "This report is already being ordered for this car."}
     assert told["arriving"] is True
-    assert car["reports"]["kredo_cartrust"]["sections"] == ["ownership"] and calls == []
+    assert car["reports"]["kredo_cartrust"]["sections"] == ["ownership"]
 
 
 def _analysis(car, *stale, version=None):

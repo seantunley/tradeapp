@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
-from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bounded,
+from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, can_reorder, derive_bounded,
                                          history_arriving, submission_report_arriving, needs_ownership, ownership_progress,
                                          ownership_fields, source_fingerprint)
 
@@ -78,6 +78,8 @@ async def kredo_cartrust_status(
     arriving = submission_report_arriving(*args, hold=hold)
     enriching = report.get("status") == "completed" and history_arriving(*args, hold=hold)
     extra = ownership_progress(report)
+    if can_reorder(report):
+        extra["can_reorder"] = True
     if enriching and extra.get("ownership_stage") != "scheduled":
         extra["ownership_arriving"] = True
     if current.get("role") == "admin":

@@ -9,6 +9,8 @@ export type OwnershipSchedule = {
   ownership_next_check_at?: string | null;
   /** The order was sent and never answered: it may or may not have gone through (#1499). */
   ownership_unconfirmed?: boolean;
+  /** It was never delivered, and the server takes a new order for it (#1499). */
+  can_reorder?: boolean;
 };
 
 export const NOT_CONFIRMED = "Your order isn't confirmed yet. We are checking it, so you don't need to order it again.";

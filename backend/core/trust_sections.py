@@ -153,9 +153,10 @@ def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
     """The pick list: each report, included (bought and on the car), arriving, available or unavailable (with why).
     No prices (no fees outside billing). `arriving`: the PDF waits, by the PDF route's own rule, so an ownership order
     that is never answered stops holding it when its wait ends."""
-    from services.cartrust_ownership import ownership_progress, submission_report_arriving
+    from services.cartrust_ownership import can_reorder, ownership_progress, submission_report_arriving
     have = bought(sub, orders)
     kct = _kct(sub)
+    waiting = kct.get("status") in ("ordering", "pending") and not can_reorder(kct)  # never answered: offered again
     processing = {SECTION_OF[o["type"]] for o in orders or [] if isinstance(o, dict) and o.get("type") in SECTION_OF
                   and o.get("status") == "processing"}
     rows = []
@@ -163,7 +164,7 @@ def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
         reason = None
         if code in have and has(code, sub, orders):
             state = "included"
-        elif (code in OWNERSHIP and code in have and kct.get("status") in ("ordering", "pending")) \
+        elif (code in OWNERSHIP and code in have and waiting) \
                 or (code == "tyres" and tyres_job == "pending") or code in processing:
             state = "arriving"
             if code in OWNERSHIP and ownership_progress(kct).get("ownership_unconfirmed"):

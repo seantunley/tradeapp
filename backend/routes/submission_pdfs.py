@@ -32,7 +32,7 @@ from core.pdf_support import _compute_valuation_pdf_etag
 from core.report_catalog import shown_orders
 from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
-from services.cartrust_ownership import HISTORY_IN_PROGRESS, submission_report_arriving
+from services.cartrust_ownership import HISTORY_IN_PROGRESS, can_reorder, submission_report_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from routes import report_ai
 
@@ -404,7 +404,7 @@ async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
     owned = [c for c in trust_sections.OWNERSHIP if c in picks and c not in errors
              and states[c]["state"] not in ("included", "arriving")]
     if owned:
-        flows["ownership" if "ownership" in owned else "finance"] = _pick_ownership(sub_id, owned, current)
+        flows["ownership" if "ownership" in owned else "finance"] = _pick_ownership(sub, owned, current)
     results = dict(zip(flows, await asyncio.gather(*flows.values(), return_exceptions=True)))
     delivered: set = set()
     for code, result in results.items():
@@ -444,12 +444,14 @@ async def _pick_tyres(sub_id: str, current: dict, charge: bool) -> dict:
     return {}
 
 
-async def _pick_ownership(sub_id: str, codes: list, current: dict) -> dict:
+async def _pick_ownership(sub: dict, codes: list, current: dict) -> dict:
     """Ownership and finance history: one supplier call delivers both. Added to the car's order (on its way or
-    delivered: cartrust.add_sections, which charges a delivered one), or ordered through its own flow and claim."""
+    delivered: cartrust.add_sections, which charges a delivered one), or ordered through its own flow and claim, as is
+    one the supplier never answered (#1499)."""
     from routes import cartrust
-    if not await cartrust.add_sections(sub_id, tuple(codes), current):
-        await cartrust.order_ownership(cartrust.KredoCartrustOrderRequest(submission_id=sub_id), current,
+    again = can_reorder((sub.get("reports") or {}).get("kredo_cartrust"))
+    if again or not await cartrust.add_sections(sub["id"], tuple(codes), current):
+        await cartrust.order_ownership(cartrust.KredoCartrustOrderRequest(submission_id=sub["id"]), current,
                                        sections=tuple(codes))
     return {}
 

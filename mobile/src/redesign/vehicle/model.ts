@@ -238,6 +238,7 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
 export function ownershipNote(ct: any): string | null {
   const message = ownershipMessage(ct);
   if (message && ct.ownership_stage !== "received") return message;
+  if (ct?.can_reorder) return "The ownership report never arrived. You can order it again.";
   if (ct?.status === "failed") return "The ownership report couldn't be completed. You can order it again.";
   if (ct?.status !== "completed") return null;
   switch (ct.ownership_status) {

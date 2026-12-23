@@ -24,7 +24,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_bounded, lists_owners, ownership_fields
+from services.cartrust_ownership import REORDER_AFTER, derive_bounded, lists_owners, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import OtherCarsDisc, _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -164,11 +164,11 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
             {"reports.kredo_cartrust": {"$exists": False}},
             {"reports.kredo_cartrust.status": {"$nin": ["pending", "completed", "ordering"]}},
             # Not one the supplier accepted but that was stored only after a failure (`reconcile`, #326 review): staff
-            # check it with the supplier first, so it is never sent again on its own.
+            # check it with the supplier first, so it is never sent again on its own. The same rule as can_reorder.
             {"reports.kredo_cartrust.status": "pending", "reports.kredo_cartrust.reconcile": {"$exists": False},
              "$or": [{"reports.kredo_cartrust.hold.deadline_at": {"$exists": False}},
                      {"reports.kredo_cartrust.hold.deadline_at": {"$lte": claimed_at}}],
-             "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(hours=24)).isoformat()}},
+             "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - REORDER_AFTER).isoformat()}},
             {"reports.kredo_cartrust.status": "ordering", "reports.kredo_cartrust.dispatched_at": {"$exists": False},
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
         ]},

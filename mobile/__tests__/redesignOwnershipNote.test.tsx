@@ -25,6 +25,7 @@ describe("the ownership report's row", () => {
     expect(ownershipNote(null)).toBeNull();
     // An order the supplier never answered is told as it is; one that failed says what to do (#1499).
     expect(ownershipNote({ status: "ordering", ownership_unconfirmed: true })).toMatch(/isn't confirmed yet.*don't need to order it again/);
+    expect(ownershipNote({ status: "pending", can_reorder: true })).toMatch(/never arrived. You can order it again/);
     expect(ownershipNote({ status: "failed" })).toMatch(/couldn't be completed. You can order it again/);
   });
 
