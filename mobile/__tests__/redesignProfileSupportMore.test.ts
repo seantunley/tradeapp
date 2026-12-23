@@ -5,6 +5,7 @@ import type { User } from "@/src/context/AuthContext";
 import { MORE_LIST, shownWith } from "@/src/redesign/nav";
 import { cards } from "@/src/redesign/profile/model";
 import { FAQ, GUIDES, matchesFaq, matchesGuide } from "@/src/redesign/support/content";
+import { DSTEPS } from "@/src/redesign/submit/model";
 
 describe("Support FAQ", () => {
   it("explains the feed and cover rule (#454)", () => {
@@ -28,6 +29,26 @@ describe("Support FAQ", () => {
     expect(FAQ.filter((f) => matchesFaq("notifications push email", f)).map(([, q]) => q)).toEqual(["How do I choose my notifications?"]);
     // The No Deal Done choice moved to Deal Done: Help must not offer it there.
     expect(JSON.stringify(FAQ)).not.toMatch(/Kept it for stock|Sold to a dealer elsewhere/);
+  });
+  it("covers December's later changes, in the wizard's own step order (#1497)", () => {
+    const steps = GUIDES.find((g) => g.title === "Get cover on a vehicle")!.steps.join(" ");
+    const places = DSTEPS.map((name) => steps.indexOf(name));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    const guide = (q: string) => GUIDES.filter((g) => matchesGuide(q, g)).map((g) => g.title);
+    const faq = (q: string) => FAQ.filter((f) => matchesFaq(q, f)).map(([, question]) => question);
+    expect(guide("ava recording")).toEqual(["Inspect a vehicle by voice with Ava"]);
+    expect(guide("reopen ticket")).toEqual(["Send a support ticket"]);
+    expect(faq("certificate")).toEqual(["What is a Cover Certificate?"]);
+    expect(faq("passkey")).toEqual(["Can I sign in with Face ID or a fingerprint?"]);
+    expect(faq("mfa reset")).toEqual(["I still can't sign in. Who can help?"]);
+    expect(faq("subject to view")).toEqual(["What if I haven't inspected the vehicle?"]);
+    // Home's dashboard and its worklist count different things under similar names (#1498 review).
+    expect(faq("new to cover today")).toEqual(["What do the numbers on Home mean?"]);
+    expect(faq("numbers on home")[0]).toBe("What do the numbers on Home mean?");
+    expect(FAQ.find(([, q]) => q === "What do the numbers on Home mean?")![2]).toMatch(/added today.*last 30 days.*Worklist.*received today/);
+    expect(FAQ.find(([, q]) => q === "Does my phone stay awake while Ava listens?")![2]).toMatch(/asks your phone.*Battery saver.*start again/);
+    expect(faq("live listings")).toEqual(["Which adverts do Live listings show?"]);
   });
   it("keeps help wording dealer-safe (#823)", () => {
     const text = [...FAQ.flat(), ...GUIDES.flatMap((g) => [g.title, g.summary, ...g.steps])].join(" ");

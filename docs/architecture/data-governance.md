@@ -259,7 +259,7 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 
 ## Billing estimate retention (#1255, in review)
 
-The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Lease, counter and schedule rows keep their normal history. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
+The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Counter, schedule and claim rows keep their normal history: about five changes a day. The two job locks (`lease` and `dunning-lease`) are left out, because each is renewed at every step and a job can run up to 96 times a day while Lago is behind. The rule is the same with billing on or off: until #1498, switching billing on left the whole table out. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
 
 ## Every change event is guaranteed (#326)
 
