@@ -312,7 +312,10 @@ async def first_wait(now: datetime) -> float:
     last = row.get("last_ok_at")
     if month_end(now) or row.get("more") or not last or datetime.fromisoformat(last) < due_slot(now):
         return 0.0
-    return until_scheduled(now)
+    from core import ops_jobs
+    wait = until_scheduled(now)
+    ops_jobs.restored(JOB, last, wait)  # the consoles show that run, not "unknown" until the next one
+    return wait
 
 
 def retry_wait(streak: int) -> float:

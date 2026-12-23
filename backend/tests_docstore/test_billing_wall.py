@@ -137,6 +137,69 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
             summarise(data, *days, False)
 
 
+def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
+    """Receipts keep every invoice cycle and skip void invoices. A running month is compared with the last one as it
+    stood on the same day. Only recent email failures raise the alert (#1465)."""
+    import docstore
+    import test_api_core
+    from core import billing_wall_store
+    from test_api_core import run
+
+    if not test_api_core.URL:
+        raise unittest.SkipTest("Postgres integration fixture required")
+
+    async def scenario(api, tokens, db):
+        await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
+                                    "billing_holds", "billing_charges", "notify_outbox"))
+
+        async def invoice(key, issued, total, paid=0, paid_at=None, state=None):
+            await db.billing_invoices.insert_one({
+                "id": key, "number": "N-" + key, "issuing_date": issued, "due_date": issued[:8] + "07", "payer": "dlr-DA",
+                "state": state or ("paid" if paid == total else "open"), "total_cents": total, "paid_cents": paid,
+                "vat_cents": 0, "subtotal_cents": total, "lines": [], "currency": "ZAR", "check": "done", "paid_at": paid_at})
+
+        async def pay(invoice_id, day, amount):
+            await db.billing_payments.insert_one({"invoice_id": invoice_id, "paid_on": day, "amount_cents": amount})
+
+        await invoice("oct", "2026-10-01", 1000, 300)
+        await invoice("nov-lago", "2026-11-01", 1000, 1000, "2026-11-10T08:00:00+00:00")   # settled through Lago in time
+        await invoice("nov-late", "2026-11-01", 2000, 2000, "2026-11-22T22:30:00+00:00")   # 00:30 SAST on the 23rd: after it
+        await invoice("nov-part", "2026-11-01", 4000, 4000, "2026-12-02T08:00:00+00:00")   # 500 in time, the rest later
+        await invoice("nov-back", "2026-11-01", 8000, 8000, "2026-12-02T08:00:00+00:00")   # recorded late, paid in time
+        await invoice("dec", "2026-12-01", 1000, 400)
+        await invoice("dec-void", "2026-12-01", 9000, state="void")
+        for row in (("oct", "2026-12-05", 300), ("nov-part", "2026-11-05", 500), ("nov-part", "2026-12-02", 3500),
+                    ("nov-back", "2026-11-22", 8000), ("dec", "2026-12-05", 400), ("dec-void", "2026-12-05", 9000)):
+            await pay(*row)
+        for key, status, stamp in (("a", "dead", {"dead_at": "2026-12-20T08:00:00+00:00"}),
+                                   ("b", "failed", {"failed_at": "2026-11-23T08:00:00+00:00"}),
+                                   ("c", "dead", {"dead_at": "2026-11-20T08:00:00+00:00"}),
+                                   ("d", "dead", {})):
+            await db.notify_outbox.insert_one({"id": "billing:due:" + key, "status": status,
+                                               "created_at": "2026-10-01T08:00:00+00:00", **stamp})
+        now, first = datetime(2026, 12, 22, 14, tzinfo=SAST), date(2026, 12, 1)
+        read = billing_wall_store.read
+        result = summarise(await read(db, first, False, now), now.date(), first, False)
+        detail = summarise(await read(db, first, True, now), now.date(), first, True)
+        for body in (result, detail):
+            assert dict(body["daily"]) == {"2026-12-02": 3500, "2026-12-05": 700}  # October's and December's, not the void
+            assert dict(body["payments"]) == {"2026-12-02": 1, "2026-12-05": 2}
+            assert body["base"] == {"day": "2026-11-22", "gross": 15000, "collected": 1000 + 500 + 8000}
+            assert (body["mail"]["failed"], body["mail"]["failed_older"]) == (2, 2)
+        assert sorted((r["day"], r["number"], r["payer"], r["amount"]) for r in detail["register"]["receipts"]) == [
+            ("2026-12-02", "N-nov-part", "dlr-DA", 3500), ("2026-12-05", "N-dec", "dlr-DA", 400),
+            ("2026-12-05", "N-oct", "dlr-DA", 300)]
+        earlier = date(2026, 11, 1)
+        assert "base" not in summarise(await read(db, earlier, False, now), now.date(), earlier, False)
+        month_end = datetime(2026, 12, 31, 9, tzinfo=SAST)  # November has no 31st
+        assert (await read(db, first, False, month_end))["base"]["day"] == "2026-11-30"
+        await db.billing_invoices.update_one({"id": "nov-lago"}, {"$set": {"paid_at": None}})
+        undated = summarise(await read(db, first, False, now), now.date(), first, False)["base"]
+        assert undated == {"day": "2026-11-22", "gross": 15000, "collected": None}  # never a figure that is too low
+
+    run(monkeypatch, scenario)
+
+
 def test_admin_route_on_real_store(monkeypatch, caplog):
     import docstore
     import test_api_core

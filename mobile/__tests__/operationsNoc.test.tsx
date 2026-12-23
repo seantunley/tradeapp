@@ -369,6 +369,20 @@ describe("operations NOC views", () => {
     expect(buildWall({ ...mockWall.input, frame }, Date.now()).main.instance).toBe("new");
   });
 
+  test("the wall rate and chart use finished minutes, and wait for five of them after a restart", async () => {
+    const state: any = ops();
+    state.data.instance = { id: "one" };
+    const api = [60, 62, 58, 60, 60, 60, 7].map((n, i) => minute(i, n));
+    const traffic = { inbound: { requests: 247, per_minute: 49.4, server_errors: 0, complete: true }, series: { api, providers: {} } };
+    state.data.topology = { minutes: 5, instance: "one", nodes: [], flows: [], edges: [], traffic };
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.pace).toEqual({ total: 300, minutes: 5, rate: 60 });
+    expect(wall.series.map((p: any) => p.requests)).toEqual([60, 62, 58, 60, 60, 60]);
+    expect(wall.n).toBe(247);  // failures in the current minute still count at once
+  });
+
   test("Email shows Postmark sends separately from checks, even when the provider list is busy", async () => {
     const state: any = ops();
     state.data.instance = { id: "one" };

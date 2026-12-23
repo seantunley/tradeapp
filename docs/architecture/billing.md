@@ -102,6 +102,8 @@ No row is written for an admin's order, a failed order, an item that is switched
 - **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
 - **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
 
+After a restart that doesn't start a pass, the consoles show the last finished pass from that record, and the next 15:00 as the next run (#1465). They used to show an unknown worker until then.
+
 If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
 ## 5. Invoices, payments and holds

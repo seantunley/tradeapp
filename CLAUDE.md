@@ -51,7 +51,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
 - **Bank small changes into one PR** (owner, 14 Dec 2026). Don't open a PR for each tiny change. Before opening one, look for an open PR that is banking small changes and add to it; if there is none, start one.
   - Small means low risk and quick to review: wording, spacing and styling, a small bug fix, a test, documentation or a rule in this file.
-  - Give each change its own commit, and list each one in the PR description with its issue ("Closes #N").
+  - Give each change its own commit, and list each one in the PR description, with its issue ("Closes #N") where it has one.
   - Stop adding once the external review has started, because the reviewed commit must not move; only review fixes go in after that. Later small changes start the next banked PR.
   - A change keeps its own PR when it is large, or touches sign-in, dealership access, billing, the database, dependencies or performance.
 - Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected by the "Protect main" ruleset (owner, 12 Dec 2026, #793): PR required, required checks (backend, mobile, secrets, documentation-governance), not strict, no force-push, no deletion, no bypass actors, merge commits and squash allowed. It has no GitHub approval rule: there is one GitHub account, which can't approve its own PRs. Approval is the external reviewer's written pass plus the owner's "clear". A required approval is added only if the reviewer gets their own account.
@@ -83,6 +83,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ## Issues and labels
 
 - **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- **Issues are for work still to do** (owner, 22 Dec 2026). Raise an issue only for work that is not done and still needs doing, or for planned work. Don't open one for work already finished, for checks or reviews, or to record what was done; that goes in the PR, the work log or a comment on the issue it belongs to. Work started in the same sitting doesn't need an issue of its own when an existing issue or PR already covers it.
 - A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
 - Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
 - Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
@@ -90,7 +91,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
   - `severity: low|medium|high|critical` for bugs and risks.
-- Agent briefs give the existing issue number and tell the agent not to create another; if the issue can't be created first, creating it is the agent's first step.
+- Agent briefs give the existing issue or PR number and tell the agent not to create another issue. If the work needs an issue under the rules above and has none, and it can't be created first, creating it is the agent's first step.
 
 ## Commits
 

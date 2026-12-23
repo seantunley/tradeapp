@@ -10,6 +10,7 @@ import {
   type Phase,
 } from "../model";
 import type { Snapshot } from "../types";
+import { finishedRate } from "../noc/rate";
 import type { Database, MeterRow, TopologyNode } from "../noc/types";
 import type { Edge } from "../views/TopologyView";
 import { levelFor, type Thresholds } from "../noc/thresholds";
@@ -159,7 +160,10 @@ export function buildWall(input: Inputs, now: number) {
   const used = conn && conn.max > 0 ? (100 * conn.total) / conn.max : null;
   const hit = stats?.cache_hit_ratio;
   const server = f.instance || "API";
-  const series = traffic?.series.api ?? [],
+  // The newest point is the minute still running. Drawn as a whole one it looks like a drop in traffic.
+  const recorded = traffic?.series.api ?? [],
+    series = recorded.slice(0, -1),
+    pace = finishedRate(recorded.map((p) => p.requests), 5),
     n = traffic?.inbound.requests,
     e = traffic?.inbound.server_errors;
   const rt = f.api?.p95_ms,
@@ -206,6 +210,7 @@ export function buildWall(input: Inputs, now: number) {
     hit,
     server,
     series,
+    pace,
     n,
     e,
     rt,

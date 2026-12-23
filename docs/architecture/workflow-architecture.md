@@ -723,6 +723,10 @@ In the cockpit, adding a person, accepting an application, changing permissions 
 
 Vehicle reports can arrive before their ownership section. The initial delivery unlocks the available report. Ownership can appear later from either request. For VIN purchases the same stored service start drives list status, detail, PDF access and duplicate checks. A populated result can release either wait early. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Daily billing pass after a deploy (#1465)
+
+A deploy between two billing passes sends nothing early: the [sync worker](../../backend/billing/sync.py) waits for the next 15:00 SAST. The operator's view now matches that. The billing job shows the last finished pass and the next planned one instead of an unknown state. A pass that is due, stopped at its limit, or falls on a month's last day still runs at once, and shows as running. **Sync now** is unchanged.
+
 ## Ordering an ownership report without a plate (#1459, in review)
 
 An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).

@@ -281,8 +281,9 @@ function details(props: DetailProps) {
           </Part>
         ) : null}
         <Note>
-          {w.traffic?.inbound.complete === false ? "The five-minute window is partial. " : ""}The chart includes
-          the current minute. The p95 tile covers the most recent complete minute. The critical limit is{" "}
+          {w.traffic?.inbound.complete === false ? "The five-minute window is partial. " : ""}The chart and the
+          rate per minute use finished minutes. The five-minute counts include the current minute, so a new failure
+          shows at once. The p95 tile covers the most recent complete minute. The critical limit is{" "}
           {ms(w.limit)}.
         </Note>
         <Links>
@@ -359,12 +360,14 @@ function details(props: DetailProps) {
           rows={[
             ["Round trip", ms(w.dbMs)],
             ["Connections", w.conn ? w.conn.total + " / " + w.conn.max : "—"],
-            ["Cache hit", w.hit != null ? (100 * w.hit).toFixed(1) + "%" : "—"],
+            ["Cache hit · since reset", w.hit != null ? (100 * w.hit).toFixed(1) + "%" : "—"],
             ["Size", formatBytes(s?.size.bytes ?? f.db?.size)],
             ["Waiting locks", count(s?.waiting_locks)],
-            ["Deadlocks", count(s?.deadlocks)],
+            ["Deadlocks · since reset", count(s?.deadlocks)],
           ]}
         />
+        <Note>Cache hit and deadlocks add up from the last time PostgreSQL reset its statistics. They are not a recent
+          reading, so an old deadlock stays in the count.</Note>
         {w.used != null && (
           <Part title="Connection headroom">
             <div className="hbar">
@@ -637,8 +640,8 @@ function details(props: DetailProps) {
           never an individual request. A grey reading is unknown, off or unmeasured.
         </p>
         <p>
-          Workflows cover 15 completed minutes. API and provider counts use five minutes including the current
-          minute. The primary database, Worker and incident store report independently.
+          Workflows cover 15 completed minutes. The request rate and traffic chart use finished minutes. Error and
+          provider counts use five minutes including the current one. The primary database, Worker and incident store report independently.
         </p>
       </Part>
       <Note tone={w.thresholdsFallback ? "amber" : "blue"}>

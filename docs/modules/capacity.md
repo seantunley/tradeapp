@@ -45,7 +45,7 @@ A local 390 × 844 Chromium run used a synthetic page of 40 rows reporting 20,00
 
 ### Local market comparisons (#1306)
 
-The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.
+The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request. The reads are one or two: first the car's own year and, only if that year has no exact match, its production years (#1483).
 
 ```mermaid
 flowchart TD
@@ -76,7 +76,7 @@ The initial deployment still needs the owner migration in development. Keep `MAR
 
 ### Performance checks
 
-CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. It checks status and meaningful results before timing 20 successful reads per operation following warm-up. Missing data or a bad response fails immediately. A timing miss gets one repeat sample on the shared runner. A second miss fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
+CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. Its market request is answered by one kept search of the car's own year with an exact match (#1483). It checks status and meaningful results before timing 20 successful reads per operation following warm-up. Missing data or a bad response fails immediately. A timing miss gets one repeat sample on the shared runner. A second miss fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
 
 ```mermaid
 flowchart TD

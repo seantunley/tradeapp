@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import docstore
 from billing.items import ITEMS
@@ -11,6 +11,7 @@ from core.billing_wall import SAST, month_start
 
 CAP = 4000
 DETAIL_CAP = 20000
+MAIL_FAILED_DAYS = 30
 
 
 class LimitReached(Exception):
@@ -69,17 +70,42 @@ async def _ledger(conn, db, start, stop, oldest, details):
         FROM {table} CROSS JOIN LATERAL jsonb_array_elements(doc->'lines') fee
         WHERE {valid} AND {selected} GROUP BY 1""", start, stop, list(ITEMS))
     # Calendar receipts include prior-cycle invoices. Only local payments have a reliable paid_on.
-    columns = "sum((p.doc->>'amount_cents')::bigint)::bigint AS amount, count(*) AS n"
+    # Both sides are read once and then matched. Joining the two document tables directly re-read every payment for
+    # every invoice, because the planner can't estimate how many rows a date inside a document matches (#1465).
+    columns, extra = "sum(paid.amount)::bigint AS amount, count(*) AS n", ""
     if details:
-        columns = """(p.doc->>'amount_cents')::bigint AS amount, 1 AS n,
-                     i.doc->>'number' AS number, i.doc->>'payer' AS payer"""
+        columns = "paid.amount, 1 AS n, inv.number, inv.payer"
+        extra = ", doc->>'number' AS number, doc->>'payer' AS payer"
     receipts = await _rows(conn, f"""
-        SELECT p.doc->>'paid_on' AS day, {columns}
-        FROM {db['billing_payments']._tbl} p JOIN {table} i ON i.doc->>'id'=p.doc->>'invoice_id'
-        WHERE p.doc->>'paid_on' >= $1 AND p.doc->>'paid_on' < $2
-          AND i.doc->>'state' IN ('open','paid') AND i.doc->>'currency'='ZAR'
+        WITH paid AS MATERIALIZED (
+            SELECT doc->>'paid_on' AS day, doc->>'invoice_id' AS invoice, (doc->>'amount_cents')::bigint AS amount
+            FROM {db['billing_payments']._tbl} WHERE doc->>'paid_on' >= $1 AND doc->>'paid_on' < $2),
+        inv AS MATERIALIZED (SELECT doc->>'id' AS id {extra} FROM {table} WHERE {valid})
+        SELECT paid.day, {columns} FROM paid JOIN inv ON inv.id = paid.invoice
         {'' if details else 'GROUP BY 1'}""", start, stop)
     return {"history": history, "invoices": invoices, "mix": mix, "receipts": receipts}
+
+
+async def _same_day(conn, db, start, stop, day):
+    """The previous cycle as it stood at the end of `day`, so a month in progress is compared like for like. Local
+    payments count from the day they were paid. What Lago settled counts from the day it reported the invoice paid."""
+    return dict(await conn.fetchrow(f"""
+        WITH inv AS MATERIALIZED (
+            SELECT doc->>'id' AS id, (doc->>'total_cents')::bigint AS total, doc->>'issuing_date' AS issued,
+                   doc->>'state'='paid' AS settled, doc->>'paid_at' AS settled_at
+            FROM {db['billing_invoices']._tbl}
+            WHERE doc->>'state' IN ('open','paid') AND doc->>'currency'='ZAR'
+              AND doc->>'issuing_date' >= $1 AND doc->>'issuing_date' < $2),
+        paid AS MATERIALIZED (
+            SELECT doc->>'invoice_id' AS id, sum((doc->>'amount_cents')::bigint) AS amount,
+                   sum((doc->>'amount_cents')::bigint) FILTER (WHERE doc->>'paid_on' <= $3) AS by_day
+            FROM {db['billing_payments']._tbl} GROUP BY 1)
+        SELECT coalesce(sum(inv.total) FILTER (WHERE inv.issued <= $3),0)::bigint AS gross,
+               coalesce(sum(coalesce(paid.by_day,0) + CASE WHEN inv.settled AND inv.settled_at < $4
+                            THEN inv.total - coalesce(paid.amount,0) ELSE 0 END),0)::bigint AS collected,
+               count(*) FILTER (WHERE inv.settled AND inv.settled_at IS NULL) AS undated
+        FROM inv LEFT JOIN paid ON paid.id = inv.id""",
+        start, stop, day.isoformat(), _utc(day + timedelta(days=1))))
 
 
 async def _accounts(conn, db, details):
@@ -112,7 +138,7 @@ async def _accounts(conn, db, details):
     return {"clients": clients, "groups": groups, "holds": holds, "plan": plan or 0, "names": names}
 
 
-async def _pipeline(conn, db, start, stop):
+async def _pipeline(conn, db, start, stop, failed_since):
     charges = await _rows(conn, f"""
         SELECT doc->>'item' AS code, count(*) AS total,
                count(*) FILTER (WHERE doc->>'status'='sent') AS sent,
@@ -144,11 +170,14 @@ async def _pipeline(conn, db, start, stop):
     hooks["available"] = has_register
     mail = dict(await conn.fetchrow(f"""
         SELECT count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
-               count(*) FILTER (WHERE doc->>'status' IN ('dead','failed')) AS failed,
+               count(*) FILTER (WHERE doc->>'status' IN ('dead','failed') AND gone >= $3) AS failed,
+               count(*) FILTER (WHERE doc->>'status' IN ('dead','failed') AND gone < $3) AS failed_older,
                count(*) FILTER (WHERE doc->>'status'='sent' AND doc->>'sent_at'>=$1 AND doc->>'sent_at'<$2) AS sent,
                count(*) FILTER (WHERE split_part(doc->>'id',':',2) IN ('due','overdue')
                   AND doc->>'created_at'>=$1 AND doc->>'created_at'<$2) AS reminders
-        FROM {db['notify_outbox']._tbl} WHERE doc->>'id' LIKE 'billing:%'""", start, stop))
+        FROM {db['notify_outbox']._tbl}
+        CROSS JOIN LATERAL (SELECT coalesce(doc->>'dead_at', doc->>'failed_at', doc->>'created_at', '') AS gone) f
+        WHERE doc->>'id' LIKE 'billing:%'""", start, stop, failed_since))
     return {"charges": charges, "mail": mail, "hooks": hooks, "backlog": backlog}
 
 
@@ -156,15 +185,22 @@ def _utc(day):
     return datetime.combine(day, time.min, tzinfo=SAST).astimezone(timezone.utc).isoformat()
 
 
-async def read(db, first: date, details: bool) -> dict:
+async def read(db, first: date, details: bool, now: datetime) -> dict:
     """One stable read across the fixed tables. Missing tables and timeouts fail closed."""
     end = month_start(first, 1)
+    today = now.astimezone(SAST).date()
     pool = await db["billing_invoices"]._pool.get()
     async with docstore._pooled(pool) as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         await conn.execute("SET LOCAL statement_timeout = '1500ms'")
         result = await _ledger(conn, db, first.isoformat(), end.isoformat(), month_start(first, -5).isoformat(), details)
         result.update(await _accounts(conn, db, details))
-        result.update(await _pipeline(conn, db, _utc(first), _utc(end)))
+        result.update(await _pipeline(conn, db, _utc(first), _utc(end),
+                                      (now.astimezone(timezone.utc) - timedelta(days=MAIL_FAILED_DAYS)).isoformat()))
+        if first == month_start(today):
+            before = month_start(first, -1)
+            day = before.replace(day=min(today.day, (first - timedelta(days=1)).day))
+            result["base"] = {"day": day.isoformat(),
+                              **await _same_day(conn, db, before.isoformat(), first.isoformat(), day)}
         if details:
             ids = {r["payer"][4:] for r in result["invoices"] + result["receipts"] if r["payer"].startswith("dlr-")}
             ids.update(r["id"][4:] for r in result["clients"] + result["holds"] if r["id"].startswith("dlr-"))
