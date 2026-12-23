@@ -143,6 +143,8 @@ async def apply(webhook_type: str, inv: dict) -> None:
         inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0),
                    **{k: (old or {}).get(k) for k in ("credit_request", "credits")}}
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
+    elif row["state"] == "void":
+        await _release(row, "lago")  # nothing is owed on it any more
     if not old:
         await finalised(row)
 
@@ -166,13 +168,18 @@ async def finalised(inv: dict) -> None:
 
 
 async def _paid(inv: dict, paid_now: int, by: str) -> None:
-    """An invoice has just been paid in full: the client and the owner are told, and the payer's hold for an unpaid
-    invoice is lifted unless another invoice of theirs is also past the hold date. A credit invoice adds its credits
-    now, once (#1479)."""
+    """An invoice has just been paid in full: the client and the owner are told, and the payer's hold is lifted
+    (_release). A credit invoice adds its credits now, once (#1479)."""
     await credits.purchased(inv, by)
     await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
     await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
                            [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
+    await _release(inv, by)
+
+
+async def _release(inv: dict, by: str) -> None:
+    """An invoice is no longer owed (paid, or voided in Lago): the payer's hold for an unpaid invoice is lifted, unless
+    another invoice of theirs is also past the hold date. A hold an admin set stays."""
     hold = await suspension.state(inv["payer"])
     if hold and hold.get("reason") == "unpaid" and not await overdue_for_hold(inv["payer"], exclude=inv["id"]):
         if await suspension.lift(inv["payer"], by):

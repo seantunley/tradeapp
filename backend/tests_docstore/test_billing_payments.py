@@ -546,6 +546,31 @@ def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(m
                            "Your TradeAPP account is on hold"]
 
 
+def test_voiding_the_overdue_invoice_lifts_its_hold(monkeypatch):
+    """Not while another invoice is also past its hold date, and never a hold an admin set."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await open_invoice(db, "inv-2")
+        await dunning.daily(sast("2026-12-21"))
+        out = []
+
+        async def void(iid):
+            await post(api, "invoice.voided", lago_invoice(iid, status="voided", updated="2026-12-21T10:00:00Z"))
+            suspension.forget()
+            out.append(await suspension.on_hold("DA"))
+        await void("inv-1")
+        await void("inv-2")
+        mails = await outbox(db, "billing:reinstated")
+        await open_invoice(db, "inv-3")
+        await suspension.hold("dlr-DA", "admin", None, "adm")
+        await void("inv-3")
+        return out, mails
+
+    held, mails = with_app(monkeypatch, scenario)
+    assert held == [True, False, True] and [m["to"] for m in mails] == ["pay@a.example"]
+
+
 def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["admin"])
