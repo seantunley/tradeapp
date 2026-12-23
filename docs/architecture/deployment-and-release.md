@@ -382,6 +382,10 @@ This change adds one generated column, `submissions.light`, with 19 indexes and 
 
 The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
 
+### Adding the relisting index (#1444, in review)
+
+This change adds two indexes and one statistics object on the light copy of `submissions`: `submissions__l_s_cover_relisted_at`, `submissions__l_o_cover_relisted_at` and `submissions__l_st_cover_relisted_at`. They are built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores them, and rolling the code back needs no database step.
+
 **Owner job results.**
 
 For the development business schema, set `APP_STAGE=development` on both steps. The stage takes precedence over `APP_ENV`, which some hosted services set to production for safety checks. When stage is unset the jobs use `APP_ENV`. Confirm that the restricted result contains `backup_objects_checked` alongside the matching shape. This count covers tables and sequences, including retained objects. Missing access stops verification before it can mark the build checked. See [development recovery](../modules/development-recovery.md) for provisioning and recovery checks. The independent Operations job uses its existing checks.

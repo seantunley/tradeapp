@@ -329,7 +329,7 @@ A signed [display request](../../backend/routes/submissions.py) can resolve the 
 
 ## Supplier answers and the light copy (#1459, in review)
 
-Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition.
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444, in review).
 
 ## Ownership service hours (#1449, in review)
 

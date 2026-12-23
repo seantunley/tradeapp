@@ -303,7 +303,7 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | market_searches | checked_at |
 | security_events | One expression index on the whole second of `at` (#1465) |
 
-`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID and a GIN index there (#1459, in review).
+`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID, the index and statistics for `cover_relisted_at` (#1444, in review) and a GIN index there (#1459, in review).
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
@@ -637,7 +637,7 @@ Limited cursors request the needed rows including skip and lookahead. SQL candid
 
 Session resolution and password sign-in read a projected account and its home dealership with one lateral join. Python rechecks both filters. Ambiguous legacy matches fall back to ordinary lookups. The reader releases the connection before family checks and reuses an existing transaction when present.
 
-For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
+For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. For indexed text sorts, a count in the same statement detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
 
 ## Look-ups and connection release (#1459, in review)
 
@@ -677,6 +677,19 @@ flowchart LR
 What it costs: `raw` and `doc` still hold everything, so storage does not shrink. The copy averages 0.8 KB a car on synthetic records of 63 KB. Its indexes add about 1.9 KB a car until the old ones on `doc` are dropped. Adding the column rewrites the table while it is locked. See [capacity](../modules/capacity.md#lighter-car-records-1459-in-review) and [the release steps](deployment-and-release.md#adding-the-light-copy-1459-in-review).
 
 To change the list of fields, use a new column name. The owner job never rewrites an existing column. [test_light_copy.py](../../backend/tests_docstore/test_light_copy.py) checks the copy against the record after every kind of write, and compares each filter, sort and projection with and without it.
+
+## Reads that stay fast as the data grows (#1444, in review)
+
+A dealership's lists used to slow down with every car it had ever loaded, and some reads with every car of every dealership. These rules keep a read in step with its answer:
+
+- **Unpack once.** PostgreSQL unpacks a compressed document again for every field read from it. A query that reads many fields first names its rows by an index, then copies each document once behind `OFFSET 0`, and reads its fields from the copy. [Home](../../backend/services/home_analytics.py) and [Give cover](../../backend/core/cover_browse.py) do this.
+- **Don't open the full record to leave a row out.** The check for text that JSONB can't hold read `raw`, photos included, for every row a list skipped. `Collection._nul` asks the row's `raw_only` flag first, where that flag can be trusted.
+- **Count rare rows, don't ask whether one exists.** Under `EXISTS`, PostgreSQL expects to meet the first match soon and reads the whole table to learn there is none. A count is planned for the whole answer, so it uses the index of the filter.
+- **Start from the feed.** Waiting in Give cover starts from the cars loaded or listed again in the last 31 days, through one index for each date. The exact end of each car's days still decides.
+- **"One of these, or not set" is judged in the database.** A `$in` list of strings and null on a plain field now leaves out rows with another string. Everything it can't judge is still checked in Python.
+- **Longer pages over a sparse list.** When few rows pass the Python check, each further page is as long as everything read so far, up to 5,000 rows. Equal pages cost the square of the table.
+
+The results don't change: the Python check still decides, and [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_light_copy.py](../../backend/tests_docstore/test_light_copy.py) and [test_give_cover_lists.py](../../backend/tests_docstore/test_give_cover_lists.py) compare the answers. See [the measurements](../modules/capacity.md#thousands-of-cars-and-hundreds-of-dealers-1444).
 
 ## Month totals (#1444)
 

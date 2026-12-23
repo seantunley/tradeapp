@@ -500,6 +500,10 @@ Checking the VIN in saved licence disc text before an ownership order is always 
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
 
+## The spread of live updates has no setting (#1444, in review)
+
+[`CROWD_WAIT_S` and `CROWD_MAX_S`](../../backend/routes/changes.py) are fixed in code: 0.1 seconds for each open stream and 20 seconds at most. Keep the most well under the 35 seconds after which the app gives up on a silent stream.
+
 ## The light copy has no setting (#1459, in review)
 
 No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.

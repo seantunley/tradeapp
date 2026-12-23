@@ -358,7 +358,7 @@ There is no new API, supplier integration, polling loop, persistence format or s
 
 The phone web bar uses a navigation landmark with one current link. The vehicle timeline groups each step as a list item. Empty comparison messages remain inside a table row and cell. The shared information and dismissal buttons occupy at least 44 by 44 layout units, including on web where hit slop does not extend the DOM target. Keeping a vehicle for stock displays the entered amount on confirmation and uses the existing stock outcome.
 
-The admin Home badge and both inbox headers reflect `counts_truncated` on the same response as the counts. A plus sign denotes a lower bound, even for zero, alongside a visible note about the newest 4,000 cars. [queueCounts.ts](../../mobile/src/features/submissions/queueCounts.ts) shares that wording with the desktop queue. Keep the displayed limit aligned with `ADMIN_QUEUE_CAP`.
+The admin Home badge and both inbox headers reflect `counts_truncated` on the same response as the counts. A plus sign denotes a lower bound, even for zero, alongside a visible note about the newest 4,000 cars. [queueCounts.ts](../../mobile/src/features/submissions/queueCounts.ts) shares that wording with the desktop queue. The server has counted every car since #1444 (in review), so `counts_truncated` is false and the plus sign shows only against an older server.
 
 ## Key-term tooltips (#726)
 

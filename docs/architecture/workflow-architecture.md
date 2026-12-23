@@ -715,6 +715,8 @@ My Valuations and History keep their search and page controls inside the scrolli
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
 
+Waiting starts from the cars loaded or listed again in the last 31 days, so it grows with the feed and not with every car ever loaded (#1444, in review). Given, Declined and Saved start from the agent's own cars. When a car changes, other dealers' lists reload only if something they can see changed, and with many dealers online their reloads are spread over up to 20 seconds. The dealership that owns the car, and the agent whose cover it is, see it at once.
+
 ## Admin steps that ask who you are (#1459, in review)
 
 In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
