@@ -209,7 +209,8 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(Paragraph(str(ma.get("disclaimer")), disc_style))
 
     # ============ TYRE ESTIMATE ============
-    tyre_wrap = sub.get("tyre_estimate") or {}
+    # The tyres and recall analysis is a report section the dealer picks (#1479).
+    tyre_wrap = (sub.get("tyre_estimate") or {}) if ctx.shows("tyres") else {}
     tyre = tyre_wrap.get("estimate") if isinstance(tyre_wrap, dict) else None
     if isinstance(tyre, dict) and tyre:
         # The same rows as the ownership report's (pdf_documents/cartrust.py, #537); a row with no figure is left out.
@@ -243,7 +244,7 @@ def add_insights(ctx: PdfContext) -> None:
     # Feb 2027 — if the dealer generated GPT-5.2 vehicle insights on
     # the vehicle detail page, replay the salient bullets here so the
     # PDF captures the same expert brief buyers see in-app.
-    insights_wrap = sub.get("vehicle_insights") or {}
+    insights_wrap = (sub.get("vehicle_insights") or {}) if ctx.shows("tyres") else {}
     insights = insights_wrap.get("insights") if isinstance(insights_wrap, dict) else None
     if isinstance(insights, dict):
         recalls = insights.get("recalls") or []

@@ -208,6 +208,44 @@ def test_a_button_call_is_stopped_at_its_deadline_and_frees_the_claim(monkeypatc
     assert res.status_code == 504 and claims == 0
 
 
+def test_a_picked_analysis_is_made_once_kept_on_the_trust_report_and_charged_at_delivery(monkeypatch, fake):
+    """#1479: picked for the Trust Report, the analysis is one job per car (a second pick adds none), made as the
+    dealer who picked it; on delivery the section is kept on the car and charged once (tyres_recall), with the job's
+    "done". Picked again once done or failed, it starts again, and pays for nothing that is still current."""
+    from billing import capture, config
+    charged = []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item, dealership_id, (actor or {}).get("id")))
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        from routes import report_ai
+        await docstore.prepare(db, [report_ai.JOB])
+        await db.submissions.insert_one({**SUB, "bimmer_spec": {"status": "ok"}})  # from before #1479: keeps its spec
+        me = await db.users.find_one({"id": "ua"}, {"_id": 0, "id": 1, "role": 1})
+        picks = [await report_ai.request("sub-p", me), await report_ai.request("sub-p", me)]
+        used: list = []
+        fake_api(monkeypatch, used)
+        finished = await report_ai.drain()
+        picks.append(await report_ai.request("sub-p", me, charge=False))  # bought: the pick list says so
+        await report_ai.drain()
+        jobs = await db.report_ai_jobs.find({}, {"_id": 0}).to_list(None)
+        car = await db.submissions.find_one({"id": "sub-p"}, {"_id": 0})
+        await db.report_ai_jobs.update_one({"id": "sub-p:picked"}, {"$set": {"status": "failed"}})
+        picks.append(await report_ai.request("sub-p", me))
+        return picks, finished, len(used), jobs, car
+
+    picks, finished, paid, jobs, car = run(monkeypatch, scenario)
+    assert picks == ["pending"] * 4
+    assert finished == 1 and paid == 2
+    assert [(j["id"], j["status"], j["ordered_by_id"]) for j in jobs] == [("sub-p:picked", "done", "ua")]
+    assert car["trust_report_sections"] == ["spec", "tyres"] and car["tyre_estimate"] and car["vehicle_insights"]
+    assert charged == [("tyres:sub-p", "tyres_recall", "DA", "ua")]
+
+
 def test_claims_and_leases_outlive_the_calls_they_cover():
     from routes import report_ai, submission_ai
     assert submission_ai.CLAIM_S > submission_ai.CALL_DEADLINE_S

@@ -2,17 +2,21 @@
 from urllib.parse import quote
 
 from core import notify_outbox
+from core.trust_sections import ownership_withheld
 from notifications.recipients import reaches
 
 TABLES = ("cover_offers", "users", "dealerships", "dealer_groups", "notify_outbox", "alerts")
 
 
-async def _queue(key, user, dealership, path, *, cover_id=None):
+async def _queue(key, user, dealership, path, *, cover_id=None, finance=False):
     # Only the signed-in detail may disclose a car, its owners or a report. Give cover
     # has its own view, so never send it the ordering dealer's link or promises of access.
     await notify_outbox.enqueue(f"{key}:{user}", "push", [user], {
-        "title": "Vehicle history updated" if cover_id else "Ownership history ready",
+        "title": ("Vehicle history updated" if cover_id else
+                  "Finance history ready" if finance else "Ownership history ready"),
         "message": ("Open Give cover to review the vehicle." if cover_id else
+                    # Bought alone, it is only in the Trust Report: the car's page has no ownership report to open.
+                    "Open the vehicle to view it in the Trust Report." if finance else
                     "Open Reports to view your report." if path == "/vin-reports" else
                     "Open the vehicle to view your report."),
         "action_url": path, "kind": "update", "dealership_id": dealership, "pref": "ownership_ready",
@@ -38,14 +42,15 @@ async def received(db, *, sub_id=None, vin_order_id=None):
         {"id": sub_id, "retracted": {"$ne": True}, "deleted_at": None,
          "reports.kredo_cartrust.status": "completed", "reports.kredo_cartrust.ownership_status": "populated"},
         {"_id": 0, "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,
-         "reports.kredo_cartrust.ordered_at": 1})
+         "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.sections": 1})
     if not sub or not sub.get("dealership_id"):
         return
     report = sub["reports"]["kredo_cartrust"]
     key = f"report-ready:car:{sub_id}:{report.get('ordered_at')}"
     path_id = quote(sub_id, safe="")
     if await reaches(report.get("ordered_by_id"), sub["dealership_id"]):
-        await _queue(key, report["ordered_by_id"], sub["dealership_id"], "/vehicle/" + path_id)
+        await _queue(key, report["ordered_by_id"], sub["dealership_id"], "/vehicle/" + path_id,
+                     finance=ownership_withheld(report))
 
     from routes.submission_edits import OPEN_COVER
     covers = await db.cover_offers.find(

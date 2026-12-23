@@ -269,7 +269,10 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # f4afbc9056c3308d: vehicle-only-9 (#671/#672): the market context's two read times are written in SAST
 # (_market_analysis_context's TransUnion "looked up" date via core.sast.sast_date; live_listings_lines' read time via
 # _read_at). Checked against main: those two lines and an import only; no field added or removed, vehicle data only.
-AI_PROMPT_SOURCE = "f4afbc9056c3308d"
+# 4248d8b4528d36f3: #1479 adds one line to the tyre_estimate and vehicle_insights routes, a permission check
+# (_not_for_free) that runs before anything is read. Checked against main: no prompt text, field or vehicle data
+# changed, so vehicle-only-9 still describes them.
+AI_PROMPT_SOURCE = "4248d8b4528d36f3"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).
@@ -432,6 +435,13 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     if submission_report_arriving(*args, hold=hold):
         return {**_OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")}), **ownership_progress(report)}
     view = {**report, "ownership_summary": open_summary(report.get("ownership_summary"))}
+    from core.trust_sections import finance_withheld, ownership_withheld
+    events = [e for e in (view["ownership_summary"] or {}).get("timeline") or [] if isinstance(e, dict)]
+    if ownership_withheld(report):  # bought as finance history alone (#1479): the title holders, never the owners
+        view["ownership_summary"] = {"timeline": [e for e in events if e.get("role") == "title_holder"]}
+    elif events and finance_withheld(report):  # the ownership report alone: the owners, never the title holders
+        view["ownership_summary"] = {**view["ownership_summary"],
+                                     "timeline": [e for e in events if e.get("role") != "title_holder"]}
     if report.get("status") == "completed" and history_arriving(*args, hold=hold):
         view["ownership_status"] = "pending"
     return {**_OWNERSHIP_REPORT(view), **ownership_progress(report)}

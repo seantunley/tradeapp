@@ -411,7 +411,7 @@ def test_the_pdf_says_an_old_estimate_is_over_30_days_old():
     from pdf_valuation.market import add_insights
     story: list = []
     ma = {"aged": True, "generated_at": "2026-11-01T00:00:00+00:00", "analysis": {"confidence": "medium"}}
-    add_insights(SimpleNamespace(sub={"market_analysis": ma}, story=story))
+    add_insights(SimpleNamespace(sub={"market_analysis": ma}, story=story, shows=lambda _code: True))
     text = " ".join(getattr(p, "text", "") for p in story)
     assert "This estimate is over 30 days old: refresh it in the app for a current one." in text
     assert "AI" not in text

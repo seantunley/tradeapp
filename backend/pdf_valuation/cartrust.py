@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from reportlab.platypus import PageBreak, Paragraph
 
-from services.cartrust_ownership import HIDDEN, _json_sections
+from services.cartrust_ownership import HIDDEN, _json_sections, without_finance
 from .theme import CONTENT_W_MM, data_table, esc, page_title, section, small
 from .context import PdfContext
 from .history import notes_block
@@ -44,6 +44,8 @@ def add_cartrust(ctx: PdfContext) -> None:
     ct_payload = payload_content(kct.get("callback_payload"))
     notes: set = set()
     sections = _json_sections(ct_payload.get("cartrust_json") if ct_payload else None, notes)
+    if not ctx.shows("finance"):  # finance history is its own pick (#1479)
+        sections = without_finance(sections)
 
     content: list = []
     hidden_any = any(HIDDEN in str(v) for sect in sections for row in sect["rows"] for v in row)

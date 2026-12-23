@@ -302,6 +302,9 @@ async def _build_submission_doc(
         "market_analysis_at": None,
         "tyre_estimate": None,
         "tyre_estimate_at": None,
+        # The Trust Report's bought report sections (core.trust_sections, #1479): none yet. A car from before has no
+        # such field, and keeps every report it already had.
+        "trust_report_sections": [],
         "created_at": now_utc(),
     }
     return doc

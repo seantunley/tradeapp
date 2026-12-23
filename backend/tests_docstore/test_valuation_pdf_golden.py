@@ -43,6 +43,30 @@ CASES = {
                      "mileage": 99000, "vin": None, "colour": "Blue", "price": 120000, "price_notes": None,
                      "priced_at": "2026-11-21T12:00:00+00:00", "status": "priced", "photos": {},
                      "submitted_by_name": "Thandi M", "dealer_name": "Thandi M", "company_name": "Private Seller"}, [], False, None),
+    # #1479: a car holding every report, its Trust Report bought for the accident report and finance history only:
+    # no ownership table or page, no service history, no tyres or recalls; the title holder under finance history.
+    "picked_sections": (
+        {**BASE, "id": "g5", "reference": "TA-000126",
+         "reports": {"kredo_cartrust": {"status": "completed", "ownership_status": "populated",
+                                        "sections": ["ownership", "finance"],
+                                        "ownership_summary": {"count": 1, "last_change": "2024-09-18", "timeline": [
+                                            {"name": "SA BANK FINANCE", "kind": "current", "role": "title_holder",
+                                             "date_iso": "2024-09-18"},
+                                            {"name": "J SMITH", "kind": "current", "role": "owner",
+                                             "date_iso": "2024-09-18"}]}}},
+         "tyre_estimate": {"estimate": {"tyre_spec": "205/55 R16", "total_replacement_estimate_zar": 9200},
+                           "generated_at": "2026-11-20T09:00:00+00:00"},
+         "vehicle_insights": {"insights": {"summary": "Generally reliable.", "recalls": ["Airbag inflator"]},
+                              "generated_at": "2026-11-20T09:00:00+00:00"}},
+        [{"type": "kredo_vin_history", "name": "Accident / Claim History", "status": "delivered",
+          "ordered_at": "2026-11-20T09:00:00+00:00",
+          "result_data": {"claim_count": 1, "claims": [{"accident_date": "2025-11-04", "manufacturer": "Toyota",
+                                                        "model": "Corolla", "mileage_at_claim": 61000,
+                                                        "damage_locations": ["rear"]}]}},
+         {"type": "landrover_osh", "name": "Online Service History", "status": "delivered",
+          "ordered_at": "2026-11-20T09:00:00+00:00",
+          "result_data": {"services": [{"job_date": "2025-01-10", "odometer": "61000", "repairer": "WORKSHOP"}]}}],
+        False, None, frozenset({"accident", "finance"})),
 }
 
 
@@ -58,11 +82,12 @@ def _text(pdf: bytes) -> str:
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_valuation_pdf_matches_golden(monkeypatch, case):
-    sub, reports, expired, covers = CASES[case]
+    sub, reports, expired, covers, *sections = CASES[case]
 
     async def scenario(api, tokens, db):
         import server
-        return await server._build_valuation_pdf(dict(sub), reports=list(reports), expired=expired, cover_offers=covers)
+        return await server._build_valuation_pdf(dict(sub), reports=list(reports), expired=expired, cover_offers=covers,
+                                                 sections=(sections or [None])[0])
 
     pdf = run(monkeypatch, scenario)
     assert pdf[:5] == b"%PDF-"

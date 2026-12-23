@@ -235,6 +235,25 @@ async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = N
     return mark_aged(view)
 
 
+async def analysis_complete(sub: dict) -> bool:
+    """Both results are there and for the car as it is now: what may be reused, delivered and charged (#1479)."""
+    return bool(sub.get("tyre_estimate") and sub.get("vehicle_insights")) and await analysis_current(sub)
+
+
+async def analysis_current(sub: dict) -> bool:
+    """The car's tyre estimate and recall check, those it has, are for the car as it is now: what current_ai_results
+    lets the PDF print (#1488 review). `sub` holds their prompt fields, and each one's input_fp and prompt_version
+    (trust_sections.PROJECTION), so this reads nothing more, except for results from before per-field fingerprints."""
+    made = {k: sub[k] for k in ("tyre_estimate", "vehicle_insights") if isinstance(sub.get(k), dict) and sub[k]}
+    changed = [r for k, r in made.items() if r.get("input_fp") != _result_fp(k, sub)]
+    if not made or not changed:
+        return bool(made)
+    if any(r.get("prompt_version") == AI_PROMPT_VERSION for r in changed):
+        return False  # it has a per-field fingerprint, and that differs: no need for the whole car
+    kept = await current_ai_results({"id": sub.get("id"), **made})
+    return all(k in kept and not kept[k].get("inputs_unverified") for k in made)
+
+
 MARKET_ESTIMATE_MAX_AGE_DAYS = 30  # owner, 8 Dec 2026
 
 
@@ -518,11 +537,20 @@ async def _one_at_a_time(sub_id: str, key: str, current: dict, make):
         await db.ai_result_claims.delete_one({"id": cid, "token": token})
 
 
+def _not_for_free(current: dict) -> None:
+    """The tyres and recall analysis is a paid report (#1479): while billing is on, a dealer gets it by picking it for
+    the Trust Report, which charges it. The app calls these two routes from the admins' page only."""
+    from billing import config
+    if config.enabled() and current.get("role") != "admin":
+        raise HTTPException(403, "Add the tyres and recall analysis when you order the Trust Report.")
+
+
 @router.post("/submissions/{sub_id}/tyre-estimate")
 async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     """GPT-5.2 estimates the cost of replacing all four tyres in South Africa
     for this specific vehicle + rim size combo. Admin-triggered from the
     detail view; result is cached on the submission doc."""
+    _not_for_free(current)
     return await _one_at_a_time(sub_id, "tyre_estimate", current, lambda: _tyre_estimate(sub_id, current))
 
 
@@ -535,6 +563,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     result is cached on the submission doc so we don't burn LLM
     budget every time the vehicle detail is opened.
     """
+    _not_for_free(current)
     return await _one_at_a_time(sub_id, "vehicle_insights", current, lambda: _vehicle_insights(sub_id, current))
 
 
@@ -754,7 +783,10 @@ async def submission_ad_blurb(
     fsh = sub.get("service_history")
     accident_free = (sub.get("accident_damage") is False) if sub.get("accident_damage") is not None else None
     from services.cartrust_store import open_summary
-    _own = open_summary(((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ownership_summary")) or {}  # sealed (#466)
+    from core.trust_sections import ownership_withheld
+    _kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    # sealed (#466); bought as finance history alone, the owners stay out of the text too (#1479)
+    _own = {} if ownership_withheld(_kct) else open_summary(_kct.get("ownership_summary")) or {}
     ownership_history = {"previous_owners": _own.get("count")} if _own.get("count") is not None else {}
     # Options — either explicit factory options captured during the flow
     # or the enriched OEM datacard if we already ordered it.

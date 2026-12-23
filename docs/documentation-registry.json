@@ -943,6 +943,7 @@
         "backend/core/r2.py",
         "backend/core/storage.py",
         "backend/core/stored_documents.py",
+        "backend/core/trust_sections.py",
         "backend/pdf_documents/__init__.py",
         "backend/pdf_documents/cartrust.py",
         "backend/pdf_documents/reconditioning.py",

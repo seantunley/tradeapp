@@ -512,6 +512,10 @@ The `ownership-service-calendar` setting in `operations_settings` defaults to Mo
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
 
+## Trust Report picked reports (#1479, in review)
+
+No new setting, secret or switch. A new valuation is stored with `trust_report_sections: []` ([submission builder](../../backend/services/submission_builder.py)), and a car without the field is treated as from before the change ([trust_sections](../../backend/core/trust_sections.py)). The two new charge items follow the billing module's switches and admin prices. Until they exist there, nothing is recorded for them.
+
 ## Support issue integration (#1472, in review)
 
 HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, preview an issue, correct its link or read its status. Removing a ticket link does not change the GitHub issue. Without the variable remote actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).

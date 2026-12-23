@@ -1264,6 +1264,22 @@ On phones, [ActionBar](../../mobile/src/redesign/TabBar.tsx) replaces the dealer
 
 More (#1406) uses the same [menu](../../mobile/src/redesign/MoreApp.tsx) as Home. It scrolls above the existing vehicle buttons. The car stays mounted behind the menu to preserve scroll position and unfinished input, with its controls hidden from interaction. Tap More again or Back to return to the car. Other enabled vehicle buttons close the menu and perform their usual action. Give cover checks for pending submissions before navigating away or signing out. The [feed](../../mobile/src/redesign/give/GiveMobile.tsx) handles a modal back request by dismissing More first. Desktop is unchanged.
 
+### Trust Report reports to include (#1479, in review)
+
+The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) adds a "Reports in this Trust Report" panel after Readiness.
+
+- **Rows.** Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, each with the shared switch.
+  - A report the car can't have is disabled, with its reason in place of its description.
+  - An included report, or one on its way, is ticked and locked, with "Included in this Trust Report" or "On its way".
+  - **Run all** ticks every open row.
+- **No prices.** The panel shows none.
+- **Generate.** With ticks, the button reads "Order and generate PDF". It posts the ticks, refreshes the car and its ownership wait, and opens the preview only once nothing is arriving and nothing failed.
+  - A row's error shows under it, in the server's words.
+  - While a report is on its way, the builder says so and keeps Generate disabled.
+- **Reads.** The panel reads `GET …/trust-report/sections` when it opens and when the history wait changes. Opening it never orders anything. While a tyres and recall analysis is being made, it polls that small read every 20 seconds, at most 45 times.
+- **Unchanged.** Purchase Offer and Covers Received are unchanged.
+- **Test.** `redesignMyCarResize.test.tsx`, "orders the ticked reports (Run all)…".
+
 ### Trust Report badge wording (#1403)
 
 The Give cover "Trust Report on file" badge ([TrustReportBadge.tsx](../../mobile/src/redesign/give/TrustReportBadge.tsx)) carries its explanation as the web tooltip and the accessibility label: "The dealership that loaded this car has a full Trust Report for it. Give cover to unlock your private Cover Certificate." It used to say the dealership "generated" the report, which dealer wording may not say.

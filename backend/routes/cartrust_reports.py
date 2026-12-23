@@ -16,7 +16,8 @@ from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bo
                                          history_arriving, submission_report_arriving, needs_ownership, ownership_progress,
                                          ownership_fields, source_fingerprint)
 
-from core import field_crypto
+from billing import capture as billing_capture
+from core import field_crypto, trust_sections
 import docstore
 from services import cartrust_files, ownership_notifications
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, open_summary, payload_content
@@ -25,6 +26,7 @@ from core.config import logger
 from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
+from core.trust_sections import FIELD, bought, finance_withheld, ownership_withheld
 
 router = APIRouter()
 
@@ -46,6 +48,8 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
+    if report.get("status") == "completed" and current.get("role") != "admin" and ownership_withheld(report):
+        return {"status": "not_ordered", "report": None, "arriving": False}  # bought as finance history alone (#1479)
     if needs_ownership(report):
         # Never derived by this version (#467, #473 reviews): derived in the bounded derivation slot from the stored
         # content, read for this alone, and written compare-and-set. Busy: answered as stored, the next poll tries
@@ -86,7 +90,7 @@ async def kredo_cartrust_status(
 # the whole stored report (as before #550); a dealer only with ownership_report_view's allowlist, so only those fields.
 _POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
 _POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
-    "status", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
+    "status", "sections", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
     "ownership_summary", "ownership_derivation", "hold.open", "hold.due_at", "hold.deadline_at",
     "hold.resumes_at", "ownership_received_at")}}
 
@@ -158,12 +162,16 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     vehicle = prefix == "reports.kredo_cartrust."
     # A derivation migration must never notify the entire historical order book.
     active = (report.get("hold") or {}).get("deadline_at") if vehicle else doc.get("ownership_starts_at")
-    if active and status == "populated" and report.get("ownership_status") != "populated":
+    received = active and status == "populated" and report.get("ownership_status") != "populated"
+    finance = vehicle and fields.get("ownership_summary")  # may bring the first title holder: charged with it (#1479)
+    if received or finance:
         table = "submissions" if vehicle else "vin_report_orders"
-        await docstore.prepare(db, (table, *ownership_notifications.TABLES))
+        await docstore.prepare(db, (table, *ownership_notifications.TABLES, *billing_capture.tables()))
         async with docstore.transaction(db):
             done = await coll.update_one({"id": doc["id"], **match}, update)
-            if done.matched_count:
+            if done.matched_count and finance:
+                await trust_sections.charge_finance(doc["id"])
+            if done.matched_count and received:
                 key = "sub_id" if vehicle else "vin_order_id"
                 await ownership_notifications.mark_received(db, **{key: doc["id"]})
     else:
@@ -405,9 +413,9 @@ def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]
         return b""
 
 
-def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
+def _render_in_slot(sub: dict, ct_raw, b64, finance: bool) -> bytes:
     try:  # the decode too runs only once a slot is held (#404 review)
-        return render_ownership_report(sub, ct_raw, _decode(b64))
+        return render_ownership_report(sub, ct_raw, _decode(b64), finance)
     finally:
         _render_slots.release()
 
@@ -458,10 +466,11 @@ async def certificate_pdf(report: dict) -> bytes:
     return cert
 
 
-async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) -> bytes:
+async def ownership_report_pdf(report: dict, sub: dict, original: bool = False, finance: bool = True) -> bytes:
     """TradeAPP's ownership report from a stored result (a submission's report, or a VIN order's ``result_data``),
     rendered from the stored vendor PDF and callback JSON (#390). ``original`` (admins only, checked by the caller)
-    returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
+    returns the vendor's own PDF instead, within the same size limit. ``finance`` False: without the title holders
+    and financial interest, which the dealer hasn't bought (#1479). 404 when neither is stored; 422 when neither
     holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
     generic: the cause is logged."""
     b64 = await _stored(report, "pdf_b64")  # on the record, or a sealed file from the store (#588)
@@ -478,7 +487,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})
     try:  # handed to the executor now, so the worker always runs and releases the slot
-        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, b64)
+        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, b64, finance)
     except BaseException:
         _render_slots.release()
         raise
@@ -571,7 +580,7 @@ async def kredo_cartrust_pdf(
         "make_name": 1, "model_name": 1, "derivative_name": 1,
         "year": 1, "mileage": 1, "vin": 1, "colour": 1,
         "reports.kredo_cartrust": 1,
-        "tyre_estimate": 1, "vehicle_insights": 1,
+        "tyre_estimate": 1, "vehicle_insights": 1, FIELD: 1,
     }
     sub = await db.submissions.find_one({"id": submission_id}, projection)
     if not sub:
@@ -580,13 +589,15 @@ async def kredo_cartrust_pdf(
     if not admin and not await owns(current, sub):
         raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
-    if not report or report.get("status") != "completed":
+    if not report or report.get("status") != "completed" or (not admin and ownership_withheld(report)):
         raise HTTPException(404, "No completed ownership report for this valuation")
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one
     # made before inputs were fingerprinted, is left out (#390 review).
     from routes.submission_ai import current_ai_results
     ai = {k: sub[k] for k in ("tyre_estimate", "vehicle_insights") if isinstance(sub.get(k), dict)}
+    if not admin and "tyres" not in bought(sub, ()):  # its own paid report (#1479)
+        ai = {}
     if ai:
         ai = await current_ai_results({"id": sub.get("id") or submission_id, **ai})
     for k in ("tyre_estimate", "vehicle_insights"):
@@ -598,7 +609,8 @@ async def kredo_cartrust_pdf(
     if certificate:
         pdf_bytes = await certificate_pdf(report)
     else:
-        pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
+        pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin,
+                                               finance=admin or not finance_withheld(report))
     # The render can take a while: the caller, the car and the report are read again (admins too).
     again = await db.submissions.find_one({"id": submission_id}, {
         "_id": 0, "dealership_id": 1, "dealer_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in REPORT_KEY}})

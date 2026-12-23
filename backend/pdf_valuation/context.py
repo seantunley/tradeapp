@@ -26,6 +26,11 @@ class PdfContext:
     dealer_file: bool = False
     customer_copy: bool = False
     certificate: Optional[dict] = None
+    # The report sections the car has bought (core.trust_sections, #1479). None: every section the car has data for.
+    sections: Optional[frozenset] = None
+
+    def shows(self, code: str) -> bool:
+        return self.sections is None or code in self.sections
 
     @property
     def unseen(self) -> bool:

@@ -5,20 +5,23 @@ submission): run for the request, and again by core/stored_documents, with the u
 or new copy is served (#383)."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from pydantic import BaseModel
 from billing import capture as billing_capture
 from core.media_execution import checks as check_pool
 from core.media_execution import reports as report_pool
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
-from core import business_events, photo_store
+from core import business_events, photo_store, trust_sections
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.read_pair import read_pair
@@ -30,6 +33,7 @@ from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, submission_report_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
+from routes import report_ai
 
 router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
@@ -41,6 +45,8 @@ COVER_VIEW_CODE = hashlib.sha256(
 ).hexdigest()
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
+TYRES_IN_PROGRESS = ("This report is in progress: the tyres and recall analysis is still being made. It is usually "
+                     "ready within a few minutes.")
 
 
 async def _readable(sub_id: str, user: dict, allowed=owns) -> dict:
@@ -148,11 +154,12 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
                                  expired=expired, submitter=person, dealership=dealership)
     if edition:
         fp = fingerprint(edition, valuation=fp, **extras)
+    sections = trust_sections.bought(sub, reports)  # from the car and its orders, both in the fingerprint (#1479)
 
     async def build():
         car, requester = await originals()
         return await _build_valuation_pdf(car, reports, expired=expired, cover_offers=cover_offers,
-                                          submitter=requester, dealership=dealership, **extras)
+                                          submitter=requester, dealership=dealership, sections=sections, **extras)
 
     return "owner", fp, build, sub
 
@@ -163,7 +170,7 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     from routes.submission_ai import current_ai_results
 
     await require_pricing_agent(user)
-    raw = await coverable_car(user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
+    raw = await coverable_car(user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1, trust_sections.FIELD: 1})
     if raw is None:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
     certificate = await certificate_for(user, raw)
@@ -173,6 +180,8 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     orders = await db.report_orders.find({"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS) \
         .sort("ordered_at", 1).to_list(50)
     reports = cover_view.report_orders(orders, user["id"])
+    # The report sections the owner bought: the covering dealers' copy prints the same ones, still free (#1479).
+    sections = trust_sections.bought(raw, orders)
 
     def project(car):
         sub = {**cover_view.for_cover_agent(car, user["id"]), **_plate_for_cover(car)}
@@ -195,13 +204,14 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     def identity():
         valuation = _compute_valuation_pdf_etag(sub, reports, [], expired=expired)
         return fingerprint("cover-certificate-v1", projection=COVER_VIEW_CODE, valuation=valuation,
-                           media=media, inline=inline, certificate=certificate)
+                           media=media, inline=inline, certificate=certificate, sections=sorted(sections))
 
     fp = await check_pool.run(identity)
 
     async def build():
         pdf_sub = await report_pool.run(project, await load())
-        return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True, certificate=certificate)
+        return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True, certificate=certificate,
+                                          sections=sections)
 
     return f"cover:{certificate['dealership_id']}:{user['id']}", fp, build, {"reference": sub.get("reference"), "certificate": certificate}
 
@@ -226,6 +236,10 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     if submission_report_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
                         hold=report.get("hold")):
         raise HTTPException(409, HISTORY_IN_PROGRESS)
+    # A picked tyres and recall analysis still being made (#1479): the report waits for it, as for the history.
+    if await db.report_ai_jobs.find_one({"id": trust_sections.TYRES_JOB.format(sub_id), "status": "pending"},
+                                        {"_id": 0, "id": 1}):
+        raise HTTPException(409, TYRES_IN_PROGRESS)
     try:
         kind = f"valuation:{edition}" if edition else "valuation"
         pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,
@@ -299,6 +313,169 @@ async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True
 async def download_cover_trust_report(sub_id: str, current: dict = Depends(get_current_user)):
     """Private certificate; the legacy URL is equally gated and never returns an original report."""
     return await _valuation_response(sub_id, current, _cover_valuation, edition="cover-certificate")
+
+
+# ---- The Trust Report's reports: the dealer's pick list (owner, 23 Dec 2026, #1479) ----
+
+class TrustReportPicks(BaseModel):
+    sections: list[Literal[trust_sections.SECTIONS]] = []
+
+
+# A failed order, in the dealer's words: never the supplier's text (CLAUDE.md, "No data-source names").
+_PICK_FAILED = {404: "No records were found for this car. Nothing was charged.",
+                409: "This report is already being ordered for this car.",
+                503: "This report isn't available right now. Nothing was charged."}
+_PICK_FAILED_OTHER = "This report couldn't be ordered just now. Nothing was charged. Please try again later."
+
+
+async def _pick_state(sub_id: str, user: dict) -> tuple:
+    """The car (only what the pick list reads), its orders' types and states, and its picked analysis job's state."""
+    sub = await db.submissions.find_one({"id": sub_id}, trust_sections.PROJECTION)
+    if not sub:
+        raise HTTPException(404, "Valuation not found")
+    if not await owns(user, sub):
+        raise HTTPException(403, "Not authorized")
+    orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
+    job = await db.report_ai_jobs.find_one({"id": trust_sections.TYRES_JOB.format(sub_id)}, {"_id": 0, "status": 1})
+    status = (job or {}).get("status")
+    if status != "pending":  # being made: arriving, whatever is stored
+        from routes.submission_ai import analysis_current
+        sub["tyres_current"] = await analysis_current(sub)
+    return sub, orders, status
+
+
+@router.get("/submissions/{sub_id}/trust-report/sections")
+async def trust_report_sections(sub_id: str, current: dict = Depends(get_current_user)):
+    """The Trust Report's reports for the car's own dealership: each one included, arriving, available or unavailable
+    (with the reason). A status read: it never orders or charges anything, and shows no prices.
+
+    Response: {"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}"""
+    return trust_sections.view(*await _pick_state(sub_id, current))
+
+
+@router.post("/submissions/{sub_id}/trust-report/sections")
+async def order_trust_report_sections(sub_id: str, payload: TrustReportPicks,
+                                      current: dict = Depends(get_current_user)):
+    """Order the picked reports for the car's Trust Report (#1479). A report the car already has is reused: no
+    supplier call, charged once if it isn't in this Trust Report yet. Any other goes through its own order flow and its
+    own claim, so it is never paid for twice. One request per car at a time. Blocked while the dealership is on hold
+    (billing.suspension). Request: {"sections": [codes]}. Response: as the GET, with "errors": {code: message}."""
+    if current.get("role") == "admin":
+        raise HTTPException(403, "Admins cannot order reports on behalf of a dealer. The dealer must place the "
+                                 "order themselves.")
+    await _pick_state(sub_id, current)  # the car's own dealership, before anything else
+    picks = [c for c in trust_sections.SECTIONS if c in payload.sections]
+    errors: dict = {}
+    if picks:
+        from routes.submission_ai import _one_at_a_time
+        errors = await _one_at_a_time(sub_id, "trust_report_order", current,
+                                      lambda: _order_picks(sub_id, picks, current))
+    return {**trust_sections.view(*await _pick_state(sub_id, current)), "errors": errors}
+
+
+async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
+    sub, orders, job = await _pick_state(sub_id, current)
+    states = {r["code"]: r for r in trust_sections.view(sub, orders, job)["sections"]}
+    errors: dict = {}
+    reuse: set = set()
+    flows: dict = {}
+    for code in picks:
+        state = states[code]
+        if state["state"] == "unavailable":
+            errors[code] = state["reason"]
+        elif state["state"] in ("included", "arriving"):
+            continue
+        elif code == "tyres":
+            if _both_current(sub):
+                reuse.add(code)
+            else:  # none, one, or made before the car's details changed; not charged again if it was bought
+                flows[code] = _pick_tyres(sub_id, current, "tyres" not in trust_sections.bought(sub, orders))
+        elif code in trust_sections.OWNERSHIP:
+            continue  # below: one supplier call for both
+        elif trust_sections.has(code, sub, orders):
+            reuse.add(code)
+        else:
+            flows[code] = _pick_report(code, sub, current)
+    owned = [c for c in trust_sections.OWNERSHIP if c in picks and c not in errors
+             and states[c]["state"] not in ("included", "arriving")]
+    if owned:
+        flows["ownership" if "ownership" in owned else "finance"] = _pick_ownership(sub_id, owned, current)
+    results = dict(zip(flows, await asyncio.gather(*flows.values(), return_exceptions=True)))
+    delivered: set = set()
+    for code, result in results.items():
+        codes = owned if code in trust_sections.OWNERSHIP else [code]
+        if isinstance(result, BaseException):
+            status = getattr(result, "status_code", None)
+            logger.warning("Trust Report pick %s on %s failed (%s)", code, sub_id, status or type(result).__name__)
+            errors.update(dict.fromkeys(codes, _PICK_FAILED.get(status, _PICK_FAILED_OTHER)))
+        else:
+            delivered |= set(result.get("delivered", ()))
+    if await _keep_picks(sub, reuse, delivered, current):
+        errors["tyres"] = "This car's details changed while the reports were ordered. Please pick this report again."
+    return errors
+
+
+async def _pick_report(code: str, sub: dict, current: dict) -> dict:
+    """Accident, spec or service: the report's own order route (its checks, claim, delivery and charge)."""
+    sub_id = sub["id"]
+    if code == "accident":
+        from routes.kredo_vin_history import KredoVinHistoryRequest, kredo_vin_history
+        await kredo_vin_history(KredoVinHistoryRequest(vin=sub.get("vin") or "", submission_id=sub_id), current)
+    else:
+        from routes.vehicle_reports import ReportOrderCreate, order_submission_report
+        kind = trust_sections.spec_type(sub) if code == "spec" else trust_sections.service_type(sub)
+        await order_submission_report(sub_id, ReportOrderCreate(type=kind), current)
+    return {"delivered": [code]}
+
+
+def _both_current(sub: dict) -> bool:
+    return bool(sub.get("tyre_estimate") and sub.get("vehicle_insights") and sub.get("tyres_current"))
+
+
+async def _pick_tyres(sub_id: str, current: dict, charge: bool) -> dict:
+    await report_ai.request(sub_id, current, charge)  # made in the background; charged and kept when it is delivered
+    return {}
+
+
+async def _pick_ownership(sub_id: str, codes: list, current: dict) -> dict:
+    """Ownership and finance history: one supplier call delivers both. Added to the car's order (on its way or
+    delivered: cartrust.add_sections, which charges a delivered one), or ordered through its own flow and claim."""
+    from routes import cartrust
+    if not await cartrust.add_sections(sub_id, tuple(codes), current):
+        await cartrust.order_ownership(cartrust.KredoCartrustOrderRequest(submission_id=sub_id), current,
+                                       sections=tuple(codes))
+    return {}
+
+
+async def _keep_picks(sub: dict, reuse: set, delivered: set, current: dict) -> bool:
+    """Store the bought sections on the car (a union: never removes one) and charge each reused report that isn't in
+    the Trust Report yet, in one write. A car from before #1479 keeps what it already printed (trust_sections.legacy).
+    Accident, spec and service were charged by their own delivery; ownership and finance history live on their order
+    (cartrust.add_sections). True when the tyres and recall analysis was left out: the car changed or went since it was
+    checked, so it is neither kept nor charged. Everything is decided on the car's locked row, so no edit can come
+    between the check and the charge (#1488 review); nothing under the lock calls a supplier."""
+    if not (reuse or delivered):
+        return False
+    import docstore
+    from routes.submission_ai import analysis_complete
+    sub_id = sub["id"]
+    await docstore.prepare(db, ("submissions", "report_orders", *billing_capture.tables()))
+    async with docstore.transaction(db):
+        fresh = (await db.submissions.find_locked({"id": sub_id}, trust_sections.PROJECTION) or [None])[0]
+        if fresh is None:
+            return "tyres" in reuse
+        changed = "tyres" in reuse and not await analysis_complete(fresh)
+        if changed:
+            reuse = reuse - {"tyres"}
+            if not (reuse or delivered):
+                return True
+        orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
+        charge = reuse - trust_sections.bought(fresh, orders)
+        await db.submissions.update_one({"id": sub_id}, {"$addToSet": {trust_sections.FIELD: {
+            "$each": sorted(reuse | delivered | trust_sections.legacy(fresh))}}})
+        if "tyres" in charge:
+            await trust_sections.charge("tyres", fresh, current)
+    return changed
 
 
 async def _reconditioning(sub_id: str, user: dict) -> tuple:
