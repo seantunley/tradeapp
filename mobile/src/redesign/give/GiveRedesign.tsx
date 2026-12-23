@@ -62,6 +62,9 @@ function GiveScreen({ scope }: { scope: string }) {
   useEffect(() => { latest.current = queue; });
   const car = openCar ? queue.find((c) => c.id === openCar.id) ?? openCar : null;
   const selCar = sel ? queue.find((c) => c.id === sel.id) ?? sel : null;
+  const { reading } = g;
+  const read = selCar?.id ?? null;
+  useEffect(() => { if (wide) reading?.(read); }, [wide, reading, read]); // the phone's feed tells its own
   const session = `${scope}#${opened}`;
   // The opening shown under its row now: this session and the car, while its row is listed.
   const shownRow = useRef("");

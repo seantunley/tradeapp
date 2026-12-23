@@ -8,7 +8,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import { clock } from "@/src/utils/clientPerformance";
 import { readDealerList } from "../submissions/listThumbnails";
 import { useDesk } from "../tokens";
-import { hasWindow, orderFor, queryFor, useGiveWindow, type GiveWindow } from "./useGiveWindow";
+import { hasWindow, orderFor, queryFor, readingCar, useGiveWindow, type GiveWindow } from "./useGiveWindow";
 import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, isNew, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
@@ -140,7 +140,8 @@ export function useGiveCover() {
     && (source.last_visit_at ?? null) === lastVisit ? source : undefined;
   const query = pathFor(active) + order + queryFor(f, lastVisit);
   const listed = JSON.stringify([active, order, queryFor(f, null), data?.picks, data?.learning]); // new picks start the list again
-  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, listed, initial, focused, typingUntil, reload);
+  const [reading] = useState(readingCar);
+  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, listed, initial, focused, typingUntil, reload, reading);
   const page = remote ? remoteList.page : undefined;
   const loading = listLoading || (!listError && (outdated || awaiting || (remote && !page && !remoteList.error)));
   const error = listError ?? (failedTab || (remoteList.kept && remoteList.error) ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
@@ -270,6 +271,8 @@ export function useGiveCover() {
   const total = page ? Math.max(0, page.total - removed) : view.res.length;
   return {
     remote, total, freshTotal: page?.fresh_total, more, fetching, loadMore: remote ? remoteList.loadMore : loadMore, pageError,
+    /** Tell the list which car is being read: a refresh keeps it while it is still in the list. */
+    reading: reading.set,
     // A save or a successful cover can move a car to another list while its detail is still open.
     listedCar: (id: string) => byId.get(id),
     // Gone from all three lists. Only known when each was read to its end: past the first page a car is just not loaded.

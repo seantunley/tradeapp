@@ -1,10 +1,10 @@
-docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Saving the same Give Cover search again returns the saved one, and a change in all view names only the car it is for (#1499). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Saving the same Give Cover search again returns the saved one, a change in all view names only the car it is for, and `car` looks one vehicle up in a Give Cover list (#1499). |
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Opening a car no longer lends its dealership to other work in all view (#1499). |
 docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | Changes in all view and browser tabs opened after a wait (#1499). Only these paragraphs were checked. |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Which changes name a dealership in all view (#1499). Only this paragraph was checked. |
 docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-23 | {version} | Reading another car's disc into a report order (#1499). |
-docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Give cover keeps its loaded cars, money boxes read cents, and smaller fixes on Trading desk, covers, My Offer, sharing and suppliers (#1499). Only these paragraphs were checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Give cover keeps its loaded cars and the one being read, money boxes read cents, and smaller fixes on Trading desk, covers, My Offer, sharing and suppliers (#1499). Only these paragraphs were checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Accepting a cover needs a pick, loaded cars stay through a refresh, cancelled covers and sharing (#1499). Only these paragraphs were checked. |
-docs/modules/capacity.md	| 2026-12-23 | {version} | The extra reads of a live update on Give cover (#1499). |
+docs/modules/capacity.md	| 2026-12-23 | {version} | The extra reads of a live update on Give cover, with the one-car read measured (#1499). |
 docs/modules/cover-picks.md	| 2026-12-23 | {version} | Loaded pages stay through a live update, and new picks start again (#1499). |
 docs/modules/outside-sales.md	| 2026-12-23 | {version} | Cents typed into an external cover or an agreed price (#1499). |

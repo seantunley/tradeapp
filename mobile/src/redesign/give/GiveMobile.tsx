@@ -1,5 +1,5 @@
 /** Dealer phone feed shared by browser tabs, the installed PWA and native apps. */
-import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused } from "expo-router";
 import { FlatList, Image, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -282,7 +282,9 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const current = g.res[index];
   // A refresh can insert a new first car while a dealer is still reading this one.
   if (waiting && current && (current.id !== selected?.id || index !== selected?.index)) pick({ id: current.id, index });
-  const { remote, more, loadMore } = g;
+  const { remote, more, loadMore, reading } = g;
+  const read = detail?.id ?? (waiting ? current?.id : undefined) ?? null;
+  useEffect(() => { reading?.(read); }, [reading, read]);
   const go = useCallback(
     (i: number) => {
       if (i === ids.length && remote && more) {

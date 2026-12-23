@@ -306,6 +306,53 @@ def test_cover_filters_sort_and_facets_precede_the_page(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_one_car_is_looked_up_only_where_its_list_still_has_it(monkeypatch):
+    """#1520 review: a car the dealer is reading that a refresh pushed past the loaded pages. `car` answers whether the same
+    tab, filters and access still list it, wherever it stands in the order."""
+    async def scenario(api, tokens, db):
+        h = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.insert_many([{
+            "id": f"q-{i}", "dealership_id": "DB", "status": "pending", "make_name": "Ford", "model_name": "Focus",
+            "created_at": RECENT, "mileage": 1000 + i} for i in range(81)])
+        await db.submissions.insert_one({"id": "own", "dealership_id": "DA", "status": "pending", "make_name": "Ford",
+                                         "created_at": RECENT})
+
+        async def query(endpoint="submissions", **params):
+            response = await api.get("/api/cover/" + endpoint, headers=h, params={"window": 40, "sort_key": "km", "worklist": 1, **params})
+            response.raise_for_status()
+            page = response.json()
+            return [row["id"] for row in page["submissions"]], page
+
+        listed, first = await query(filters='{"make":["Ford"]}')
+        assert len(listed) == 40 and "q-80" not in listed
+        found, page = await query(filters='{"make":["Ford"]}', window=1, car="q-80")
+        assert found == ["q-80"] and page["total"] == 1 and page["next_start"] is None
+        assert page["unfiltered_total"] == first["unfiltered_total"]
+        assert page["change_version"] == first["change_version"]
+        assert page["submissions"][0].keys() == first["submissions"][0].keys()
+        for gone in ("own", "nowhere"):
+            assert (await query(window=1, car=gone))[0] == []
+        assert (await query(window=1, car="q-80", filters='{"make":["VW"]}'))[0] == []
+        assert (await query(window=1, car="q-80", saved_only=1))[0] == []
+        assert (await query("mine", window=1, car="q-80"))[0] == []
+        assert (await query("declined-submissions", window=1, car="q-80"))[0] == []
+
+        # Covered: out of Waiting, in Given. The deal done: in neither.
+        await db.cover_offers.insert_one({"id": "ours", "submission_id": "q-80", "agent_user_id": "ua",
+                                          "created_at": RECENT, "status": "active", "price_zar": 321})
+        found, page = await query(window=1, car="q-80")
+        assert found == [] and page["total"] == 0
+        assert (await query("mine", window=1, car="q-80"))[0] == ["q-80"]
+        await db.submissions.update_one({"id": "q-79"}, {"$set": {"deal": {"done": True}}})
+        assert (await query(window=1, car="q-79"))[0] == []
+        for invalid in ("", "q\x0080", "q" * 129):
+            r = await api.get("/api/cover/submissions", params={"window": 1, "car": invalid}, headers=h)
+            assert r.status_code == 422, invalid
+
+    run(monkeypatch, scenario)
+
+
 def test_received_covers_home_batch(monkeypatch):
     """Compare identical offers through both real routes; only Home's display fields may cross the wire."""
     async def scenario(api, tokens, db):
