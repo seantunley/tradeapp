@@ -47,8 +47,9 @@ export function clientChange(cl: Client, d: Draft, codes: string[]): { body: Rec
   return { body: Object.keys(body).length ? body : null, problem: null };
 }
 
-function ClientPanel({ cl, items, onSaved, onInvoices }: {
-  cl: Client; items: Items | null; onSaved: () => Promise<unknown>; onInvoices: (payer: string) => void;
+/** `onSaved` starts the form again from the saved values; `onChanged` (billing started or stopped) keeps what is typed. */
+function ClientPanel({ cl, items, onSaved, onChanged, onInvoices }: {
+  cl: Client; items: Items | null; onSaved: () => Promise<unknown>; onChanged: () => Promise<unknown>; onInvoices: (payer: string) => void;
 }) {
   const { c, s } = useAdminUi();
   const lines = [{ code: "subscription", name: "Monthly subscription", cents: items?.subscription_cents },
@@ -60,6 +61,7 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<"start" | "stop" | null>(null);
   const { body, problem } = clientChange(cl, draft, lines.map((l) => l.code));
+  const unsaved = !!body || !!problem; // billing starts with what is saved, so never while something else is on screen
 
   const save = async () => {
     if (!body) return;
@@ -82,11 +84,14 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
         : cl.kind === "group" ? `Dealer group, ${cl.dealerships.length} dealership${cl.dealerships.length === 1 ? "" : "s"}` : "Dealership in no group"}
       actions={cl.active
         ? <Button testID="billing-client-stop" icon={Square} label="Stop billing" variant="danger" size="small" onPress={() => setConfirm("stop")} />
-        : <Button testID="billing-client-start" icon={Play} label="Start billing" variant="primary" size="small" onPress={() => setConfirm("start")} />}>
+        : <Button testID="billing-client-start" icon={Play} label="Start billing" variant="primary" size="small" disabled={unsaved} onPress={() => setConfirm("start")} />}>
       <View style={{ gap: 12 }}>
         <Text style={{ color: c.textSecondary, fontSize: 13 }}>
           {cl.active ? `Billed since ${when(cl.started_at)}.` : cl.stopped_at ? `Stopped ${when(cl.stopped_at)}.` : "Not billed yet."}
         </Text>
+        {!cl.active && unsaved ? (
+          <Text testID="billing-client-unsaved" style={s.label}>Save your changes before you start billing.</Text>
+        ) : null}
         {cl.lago_error ? <Text testID="billing-client-lago-error" style={{ color: c.danger, fontSize: 13 }}>Lago: {cl.lago_error}</Text> : null}
         {cl.left_over ? (
           <Text testID="billing-client-left-over" style={{ color: c.text, fontSize: 13 }}>
@@ -150,7 +155,7 @@ function ClientPanel({ cl, items, onSaved, onInvoices }: {
         run={async () => {
           await send(`/clients/${encodeURIComponent(cl.id)}/${confirm}`, "POST");
           toast.success(confirm === "start" ? "Billing started" : "Billing stopped", name);
-          await onSaved();
+          await onChanged();
         }} />
     </Card>
   );
@@ -203,7 +208,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
       </Card>
       <View style={{ flex: 2, minWidth: 360 }}>
         {open ? (
-          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items.data} onInvoices={onInvoices}
+          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items.data} onInvoices={onInvoices} onChanged={clients.reload}
             onSaved={async () => { await clients.reload(); setVersion((v) => v + 1); }} />
         ) : (
           <Card><EmptyState icon={Building2} title="Select a client" detail="Pick one from the list to set who pays, its billing email and its own prices." /></Card>

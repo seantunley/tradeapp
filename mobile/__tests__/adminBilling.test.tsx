@@ -233,6 +233,27 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("POST", "/clients/grp-g1/start")).toHaveLength(1));
   });
 
+  test("clients: billing can't start over unsaved changes, and stopping keeps them", async () => {
+    mockLeftOver = [{ id: "dlr-d2", kind: "dealership", name: "South Motors", dealerships: [], payer_mode: "dealership",
+      overrides: {}, active: true, payers: [] }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(screen.queryByTestId("billing-client-unsaved")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-mode-dealership"));
+    expect(screen.getByTestId("billing-client-unsaved")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-client-start"));
+    expect(screen.queryByTestId("billing-client-confirm")).toBeNull();
+    expect(calls("POST", "/start")).toHaveLength(0);
+
+    await fireEvent.press(screen.getByTestId("billing-client-row-dlr-d2"));
+    await fireEvent.changeText(screen.getByTestId("billing-client-email"), "new@south.example");
+    await fireEvent.press(screen.getByTestId("billing-client-stop"));
+    await fireEvent.press(screen.getByTestId("billing-client-confirm"));
+    await waitFor(() => expect(calls("POST", "/clients/dlr-d2/stop")).toHaveLength(1));
+    expect(screen.getByTestId("billing-client-email").props.value).toBe("new@south.example");
+  });
+
   test("clients: one still billed after its dealership joined a group can only be stopped", async () => {
     mockLeftOver = [{ id: "dlr-d1", kind: "dealership", name: "North Pretoria", dealerships: [], payer_mode: "dealership",
       overrides: {}, active: true, payers: ["dlr-d1"], left_over: true }];
