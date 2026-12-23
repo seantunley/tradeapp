@@ -1,7 +1,7 @@
 import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, useRef } from "react";
-import { Alert, LogBox, Platform } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, LogBox, Platform, StyleSheet, View } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -26,6 +26,7 @@ import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { PasskeyOffer } from "@/src/redesign/auth/PasskeyOffer";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
+import { FullNotice } from "@/src/components/feedback/FullNotice";
 import { ScreenUnavailable } from "@/src/components/feedback/ScreenUnavailable";
 import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
 import { installFocusFrames } from "@/src/utils/focusFrame";
@@ -170,8 +171,26 @@ if (Platform.OS === "android") {
   });
 }
 
+// "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
+const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
+
+/** Opened with no signal: this device is still signed in, so it says what is wrong instead of asking for a password (#1499). */
+function CantReach() {
+  const { retryStart, signInInstead } = useAuth();
+  const [asking, setAsking] = useState(false);
+  const again = () => { setAsking(true); void retryStart().finally(() => setAsking(false)); };
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <FullNotice testID="cant-reach" title="Can’t reach TradeApp"
+        text="Check your signal. TradeApp opens by itself as soon as the connection is back."
+        action={{ label: asking ? "Trying…" : "Try again", testID: "cant-reach-retry", onPress: again, disabled: asking }}
+        other={{ label: "Sign in instead", testID: "cant-reach-sign-in", onPress: signInInstead }} />
+    </View>
+  );
+}
+
 function RootNavigation() {
-  const { user, loading } = useAuth();
+  const { user, loading, unreachable } = useAuth();
   const router = useRouter();
   const segments = useSegments();
   const pathname = usePathname();
@@ -179,15 +198,15 @@ function RootNavigation() {
   const { colors } = useTheme();
   const inApp = segments[0] === "(app)" || (["operations", "backups", "status"].includes(segments[0] ?? "") && user?.role === "admin");
   const wasSignedIn = useRef(false); // losing the session after this is a sign-out, not a link opened signed out
+  // The address stays as it was opened, so it opens once the server answers. Sign-in and public pages show as ever.
+  const cantReach = unreachable && !user && segments[0] !== "(auth)" && !PUBLIC_ROUTES.has(segments[0] || "");
 
   useEffect(() => {
     setReportContext({ screen: "/" + segments.join("/") });  // an error report says which screen it came from
   }, [segments]);
 
   useEffect(() => {
-    if (loading) return;
-    // "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
+    if (loading || cantReach) return;
     if (isHelpdesk(user?.role) && !PUBLIC_ROUTES.has(segments[0] || "")) {
       wasSignedIn.current = true;
       clearReturn();
@@ -216,7 +235,7 @@ function RootNavigation() {
       void import("./(app)/index").catch(() => undefined); // silent-ok: the router owns loading and displaying any error
     }
     if (to) router.replace(to as never);
-  }, [user, loading, segments, inApp, router, pathname, params]);
+  }, [user, loading, cantReach, segments, inApp, router, pathname, params]);
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
@@ -224,8 +243,13 @@ function RootNavigation() {
     (url) => { if (url !== pathname) router.push(url as any); });
 
   // The boundary of every screen, also those inside the app's own layouts (#1499).
-  return <Stack unstable_screenErrorBoundary={ScreenUnavailable}
-    screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
+  return (
+    <>
+      <Stack unstable_screenErrorBoundary={ScreenUnavailable}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
+      {cantReach ? <CantReach /> : null}
+    </>
+  );
 }
 
 function ThemedStatusBar() {

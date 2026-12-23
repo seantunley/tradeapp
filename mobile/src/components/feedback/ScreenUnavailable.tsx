@@ -7,10 +7,9 @@
  * page is reloaded only for a file that a newer web version has replaced, and by itself only when no unsaved work is open.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useIsFocused } from "expo-router";
 import { useRouteNode } from "expo-router/build/Route";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -18,6 +17,7 @@ import { siteAnswers } from "@/src/utils/connection";
 import { reportError } from "@/src/utils/reportError";
 import { unsavedWork } from "@/src/utils/unsavedWork";
 import { isStaleCode, reloadAllowed } from "./ErrorBoundary";
+import { FullNotice } from "./FullNotice";
 
 export function ScreenUnavailable({ error }: { error: Error }) {
   if (Platform.OS !== "web" || !isStaleCode(error)) throw error; // a real crash: the root ErrorBoundary's
@@ -66,23 +66,12 @@ function OpenAgain({ error }: { error: Error }) {
   }
   const update = why === "update";
   const kept = unsavedWork();
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ padding: 24, paddingTop: 48, gap: 12, alignItems: "flex-start" }} testID="screen-unavailable">
-        <Text accessibilityRole="header" style={{ color: c.text, fontSize: 20, fontWeight: "600" }}>
-          {update ? "TradeApp has been updated" : "No connection"}
-        </Text>
-        <Text accessibilityRole="alert" style={{ color: c.textSecondary, fontSize: 15, lineHeight: 22 }}>
-          {update ? "Reload to open this screen." : "This screen couldn’t open. Check your signal and try again."}
-          {!kept ? "" : update ? " Your unfinished vehicle isn’t saved: go back to it and save it as a draft first."
-            : " Your unfinished vehicle is still open."}
-        </Text>
-        <Pressable onPress={update ? () => window.location.reload() : open} accessibilityRole="button"
-          testID={update ? "screen-reload" : "screen-retry"}
-          style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 20, borderRadius: 10, backgroundColor: c.primary }}>
-          <Text style={{ color: c.onPrimary, fontSize: 16, fontWeight: "600" }}>{update ? "Reload" : "Try again"}</Text>
-        </Pressable>
-      </View>
-    </SafeAreaView>
-  );
+  if (update) {
+    return <FullNotice testID="screen-unavailable" title="TradeApp has been updated"
+      text={`Reload to open this screen.${kept ? " Your unfinished vehicle isn’t saved: go back to it and save it as a draft first." : ""}`}
+      action={{ label: "Reload", testID: "screen-reload", onPress: () => window.location.reload() }} />;
+  }
+  return <FullNotice testID="screen-unavailable" title="No connection"
+    text={`This screen couldn’t open. Check your signal and try again.${kept ? " Your unfinished vehicle is still open." : ""}`}
+    action={{ label: "Try again", testID: "screen-retry", onPress: open }} />;
 }

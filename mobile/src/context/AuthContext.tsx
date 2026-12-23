@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken, setActingDealership } from "@/src/api";
@@ -10,6 +10,7 @@ import { launchRead } from "@/src/features/session/launch";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
+import { offline } from "@/src/utils/connection";
 import { getPasskey } from "@/src/utils/webauthn";
 import { answerOffer } from "@/src/features/auth/passkeyOffer";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
@@ -50,6 +51,12 @@ export type SignedIn = { token: string | null; user: User; passkey_offer?: boole
 type AuthContextType = {
   user: User | null;
   loading: boolean;
+  /** This device holds a sign-in, but the server couldn't be asked about it when the app opened (#1499). Asked again by
+   *  itself until it answers. */
+  unreachable: boolean;
+  retryStart: () => Promise<void>;
+  /** Leave the kept sign-in alone and show the sign-in screen. */
+  signInInstead: () => void;
   /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
   notice: string | null;
   /** Null when signed in; a SecondStep when a code is needed first. `headers`: extra request headers, the web
@@ -108,8 +115,15 @@ async function releasePendingPush(): Promise<boolean> {
   return true;
 }
 
+type Start = { user?: User; notice?: string | null; unreachable?: boolean };
+/** No answer, or one that says nothing about the sign-in: the server is busy, restarting or in trouble. */
+const noAnswer = (status?: number) => !status || status === 408 || status === 429 || status >= 500;
+/** While the app waits for the server at its start it asks again after this long, then less and less often. */
+const ASK_AGAIN_MS = [10_000, 20_000, 40_000, 60_000];
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [passkeyOffer, setPasskeyOffer] = useState(false);
   const endPasskeyOffer = useCallback(() => setPasskeyOffer(false), []);
@@ -135,12 +149,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // The saved session, checked once at launch. Only a rejected session (401) signs the user out. A network blip,
-  // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
-  const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
+  // The saved session, checked at launch. Only a rejected session (401) signs the user out. A network blip, timeout or
+  // server restart is retried; after three tries the app says it can't reach the server and keeps trying (#1499).
+  const check = useCallback(async (waits: number[]): Promise<Start> => {
     const generation = authGeneration();
     const release = releasePendingPush();
-    for (const waitMs of [0, 1500, 4000]) {
+    let unanswered = false;
+    for (const waitMs of waits) {
+      if (waitMs && offline()) break;
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await launchRead(generation);
@@ -158,15 +174,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try { await endSession(); } catch (e: any) { return { notice: e?.message || "Could not clear your sign-in." }; }
           return { notice: e?.message || null };
         }
+        unanswered = noAnswer(e?.status);
       }
     }
-    return {};
+    if (!unanswered) return {};
+    // silent-ok: a sign-in that can't be read is no sign-in to wait for: the sign-in screen shows
+    const kept = await storedToken().catch(() => "");
+    return { unreachable: !!kept && generation === authGeneration() };
   }, [registerForPush]);
-  const applyBootstrap = useCallback((r: { user?: User; notice?: string | null }) => {
+  const bootstrap = useCallback(() => check([0, 1500, 4000]), [check]);
+  const applyBootstrap = useCallback((r: Start) => {
     if (r.user) setUser(r.user);
     if (r.notice !== undefined) setNotice(r.notice);
+    setUnreachable(!!r.unreachable);
   }, []);
   const loading = useLoadOnOpen(bootstrap, { apply: applyBootstrap });
+
+  const asking = useRef<Promise<void> | null>(null);
+  const waiting = useRef(false);
+  const retryStart = useCallback(() => (asking.current ??= check([0])
+    .then((r) => { if (waiting.current) applyBootstrap(r); }) // not after the person chose to sign in instead
+    .finally(() => { asking.current = null; })), [check, applyBootstrap]);
+  const signInInstead = useCallback(() => setUnreachable(false), []);
+  useEffect(() => {
+    waiting.current = unreachable;
+    if (!unreachable) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const later = () => {
+      timer = setTimeout(async () => {
+        if (AppState.currentState === "active" && !offline()) await retryStart();
+        if (waiting.current) later();
+      }, ASK_AGAIN_MS[Math.min(tries++, ASK_AGAIN_MS.length - 1)]);
+    };
+    later();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") void retryStart(); });
+    const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
+    web?.addEventListener("online", retryStart);
+    return () => {
+      waiting.current = false;
+      clearTimeout(timer);
+      sub.remove();
+      web?.removeEventListener("online", retryStart);
+    };
+  }, [unreachable, retryStart]);
 
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
@@ -175,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
       setNotice(said);
       setPasskeyOffer(false);
+      setUnreachable(false);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -190,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
+    setUnreachable(false);
     setUser(data.user);
     if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
   }, [registerForPush]);
@@ -272,10 +325,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
-      expireSession, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
-      expireSession, refreshUser],
+    () => ({ user, loading, unreachable, retryStart, signInInstead, notice, login, passkeyLogin, finishSignIn, passkeyOffer,
+      endPasskeyOffer, register, logout, expireSession, refreshUser }),
+    [user, loading, unreachable, retryStart, signInInstead, notice, login, passkeyLogin, finishSignIn, passkeyOffer,
+      endPasskeyOffer, register, logout, expireSession, refreshUser],
   );
 
   return (
