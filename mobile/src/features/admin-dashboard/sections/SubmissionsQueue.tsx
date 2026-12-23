@@ -1,5 +1,5 @@
 import React from "react";
-import { Image, ScrollView, TextInput, View } from "react-native";
+import { Image, TextInput, View } from "react-native";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import Car from "lucide-react-native/icons/car";
 import Download from "lucide-react-native/icons/download";
@@ -10,7 +10,7 @@ import type { Submission } from "@/src/features/admin-dashboard/types";
 import { Badge, Button, Card, ICON_STROKE, PageHeader, Table, Tabs, formatRand, useAdminUi, type Column } from "@/src/features/admin-shell/ui";
 import { QueuePhoto } from "@/src/features/admin-shell/QueuePhoto";
 import { dayMonth } from "@/src/redesign/format";
-import { endScroll } from "@/src/redesign/ScrollRegion";
+import { Scroller } from "@/src/redesign/ScrollRegion";
 import {
   QUEUE_TABS, QUEUE_WINDOW, coversCell, currentTrade, emptyText, feedCell, outcomeBadge, rowCar, rowDealership, rowPerson,
 } from "@/src/features/admin-dashboard/queue";
@@ -89,7 +89,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
   ];
   const total = counts[queueState];
   return (
-    <ScrollView {...endScroll(pages.onEnd)} style={{ flex: 1, backgroundColor: c.bg }}
+    <Scroller onEnd={pages.onEnd} style={{ flex: 1, backgroundColor: c.bg }}
       contentContainerStyle={{ padding: 32, paddingBottom: 56, gap: 20 }} testID="admin-queue">
       <PageHeader title="Submissions" description="Every car dealers have loaded, newest first. Open one to see all of its information."
         actions={<Button testID="admin-export-csv" icon={Download} label="Export CSV" onPress={exportCsv} />} />
@@ -135,6 +135,6 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
           </View>
         </>
       )}
-    </ScrollView>
+    </Scroller>
   );
 }

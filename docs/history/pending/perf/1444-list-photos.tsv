@@ -1,6 +1,6 @@
 docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Lists can send rows without photos; two photo reads for covered and regional cars (#1444). |
 docs/architecture/bot-protection.md	| 2026-12-23 | {version} | The new photo read counts as a photo request (#1444). |
-docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Every car list asks for the photos of the rows on screen (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Every car list asks for the photos of the rows on screen, on a phone build those within half a screen (#1444). |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Access checks of the two photo reads, and the keyed code (#1444). |
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Scope of the photo reads (#1444). |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Rows appear before their photos on the remaining lists (#1444). |

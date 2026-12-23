@@ -749,7 +749,7 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 
 - **Opening a car** ([submissions](../../backend/routes/submissions.py)): the car first, then everything beside it in one statement. A covering dealer's view and the admin's take the same path with their own fields.
 - **Lists**: My Valuations, History and the paged vehicle list choose the cars, then read them with their covers and the covering dealers in one statement. The page never goes outside the caller's scope.
-- **Giving a cover** ([cover](../../backend/routes/cover.py)): the car and the agent's own cover are read together under the lock. The answer is the cover as written, and the owner's push follows it.
+- **Giving a cover** ([cover](../../backend/routes/cover.py)): the car and the agent's own cover are read together under the lock. The answer is the cover as written. The owner's alert is stored with it, and the worker sends the push.
 - **Covers given and the trading desk** ([trading desk](../../backend/routes/trading_desk.py)): waiting cars come from the statement Give cover opens with, so there is one set of rules for what is open.
 - **Drafts** ([drafts](../../backend/routes/drafts.py)): the revision check and the save share one transaction without a savepoint.
 - **Earlier valuations** ([admin](../../backend/routes/admin_submissions.py)): PostgreSQL finds the cars with the same VIN, whatever its case. Before, every car's listed fields were read to find them.

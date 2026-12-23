@@ -362,33 +362,32 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
 
 def test_giving_a_cover_takes_few_trips_and_never_waits_for_the_owners_push(monkeypatch, sent):
     """Each cover took 22 round trips, two of them a savepoint for every write, and then the push provider (#1444)."""
-    from routes import cover
+    import push_direct
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
-        ann, pushed, answered = auth(tokens["a"]), [], []
+        ann = auth(tokens["a"])
 
-        async def push(users, pref, data):
-            pushed.append((users, pref, data["title"], len(sent), list(answered)))
-        monkeypatch.setattr(cover, "send_push_gated", push)
-        real = cover.live_changes.bump
-        monkeypatch.setattr(cover.live_changes, "bump", lambda who: (answered.append(1), real(who))[1])
+        async def provider(*_a, **_k):
+            raise AssertionError("the agent waited for the push provider")
+        monkeypatch.setattr(push_direct, "send", provider)
 
         async def give(price):
-            sent.clear(), answered.clear()
+            sent.clear()
             r = await api.post("/api/submissions/sub-b/covers", headers=ann, json={"price_zar": price})
+            trips = len(sent)
             assert r.status_code == 200, r.text
             stored = await db.cover_offers.find_one({"submission_id": "sub-b"}, {"_id": 0})
             assert r.json()["cover"] == stored  # answered from what was written, not read again
-            return pushed[-1]
+            return trips
 
         await give(100000)
-        users, pref, title, trips, after = await give(110000)
-        assert (users, pref, title) == (["ub"], "cover_offer_received", "Cover raised")
-        assert after and trips <= 14, trips  # committed and answered first
+        trips = await give(110000)
+        assert trips <= 19, trips  # the owner's alert and push are stored with the cover
         await db.cover_offers.update_one({"submission_id": "sub-b"}, {"$set": {"status": "declined", "declined_by": "ub", "declined_at": "x"}})
         await give(120000)
-        assert [p[2] for p in pushed] == ["New Cover Offer", "Cover raised"]  # after a decline: the queued notice instead
+        told = await db.notify_outbox.find({"channel": "push"}).sort("created_at", 1).to_list(None)
+        assert [row["payload"]["title"] for row in told] == ["New Cover Offer", "Cover raised", "New price on a cover you declined"]
         assert await db.audit_events.count_documents({"event": "cover.raised"}) == 2
         counts = []
         for _ in range(2):  # the second finds the tables open

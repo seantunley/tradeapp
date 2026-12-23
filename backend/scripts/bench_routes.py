@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import base64
 import io
+import itertools
 import json
 import multiprocessing
 import os
@@ -481,10 +482,14 @@ async def measure(args, control, direct_url: str) -> list:
         control.send("take")
         return control.recv()
 
+    prices = itertools.count()
+
     async def call(who, path, body):
         take()
         started = time.perf_counter()
         method, _, url = path.rpartition(" ")
+        if body and "price_zar" in body:  # the same price again is no news to the owner: change it each time
+            body = {"price_zar": body["price_zar"] + 1000 * next(prices)}
         response = await api.request(method or ("GET" if body is None else "POST"), url, json=body, headers=people[who])
         ms = (answered[0] - started) * 1000
         await asyncio.sleep(0.03)  # a release that overlaps the answer lands before the next call

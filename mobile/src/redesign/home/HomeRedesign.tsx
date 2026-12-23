@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
@@ -6,12 +6,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
 import { km, plateMatches, rand } from "../format";
-import { CoverPicture } from "../give/CoverPicture";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { warmDealerRoute } from "../nav";
-import { ListPhoto, listPicture, type ListPicture } from "../ListPhoto";
+import { ListPhoto, listPicture, RowPhoto, type ListPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -130,10 +129,13 @@ function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
     style={s.worklistButton} textStyle={s.worklistButtonText} />;
 }
 
+const GIVE_PHOTOS = "/api/cover/thumbnails";
+
 /** The dealer's own car asks for its photo as in every list of their cars, another dealer's as in Give cover. */
 function RowPicture({ row, children }: { row: Todo; children: (photo: ListPicture) => React.ReactNode }) {
-  if (row.k === "call" || row.k === "mine") return <>{children(listPicture(row.s))}</>;
-  return <CoverPicture car={row.s}>{children}</CoverPicture>;
+  const own = row.k === "call" || row.k === "mine";
+  const photo = useMemo(() => listPicture(own ? row.s : { ...row.s, photo_path: GIVE_PHOTOS }), [own, row.s]);
+  return <>{children(photo)}</>;
 }
 
 function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: number; width: number; onPress: () => void }) {
@@ -346,7 +348,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
           accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.quick, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
-              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><CoverPicture car={t.s}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</CoverPicture></View>)}
+              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><RowPhoto car={t.s} path={GIVE_PHOTOS}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</RowPhoto></View>)}
             </View>
           ) : <NavIcon name="giveCover" size={23} color={HOME.tiles.get.light} />}
           <View style={p.grow}>
