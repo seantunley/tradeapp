@@ -6,6 +6,7 @@ import {
   type AccessCategory, type Category, type Ticket, type TicketDetail,
 } from "@/src/features/helpdesk/api";
 import { Screenshot, ScreenshotPicker } from "@/src/features/helpdesk/Screenshot";
+import { TicketSelect } from "@/src/features/helpdesk/TicketSelect";
 import { sastLocaleString } from "@/src/utils/sast";
 import { useSecurityCheck } from "../auth/securityCheck";
 import { body, TYPE } from "../fonts";
@@ -24,14 +25,11 @@ function Categories<T extends Category>({ value, options, select, busy }: {
   value: T; options: T[]; select: (key: T) => void; busy: boolean;
 }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Category" style={s.row}>
-      {options.map(key => (
-        <Pressable key={key} disabled={busy} onPress={() => select(key)} accessibilityRole="radio"
-          accessibilityState={{ checked: value === key }} style={[s.option, value === key && s.selected]} testID={"ticket-" + key}>
-          <Text style={[s.label, value === key && s.accent]}>{categoryLabels[key]}</Text>
-        </Pressable>
-      ))}
-    </View>
+    <Labelled label="Category">
+      <TicketSelect title="Category" value={value} options={options} label={key => categoryLabels[key]}
+        onChange={select} disabled={busy} fontFamily={body(400).fontFamily}
+        colors={{ inputBg: C.ink, text: C.white, borderLight: C.mist, primary: C.green }} />
+    </Labelled>
   );
 }
 
@@ -241,8 +239,6 @@ const s = StyleSheet.create({
   stack: { gap: 12 },
   card: { gap: 12, borderWidth: 1, borderRadius: radius.block, borderColor: C.mist, backgroundColor: C.head, padding: 14 },
   hover: { backgroundColor: C.slate },
-  option: { borderWidth: 1, borderColor: C.fog, borderRadius: radius.nav, paddingVertical: 9, paddingHorizontal: 12 },
-  selected: { backgroundColor: C.slate, borderColor: C.green },
   message: { minHeight: 110, paddingTop: 12, textAlignVertical: "top" },
   title: { ...body(700), color: C.white, fontSize: 20, lineHeight: 26 },
   copy: { ...TYPE.textMd, color: C.paper },

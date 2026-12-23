@@ -13,6 +13,7 @@ import { Badge, Button, useAdminUi } from "../admin-shell/ui";
 import { YourSignIn } from "../admin-users/YourSignIn";
 import { categoryLabels, listTickets, statusLabels, type Ticket, type TicketPage } from "./api";
 import { DeskTicket } from "./DeskTicket";
+import { TicketSelect } from "./TicketSelect";
 
 const views = {
   all: "All tickets", new: "New", unassigned: "Unassigned", mine: "My tickets", open: "Open",
@@ -130,11 +131,9 @@ export function DeskWorkspace({ user }: { user: User }) {
                 <Text style={{ fontWeight: "700", color: c.text, fontSize: 18 }}>Ticket queue</Text>
                 <Button label="Refresh" size="small" icon={RefreshCw} onPress={refresh} disabled={loading} />
               </View>
-              <View style={styles.line}>
-                {(Object.keys(views) as (keyof typeof views)[]).map(v => <Button key={v} size="small"
-                  label={views[v] + (page?.counts[v] != null ? "  " + page.counts[v] : "")}
-                  variant={v === view ? "primary" : "secondary"} onPress={() => change(v, [0])} />)}
-              </View>
+              <TicketSelect title="Filter tickets" colors={c} value={view} options={Object.keys(views) as (keyof typeof views)[]}
+                label={v => views[v] + (page?.counts[v] != null ? " (" + page.counts[v] + ")" : "")}
+                onChange={v => change(v, [0])} />
               <Text accessibilityLiveRegion="polite" style={{ color: error ? c.danger : c.textSecondary, fontSize: 13 }}>
                 {loading ? "Checking for updates…" : error ? "Couldn’t load tickets. Refresh to retry." :
                   changed ? "Tickets updated · Latest changes first" : "Latest changes first"}

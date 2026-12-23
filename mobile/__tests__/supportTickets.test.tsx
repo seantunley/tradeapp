@@ -57,6 +57,19 @@ describe("Support tickets", () => {
     expect(await screen.findByText("Please try again.")).toBeTruthy();
   });
 
+  it("keeps the draft when changing the category and updates the prompt", async () => {
+    await render(<SupportContent embedded />);
+    await fireEvent.press(screen.getByText("Report a bug"));
+    await fireEvent.changeText(screen.getByTestId("ticket-subject"), "Photos");
+    expect(screen.queryByRole("radio")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Category"));
+    expect(screen.getAllByRole("radio")).toHaveLength(9);
+    await fireEvent.press(screen.getByLabelText("Request a feature"));
+    expect(screen.getByTestId("ticket-subject").props.value).toBe("Photos");
+    expect(screen.getByTestId("ticket-message").props.placeholder).toContain("What would you like");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it("reads history on demand, hides notes, and uses the dealer-visible version to reopen", async () => {
     mockFetch.mockResolvedValueOnce({ tickets: [ticket], more: false }).mockResolvedValueOnce(ticket)
       .mockRejectedValueOnce(new Error("This ticket changed. Refresh before saving."))
@@ -83,7 +96,10 @@ describe("Support tickets", () => {
     const view = await render(ui());
     await fireEvent.press(screen.getByTestId("help-access"));
     expect(screen.queryByTestId("ticket-attach")).toBeNull();
-    await fireEvent.press(screen.getByTestId("ticket-mfa"));
+    await fireEvent.press(screen.getByLabelText("Category"));
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.queryByLabelText("Report a bug")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("MFA reset"));
     await fireEvent.changeText(screen.getByTestId("ticket-email"), "member@example.test");
     await fireEvent.changeText(screen.getByTestId("ticket-message"), "Authenticator unavailable");
     await fireEvent.press(screen.getByTestId("ticket-submit"));

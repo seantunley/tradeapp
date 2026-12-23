@@ -9,12 +9,13 @@ import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
 import { categoryLabels, getTicket, statusLabels, updateTicket, type Priority, type Status, type TicketDetail } from "./api";
 import { Screenshot } from "./Screenshot";
 import { IssueActions } from "./IssueActions";
+import { TicketSelect } from "./TicketSelect";
 
 type Agent = { id: string; name: string };
 type Save = (action: () => Promise<TicketDetail>) => Promise<void>;
 type Props = { id: string; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
 const priorities: Priority[] = ["low", "normal", "high", "urgent"];
-const statuses: Status[] = ["open", "waiting", "resolved", "closed"];
+const statuses: ("auto" | Status)[] = ["auto", "open", "waiting", "resolved", "closed"];
 
 export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: Props) {
   const { c } = useAdminUi();
@@ -67,7 +68,7 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
         </Text>}
       </View>
       <Card title={ticket.assignee ? "Assigned to " + ticket.assignee : "Unassigned"}>
-        {manager ? <Assignment ticket={ticket} save={save} disabled={busy || stale} /> :
+        {manager ? <Assignment key={ticket.version} ticket={ticket} save={save} disabled={busy || stale} /> :
           !ticket.assignee_id ? <Button label="Assign to me" disabled={busy || stale}
             onPress={() => void save(() => updateTicket(id, { version: ticket.version, assignee_id: userId }))} /> : null}
       </Card>
@@ -97,15 +98,20 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
 function Assignment({ ticket, save, disabled }: { ticket: TicketDetail; save: Save; disabled: boolean }) {
   const { c } = useAdminUi();
   const [show, setShow] = useState(false);
-  const [agents, setAgents] = useState<Agent[]>();
+  const [agents, setAgents] = useState<Map<string, string>>();
+  const [selected, setSelected] = useState("");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const choose = async () => {
     setError(false);
     setLoading(true);
     try {
-      const data = await apiFetch("/api/helpdesk/agents");
-      setAgents(data.agents);
+      const data: { agents: Agent[] } = await apiFetch("/api/helpdesk/agents");
+      const names = new Map([["", "Unassign"]]);
+      if (ticket.assignee_id) names.set(ticket.assignee_id, ticket.assignee || "Current agent");
+      for (const a of data.agents) names.set(a.id, a.name);
+      setAgents(names);
+      setSelected(ticket.assignee_id || "");
       setShow(true);
     } catch {
       setError(true);
@@ -113,12 +119,18 @@ function Assignment({ ticket, save, disabled }: { ticket: TicketDetail; save: Sa
   };
   return <View style={s.line}>
     <Button label={show ? "Cancel" : "Choose agent"} loading={loading} disabled={disabled} onPress={() => show ? setShow(false) : void choose()} />
-    {show && [{ name: "Unassign", id: "" }, ...agents || []].map(a =>
-      <Button key={a.id} label={a.name} disabled={disabled || a.id === (ticket.assignee_id || "")}
+    {show && agents && <>
+      <View style={s.field}>
+        <TicketSelect title="Assign ticket" colors={c} disabled={disabled} value={selected}
+          options={Array.from(agents.keys())} label={id => agents.get(id)!}
+          onChange={setSelected} />
+      </View>
+      <Button label="Save assignment" disabled={disabled || selected === (ticket.assignee_id || "")}
         onPress={() => {
           setShow(false);
-          void save(() => updateTicket(ticket.id, { version: ticket.version, assignee_id: a.id }));
-        }} />)}
+          void save(() => updateTicket(ticket.id, { version: ticket.version, assignee_id: selected }));
+        }} />
+    </>}
     {error && <Text style={{ color: c.danger }}>Couldn’t load the team.</Text>}
   </View>;
 }
@@ -158,14 +170,16 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
         placeholderTextColor={c.textSecondary} style={[s.input, { color: c.text, backgroundColor: c.inputBg, borderColor: internal ? c.warn : c.borderLight }]} />
       {!internal && <>
         <View style={s.line}>
-          <Text style={{ color: c.textSecondary }}>Priority</Text>
-          {priorities.map(p => <Button key={p} size="small" label={p[0].toUpperCase() + p.slice(1)}
-            variant={priority === p ? "primary" : "secondary"} onPress={() => setPriority(p)} />)}
-        </View>
-        <View style={s.line}>
-          <Text style={{ color: c.textSecondary }}>Set status</Text>
-          {statuses.map(v => <Button key={v} size="small" label={statusLabels[v]}
-            variant={status === v ? "primary" : "secondary"} onPress={() => setStatus(status === v ? undefined : v)} />)}
+          <View style={s.field}>
+            <Text style={{ color: c.textSecondary }}>Priority</Text>
+            <TicketSelect title="Priority" colors={c} disabled={disabled} value={priority} options={priorities}
+              label={p => p[0].toUpperCase() + p.slice(1)} onChange={setPriority} />
+          </View>
+          <View style={s.field}>
+            <Text style={{ color: c.textSecondary }}>Set status</Text>
+            <TicketSelect title="Set status" colors={c} disabled={disabled} value={status ?? "auto"} options={statuses}
+              label={v => v === "auto" ? "Automatic" : statusLabels[v]} onChange={v => setStatus(v === "auto" ? undefined : v)} />
+          </View>
         </View>
         {ending && !text && <Text style={{ color: c.warn }}>Describe the outcome before resolving or closing.</Text>}
       </>}
@@ -176,6 +190,7 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
 }
 
 const s = StyleSheet.create({
+  field: { flexGrow: 1, flexBasis: 180, minWidth: 0, gap: 6 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   input: { minHeight: 100, textAlignVertical: "top", fontSize: 15, padding: 12, borderRadius: 10, borderWidth: 1 },
   entry: { gap: 6, borderTopWidth: 1, paddingVertical: 14, paddingHorizontal: 6 },

@@ -35,6 +35,7 @@ jest.mock("@/src/api", () => ({
       { id: "a", name: "Pat", email: "pat@example.test", role: "helpdesk_agent", active: true, version: 5 },
     ] };
     if (path.startsWith("/api/helpdesk/staff/")) return { ok: true };
+    if (path === "/api/helpdesk/agents") return { agents: [{ id: "pat", name: "Pat" }] };
     if (path === "/api/helpdesk/updates") return { latest: "2026-12-22T12:00:00Z" };
     if (path.startsWith("/api/helpdesk/tickets?")) return { tickets: [mockTicket], latest: "2026-12-22T10:00:00Z", counts: { all: 1 }, more: false };
     if (path.startsWith("/api/helpdesk/tickets/")) return mockTicket;
@@ -111,8 +112,44 @@ test("only the visible queue checks for updates and an alert preserves the draft
   }
 });
 
+test("queue filters show counts, cancel without fetching and apply by key", async () => {
+  await render(<Helpdesk />);
+  await screen.findByTestId("ticket-" + mockTicket.id);
+  await press("Filter tickets");
+  expect(screen.getByLabelText("All tickets (1)")).toBeTruthy();
+  await press("Cancel");
+  expect(mockCalls).toHaveLength(1);
+  await press("Filter tickets");
+  await press("Bugs");
+  expect(mockCalls[1].path).toBe("/api/helpdesk/tickets?view=bug&offset=0");
+});
+
+test("choosing an agent requires a separate save", async () => {
+  mockRole = "helpdesk_manager";
+  await openTicket();
+  await press("Choose agent");
+  await press("Assign ticket");
+  await press("Pat");
+  expect(writes()).toHaveLength(0);
+  await press("Save assignment");
+  expect(writes()[0].body).toEqual({ version: 4, assignee_id: "pat" });
+});
+
+test("automatic status clears an explicit selection and preserves priority", async () => {
+  await openTicket();
+  await press("Priority");
+  await press("Urgent");
+  await press("Set status");
+  await press("Closed");
+  await press("Set status");
+  await press("Automatic");
+  await press("Save update");
+  expect(writes()[0].body).toEqual({ version: 4, priority: "urgent" });
+});
+
 test("private notes cannot pick up a public reply or change status", async () => {
   await openTicket();
+  await press("Set status");
   await press("Resolved");
   expect(screen.getByLabelText("Save update").props.accessibilityState.disabled).toBe(true);
   await change("Ticket message", "Public reply");

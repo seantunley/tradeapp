@@ -28,6 +28,8 @@ flowchart TD
 
 ## Implementation
 
+The [category selector](../../mobile/src/features/helpdesk/TicketSelect.tsx) keeps all nine options on the dealer form and only the three access options on the signed-out form. Changing category keeps the draft. The same control shows queue counts, priority, status and assignment in the staff workspace. Automatic status leaves the status out of the request so the existing reply rules apply. Managers confirm an assignment with Save assignment. Dealer replies and internal notes keep separate, visible controls and drafts.
+
 New requests enter the unassigned queue. Agents can claim unassigned tickets and work on them or on their own assignments. A manager can assign, unassign and intervene across the queue. A reply normally sets Awaiting dealer. A dealer response returns the ticket to Open. Resolving and closing need a written outcome. The dealer can reopen either state. Priorities are low, normal, high and urgent. New and open tickets become overdue after 24 hours without a visible change. The clock is elapsed time, independent of office hours.
 
 ```mermaid
