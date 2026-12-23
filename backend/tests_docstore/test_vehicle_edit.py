@@ -1,6 +1,7 @@
 """#1117 (owner, 15 December 2026): a dealer edits a car loaded for cover from My Valuations. The car is loaded again as a
 new version, and its active covers are cancelled as a condition change cancels them (#873): confirmed first, each
 logged, each covering dealer told once."""
+import billing.suspension  # noqa: F401  (imported first, so use_test_db points it at each test's database too)
 from test_api_core import RECENT, auth, pytestmark, run  # noqa: F401
 from test_lifecycle import CAR
 
@@ -387,3 +388,182 @@ def test_stock_checks_run_again_under_the_lock(monkeypatch):
     assert out == {"rights removed": 403, "offer cleared": 400, "number taken": 409, "null link": 200,
                    "edit to a taken number": 409, "offer raised": 200, "stored": (100000, 4321),
                    "moved dealership": 409, "rows": 4}, out
+
+
+# ----------------------------------------------------------------------------- the car's paid reports (#1499)
+
+VIN = "WVWZZZ6RZEY000001"
+GUID = "11111111-1111-4111-8111-111111111111"
+
+
+async def _car_with_reports(api, db, a, **fields):
+    """A car of dealership A with every kind of paid report on it, the ownership report still on its way."""
+    await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True, "dealer_info": {
+        "first_name": "Ann", "last_name": "A", "phone": "0820000000"}, "company_info": {"company_name": "A Motors"}}})
+    sid = (await api.post("/api/submissions", headers=a, json={**CAR, "vin": VIN})).json()["id"]
+    await db.submissions.update_one({"id": sid}, {"$set": {
+        "outvin_spec": {"status": "ok", "options": [{"code": "S1"}]},
+        "tyre_estimate": {"total_zar": 9000}, "tyre_estimate_at": RECENT,
+        "reports.kredo_vin_history": {"fetched_at": RECENT, "result": {"claim_count": 0, "claims": []}},
+        "reports.kredo_cartrust": {"status": "pending", "ordered_at": RECENT, "ordered_by_id": "ua", "ordered_by_role": "dealer",
+                                   "sections": ["finance", "ownership"], "vin": VIN, "ack": {"client_guid": GUID}},
+        "trust_report_sections": ["spec"], **fields}})
+    await db.report_orders.insert_many([
+        {"id": "o-spec", "submission_id": sid, "type": "outvin_spec", "status": "delivered", "ordered_at": RECENT,
+         "dealer_id": "ua", "result_data": {"status": "ok"}},
+        {"id": "o-acc", "submission_id": sid, "type": "kredo_vin_history", "status": "delivered", "ordered_at": RECENT,
+         "dealer_id": "ua", "result_data": {"claims": []}}])
+    return sid
+
+
+def test_an_edit_moves_the_paid_reports_with_the_car(monkeypatch):
+    """S4: they stayed on the hidden old version. They move with the new version, once, also through a second edit; the
+    ownership report still on its way arrives on the newest version; what is charged once per car keeps its key."""
+    from billing import capture, config
+    from core import trust_sections
+    from routes import cartrust, report_ai
+    charged = []
+
+    async def record(key, item, *args, **kw):
+        charged.append(key)
+        return True
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        sid = await _car_with_reports(api, db, a)
+        await report_ai.request(sid, {"id": "ua", "role": "dealer"})
+        monkeypatch.setattr(config, "enabled", lambda: True)
+        monkeypatch.setattr(capture, "record", record)
+        first = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json={**CAR, "vin": VIN, "colour": "Red"})
+        assert first.status_code == 200, first.text
+        assert first.json()["reports_left"] == [] and "reports" not in first.json()["submission"]
+        second = await api.post(f"/api/submissions/{first.json()['id']}/resubmit", headers=a,
+                                json={**CAR, "vin": VIN.lower(), "colour": "Blue"})
+        assert second.status_code == 200, second.text
+        new_id = second.json()["id"]
+
+        # The supplier's report comes only now: its order's reference finds the newest version.
+        async def fetched(ref, url):
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5, "content_type": "application/pdf"}, None
+        monkeypatch.setattr(cartrust, "_fetch_report", fetched)
+        answer = await cartrust._apply_callback({"client_guid": GUID, "vin": VIN, "report_url": "https://x/r.pdf",
+                                                 "status": "completed"}, await cartrust._claim_delivery(b"{}", "1"), None)
+        cars = {c["id"]: c for c in await db.submissions.find({"dealership_id": "DA"}, {"_id": 0}).to_list(None)}
+        sections = (await api.get(f"/api/submissions/{new_id}/trust-report/sections", headers=a)).json()["sections"]
+        return (sid, first.json()["id"], new_id, cars, answer, {s["code"]: s["state"] for s in sections},
+                await db.report_orders.find({}, {"_id": 0}).to_list(None),
+                await db.report_ai_jobs.find({}, {"_id": 0}).to_list(None),
+                [trust_sections.has(c, cars[new_id], []) for c in ("spec", "ownership")])
+
+    sid, middle, new_id, cars, answer, states, orders, jobs, has = run(monkeypatch, scenario)
+    for old in (cars[sid], cars[middle]):
+        assert not old.get("reports") and not old.get("outvin_spec") and not old.get("tyre_estimate"), old
+        assert old["retracted"] is True and old["trust_report_sections"] == []
+    new = cars[new_id]
+    assert new["outvin_spec"]["options"] == [{"code": "S1"}] and new["tyre_estimate"] == {"total_zar": 9000}
+    assert new["reports"]["kredo_vin_history"]["result"]["claims"] == []
+    assert new["trust_report_sections"] == ["spec"] and new["report_car_id"] == sid
+    assert answer["matched"] and new["reports"]["kredo_cartrust"]["status"] == "completed", answer
+    assert {o["submission_id"] for o in orders} == {new_id} and len(orders) == 2
+    assert [(j["id"], j["submission_id"], j["status"]) for j in jobs] == [(f"{new_id}:picked", new_id, "pending")]
+    assert has == [True, True] and states["accident"] == states["spec"] == states["ownership"] == "included"
+    assert charged == [f"report:{GUID}"]  # the ownership report, delivered once; the others were charged before
+
+
+def test_what_is_charged_once_per_car_is_charged_once_across_its_versions(monkeypatch):
+    from billing import capture, config
+    from core import trust_sections
+    charged = []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append(key)
+        return True
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(config, "enabled", lambda: True)
+        monkeypatch.setattr(capture, "record", record)
+        for car in ({"id": "v2", "report_car_id": "v1", "dealership_id": "DA"}, {"id": "other", "dealership_id": "DA"}):
+            await trust_sections.charge("tyres", car, {"id": "ua"})
+        await db.submissions.insert_one({"id": "v2", "report_car_id": "v1", "dealership_id": "DA", "reports": {"kredo_cartrust": {
+            "status": "completed", "sections": ["finance"], "ownership_summary": {"timeline": [{"role": "title_holder"}]}}}})
+        assert await trust_sections.charge_finance("v2")
+
+    run(monkeypatch, scenario)
+    assert charged == ["tyres:v1", "tyres:other", "finance:v1"]
+
+
+def test_an_edit_that_changes_the_vin_leaves_the_reports_and_says_which(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        sid = await _car_with_reports(api, db, a)
+        saved = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json={**CAR, "vin": "WVWZZZ6RZEY000002"})
+        assert saved.status_code == 200, saved.text
+        new = await db.submissions.find_one({"id": saved.json()["id"]}, {"_id": 0})
+        old = await db.submissions.find_one({"id": sid}, {"_id": 0})
+        assert saved.json()["reports_left"] == ["Accident", "Ownership", "Spec data", "Finance history"]
+        assert not new.get("reports") and not new.get("outvin_spec") and not new.get("report_car_id")
+        assert old["reports"]["kredo_cartrust"]["status"] == "pending" and old["outvin_spec"]
+        assert await db.report_orders.count_documents({"submission_id": sid}) == 2
+    run(monkeypatch, scenario)
+
+
+def test_an_edit_waits_for_a_report_being_fetched_and_the_old_version_orders_nothing(monkeypatch):
+    """A supplier's answer on its way would be stored on the replaced version. Nothing is saved and the car stays open;
+    a call that was cut off long ago holds nothing. Once replaced, a version orders no report."""
+    import time
+    from datetime import datetime, timedelta, timezone
+    from routes import cartrust, kredo_vin_history, report_ai, submission_ai
+
+    class Supplier:
+        def __getattr__(self, name):
+            raise AssertionError(f"a supplier was called: {name}")
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        sid = await _car_with_reports(api, db, a)
+        now = datetime.now(timezone.utc)
+        long_ago = (now - timedelta(minutes=11)).isoformat()
+        edit = lambda sub, vin=VIN: api.post(f"/api/submissions/{sub}/resubmit", headers=a, json={**CAR, "vin": vin})  # noqa: E731
+
+        async def held(collection, row, stale):
+            await db[collection].insert_one({"_id": row["id"], **row})
+            refused = await edit(sid)
+            assert refused.status_code == 423 and "being fetched" in refused.text, (collection, refused.text)
+            car = await db.submissions.find_one({"id": sid})
+            assert not car.get("retracted") and not car.get("resubmit_in_progress")
+            assert await db.submissions.count_documents({"replaces_id": sid}) == 0
+            await db[collection].update_one({"id": row["id"]}, {"$set": stale})
+
+        await held("report_orders", {"id": "o-svc", "submission_id": sid, "type": "landrover_osh", "status": "processing",
+                                     "ordered_at": now.isoformat()}, {"ordered_at": long_ago})
+        await held("ai_result_claims", {"id": f"{sid}:kredo_vin_history", "token": "t", "until": time.time() + 60},
+                   {"until": time.time() - 1})
+        await held("report_ai_jobs", {"id": f"{sid}:picked", "submission_id": sid, "status": "pending", "client_guid": None,
+                                      "ordered_by_id": "ua", "next_at": now.isoformat(),
+                                      "lease_until": (now + timedelta(minutes=5)).isoformat()}, {"lease_until": long_ago})
+        p = "reports.kredo_cartrust."
+        await db.submissions.update_one({"id": sid}, {"$set": {p + "status": "ordering", p + "dispatched_at": now.isoformat()}})
+        assert (await edit(sid)).status_code == 423
+        await db.submissions.update_one({"id": sid}, {"$set": {p + "reconcile": {"at": now.isoformat()}}})
+
+        saved = await edit(sid)
+        assert saved.status_code == 200, saved.text
+        new = await db.submissions.find_one({"id": saved.json()["id"]})
+        assert new["reports"]["kredo_cartrust"]["reconcile"] and new["report_car_id"] == sid  # staff's mark moves too
+
+        monkeypatch.setattr(cartrust, "get_kredo_client", Supplier)
+        monkeypatch.setattr(kredo_vin_history, "get_kredo_client", Supplier)
+        monkeypatch.setattr(submission_ai, "_tyre_estimate", None)
+        ordered = [
+            await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": sid}),
+            await api.post("/api/kredo/vin-history", headers=a, json={"submission_id": sid, "vin": VIN}),
+            await api.post(f"/api/submissions/{sid}/trust-report/sections", headers=a, json={"sections": ["accident"]})]
+        await db.submissions.update_one({"id": sid}, {"$set": {"make_name": "LAND ROVER"}})
+        ordered.append(await api.post(f"/api/submissions/{sid}/reports", headers=a, json={"type": "landrover_osh"}))
+        assert [(r.status_code, "new version" in r.text) for r in ordered] == [(409, True)] * 4, [r.text for r in ordered]
+        assert await db.report_orders.count_documents({"submission_id": sid}) == 0
+        await report_ai.request(sid, {"id": "ua", "role": "dealer"})  # as one that slipped in beside the edit
+        await db.report_ai_jobs.delete_one({"id": f"{new['id']}:picked"})
+        assert await report_ai.drain() == 0
+        assert "409" in (await db.report_ai_jobs.find_one({"id": f"{sid}:picked"}))["last_error"]
+    run(monkeypatch, scenario)

@@ -14,6 +14,7 @@ from core import business_events
 from core.auth import get_current_user
 from core.car_fields import car_fields
 from core.db import db
+from core.report_carry import refuse_replaced
 from core.report_catalog import vendor_result_has_data
 from core.tenancy import owns
 from core.util import now_utc
@@ -161,6 +162,7 @@ async def kredo_vin_history(
     from routes.submission_ai import _one_at_a_time
 
     async def lookup() -> dict:
+        await refuse_replaced(payload.submission_id)
         fresh = await db.submissions.find_one({"id": payload.submission_id}, car_fields("reports.kredo_vin_history"))
         stored = ((fresh or {}).get("reports") or {}).get("kredo_vin_history")
         if stored and not payload.refresh:

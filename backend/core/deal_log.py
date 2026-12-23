@@ -91,6 +91,7 @@ _QUIET = {
     "registered_after_discontinued", "transferred_to_stock_at", "transferred_to_stock_by", "stock_item_id",
     "condition",  # worked out from the four areas, which have their own lines
     "condition_revision", "condition_edited_at", "body_panels_edited_at", "cover_revision", "cover_relisted_at",
+    "report_car_id",
 }
 DEAL_FIELDS: dict[str, tuple[str, str]] = {
     "dealer_offer_zar": ("My Offer", _ZAR),

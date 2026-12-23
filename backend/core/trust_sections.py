@@ -36,7 +36,7 @@ _SPEC_COPIES = ("bimmer_spec", "mb_spec", "outvin_spec", "porsche_vin_decode", "
 _LIVE = ("ordering", "pending", "completed")
 # What the pick list reads of the car: no photos, payloads or results, only their presence.
 PROJECTION = {"_id": 0, **dict.fromkeys((
-    "id", "dealership_id", "dealer_id", "vin", "make_name", "make", FIELD,
+    "id", "dealership_id", "dealer_id", "vin", "make_name", "make", FIELD, "report_car_id",
     # What the analysis was made for, and what it is checked against (submission_ai._PROMPT_INPUTS; a test compares).
     "model_name", "derivative_name", "year_of_production", "year", "tyre_condition", "mileage",
     *(f"{r}.{k}" for r in ("tyre_estimate", "vehicle_insights") for k in ("generated_at", "input_fp", "prompt_version")),
@@ -188,7 +188,7 @@ async def charge_finance(sub_id: str, actor: Optional[dict] = None) -> bool:
     from services.cartrust_store import open_summary
     if not config.enabled():
         return False
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, **{
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "report_car_id": 1, **{
         f"reports.kredo_cartrust.{k}": 1 for k in ("status", "sections", "ownership_summary", "ordered_by_id",
                                                    "ordered_by_role")}})
     kct = _kct(sub or {})
@@ -201,10 +201,12 @@ async def charge_finance(sub_id: str, actor: Optional[dict] = None) -> bool:
 
 
 async def charge(code: str, sub: dict, actor: Optional[dict]) -> bool:
-    """Finance history or the tyres and recall analysis, delivered to the car's own dealership: once per car, never
-    an admin's, nothing while billing is off (as billing.capture.report guards)."""
+    """Finance history or the tyres and recall analysis, delivered to the car's own dealership: once per car (every
+    version that carries its reports, #1499), never an admin's, nothing while billing is off (as
+    billing.capture.report guards)."""
     from billing import capture, config
+    from core.report_carry import charge_id
     if not config.enabled() or (actor or {}).get("role") == "admin":
         return False
     item = {"finance": "finance_history", "tyres": "tyres_recall"}[code]
-    return await capture.record(f"{code}:{sub['id']}", item, sub.get("dealership_id"), actor)
+    return await capture.record(f"{code}:{charge_id(sub)}", item, sub.get("dealership_id"), actor)

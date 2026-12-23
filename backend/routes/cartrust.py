@@ -37,6 +37,7 @@ from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, SUPPORT_EMAIL, logger
 from core.cover_view import ownership_report_view
 from core.db import db
+from core.report_carry import REPLACED
 from core.tenancy import owns
 from core.util import now_utc
 from core.vin import VIN_RE, typed_vin, vin_unknown
@@ -159,7 +160,7 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
     # answered still finds its car when it arrives.
     guid = str(uuid.uuid4())
     claim = await db.submissions.update_one(
-        {"id": payload.submission_id, "$or": [
+        {"id": payload.submission_id, "retracted": {"$ne": True}, "$or": [
             {"reports.kredo_cartrust": {"$exists": False}},
             {"reports.kredo_cartrust.status": {"$nin": ["pending", "completed", "ordering"]}},
             # Not one the supplier accepted but that was stored only after a failure (`reconcile`, #326 review): staff
@@ -177,7 +178,10 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
     )
     if claim.matched_count == 0:
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
-        now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
+        now_sub = await db.submissions.find_one({"id": payload.submission_id}, {
+            "_id": 0, "retracted": 1, "reports.kredo_cartrust": 1})
+        if (now_sub or {}).get("retracted") is True:
+            raise HTTPException(409, REPLACED)
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
         if set(sections) - trust_sections.ownership_sections(report or {}):
             if not await add_sections(payload.submission_id, sections, current):
@@ -1414,12 +1418,13 @@ CERTIFICATE_RETRIES = 8  # retries of one delivery's certificate, at most
 
 
 def _certificate_fence(target: dict, missing: bool = False) -> tuple[dict, str]:
-    """The order a certificate belongs to, as it was matched: the same id and client_guid (a re-order changes it),
-    completed, the same VIN; with `missing`, still without a certificate."""
+    """The order a certificate belongs to, as it was matched: the same client_guid (a re-order changes it), completed,
+    the same VIN; with `missing`, still without a certificate. A car's report is found by its order alone: an edit
+    moves it to the car's new version (core/report_carry, #1499)."""
     if target.get("coll") == "submissions":
         p = "reports.kredo_cartrust."
         # either of the car's orders: the dealer's, or the system's one re-order (#1114)
-        fence = {"id": target.get("id"), p + "status": "completed", "$and": [{"$or": [
+        fence = {p + "status": "completed", "$and": [{"$or": [
             {p + "ack.client_guid": target.get("guid")}, {p + "auto_reorder.first_client_guid": target.get("guid")}]}]}
         if target.get("vin"):
             fence[p + "vin"] = target["vin"]

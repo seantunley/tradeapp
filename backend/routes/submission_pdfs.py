@@ -21,7 +21,7 @@ from core.media_execution import reports as report_pool
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
-from core import business_events, photo_store, trust_sections
+from core import business_events, photo_store, report_carry, trust_sections
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.read_pair import read_pair
@@ -256,7 +256,9 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         logger.exception("PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     if bill:  # the car's own dealership, the first time any dealer version is built: once per car (billing, #863)
-        await billing_capture.trust_report({"id": sub_id, "dealership_id": sub.get("dealership_id")}, current)
+        car = {"id": sub_id, "report_car_id": sub.get("report_car_id")}  # an edited car is the same car (#1499)
+        await billing_capture.trust_report({"id": report_carry.charge_id(car), "dealership_id": sub.get("dealership_id")},
+                                           current)
 
     suffix = {"customer-offer": "_Customer_Offer", "dealer-file": "_Dealer_File"}.get(edition, "")
     reference = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sub.get("reference") or sub_id))
@@ -375,6 +377,7 @@ async def order_trust_report_sections(sub_id: str, payload: TrustReportPicks,
 
 async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
     from routes.cartrust import NOT_CONFIRMED
+    await report_carry.refuse_replaced(sub_id)
     sub, orders, job = await _pick_state(sub_id, current)
     states = {r["code"]: r for r in trust_sections.view(sub, orders, job)["sections"]}
     errors: dict = {}

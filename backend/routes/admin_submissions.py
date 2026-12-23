@@ -19,6 +19,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
 from core.notifications import send_push_gated
+from core.report_carry import charge_id
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
 from core.value_estimate import latest_no_price
@@ -596,13 +597,14 @@ async def _record_documents(sub: dict) -> list:
 
 
 async def _record_charges(sub: dict) -> list:
-    """Billing charges for this car. A charge row names no car, so they are found by their keys: `trust:<car>` and
+    """Billing charges for this car. A charge row names no car, so they are found by their keys: `trust:<car>` (the
+    version its reports were first ordered on: report_carry.charge_id) and
     `report:<order>` for the car's report orders and its ownership order (billing/capture.py). A repeat lookup of a
     supplier history report is keyed `report:<order>:<time>` and is not found. No amounts: prices live in Lago."""
     from billing import items
     guid = ((((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ack")) or {}).get("client_guid")
     orders = await db.report_orders.find({"submission_id": sub["id"]}, {"_id": 0, "id": 1}).to_list(200)
-    keys = [f"trust:{sub['id']}", *([f"report:{guid}"] if guid else []), *(f"report:{o['id']}" for o in orders if o.get("id"))]
+    keys = [f"trust:{charge_id(sub)}", *([f"report:{guid}"] if guid else []), *(f"report:{o['id']}" for o in orders if o.get("id"))]
     rows = await db["billing_charges"].find(
         {"id": {"$in": keys}}, {"_id": 0, "item": 1, "at": 1, "payer": 1}).to_list(len(keys))
     pay = lambda r: (r.get("payer") or "")  # noqa: E731
@@ -708,7 +710,7 @@ async def admin_submission_records(sub_id: str, current: dict = Depends(require_
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
         "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "tu_values_mm_code": 1,
-        "tu_values_found_by": 1, "reports.kredo_cartrust.ack.client_guid": 1})
+        "tu_values_found_by": 1, "reports.kredo_cartrust.ack.client_guid": 1, "report_car_id": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
     return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),

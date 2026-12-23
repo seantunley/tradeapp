@@ -125,8 +125,11 @@ async def _make(row: dict) -> None:
     then nothing is paid, even if an admin made it a moment ago), and the orderer still allowed. The save is fenced to
     this order, so a re-order during the call keeps the result out (submission_ai._store)."""
     from routes import submission_ai as ai
+    from core.report_carry import refuse_replaced
     sid = row["submission_id"]
     picked = row.get("client_guid") is None  # the Trust Report's pick (#1479): as its dealer, tied to no order
+    if picked:  # an edit moves the job to the new version (#1499); while it is being saved, this waits
+        await refuse_replaced(sid)
     fence = None if picked else {"reports.kredo_cartrust.status": "completed",
                                  "reports.kredo_cartrust.ack.client_guid": row["client_guid"]}
 

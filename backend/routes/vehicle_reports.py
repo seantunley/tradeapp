@@ -19,6 +19,7 @@ from core.db import db
 # Viewing reports follows the cover-read rule (owner, admin, or a cover agent pricing the car); ordering is
 # owner-only (core.tenancy.owns).
 from core.dealerships import _can_access_submission, _get_user_dealership_id
+from core.report_carry import refuse_replaced
 from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
 from core.util import now_utc
 from core.stored_documents import audience, fingerprint, stored_pdf
@@ -188,6 +189,7 @@ async def order_submission_report(
                 "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
                 "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
             })
+            await refuse_replaced(sub_id)  # in the claim's transaction: an edited car keeps no claim (#1499)
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this valuation")
 
