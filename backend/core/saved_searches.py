@@ -111,7 +111,8 @@ async def _whatsapp(phone: str, name: str, car: str) -> bool:
 
 
 # ─── Alerts, through core/notify_outbox (review of #220, #235) ──
-# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py). The worker
+# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py), and one more
+# with its first stored Trust Report, for the searches that ask for one (core/stored_documents.py, #1499). The worker
 # runs the scan, which queues one row per dealer per channel (keyed car:dealer:channel, so several matching searches
 # send one alert). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
 # unlocked cover agent at a live dealership, outside the car's own dealership or group, who hasn't turned these
@@ -153,9 +154,10 @@ async def may_see(user: Optional[dict], sub: dict) -> bool:
     return sub.get("dealership_id") not in set(await dealership_scope(user) or [])
 
 
-async def queue_alerts(sub_id: str) -> int:
+async def queue_alerts(sub_id: str, reported: bool = False) -> int:
     """The scan: for each dealer whose saved search (alerts on) matches this car, keep an alert in their alert centre
-    and queue a message per channel if their switch is on. Returns how many messages."""
+    and queue a message per channel if their switch is on. Returns how many messages. `reported`: the car has just had
+    its first Trust Report, so only the searches that ask for one are run; a dealer already told isn't told again."""
     from core import alerts, notify_outbox
     from core.deals import open_for_cover
     from core.notifications import filter_recipients_by_pref
@@ -169,7 +171,7 @@ async def queue_alerts(sub_id: str) -> int:
         return 0
     queued = 0
     with_report = None
-    async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
+    async for s in db.saved_searches.find({"alerts": True, **({"filters.reports": "with"} if reported else {})}, {"_id": 0}):
         filters = s.get("filters") or {}
         if filters.get("reports") and with_report is None:
             with_report = bool(await submissions_with_trust_report([sub_id]))
@@ -248,8 +250,8 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
 def _register() -> None:
     from core import notify_outbox
 
-    async def scan(to, _payload):
-        await queue_alerts(str(to))
+    async def scan(to, payload):
+        await queue_alerts(str(to), reported=bool((payload or {}).get("reported")))
         return True
     notify_outbox.SENDERS["saved_search_scan"] = scan
     for ch in ("push", "email", "whatsapp"):

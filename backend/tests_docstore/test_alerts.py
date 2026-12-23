@@ -357,3 +357,54 @@ def test_the_old_cover_outcome_email_choice_carries_over(monkeypatch):
     assert a["email_follows"]["cover_accepted"] is False
     assert chosen["email"]["cover_lost"] is True and chosen["email"]["cover_accepted"] is False
     assert b["email"]["cover_accepted"] is True and b["email_follows"]["cover_accepted"] is True  # never chose: unchanged
+
+
+@db_only
+def test_a_search_for_cars_with_a_trust_report_hears_when_the_first_one_is_stored(monkeypatch):
+    """Review L3 (#1499). A car was matched once, as it was loaded, before it could have a Trust Report, so a search for
+    cars "With Trust Report" never sent an alert. The first stored report runs those searches, once for each car."""
+    from routes import submission_pdfs
+    from test_api_core import RECENT
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    monkeypatch.setenv("PDF_SEAL_ALLOW_UNSIGNED", "true")
+    pushes = []
+
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+
+        async def fake_send(_db, users, data, tokens=None):
+            pushes.append((users[0], data["title"]))
+            return {"delivered": len(users)}
+
+        async def build(*_a, **_k):
+            return b"%PDF-1.4 " + str(len(pushes)).encode()
+        monkeypatch.setattr(push_direct, "send", fake_send)
+        monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", build)
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DA", "active": True})
+        await db.users.update_many({"id": {"$in": ["ua", "uc"]}}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "created_at": RECENT, "status": "priced", "make_name": "VW", "model_name": "Polo"}})
+        search = {"channels": ["Push"], "alerts": True}
+        await db.saved_searches.insert_many([
+            {**search, "id": "s1", "user_id": "ua", "name": "Reported Polos", "filters": {"q": "polo", "reports": "with"}},
+            {**search, "id": "s2", "user_id": "ua", "name": "Reported Kias", "filters": {"q": "kia", "reports": "with"}},
+            {**search, "id": "s3", "user_id": "uc", "name": "Polos", "filters": {"q": "polo"}}])
+        await notify_outbox.enqueue("saved-search-scan:sub-b", "saved_search_scan", "sub-b", {})  # as when it was loaded
+        await notify_outbox.drain()  # the scan
+        await notify_outbox.drain()  # what it queued
+        out = [list(pushes)]
+        for change in ({}, {"mileage": 5}):  # the second download builds another version
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"seller_name": "A", **change}})
+            pdf = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
+            assert pdf.status_code == 200, pdf.text
+            await notify_outbox.drain()  # the scan
+            await notify_outbox.drain()  # what it queued
+            out.append(list(pushes))
+        return out, await db.stored_documents.count_documents({})
+
+    (loaded, first, second), versions = with_governance(monkeypatch, scenario)
+    assert loaded == [("uc", "New match · Polos")]
+    assert first == [*loaded, ("ua", "New match · Reported Polos")]
+    assert versions == 2 and second == first
