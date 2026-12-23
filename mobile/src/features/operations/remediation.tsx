@@ -44,7 +44,7 @@ export function refusal(e: any): string {
 
 /** POST a fix under session `generation`. Resolves to null when it worked, or the reason it didn't; throws when the
  *  server wants a passkey or authenticator code first, for FixForm to ask. */
-export async function remediate(path: string, body: object, generation: number): Promise<string | null> {
+export async function remediate(path: string, body: object, generation = authGeneration()): Promise<string | null> {
   try {
     await apiFetch(path, { method: "POST", body: JSON.stringify(body), generation });
     return null;
