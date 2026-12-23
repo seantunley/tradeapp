@@ -12,6 +12,8 @@ left billed by a client that no longer covers it:
 - **A group is deleted:** its client is stopped too, and keeps the group's name and dealerships for its final invoice.
 - Nothing is started for a dealership that wasn't paying for itself: only an admin starts billing.
 
+- **Credits stay with their payer.** Any the change leaves behind are named, with who pays now (credits.notes).
+
 Each call returns what the admin should be told. With billing off, both do nothing; what a change made then leaves behind
 is listed under Clients and payers, where it can be stopped (routes.py)."""
 from __future__ import annotations
@@ -22,12 +24,13 @@ import docstore
 from core.db import db
 from core.util import now_utc
 
-from billing import capture, clients, config, items, suspension
+from billing import capture, clients, config, credits, items, suspension
 
 
 def tables() -> tuple:
     """What a change touches, for the caller to prepare before its transaction (none while billing is off)."""
-    return (clients.COLL, items.COLL, items.SETTINGS, capture.CHARGES, "dealerships", "dealer_groups") if config.enabled() else ()
+    return (clients.COLL, items.COLL, items.SETTINGS, capture.CHARGES, credits.BALANCES, "dealerships",
+            "dealer_groups") if config.enabled() else ()
 
 
 async def before(dealership_ids) -> dict:
@@ -58,7 +61,8 @@ async def changed(was: dict, deleted: dict | None = None) -> list[str]:
     if notes:
         for step in (clients.forget, suspension.forget, capture._wake):
             docstore.after_commit(step)
-    return notes
+    held = {*was.values(), *(f"dlr-{d}" for d in was), *([f"grp-{deleted['id']}"] if deleted else [])}
+    return notes + await credits.notes(sorted(held))
 
 
 def _names(who: list[str]) -> str:

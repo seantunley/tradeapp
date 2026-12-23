@@ -11,9 +11,12 @@ export type CreditRequest = {
   id: string; payer: string; name: string; credits: number; price_cents: number; at: string;
   state: "requested" | "issuing" | "refused"; error?: string | null;
 };
-export type AdminCredits = {
-  bundles: CreditBundle[]; balances: { payer: string; balance: number; updated_at?: string | null }[]; requests: CreditRequest[];
+/** `move_to`: this payer no longer pays for any dealership, so its credits can't be used until they are moved to who pays
+ *  now (#1499). `name` comes with it, as a deleted group is on no other list. */
+export type CreditBalance = {
+  payer: string; balance: number; updated_at?: string | null; name?: string; move_to?: { payer: string; name: string }[];
 };
+export type AdminCredits = { bundles: CreditBundle[]; balances: CreditBalance[]; requests: CreditRequest[] };
 export type Items = {
   subscription_cents: number; items: Item[]; currency?: string; vat_percent?: number;
   lago_synced_at?: string | null; lago_pending?: boolean;

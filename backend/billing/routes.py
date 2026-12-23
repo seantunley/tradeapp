@@ -22,7 +22,7 @@ from core.auth import require_admin
 from core.db import db
 from core.util import now_utc
 
-from billing import capture, clients, config, items, sync
+from billing import capture, clients, config, credits, items, sync
 
 router = APIRouter(prefix="/api", tags=["billing"])
 
@@ -143,7 +143,10 @@ async def patch_client(client_id: str, payload: ClientIn, response: Response, cu
         await _patch(client_id, payload)
     clients.forget()
     capture._wake()
-    return {"ok": True}
+    if payload.payer_mode is None or not client_id.startswith("grp-"):
+        return {"ok": True, "notes": []}
+    members = (await clients.group_of(client_id)).get("dealership_ids") or []
+    return {"ok": True, "notes": await credits.notes([client_id, *(f"dlr-{i}" for i in members)])}
 
 
 async def _patch(client_id: str, payload: ClientIn) -> None:

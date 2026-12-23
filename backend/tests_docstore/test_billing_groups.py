@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from billing import balances, clients, config, install, invoice_docs, notices
+from billing import clients, credits, config, install, invoice_docs, notices
 from routes import dealer_groups, governance as governance_routes
 from test_api_core import auth, pytestmark, run  # noqa: F401
 from test_billing_core import FakeLago, _on, _pass, _seed_prices, bill, charges
@@ -17,6 +17,7 @@ CLIENTS = "/api/admin/billing/clients"
 
 def with_groups(monkeypatch, scenario):
     """`scenario(call, db, lago)`: an admin's requests to an app with billing, the dealer group and the trash routes."""
+    import server  # noqa: F401  loaded as the process has it, before billing is switched on
     _on(monkeypatch)
     monkeypatch.setenv("BILLING_ADMIN_EMAIL", "owner@tradeapp.example")
 
@@ -170,7 +171,7 @@ def test_deleting_a_billed_group_stops_it_and_its_final_invoice_keeps_its_detail
                "ended": [p.replace(gid, "G") for p in deleted_subs(lago)],
                "to": await invoice_docs.client_details(payer), "own": (await client(db, "dlr-DA")).get("active"),
                "listed": [c["id"].replace(gid, "G") for c in (await call("GET", CLIENTS))["clients"]],
-               "names": await balances._names({payer})}
+               "names": await clients.names({payer})}
         await notices.to_client("issued", payer, await db.billing_invoices.find_one({"id": "inv-1"}), "inv-1")
         out["mail"] = await outbox(db)
         return out
@@ -266,3 +267,62 @@ def test_a_group_changes_as_before_while_billing_is_off(monkeypatch):
 
     made, gone, active = with_groups(monkeypatch, scenario)
     assert made == [] and gone == {"status": "deleted", "billing": []} and active is True
+
+
+CREDITS = "/api/admin/billing/credits"
+
+
+async def give(call, payer, n):
+    await call("POST", f"{CREDITS}/{payer}/adjust", {"credits": n, "reason": "Opening balance", "key": f"open-{payer}"})
+
+
+async def left(call) -> dict:
+    """The balances the Credits tab says can't be used any more: payer -> (its name, balance, who it can move to)."""
+    rows = (await call("GET", CREDITS))["balances"]
+    return {r["payer"]: (r["name"], r["balance"], [t["payer"] for t in r["move_to"]]) for r in rows if r.get("move_to")}
+
+
+def test_credits_left_with_the_old_payer_are_named_and_moved_only_by_an_admin(monkeypatch):
+    async def scenario(call, db, lago):
+        await give(call, "dlr-DA", 40)
+        out = {"alone": await left(call)}
+        made = await call("POST", GROUPS, {"name": "The Group", "dealership_ids": ["DA", "DB"]})
+        gid = "grp-" + made["group"]["id"]
+        out["told"], out["joined"] = made["billing"], await left(call)
+        move = {"to": gid, "credits": 30, "key": "move-0001"}
+        path = f"{CREDITS}/dlr-DA/move"
+        out["elsewhere"] = (await call("POST", path, {**move, "to": "dlr-DB"}, 409))["detail"]  # not who pays now
+        out["too many"] = (await call("POST", path, {**move, "credits": 41}, 400))["detail"]
+        out["moved"] = await call("POST", path, move)
+        out["again"] = await call("POST", path, move)  # a second press moves nothing
+        await call("POST", path, {**move, "credits": 5}, 409)
+        out["balances"] = {r["payer"]: r["balance"] for r in (await call("GET", CREDITS))["balances"]}
+        out["ledger"] = sorted((r["payer"], r["kind"], r["delta"], r["balance"], r.get("moved_to") or r.get("moved_from"))
+                               for r in await db.billing_credit_ledger.find({}, {"_id": 0}).to_list(None) if r["id"].startswith("move:"))
+        # Who pays changes for the group: said there and then, and shown until they are moved.
+        out["each"] = (await call("PATCH", f"{CLIENTS}/{gid}", {"payer_mode": "dealership"}))["notes"]
+        out["after"] = await left(call)
+        out["back"] = (await call("PATCH", f"{CLIENTS}/{gid}", {"payer_mode": "group"}))["notes"]
+        out["email only"] = (await call("PATCH", f"{CLIENTS}/{gid}", {"billing_email": "g@x.example"}))["notes"]
+        out["deleted"] = (await call("DELETE", f"{GROUPS}/{gid[4:]}"))["billing"]
+        out["gone"] = await left(call)
+        out["split"] = (await call("POST", f"{CREDITS}/{gid}/move", {"to": "dlr-DB", "credits": 30, "key": "move-0002"}))["balance"]
+        return gid, out
+
+    gid, out = with_groups(monkeypatch, scenario)
+    assert out["alone"] == {}
+    assert out["told"][-1] == ("A Motors: 40 credits can't be used now, because it no longer pays. To move them to The Group, "
+                               "open Billing, Credits.")
+    assert out["joined"] == {"dlr-DA": ("A Motors", 40, [gid])}  # nothing moved by itself
+    assert out["too many"] == "That is more than the credits it has." and "who pays now" in out["elsewhere"]
+    assert out["moved"] == {"payer": "dlr-DA", "balance": 10, "to": gid, "to_balance": 30}
+    assert out["again"] == out["moved"] and out["balances"] == {"dlr-DA": 10, gid: 30}
+    assert out["ledger"] == [("dlr-DA", "adjust", -30, 10, gid), (gid, "adjust", 30, 30, "dlr-DA")]
+    assert out["each"] == ["The Group: 30 credits can't be used now, because it no longer pays. To move them to A Motors or "
+                           "B Motors, open Billing, Credits."]
+    assert out["after"] == {gid: ("The Group", 30, ["dlr-DA", "dlr-DB"])}
+    assert out["back"] == ["A Motors: 10 credits can't be used now, because it no longer pays. To move them to The Group, "
+                           "open Billing, Credits."]
+    assert out["email only"] == []
+    assert any(n.startswith("The Group: 30 credits") for n in out["deleted"])
+    assert out["gone"] == {gid: ("The Group", 30, ["dlr-DA", "dlr-DB"])} and out["split"] == 0

@@ -11,6 +11,9 @@ Report fee, never the subscription, and never expire.
   balance can be rebuilt and audited from the ledger alone, and a movement repeated is a movement once.
 - **Use.** capture.record pays with credits first, in the charge's own transaction, when the item's credit price is
   above 0 and the balance covers all of it; otherwise the charge goes to Lago in rands as before. No part payments.
+- **Who pays changed.** A balance stays with its payer. One that no longer pays for any dealership can't use its credits:
+  the admin is told as it happens and under Billing, Credits (left_behind), and moves them to who pays now (move).
+  Nothing is ever moved by itself.
 - **Bundles.** An admin's list (name, credits, rand price excluding VAT, on or off) in `billing_settings` ("credit_bundles").
 - **Requests.** A manager asks for a bundle: one `billing_credit_requests` row. The billing jobs loop turns it into a Lago
   one-off invoice off the request path (dunning.issue_credit_invoices); the invoice is then kept, drawn, sealed and
@@ -30,7 +33,7 @@ import docstore
 from core.db import db
 from core.util import now_utc
 
-from billing import items
+from billing import clients, items
 
 BALANCES, LEDGER, REQUESTS = "billing_credits", "billing_credit_ledger", "billing_credit_requests"
 TABLES = (BALANCES, LEDGER, REQUESTS)
@@ -78,6 +81,38 @@ async def add(payer: str, n: int, key: str, kind: str, by: str | None, **extra) 
     except DuplicateKeyError:
         return None
     return int(row["balance"])
+
+
+async def left_behind(payers: list[str] | None = None) -> list[dict]:
+    """The balances (of these payers, or of any) whose payer no longer pays for any dealership, with who pays now."""
+    held = {b["id"]: int(b["balance"]) for b in await db[BALANCES].find(
+        {"balance": {"$gt": 0}, **({} if payers is None else {"id": {"$in": payers}})}, {"_id": 0, "id": 1, "balance": 1}).to_list(5000)}
+    now = await clients.replaced(list(held))
+    names = await clients.names({*now, *(p for to in now.values() for p in to)}) if now else {}
+    return [{"payer": p, "name": names.get(p) or p, "balance": held[p],
+             "move_to": [{"payer": t, "name": names.get(t) or t} for t in to]} for p, to in now.items()]
+
+
+async def notes(payers: list[str]) -> list[str]:
+    """What the admin is told when a change leaves credits behind at one of these payers."""
+    return [f"{r['name']}: {r['balance']} {'credit' if r['balance'] == 1 else 'credits'} can't be used now, because it no "
+            f"longer pays. To move them to {' or '.join(t['name'] for t in r['move_to'][:5])}, open Billing, Credits."
+            for r in await left_behind(payers)]
+
+
+async def move(payer: str, to: str, n: int, key: str, by: str) -> tuple | None:
+    """An admin moves `n` credits a payer can no longer use to who pays now: two ledger rows, both or neither. Returns both
+    balances. The same move sent again (after a lost answer) moves nothing and returns what it left; None when `key` was
+    used for another one. Raises Short when the balance is less than `n`. Under clients.changing(), one at a time."""
+    ids = f"move:{key}:out", f"move:{key}:in"
+    done = {r["id"]: r for r in await db[LEDGER].find({"id": {"$in": list(ids)}}, {"_id": 0}).to_list(2)}
+    if done:
+        out, into = done[ids[0]], done[ids[1]]
+        same = (out["payer"], into["payer"], into["delta"]) == (payer, to, n)
+        return (int(out["balance"]), int(into["balance"])) if same else None
+    async with docstore.transaction(db):
+        return (await add(payer, -n, ids[0], "adjust", by, moved_to=to),
+                await add(to, n, ids[1], "adjust", by, moved_from=payer))
 
 
 async def purchased(inv: dict, by: str) -> int | None:

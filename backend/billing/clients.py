@@ -138,6 +138,41 @@ async def group_of(payer: str) -> dict:
     return {"name": kept.get("name"), "dealership_ids": kept.get("dealership_ids") or [], "deleted": True}
 
 
+async def names(payer_ids) -> dict:
+    gids = [p[4:] for p in payer_ids if p.startswith("grp-")]
+    dids = [p[4:] for p in payer_ids if p.startswith("dlr-")]
+    out = {f"grp-{g['id']}": g.get("name") for g in await db.dealer_groups.find(
+        {"id": {"$in": gids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)}
+    out.update({f"dlr-{d['id']}": d.get("name") for d in await db.dealerships.find(
+        {"id": {"$in": dids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)})
+    for p in payer_ids:  # a deleted group that still owes, waits for its final invoice, or holds credits
+        if p.startswith("grp-") and p not in out:
+            out[p] = (await group_of(p)).get("name")
+    return out
+
+
+async def replaced(payer_ids: list[str]) -> dict[str, list[str]]:
+    """Which of these payers no longer pay for any of their dealerships (who pays changed, a dealership joined a group,
+    a group was deleted), each with the payers those dealerships have now. As who pays is set, whether or not billing is
+    started: a client that is only stopped still pays when it starts again."""
+    if not payer_ids:
+        return {}
+    groups = {f"grp-{g['id']}": g.get("dealership_ids") or [] for g in await db.dealer_groups.find(
+        {}, {"_id": 0, "id": 1, "dealership_ids": 1}).to_list(1000)}
+    modes = {r["id"]: r for r in await db[COLL].find({"payer_mode": {"$ne": None}}, {"_id": 0, "id": 1, "payer_mode": 1}).to_list(6000)}
+    group = {d: gid for gid, ids in reversed(groups.items()) for d in ids}  # in two groups: the first, as in client_of
+    had = {p: [p[4:]] if p.startswith("dlr-") else groups[p] if p in groups else (await group_of(p))["dealership_ids"]
+           for p in payer_ids}
+    there = {d["id"] for d in await db.dealerships.find({"id": {"$in": sorted({i for ids in had.values() for i in ids})}},
+                                                        {"_id": 0, "id": 1}).to_list(None)}
+
+    def pays(did: str) -> str:
+        gid = group.get(did)
+        return gid if gid and mode_of(gid, modes.get(gid)) == "group" else f"dlr-{did}"
+    now = {p: sorted({pays(d) for d in ids if d in there}) for p, ids in had.items()}
+    return {p: to for p, to in now.items() if to and p not in to}
+
+
 async def payer_details(payer: str) -> dict:
     """One payer with its own name, address, VAT number and billing email, for its Lago customer and its tax invoice,
     whoever is billed through it now: a final invoice arrives after its dealership joined or left a group, who pays

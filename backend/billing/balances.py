@@ -359,19 +359,6 @@ async def _lago_reads(keys: dict, fresh: bool, instant: datetime, defer: bool = 
     return result
 
 
-async def _names(payers: set[str]) -> dict:
-    gids = [p[4:] for p in payers if p.startswith("grp-")]
-    dids = [p[4:] for p in payers if p.startswith("dlr-")]
-    out = {f"grp-{g['id']}": g.get("name") for g in await db.dealer_groups.find(
-        {"id": {"$in": gids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)}
-    out.update({f"dlr-{d['id']}": d.get("name") for d in await db.dealerships.find(
-        {"id": {"$in": dids}}, {"_id": 0, "id": 1, "name": 1}).to_list(None)})
-    for p in payers:  # a deleted group that still owes, or waits for its final invoice
-        if p.startswith("grp-") and p not in out:
-            out[p] = (await clients.group_of(p)).get("name")
-    return out
-
-
 @router.get("/admin/billing/balances")
 async def balances(response: Response, fresh: bool = False, current: dict = Depends(require_admin), defer: bool = False):
     response.headers["Cache-Control"] = "no-store"
@@ -441,7 +428,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
             finals_due[p] = missing
 
     payers = set(in_lago) | billed | set(finals_due) | set(by_payer) | set(waiting)
-    names = await _names(payers)
+    names = await clients.names(payers)
     rows = []
     for p in sorted(payers, key=lambda p: (names.get(p) or p).lower()):
         due = [(o, o["total_cents"] - int(o.get("paid_cents") or 0)) for o in by_payer.get(p, [])]

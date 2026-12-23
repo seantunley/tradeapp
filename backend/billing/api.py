@@ -10,6 +10,7 @@ Admins (require_admin):
     GET   /api/admin/billing/credits                     bundles, every payer's credit balance, requests not yet invoiced
     PUT   /api/admin/billing/credits/bundles             replace the bundles: [{id?, name, credits, price_cents, enabled}]
     POST  /api/admin/billing/credits/{payer}/adjust      add or take away credits: credits (+/-), reason, key (once only)
+    POST  /api/admin/billing/credits/{payer}/move        move credits this payer can no longer use to who pays now: to, credits, key
 Dealers (their own only):
     GET   /api/billing/invoices                          the dealership's invoices (and its group's, for a group manager)
     GET   /api/billing/invoices/{id}
@@ -26,6 +27,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import docstore
+import governance
 from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
@@ -69,6 +71,12 @@ class AdjustIn(BaseModel):
     credits: int = Field(ge=-items.MAX_CREDITS, le=items.MAX_CREDITS)
     reason: str = Field(min_length=3, max_length=200)
     key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")  # made by the screen when the form opens: a double press is one
+
+
+class MoveIn(BaseModel):
+    to: str = Field(max_length=70)
+    credits: int = Field(ge=1, le=items.MAX_CREDITS)
+    key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class CreditRequestIn(BaseModel):
@@ -186,8 +194,9 @@ async def admin_credits(response: Response, current: dict = Depends(require_admi
     asked = await db[credits.REQUESTS].find({"state": {"$in": [*credits.WAITING, "refused"]}},
                                             {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
                                              "state": 1, "error": 1}).sort("at", -1).to_list(200)
+    left = {r["payer"]: {"name": r["name"], "move_to": r["move_to"]} for r in await credits.left_behind()}
     return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
-                                                              "updated_at": b.get("updated_at")} for b in balances],
+                                                              "updated_at": b.get("updated_at"), **left.get(b["id"], {})} for b in balances],
             "requests": asked}
 
 
@@ -218,6 +227,24 @@ async def adjust_credits(payer: str, payload: AdjustIn, response: Response, curr
     if got is None:
         raise HTTPException(409, "This adjustment is already recorded.")
     return {"payer": payer, "balance": got}
+
+
+@router.post("/admin/billing/credits/{payer}/move")
+async def move_credits(payer: str, payload: MoveIn, response: Response, current: dict = Depends(require_admin)):
+    """Credits left with a payer that no longer pays for any dealership, moved to one that pays for them now. Only an admin
+    moves them, only there, and once per key; both sides are on the ledger."""
+    _no_store(response)
+    await docstore.prepare(db, (*credits.TABLES, governance.TRASH_COLLECTION))
+    async with clients.changing():  # who pays can't change meanwhile
+        if payload.to not in (await clients.replaced([payer])).get(payer, []):
+            raise HTTPException(409, "These credits can only go to who pays now for the same dealerships. Reopen Credits to see who that is.")
+        try:
+            got = await credits.move(payer, payload.to, payload.credits, payload.key, current.get("id") or "admin")
+        except credits.Short:
+            raise HTTPException(400, "That is more than the credits it has.")
+    if got is None:
+        raise HTTPException(409, "Another move is already recorded with this key. Reopen Credits and try again.")
+    return {"payer": payer, "balance": got[0], "to": payload.to, "to_balance": got[1]}
 
 
 # ---------------------------------------------------------------- dealers

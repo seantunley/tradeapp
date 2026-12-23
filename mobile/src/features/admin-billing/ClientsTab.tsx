@@ -48,8 +48,9 @@ export function clientChange(cl: Client, d: Draft, codes: string[]): { body: Rec
 }
 
 /** `onSaved` starts the form again from the saved values; `onChanged` (billing started or stopped) keeps what is typed. */
-function ClientPanel({ cl, items, onSaved, onChanged, onInvoices }: {
-  cl: Client; items: Items | null; onSaved: () => Promise<unknown>; onChanged: () => Promise<unknown>; onInvoices: (payer: string) => void;
+function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
+  cl: Client; items: Items | null; notes: string[]; onSaved: (notes: string[]) => Promise<unknown>; onChanged: () => Promise<unknown>;
+  onInvoices: (payer: string) => void;
 }) {
   const { c, s } = useAdminUi();
   const lines = [{ code: "subscription", name: "Monthly subscription", cents: items?.subscription_cents },
@@ -67,9 +68,9 @@ function ClientPanel({ cl, items, onSaved, onChanged, onInvoices }: {
     if (!body) return;
     setSaving(true);
     try {
-      await send(`/clients/${encodeURIComponent(cl.id)}`, "PATCH", body);
+      const got = (await send(`/clients/${encodeURIComponent(cl.id)}`, "PATCH", body)) as { notes?: string[] };
       toast.success("Client saved", cl.active ? "The change is sent to Lago with the next sync." : cl.name || cl.id);
-      await onSaved();
+      await onSaved(got.notes ?? []);
     } catch (e) {
       toast.error("Couldn't save the client", e);
     } finally {
@@ -89,6 +90,11 @@ function ClientPanel({ cl, items, onSaved, onChanged, onInvoices }: {
         <Text style={{ color: c.textSecondary, fontSize: 13 }}>
           {cl.active ? `Billed since ${when(cl.started_at)}.` : cl.stopped_at ? `Stopped ${when(cl.stopped_at)}.` : "Not billed yet."}
         </Text>
+        {notes.length ? (
+          <View testID="billing-client-notes" role="alert" style={{ gap: 4 }}>
+            {notes.map((n) => <Text key={n} style={{ color: c.warn, fontSize: 13 }}>{n}</Text>)}
+          </View>
+        ) : null}
         {!cl.active && unsaved ? (
           <Text testID="billing-client-unsaved" style={s.label}>Save your changes before you start billing.</Text>
         ) : null}
@@ -168,6 +174,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
   const [shown, setShown] = useState(PAGE);
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // a fresh panel (its form from the saved values) after each save
+  const [notes, setNotes] = useState<string[]>([]); // what the last save left for the admin to do (credits to move, #1499)
   const rows = clients.data?.clients ?? [];
   const open = rows.find((r) => r.id === selected) ?? null;
 
@@ -197,7 +204,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
         {rows.length ? (
           <>
             <Table columns={columns} rows={sorted.slice(0, shown)} rowKey={(r) => r.id} sort={sort} onSort={setSort}
-              onRowPress={(r) => setSelected(r.id)} selectedKey={selected} rowTestID={(r) => `billing-client-row-${r.id}`} />
+              onRowPress={(r) => { setSelected(r.id); setNotes([]); }} selectedKey={selected} rowTestID={(r) => `billing-client-row-${r.id}`} />
             {sorted.length > shown ? (
               <View style={{ padding: 12 }}>
                 <Button testID="billing-clients-more" label={`Show more (${sorted.length - shown} left)`} onPress={() => setShown(shown + PAGE)} />
@@ -208,8 +215,8 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
       </Card>
       <View style={{ flex: 2, minWidth: 360 }}>
         {open ? (
-          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items.data} onInvoices={onInvoices} onChanged={clients.reload}
-            onSaved={async () => { await clients.reload(); setVersion((v) => v + 1); }} />
+          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items.data} notes={notes} onInvoices={onInvoices} onChanged={clients.reload}
+            onSaved={async (said) => { await clients.reload(); setNotes(said); setVersion((v) => v + 1); }} />
         ) : (
           <Card><EmptyState icon={Building2} title="Select a client" detail="Pick one from the list to set who pays, its billing email and its own prices." /></Card>
         )}

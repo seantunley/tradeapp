@@ -1,6 +1,7 @@
 /** Billing > Credits (#1479): the bundles managers may buy (name, credits, price excluding VAT, on or off), each payer's
  *  credit balance with an adjustment (credits and a reason, on the ledger and the audit trail), and credit invoices asked
- *  for but not yet issued. Credits are added when an admin records the invoice's payment, never before. */
+ *  for but not yet issued. Credits are added when an admin records the invoice's payment, never before. Credits left with a
+ *  payer that no longer pays for any dealership say so, and are moved to who pays now only from here (#1499). */
 import React, { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import HandCoins from "lucide-react-native/icons/hand-coins";
@@ -12,7 +13,7 @@ import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { newAttemptKey } from "@/src/utils/moneyAttempt";
-import { send, useBillingRead, type AdminCredits, type CreditBundle } from "./api";
+import { send, useBillingRead, type AdminCredits, type CreditBalance, type CreditBundle } from "./api";
 import { MAX_CENTS, centsToInput, creditsOf, day, formatCents, randsToCents } from "./money";
 
 const MAX_BUNDLES = 20; // the server's limit
@@ -37,6 +38,7 @@ export function bundlesChange(drafts: BundleDraft[]): { body: { bundles: CreditB
 }
 
 type Adjust = { payer: string; key: string; credits: string; reason: string };
+type Move = { from: CreditBalance; to: string; key: string; credits: string };
 
 export function CreditsTab({ names, payers }: { names: Record<string, string>; payers: string[] }) {
   const { c, s } = useAdminUi();
@@ -44,7 +46,9 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
   const [drafts, setDrafts] = useState<BundleDraft[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [adjust, setAdjust] = useState<Adjust | null>(null);
-  const name = (payer: string) => names[payer] || payer;
+  const [move, setMove] = useState<Move | null>(null);
+  const kept = new Map((data?.balances ?? []).map((b) => [b.payer, b]));
+  const name = (payer: string) => names[payer] || kept.get(payer)?.name || payer;
 
   if (!data) {
     return <Card><EmptyState icon={HandCoins} title={error ? "Couldn't load credits" : "Loading credits…"} detail={error?.message} /></Card>;
@@ -55,6 +59,7 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
   const balance = new Map(data.balances.map((b) => [b.payer, b.balance]));
   const rows = [...new Set([...payers, ...balance.keys()])].sort((a, b) => name(a).localeCompare(name(b)));
   const change = adjust ? creditsOf(adjust.credits, true) : null;
+  const moving = move ? creditsOf(move.credits) : null;
 
   const save = async () => {
     if (!body) return;
@@ -111,14 +116,29 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
       </Card>
       <View style={{ flex: 2, minWidth: 360, gap: 16 }}>
         <Card flush title="Credit balances" description="Credits pay for reports and the Trust Report fee first, when the payer has enough. They never expire.">
-          {rows.length ? rows.map((p) => (
-            <View key={p} testID={`billing-credits-${p}`} style={[s.tr, { gap: 12, paddingVertical: 8 }]}>
-              <Text style={{ flex: 1, color: c.text, fontWeight: "600" }} numberOfLines={1}>{name(p)}</Text>
-              <Text style={s.td}>{`${balance.get(p) ?? 0} credits`}</Text>
-              <Button testID={`billing-credits-adjust-${p}`} size="small" label="Adjust"
-                onPress={() => setAdjust({ payer: p, key: newAttemptKey(), credits: "", reason: "" })} />
-            </View>
-          )) : <EmptyState icon={HandCoins} title="No payers yet" />}
+          {rows.length ? rows.map((p) => {
+            const from = kept.get(p);
+            const to = from?.move_to;
+            return (
+              <View key={p} testID={`billing-credits-${p}`} style={[s.tr, { gap: 12, paddingVertical: 8 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{name(p)}</Text>
+                  {to?.length ? (
+                    <Text testID={`billing-credits-left-${p}`} style={{ color: c.warn, fontSize: 12 }}>
+                      {`No longer pays, so these credits can't be used. ${to.map((t) => t.name).join(", ")} ${to.length === 1 ? "pays" : "pay"} now.`}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={s.td}>{`${balance.get(p) ?? 0} credits`}</Text>
+                {from && to?.length ? (
+                  <Button testID={`billing-credits-move-${p}`} size="small" label="Move" variant="primary"
+                    onPress={() => setMove({ from, to: to.length === 1 ? to[0].payer : "", key: newAttemptKey(), credits: String(from.balance) })} />
+                ) : null}
+                <Button testID={`billing-credits-adjust-${p}`} size="small" label="Adjust"
+                  onPress={() => setAdjust({ payer: p, key: newAttemptKey(), credits: "", reason: "" })} />
+              </View>
+            );
+          }) : <EmptyState icon={HandCoins} title="No payers yet" />}
         </Card>
         {data.requests.length ? (
           <Card flush title="Credit invoices being issued" description="Asked for by a manager, not yet issued by Lago.">
@@ -153,6 +173,31 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
               onChangeText={(v) => setAdjust({ ...adjust, credits: v })} hint={`Now ${balance.get(adjust.payer) ?? 0} credits`} />
             <Field label="Reason" value={adjust.reason} maxLength={200} testID="billing-credits-adjust-reason"
               onChangeText={(v) => setAdjust({ ...adjust, reason: v })} />
+          </View>
+        ) : null}
+      </ActionDialog>
+      <ActionDialog visible={!!move} testPrefix="billing-credits-move" onClose={() => setMove(null)}
+        title={`Move ${move ? name(move.from.payer) : ""}'s credits`} confirmLabel="Move credits"
+        message="They are taken from the old payer and added to the one you choose. Both changes are kept in the credit history."
+        confirmDisabled={!move?.to || !moving || moving > move.from.balance}
+        run={async () => {
+          if (!move || !moving) return;
+          const got = (await send(`/credits/${encodeURIComponent(move.from.payer)}/move`, "POST",
+            { to: move.to, credits: moving, key: move.key })) as { to_balance: number };
+          toast.success("Credits moved", `${name(move.to)} now has ${got.to_balance} credits.`);
+          await reload();
+        }}>
+        {move ? (
+          <View style={{ gap: 10 }}>
+            <Text style={s.label}>Move to</Text>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              {(move.from.move_to ?? []).map((t) => (
+                <Button key={t.payer} testID={`billing-credits-move-to-${t.payer}`} size="small" label={t.name}
+                  variant={move.to === t.payer ? "primary" : "secondary"} onPress={() => setMove({ ...move, to: t.payer })} />
+              ))}
+            </View>
+            <Field label="Credits" value={move.credits} keyboardType="number-pad" testID="billing-credits-move-amount"
+              onChangeText={(v) => setMove({ ...move, credits: v })} hint={`Up to ${move.from.balance} credits`} />
           </View>
         ) : null}
       </ActionDialog>

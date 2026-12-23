@@ -36,6 +36,8 @@ let mockStatus: any;
 let mockStatusOff = false;
 let mockPending = false;
 let mockLeftOver: unknown[] = [];
+let mockCreditBalances: unknown[] = [];
+let mockNotes: string[] = [];
 let mockInvoiceExtra: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
@@ -53,9 +55,11 @@ jest.mock("@/src/api", () => ({
     }
     if (method === "POST" && p === "/sync") return { ok: true, requested_at: "2026-12-11T08:00:00+00:00" };
     if (method === "POST" && p === "/credits/grp-g1/adjust") return { payer: "grp-g1", balance: 4 + body.credits };
+    if (method === "POST" && p.endsWith("/move")) return { payer: "grp-old", balance: 0, to: body.to, to_balance: body.credits };
+    if (method === "PATCH") return { ok: true, notes: mockNotes };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
-    if (p === "/credits") return CREDITS();
+    if (p === "/credits") return { ...CREDITS(), balances: [...CREDITS().balances, ...mockCreditBalances] };
     if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
@@ -141,6 +145,8 @@ describe("cockpit Billing", () => {
     mockStatusOff = false;
     mockPending = false;
     mockLeftOver = [];
+    mockCreditBalances = [];
+    mockNotes = [];
     mockInvoiceExtra = {};
     mockCalls.length = 0;
   });
@@ -215,7 +221,30 @@ describe("cockpit Billing", () => {
     expect(sent).toEqual({ credits: -2, reason: "Report not delivered", key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
   });
 
+  test("credits left with an old payer say so, and are moved to who pays now after a confirmation (#1499)", async () => {
+    mockCreditBalances = [{ payer: "grp-old", balance: 30, name: "Old Group",
+      move_to: [{ payer: "grp-g1", name: "North Motors" }, { payer: "dlr-d2", name: "South Cars" }] }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    expect((await screen.findByTestId("billing-credits-left-grp-old"))).toHaveTextContent(
+      "No longer pays, so these credits can't be used. North Motors, South Cars pay now.");
+    expect(screen.getByText("Old Group")).toBeTruthy(); // a deleted group is on no other list
+    expect(screen.queryByTestId("billing-credits-move-grp-g1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-credits-move-grp-old"));
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    expect(calls("POST", "/move")).toHaveLength(0); // two could take them: the admin chooses
+    await fireEvent.press(screen.getByTestId("billing-credits-move-to-dlr-d2"));
+    await fireEvent.changeText(screen.getByTestId("billing-credits-move-amount"), "31");
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    expect(calls("POST", "/move")).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId("billing-credits-move-amount"), "20");
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    await waitFor(() => expect(calls("POST", "/credits/grp-old/move")).toHaveLength(1));
+    expect(calls("POST", "/move")[0].body).toEqual({ to: "dlr-d2", credits: 20, key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
+  });
+
   test("clients: who pays, the billing email and an own price are saved; starting billing is confirmed", async () => {
+    mockNotes = ["North Motors: 4 credits can't be used now, because it no longer pays."];
     await open();
     await fireEvent.press(screen.getByTestId("billing-tab-clients"));
     await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
@@ -227,6 +256,7 @@ describe("cockpit Billing", () => {
     expect(calls("PATCH", "/clients/grp-g1")[0].body).toEqual({
       payer_mode: "dealership", billing_email: "accounts@north.example", overrides: { vin_report: 4000 },
     });
+    expect(await screen.findByText(mockNotes[0])).toBeTruthy(); // it stays there, not only in a toast
     await fireEvent.press(screen.getByTestId("billing-client-start"));
     expect(calls("POST", "/start")).toHaveLength(0);
     await fireEvent.press(screen.getByTestId("billing-client-confirm"));
