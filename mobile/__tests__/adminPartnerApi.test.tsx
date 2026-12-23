@@ -1,6 +1,7 @@
 /** Partner API in the cockpit and on the admin phone (#1499). */
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 
 const mockFetch = jest.fn<(path: string, o?: any) => Promise<any>>();
@@ -58,6 +59,53 @@ test("Edit corrects a partner's rate, sending only what changed", async () => {
   expect(sent()).toEqual([["PATCH", "/api/admin/partner-clients/k", { cost_zar_per_lookup: 12, contact_email: "" }]]);
   expect(screen.queryByTestId("partner-rate")).toBeNull();
   expect(screen.getByText("R12 / lookup")).toBeTruthy();
+});
+
+const usage = (month: string, amount: number) => ({ client: {}, month, recent_calls: [],
+  stats: { successful_lookups: 1, failed_lookups: 0, served_from_cache: 0, outvin_credits_burned: 0, amount_zar: amount } });
+
+test("Usage & Billing opens on this month, says which month the figures are for, and drops an answer for another partner", async () => {
+  jest.useFakeTimers({ now: new Date("2026-11-30T22:30:00Z"), doNotFake: ["setTimeout", "setImmediate", "nextTick", "queueMicrotask"] }); // 00:30 on 1 December in South Africa
+  try {
+    const held: Record<string, () => void> = {};
+    answer = (path) => {
+      const [, id, month] = path.match(/clients\/(\w+)\/usage\?month=(.*)$/)!;
+      const body = usage(month, id === "k" ? 111 : 555);
+      return id === "k" && month === "2026-12" ? new Promise((r) => { held[month] = () => r(body); }) : body;
+    };
+    await open();
+    await fireEvent.press(screen.getAllByText("Usage & Billing")[0]); // Kay's December is slow
+    await fireEvent.changeText(screen.getByPlaceholderText("YYYY-MM"), "2026-10");
+    await fireEvent.press(screen.getByText("Reload"));
+    await wait();
+    expect(screen.getByText("October 2026")).toBeTruthy();
+    expect(screen.getByText("R111")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Close"));
+    await fireEvent.press(screen.getAllByText("Usage & Billing")[1]); // Zed
+    await wait();
+    expect(screen.getByPlaceholderText("YYYY-MM").props.value).toBe("2026-12");
+    await act(async () => { held["2026-12"](); });
+    expect(screen.getByText("December 2026")).toBeTruthy();
+    expect(screen.getByText("R555")).toBeTruthy();
+    expect(screen.queryByText("R111")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("Copy writes the new key to the clipboard on a phone, and says so when it can't", async () => {
+  const copy = jest.spyOn(Clipboard, "setStringAsync").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  answer = () => ({ api_key: "fbp_new" });
+  await open();
+  await fireEvent.press(screen.getAllByText("Rotate Key")[0]);
+  await screen.findByText("fbp_new");
+  await fireEvent.press(screen.getByText("Copy"));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("Copied")).toBeNull();
+  await fireEvent.press(screen.getByText("Copy"));
+  expect(copy).toHaveBeenLastCalledWith("fbp_new");
+  expect(screen.getByText("Copied")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a revoked partner is offered Switch on again, not a new key", async () => {

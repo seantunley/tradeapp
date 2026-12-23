@@ -18,8 +18,9 @@
  *   3. Modal for creating a new client (returns the one-time raw key)
  *   4. Modal for viewing a client's monthly usage with a month picker
  */
-import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { parseTime, sastDate, sastDay, sastLocaleDateString, sastParts } from "@/src/utils/sast";
+import * as Clipboard from "expo-clipboard";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, TextInput, Modal, Platform, Linking } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
@@ -90,10 +91,13 @@ type UsageResp = {
   }>;
 };
 
+/** This month in South Africa, as the server counts it (YYYY-MM). */
 function currentMonthKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return sastDate(new Date()).slice(0, 7);
 }
+
+/** The month an answer is for, as the server labels it: "2026-10" is "October 2026". */
+const monthName = (key: string) => sastLocaleDateString(`${key}-01`, "en-ZA", { month: "long", year: "numeric" }) || key;
 
 export default function AdminPartnerApiScreen() {
   const _themeColors = useCockpitColors();
@@ -133,19 +137,31 @@ export default function AdminPartnerApiScreen() {
   }, [request, fail]);
   const loading = refreshing || opening;
 
+  // The latest partner and month asked for: an answer for anything else, or after closing, is dropped (#1499).
+  const asked = useRef(0);
   const openUsage = useCallback(async (client: PartnerClient, monthKey: string) => {
+    const mine = ++asked.current;
     setUsageOpen(client);
+    setMonth(monthKey);
     setUsageLoading(true);
     setUsage(null);
     try {
-      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${monthKey}`);
-      setUsage(r);
+      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${encodeURIComponent(monthKey.trim())}`);
+      if (mine === asked.current) setUsage(r);
     } catch (e) {
-      toast.error("Couldn't load API usage", e);
+      if (mine === asked.current) toast.error("Couldn't load API usage", e);
     } finally {
-      setUsageLoading(false);
+      if (mine === asked.current) setUsageLoading(false);
     }
   }, []);
+  const closeUsage = () => { asked.current++; setUsageOpen(null); };
+
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const copyKey = async (key: string) => {
+    const ok = await Clipboard.setStringAsync(key).catch(() => false);  // silent-ok: shown: the button says the copy failed
+    setCopied(ok ? "yes" : "failed");
+  };
+  const showKey = (key: string, name: string) => { setCopied(null); setNewKeyOverlay({ key, name }); };
 
   const rotate = useCallback(async (client: PartnerClient) => {
     const generation = authGeneration(); // the change goes out under this session or not at all
@@ -156,7 +172,7 @@ export default function AdminPartnerApiScreen() {
       const r = await send(generation, (session) =>
         apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation: session }));
       if (!r) return; // the sign-in check was cancelled: the old key still works
-      if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
+      if (r?.api_key) showKey(r.api_key, client.name);
       toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
@@ -365,7 +381,7 @@ export default function AdminPartnerApiScreen() {
         visible={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={(key, name) => {
-          setNewKeyOverlay({ key, name });
+          showKey(key, name);
           setCreateOpen(false);
           load();
         }}
@@ -392,16 +408,18 @@ export default function AdminPartnerApiScreen() {
               <View style={styles.keyBox}>
                 <Text style={styles.keyText} selectable>{newKeyOverlay.key}</Text>
               </View>
+              {copied === "failed" ? (
+                <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12, marginTop: 8 }}>
+                  Couldn&apos;t copy the key. Select it above and copy it yourself before you press Done.
+                </Text>
+              ) : null}
               <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
                 <TouchableOpacity
                   style={[styles.actionBtnGhost, { borderColor: colors.primary, flex: 1 }]}
-                  onPress={() => {
-                    if (Platform.OS === "web") (navigator as any).clipboard?.writeText?.(newKeyOverlay.key);
-                    toast.success("Copied", "API key copied to clipboard.");
-                  }}
+                  onPress={() => copyKey(newKeyOverlay.key)}
                 >
-                  <Ionicons name="copy-outline" size={14} color={colors.primary} />
-                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Copy</Text>
+                  <Ionicons name={copied === "yes" ? "checkmark" : "copy-outline"} size={14} color={colors.primary} />
+                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>{copied === "yes" ? "Copied" : "Copy"}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]}
@@ -417,7 +435,7 @@ export default function AdminPartnerApiScreen() {
 
       {/* ----- Usage modal ----- */}
       {usageOpen ? (
-        <PopupModal transparent visible onRequestClose={() => setUsageOpen(null)}>
+        <PopupModal transparent visible onRequestClose={closeUsage}>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -433,7 +451,7 @@ export default function AdminPartnerApiScreen() {
                     Rate: R{usageOpen.cost_zar_per_lookup} per successful lookup
                   </Text>
                 </View>
-                <TouchableOpacity onPress={() => setUsageOpen(null)} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
+                <TouchableOpacity onPress={closeUsage} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
                   <Ionicons name="close" size={20} color={colors.text} />
                 </TouchableOpacity>
               </View>
@@ -461,6 +479,7 @@ export default function AdminPartnerApiScreen() {
                   <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
                 ) : usage ? (
                   <>
+                    <Text style={[styles.h3, { marginBottom: spacing.sm }]}>{monthName(usage.month)}</Text>
                     <View style={styles.statGrid}>
                       <StatTile label="Successful" value={String(usage.stats.successful_lookups)} tint={colors.success} />
                       <StatTile label="Failed" value={String(usage.stats.failed_lookups)} tint={colors.danger} />
