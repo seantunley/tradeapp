@@ -44,7 +44,7 @@ REPORT_CATALOG = {
     # Mercedes-family VIN-linked report — sourced live from mbtools.com
     # (the sanctioned developer API behind the mb.vin consumer front-end,
     # confirmed same operator as bimmer.work / Bimmervin). Free-tier key
-    # while we're piloting — cost mirrors bmw_options.
+    # while we're piloting.
     "mb_options": {
         "name": "Mercedes Factory Options",
         "supported_makes": [

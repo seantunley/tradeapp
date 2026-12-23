@@ -228,7 +228,11 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 
 **Adjustments.** An admin adds or takes away credits with a reason (at least 3 characters). The form makes a key when it opens, so a double press is one adjustment. A balance never goes below zero. Each adjustment is on the ledger and on the audit trail.
 
-**Checked against Lago v1.57.0's source** (the deployed version, which is paused in development, so not against the running server):
+**Run against the deployed Lago v1.57.0** on 23 December 2026, with a throwaway payer and stand-in suppliers: a bundle request, its tax invoice and PDF, the payment, reports paid with credits and then in rands, and the closing invoice.
+- Lago refuses an add-on priced at 0 (422, `value_is_out_of_range`), so no credit invoice could be issued. `tradeapp_credits` is created at 1 cent, which is never charged: every credit invoice gives its bundle's price as `unit_amount_cents`.
+- `POST /api/v1/add_ons` and the one-off `POST /api/v1/invoices` work without a licence, and the invoice carries the 15% VAT.
+
+**Read in Lago v1.57.0's source only:**
 - `POST /api/v1/invoices` (one-off invoices) and `POST /api/v1/add_ons` need no licence.
 - The one-off call accepts `external_customer_id`, `currency`, `purchase_order_number` and fees with `add_on_code`, `units`, `unit_amount_cents`, `invoice_display_name` and `tax_codes`.
 - Lago sends `invoice.one_off_created`.
