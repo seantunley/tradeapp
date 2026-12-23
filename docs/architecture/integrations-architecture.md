@@ -289,7 +289,7 @@ The ownership report order, its automatic re-order and the accident and claim hi
 
 ## Which VIN the accident lookup uses (#1509)
 
-`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. An admin sees stored answers only and never causes a call.
+`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.
 
 ## Market tile comparison and reuse (#1302)
 

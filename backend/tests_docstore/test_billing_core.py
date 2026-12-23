@@ -337,11 +337,15 @@ def test_accident_history_is_charged_when_something_is_found_and_again_on_a_late
         out.append(other.status_code)
         # An admin is only ever shown what a dealer ordered.
         out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["admin"]), json=body)).json()["source"])
+        # Without a car there is no stored answer to show, so nobody may ask: an admin would reach the supplier.
+        for who in ("admin", "a"):
+            out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens[who]),
+                                       json={"vin": "WVWZZZ1KZAW000001"})).status_code)
         order = await db.report_orders.find_one({"submission_id": "sub-a"}, {"_id": 0, "id": 1})
         return out, await charges(db), order["id"]
 
     out, rows, oid = run(monkeypatch, scenario)
-    assert out == ["kredo", "cache", "cache", "kredo", "kredo", 400, "cache"] and len(calls) == 3
+    assert out == ["kredo", "cache", "cache", "kredo", "kredo", 400, "cache", 400, 400] and len(calls) == 3
     # Paid twice with something in it (the clean answer between them is not charged), once per lookup.
     assert [r["id"] for r in rows][0] == f"report:{oid}" and len(rows) == 2 and {r["item"] for r in rows} == {"accident_report"}
 
