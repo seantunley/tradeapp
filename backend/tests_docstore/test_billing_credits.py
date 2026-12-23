@@ -12,6 +12,7 @@ import pytest
 
 import docstore
 from billing import capture, clients, credits, dunning, invoice_docs, invoices, items, suspension, sync
+from billing import balances  # noqa: F401 (loaded now, so a test never leaves its own database in it)
 from billing import client as lago_client
 from test_api_core import URL, auth
 from test_billing_core import bill
@@ -234,6 +235,34 @@ def test_a_manager_buys_a_bundle_by_invoice_and_gets_the_credits_once_it_is_paid
     assert [(h["kind"], h["delta"], h["balance"]) for h in out["after"]["history"]] == [("purchase", 10, 10)]
     assert out["after"]["requests"] == [] and out["request"] == {"state": "paid", "invoice_id": inv["id"]}
     assert out["admin"]["balances"][0]["payer"] == "dlr-DA" and out["admin"]["balances"][0]["balance"] == 10
+
+
+def test_the_same_ask_sent_again_is_one_request_and_one_invoice(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        admin, a = auth(tokens["admin"]), auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        big, small = [b["id"] for b in (await api.put("/api/admin/billing/credits/bundles", headers=admin, json={"bundles": [
+            {"name": "Big", "credits": 100, "price_cents": 400000}, {"name": "Small", "credits": 1, "price_cents": 5000}]})).json()["bundles"]]
+        ask = lambda bundle, **h: api.post("/api/billing/credits/requests", headers={**a, **h}, json={"bundle_id": bundle})  # noqa: E731
+        key = {"Idempotency-Key": "attempt-0001"}
+        first = [r.json()["request"]["id"] for r in await asyncio.gather(*(ask(big, **key) for _ in range(4)))]
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        again = (await ask(big, **key)).json()["request"]["id"]  # after its invoice was issued too
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        issued = len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")])
+        other = (await ask(small, **key)).json()["request"]["id"]  # another bundle is another ask, even with that key
+        plain = (await ask(small)).json()["request"]["id"]  # an older app sends no key
+        full, repeated = await ask(small), await ask(big, **key)  # at the limit: a new ask is refused, a repeat is not
+        return first, again, issued, other, plain, full.status_code, repeated.status_code, await db[credits.REQUESTS].count_documents({})
+
+    first, again, issued, other, plain, full, repeated, n = with_app(monkeypatch, scenario)
+    assert len({*first, again}) == 1 and issued == 1
+    assert len({again, other, plain}) == 3 and n == 3 and (full, repeated) == (409, 200)
 
 
 def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_credits(monkeypatch):

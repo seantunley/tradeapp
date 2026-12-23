@@ -22,7 +22,7 @@ import re
 from datetime import date
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import docstore
@@ -297,19 +297,26 @@ async def my_credits(response: Response, current: dict = Depends(get_current_use
 
 
 @router.post("/billing/credits/requests")
-async def request_credits(payload: CreditRequestIn, response: Response, current: dict = Depends(get_current_user)):
+async def request_credits(payload: CreditRequestIn, response: Response,
+                          idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
+                          current: dict = Depends(get_current_user)):
     """A manager asks for a bundle. The tax invoice is issued by the billing jobs loop, off this request (no Lago call
-    here), and shows in their invoices once it is ready. Credits are added when an admin records its payment."""
+    here), and shows in their invoices once it is ready. Credits are added when an admin records its payment.
+    The app sends the same Idempotency-Key when it asks again after a lost answer, and gets its first request back."""
     _no_store(response)
     payer = await _credit_payer(current)
     if not payer:
         raise HTTPException(409, "Billing has not started for your dealership yet.")
+    rid = credits.request_id(payer, payload.bundle_id, current.get("id"), idempotency_key)
+    before = await credits.asked(rid) if idempotency_key else None
+    if before:
+        return {"request": before}
     bundle = next((b for b in await credits.bundles(True) if b["id"] == payload.bundle_id), None)
     if not bundle:
         raise HTTPException(404, "This bundle is no longer offered.")
     # ponytail: counted, then written: two presses at the same instant could both pass; the cap only stops a pile-up
     if await credits.open_count(payer, invoices.COLL) >= credits.MAX_OPEN:
         raise HTTPException(409, f"You already have {credits.MAX_OPEN} credit invoices waiting. Pay one first.")
-    row = await credits.request(payer, bundle, current.get("id"))
+    row = await credits.request(payer, bundle, current.get("id"), rid)
     invoices._wake()  # the jobs loop issues it now, not at its next daily pass
     return {"request": row}

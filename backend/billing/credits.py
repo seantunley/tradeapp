@@ -21,6 +21,7 @@ Report fee, never the subscription, and never expire.
 Everything here runs inside the caller's transaction; prepare TABLES first."""
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 from pymongo.errors import DuplicateKeyError
@@ -118,12 +119,26 @@ async def open_count(payer: str, invoices_coll: str) -> int:
     return asked + unpaid
 
 
-async def request(payer: str, bundle: dict, by: str | None) -> dict:
-    rid = f"cr-{uuid.uuid4().hex[:16]}"
+def request_id(payer: str, bundle_id: str, by: str | None, key: str | None) -> str:
+    """The same ask sent again (the same Idempotency-Key) has the same id, so it can't become a second invoice."""
+    seed = "|".join((payer, bundle_id, by or "", key)) if key else uuid.uuid4().hex
+    return f"cr-{hashlib.sha256(seed.encode()).hexdigest()[:16]}"
+
+
+async def asked(rid: str) -> dict | None:
+    row = await db[REQUESTS].find_one({"id": rid}, {"_id": 0})
+    return row and public(row)
+
+
+async def request(payer: str, bundle: dict, by: str | None, rid: str | None = None) -> dict:
+    rid = rid or request_id(payer, bundle["id"], by, None)
     row = {"_id": rid, "id": rid, "payer": payer, "bundle_id": bundle["id"], "name": bundle["name"],
            "credits": bundle["credits"], "price_cents": bundle["price_cents"], "by": by, "at": now_utc(), "state": "requested",
            "tried_at": ""}  # dunning.issue_credit_invoices takes the longest untried first
-    await db[REQUESTS].insert_one(row)
+    try:
+        await db[REQUESTS].insert_one(row)
+    except DuplicateKeyError:  # the same ask arrived twice at once
+        return await asked(rid)
     return public(row)
 
 

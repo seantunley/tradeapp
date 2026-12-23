@@ -8,6 +8,7 @@ import {
 } from "@/src/features/helpdesk/api";
 import { Screenshot, ScreenshotPicker } from "@/src/features/helpdesk/Screenshot";
 import { TicketSelect } from "@/src/features/helpdesk/TicketSelect";
+import { newAttemptKey } from "@/src/utils/moneyAttempt";
 import { sastLocaleString } from "@/src/utils/sast";
 import { useSecurityCheck } from "../auth/securityCheck";
 import { body, TYPE } from "../fonts";
@@ -183,11 +184,16 @@ export function DealerTickets({ initialTicket, start, reference }: Options) {
   const creating = view === "create";
   const reopen = ticket?.status === "closed" || ticket?.status === "resolved";
   const disabled = blocked || message.trim().length < 3 || (creating ? subject.trim().length < 3 : !ticket);
+  // One key per draft, sent again until the ticket is open, so a lost answer never becomes a second ticket.
+  const attempt = useRef({ draft: "", key: "" });
   const send = () => !disabled && run(async () => {
     const text = { message: message.trim(), ...(screenshot ? { screenshot } : {}) };
+    const draft = JSON.stringify([category, subject.trim(), text]);
+    if (attempt.current.draft !== draft) attempt.current = { draft, key: newAttemptKey() };
     const next = ticket
       ? await updateTicket(ticket.id, { version: ticket.version, ...text, ...(reopen ? { reopen: true } : {}) })
-      : await createTicket({ category, subject: subject.trim(), ...text });
+      : await createTicket({ category, subject: subject.trim(), ...text }, attempt.current.key);
+    attempt.current = { draft: "", key: "" };
     setMessage("");
     setScreenshot(null);
     setSubject("");
