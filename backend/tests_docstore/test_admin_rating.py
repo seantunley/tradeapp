@@ -149,3 +149,18 @@ def test_the_score_never_reaches_a_dealer(monkeypatch):
         return seen
 
     assert run(monkeypatch, scenario) == []
+
+
+def test_a_car_that_closed_by_itself_has_no_recorded_outcome(monkeypatch):
+    """Review L33 (#1499). A car nobody recorded an outcome for closes by itself after its time, and the trial gave the
+    dealership credit for it."""
+    async def scenario(api, tokens, db):
+        await car(db, "own", 40, status="priced", deal={"done": True})
+        await car(db, "changed later", 40, status="priced", deal={"done": False, "auto_expired": False})
+        await car(db, "left", 40, status="priced")
+        await api.get("/api/admin/stats/deal-outcomes-by-dealer", headers=auth(tokens["admin"]))  # sets the close off
+        assert (await db.submissions.find_one({"id": "left"}))["deal"]["auto_expired"] is True
+        rows = (await api.get("/api/admin/dealer-rating", headers=auth(tokens["admin"]))).json()["dealerships"]
+        return next(d["counts"] for d in rows if d["dealership_id"] == "DB")
+
+    assert run(monkeypatch, scenario) == {"covers": 0, "covers_reduced": 0, "cars_due": 3, "outcomes_recorded": 2}
