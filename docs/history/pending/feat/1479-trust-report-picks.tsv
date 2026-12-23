@@ -1,0 +1,9 @@
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | The Trust Report's picked reports: pick list, reuse, bought sections, finance history and tyres on demand (#1479, in review). Only the new section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The Trust Report's pick list routes and the ownership order's `sections` (#1479, in review). Only the new section was checked. |
+docs/architecture/billing.md	| 2026-12-23 | Trust Report picks: finance history and tyres and recall charges (#1479, in review) | The new section |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Ownership orders carry what they are for; the callback no longer starts the tyres job (#1479, in review). Only the new section was checked. |
+docs/architecture/ai-processing-architecture.md	| 2026-12-23 | {version} | The tyre estimate and recall job is made only when picked for the Trust Report (#1479, in review). Only the new subsection was checked. |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The Trust Report's picked reports need no setting (#1479, in review). Only the new section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The Trust Report builder's reports to include (#1479, in review). Only the new section was checked. |
+docs/modules/cover-certificates.md	| 2026-12-23 | The covering dealer's copy prints the owner's picked report sections (#1479, in review). |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Listed test_trust_report_picks.py (#1479, in review). Only the test list was checked. |

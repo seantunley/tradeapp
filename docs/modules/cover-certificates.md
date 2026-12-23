@@ -52,6 +52,12 @@ The combined read of dealership details and original image descriptors is confin
 
 The Give Cover report area can show a scheduled ownership check even after the initial report is available. The certificate still requires an eligible active cover. The server checks permission again at download. The scheduled stage and the push notification grant no right to a certificate. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## The owner's picked reports (#1479, in review)
+
+The covering dealer's copy prints the same report sections the owning dealer bought for the car's Trust Report (`trust_sections.bought`, read from the car's `trust_report_sections` and its orders). It is still free.
+
+The sections are part of the copy's fingerprint, so a later pick by the owner rebuilds it on next download. Sections the owner did not buy are left out of the copy too. Everything else about the certificate is unchanged: its permissions, its cover checks and its private fields. See the [reporting reference](../architecture/reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+
 ## Revision history
 
 | Date | Change |

@@ -1,4 +1,10 @@
-"""The tyre estimate and recall check made for a car's ownership report (owner, 8 Dec 2026, #633; review of #634).
+"""The tyre estimate and recall check: the Trust Report's "Tyres and recall analysis" (owner, 23 Dec 2026, #1479).
+
+Made only when the dealer picks it for the car's Trust Report (`request`): one job per car ("<car>:picked", the row id
+is the claim), charged when both results are delivered, in the same write that marks the job done (tyres_recall).
+Until #1479 a job followed every ownership report (`enqueue`, #633); those rows still run as they did, uncharged.
+
+The rules below hold for both kinds of job (owner, 8 Dec 2026, #633; review of #634).
 
 - **Durable, one per order:** the job row ("<car>:<order guid>") is written in the callback's own transaction
   (enqueue), so a report applied is never left without its job, and the same order delivered again adds none.
@@ -61,6 +67,29 @@ async def enqueue(sub_id: str, client_guid: str) -> None:
         pass
 
 
+async def request(sub_id: str, actor: dict) -> str:
+    """The car's tyres and recall analysis, picked for its Trust Report (#1479), as `actor` (the dealer who picked it).
+    One job per car: its row id is the claim, so two requests never make two. One that failed may be asked for again
+    (compare-and-set on its "failed" status: one request restarts it). Returns the job's status."""
+    from core.trust_sections import TYRES_JOB
+    key, now = TYRES_JOB.format(sub_id), _now().isoformat()
+    doc = {"id": key, "submission_id": sub_id, "client_guid": None, "ordered_by_id": actor["id"],
+           "ordered_by_role": actor.get("role"), "status": "pending", "attempts": 0, "next_at": now,
+           "lease_token": None, "lease_until": None, "created_at": now}
+    try:
+        async with docstore.transaction(db):
+            await db.report_ai_jobs.insert_one({"_id": key, **doc})
+        docstore.after_commit(_nudge)
+        return "pending"
+    except DuplicateKeyError:
+        again = await db.report_ai_jobs.update_one({"id": key, "status": "failed"}, {"$set": doc})
+        if again.modified_count:
+            _nudge()
+            return "pending"
+        row = await db.report_ai_jobs.find_one({"id": key}, {"_id": 0, "status": 1}) or {}
+        return row.get("status") or "pending"
+
+
 async def _actor(user_id: Optional[str], sub: dict) -> dict:
     """The user who ordered the report, as a request of theirs would be checked now: the account and its home
     dealership (account_refusal), and for a group manager the group's reach, acting for the car's dealership."""
@@ -95,20 +124,29 @@ async def _make(row: dict) -> None:
     this order, so a re-order during the call keeps the result out (submission_ai._store)."""
     from routes import submission_ai as ai
     sid = row["submission_id"]
-    fence = {"reports.kredo_cartrust.status": "completed",
-             "reports.kredo_cartrust.ack.client_guid": row["client_guid"]}
+    picked = row.get("client_guid") is None  # the Trust Report's pick (#1479): as its dealer, tied to no order
+    fence = None if picked else {"reports.kredo_cartrust.status": "completed",
+                                 "reports.kredo_cartrust.ack.client_guid": row["client_guid"]}
+
+    def orderer(sub: Optional[dict]) -> Optional[str]:
+        if picked:
+            if not sub:
+                raise HTTPException(404, "the car was removed")
+            return row.get("ordered_by_id")
+        return _order(row, sub).get("ordered_by_id")
+
     for key in KEYS:
         sub = await db.submissions.find_one({"id": sid}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1,
                                                           "reports.kredo_cartrust": 1})
-        me = await _actor(_order(row, sub).get("ordered_by_id"), sub)
+        me = await _actor(orderer(sub), sub)
 
         async def guard(fresh: dict, key: str = key) -> Optional[dict]:
-            report = _order(row, fresh)
+            by = orderer(fresh)
             done = fresh.get(key)
             if (isinstance(done, dict) and done.get("input_fp") == ai._result_fp(key, fresh)
                     and done.get("prompt_version") == ai.AI_PROMPT_VERSION):
                 return None
-            return await _actor(report.get("ordered_by_id"), fresh)
+            return await _actor(by, fresh)
         handler = getattr(ai, f"_{key}")
         await ai._one_at_a_time(sid, key, me, lambda: handler(sid, me, guard=guard, fence=fence))
 
@@ -134,8 +172,28 @@ async def _run(row: dict, token: str) -> bool:
                       "last_error": why}
             logger.warning("ownership report on car %s: tyre estimate / recall check failed (%s); again in %s s",
                            row["submission_id"], why, wait)
+    if update.get("status") == "done" and row.get("client_guid") is None:
+        return await _delivered(row, token, update)
     await db.report_ai_jobs.update_one({"id": row["id"], "lease_token": token}, {"$set": update})
     return update.get("status") == "done"
+
+
+async def _delivered(row: dict, token: str, update: dict) -> bool:
+    """A picked analysis made (#1479): the job done, the section on the car's Trust Report and its charge, in one
+    write, under the job's lease (a worker that lost it changes nothing)."""
+    from billing import capture
+    from core import trust_sections
+    sid = row["submission_id"]
+    await docstore.prepare(db, (JOB, "submissions", *capture.tables()))
+    async with docstore.transaction(db):
+        done = await db.report_ai_jobs.update_one({"id": row["id"], "lease_token": token}, {"$set": update})
+        if not done.matched_count:
+            return False
+        sub = await db.submissions.find_one({"id": sid}, trust_sections.PROJECTION) or {"id": sid}
+        await db.submissions.update_one({"id": sid}, {"$addToSet": {trust_sections.FIELD: {
+            "$each": sorted({"tyres"} | trust_sections.legacy(sub))}}})  # a car from before #1479 keeps its spec too
+        await trust_sections.charge("tyres", sub, {"id": row.get("ordered_by_id"), "role": row.get("ordered_by_role")})
+    return True
 
 
 async def drain(limit: int = BATCH) -> int:

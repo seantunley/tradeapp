@@ -142,14 +142,14 @@ def _sub(cartrust, summary=TIMELINE):
             "reports": {"kredo_cartrust": {"ownership_summary": summary, "callback_payload": cartrust}}}
 
 
-def _text(sub, reports) -> str:
+def _text(sub, reports, sections=None) -> str:
     for key, value in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused"),
                        ("DATABASE_URL", "postgresql://unused")):
         os.environ.setdefault(key, value)
     os.environ.pop("PDF_SEAL_P12_BASE64", None)
     import pdfplumber
     from pdf_valuation import build_valuation_pdf
-    pdf = asyncio.run(build_valuation_pdf(sub, reports=reports))
+    pdf = asyncio.run(build_valuation_pdf(sub, reports=reports, sections=sections))
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
         return "\n".join(p.extract_text() or "" for p in doc.pages)
 
@@ -188,6 +188,41 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
         assert visible in text, visible
     # Supplier names are gone from titles and headings too.
     assert "kredo" not in text.lower() and "cartrust" not in text.lower()
+
+
+@pytest.mark.parametrize("shape", ["json string", "object", "sealed at rest"])
+def test_finance_history_alone_prints_only_the_title_holders_names_through_the_cleaner(shape):
+    """#1479: finance history bought without the ownership report: the banks or finance houses holding the title
+    (#1087), names only, through person_text; no owner, no ownership report page, nothing private, no supplier."""
+    payload, summary = _stored(shape)
+    text = _text(_sub(payload, summary), REPORTS, frozenset({"finance"}))
+    assert _leaks(text) == []
+    assert "FINANCE HISTORY" in text and "TITLEFINANCE" in text and "Bank or finance house" in text
+    for owner in ("OWNERSHIP HISTORY", "OWNERSHIP REPORT", "TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER",
+                  "VISIBLEOWNER", "LISTOWNER", "owners on record"):
+        assert owner not in text, owner
+    assert "kredo" not in text.lower() and "cartrust" not in text.lower()
+
+
+@pytest.mark.parametrize("shape", ["json string", "object", "sealed at rest"])
+def test_the_ownership_report_alone_leaves_the_title_holders_and_financial_interest_out(shape):
+    """#1479: the ownership report bought without finance history: owners as before, no title holder, and the
+    report page's financial interest section is left out with them."""
+    payload, summary = _stored(shape)
+    text = _text(_sub(payload, summary), REPORTS, frozenset({"ownership"}))
+    assert _leaks(text) == []
+    for visible in ("OWNERSHIP HISTORY", "TIMELINEOWNER", "SECONDOWNER", "OWNERSHIP REPORT", "VISIBLEOWNER"):
+        assert visible in text, visible
+    for finance in ("TITLEFINANCE", "Title holder", "FINANCE HISTORY", "FINANCIAL INTEREST", "Open Account"):
+        assert finance not in text, finance
+
+
+def test_finance_history_says_plainly_when_no_title_holder_is_recorded():
+    owner = {"name": "ONLYOWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}
+    sub = _sub({"cartrust_json": {"pdf_sections": {}}}, {"count": 1, "timeline": [owner]})
+    sub["reports"]["kredo_cartrust"]["ownership_status"] = "populated"
+    text = _text(sub, [], frozenset({"finance"}))
+    assert "No bank or finance house is recorded as holding the title" in text and "ONLYOWNER" not in text
 
 
 def test_the_shared_cleaner_hides_by_row_label_and_nested_key():

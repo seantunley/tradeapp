@@ -25,6 +25,7 @@ from core.config import logger
 from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
+from core.trust_sections import ownership_withheld
 
 router = APIRouter()
 
@@ -46,6 +47,8 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
+    if report.get("status") == "completed" and current.get("role") != "admin" and ownership_withheld(report):
+        return {"status": "not_ordered", "report": None, "arriving": False}  # bought as finance history alone (#1479)
     if needs_ownership(report):
         # Never derived by this version (#467, #473 reviews): derived in the bounded derivation slot from the stored
         # content, read for this alone, and written compare-and-set. Busy: answered as stored, the next poll tries
@@ -86,7 +89,7 @@ async def kredo_cartrust_status(
 # the whole stored report (as before #550); a dealer only with ownership_report_view's allowlist, so only those fields.
 _POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
 _POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
-    "status", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
+    "status", "sections", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
     "ownership_summary", "ownership_derivation", "hold.open", "hold.due_at", "hold.deadline_at",
     "hold.resumes_at", "ownership_received_at")}}
 
@@ -580,7 +583,7 @@ async def kredo_cartrust_pdf(
     if not admin and not await owns(current, sub):
         raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
-    if not report or report.get("status") != "completed":
+    if not report or report.get("status") != "completed" or (not admin and ownership_withheld(report)):
         raise HTTPException(404, "No completed ownership report for this valuation")
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one

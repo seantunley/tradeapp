@@ -51,6 +51,8 @@ def add_cartrust(ctx: PdfContext) -> None:
         heading, cols, rows = sect["heading"], sect["columns"], sect["rows"]
         if heading.upper() in _SEARCH_ECHO or not cols or not rows:
             continue
+        if not ctx.shows("finance") and "FINANC" in heading.upper():  # finance history is its own pick (#1479)
+            continue
         rows = [(list(r) + [""] * len(cols))[:len(cols)] for r in rows]  # every row as wide as the header
         # A column that is hidden in every row (ID number, phone, address) is left off: ten columns of "[hidden]"
         # crowd out the names and dates a dealer may read. The note at the top of the page says details were hidden.

@@ -245,23 +245,40 @@ def test_a_refresh_not_derived_inline_unstamps_the_report_and_asks_the_worker_af
     assert after["ownership_status"] == "populated" and after["ownership_derivation"]["v"] >= 3
 
 
-def test_a_cars_report_arriving_keeps_one_job_for_its_tyre_estimate_and_recall_check(monkeypatch):
-    """#633, review of #634: a car's completed report writes its job with the report (durable); the order delivered
-    again (an update) adds none; a failed delivery and a VIN-only order write none."""
-    async def scenario(db, callback):
-        await db.submissions.insert_many([
-            {"id": "S1", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g1"}}}},
-            {"id": "S2", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g2"}}}}])
-        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
-        await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed")
-        await callback(client_guid="g1", download_url="https://k/ok2.pdf", status="completed", **OWNERS)
-        await callback(client_guid="g2", status="failed")
-        await callback(client_guid="guid-a", download_url="https://k/ok.pdf", status="completed")
-        return await db.report_ai_jobs.find({}, {"_id": 0}).to_list(None)
+def test_a_cars_report_arriving_starts_no_tyre_job_and_is_charged_as_it_was_ordered(monkeypatch):
+    """#1479: the tyres and recall analysis is made only when the dealer picks it, never after the report (it was
+    #633's job). The report is charged once, at its first delivery, as what it was ordered for: the ownership report,
+    finance history (the title holders) or both; an order from before #1479 as the ownership report alone. Nothing
+    is charged for a failed delivery or a later one."""
+    from billing import capture, config
+    charged = []
 
-    jobs = run(monkeypatch, scenario)
-    assert [(j["id"], j["submission_id"], j["client_guid"], j["status"]) for j in jobs] == [
-        ("S1:g1", "S1", "g1", "pending")]
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item, dealership_id, (actor or {}).get("id")))
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    def car(sid, guid, **kct):
+        return {"id": sid, "dealership_id": "D1", "reports": {"kredo_cartrust": {
+            "status": "pending", "ack": {"client_guid": guid}, "ordered_by_id": "u1", "ordered_by_role": "dealer",
+            **kct}}}
+
+    async def scenario(db, callback):
+        await db.submissions.insert_many([car("S1", "g1"), car("S2", "g2", sections=["finance"]),
+                                          car("S3", "g3", sections=["ownership", "finance"]),
+                                          car("S4", "g4", sections=["ownership"])])
+        for guid in ("g1", "g2", "g3"):
+            await callback(client_guid=guid, download_url="https://k/ok.pdf", status="completed")
+        await callback(client_guid="g3", download_url="https://k/ok2.pdf", status="completed", **OWNERS)
+        await callback(client_guid="g4", status="failed")
+        return await db.report_ai_jobs.count_documents({})
+
+    assert run(monkeypatch, scenario) == 0
+    assert sorted(charged) == [("finance:S2", "finance_history", "D1", "u1"),
+                               ("finance:S3", "finance_history", "D1", "u1"),
+                               ("report:g1", "ownership_report", "D1", "u1"),
+                               ("report:g3", "ownership_report", "D1", "u1")]
 
 
 def test_completion_is_set_once(monkeypatch):

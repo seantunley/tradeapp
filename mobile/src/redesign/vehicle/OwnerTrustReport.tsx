@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { apiFetch } from "@/src/api";
 import { body, TYPE } from "../fonts";
 import { parseRand, rand } from "../format";
 import { InfoTip } from "../InfoTip";
@@ -23,10 +24,43 @@ function selection(id: string, reference: string, offer: boolean, covers: boolea
   };
 }
 
-function Option({ name, detail, reason, checked, saving, toggle, testID }: {
+// The Trust Report's reports (backend GET/POST /api/submissions/{id}/trust-report/sections, #1479). No prices here.
+type Section = { code: string; label: string; detail: string; reason?: string;
+  state: "included" | "arriving" | "available" | "unavailable" };
+type Sections = { sections: Section[]; arriving: boolean; errors?: Record<string, string> };
+const SECTION_NOTE = { included: "Included in this Trust Report", arriving: "On its way. The PDF waits for it." } as const;
+const ORDER_FAILED = "These reports couldn’t be ordered just now. Nothing was charged. Please try again.";
+
+/** The car's reports for its Trust Report: read when the builder opens (a status read, never an order), again when
+ *  the history arrives, and every 20 s, at most 15 minutes, while the tyres and recall analysis is being made. */
+function useSections(id: string, historyArriving: boolean) {
+  const [sections, setSections] = useState<Sections | null>(null);
+  const path = "/api/submissions/" + encodeURIComponent(id) + "/trust-report/sections";
+  const load = useCallback(() => {
+    apiFetch(path).then((res: Sections) => setSections(res))
+      .catch(() => {});  // silent-ok: apiFetch reports it; the builder still offers the PDF with the reports it has
+  }, [path]);
+  useEffect(() => { load(); }, [load, historyArriving]);
+  const tyres = sections?.sections.find(r => r.code === "tyres")?.state === "arriving";
+  useEffect(() => {
+    if (!tyres) return;
+    let polls = 0;
+    const t = setInterval(() => { polls += 1; if (polls > 45) clearInterval(t); load(); }, 20000);
+    return () => clearInterval(t);
+  }, [tyres, load]);
+  const order = async (codes: string[]) => {
+    const res: Sections = await apiFetch(path, { method: "POST", body: JSON.stringify({ sections: codes }) });
+    setSections(res);
+    return res;
+  };
+  return { sections, order };
+}
+
+function Option({ name, detail, reason, checked, saving, toggle, testID, locked }: {
   name: string; detail: string; reason?: string; checked: boolean; saving: boolean; toggle: () => void; testID: string;
+  locked?: boolean;
 }) {
-  const disabled = !!reason || saving;
+  const disabled = !!reason || saving || !!locked;
   const [hover, setHover] = useState(false);
   return (
     <View style={s.line} {...(Platform.OS === "web" && reason ? {
@@ -34,7 +68,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID }: {
     } : {})}>
       <Pressable accessibilityRole="switch" accessibilityLabel={name} accessibilityHint={reason || detail}
         accessibilityState={{ checked, disabled }} aria-checked={checked} testID={testID} disabled={disabled} onPress={toggle}
-        style={({ hovered, focused }: any) => [s.switchRow, disabled && s.muted,
+        style={({ hovered, focused }: any) => [s.switchRow, disabled && !locked && s.muted,
           !disabled && (hovered || focused) && { backgroundColor: C.wash }]}>
         <View style={s.copy}>
           <Text style={s.label}>{name}</Text>
@@ -101,7 +135,53 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     }
   };
   const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue);
-  const blocked = editing || saving || x.historyArriving || missing;
+  const { sections, order } = useSections(x.sub.id, x.historyArriving);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [ordering, setOrdering] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const rows = sections?.sections ?? [];
+  const open = rows.filter(r => r.state === "available").map(r => r.code);
+  const picks = picked.filter(code => open.includes(code));
+  const blocked = editing || saving || x.historyArriving || missing || ordering || !!sections?.arriving;
+  const generate = async () => {
+    if (!picks.length) return setPreview(current);
+    setOrdering(true);
+    setErrors({});
+    try {
+      const res = await order(picks);
+      setPicked([]);
+      setErrors(res.errors ?? {});
+      x.v.loadSub?.();  // the car's own reports, as ordered
+      x.v.loadCartrustStatus?.();  // an ownership order on its way: the vehicle page's history wait (and its poll)
+      if (!res.arriving && !Object.keys(res.errors ?? {}).length) setPreview(current);
+    } catch (e) {
+      setErrors({ all: (e as Error)?.message || ORDER_FAILED });
+    } finally {
+      setOrdering(false);
+    }
+  };
+  const reports = <View style={s.panel} testID="trust-report-sections">
+    <View style={s.panelHead}>
+      <View style={s.copy}>
+        <Text style={s.label}>Reports in this Trust Report</Text>
+        <Text style={s.detail}>{sections ? "Ticked reports are ordered for this car when you generate the PDF."
+          : "Checking this car’s reports…"}</Text>
+      </View>
+      <Btn small kind="graphite" label="Run all" testID="trust-report-run-all"
+        disabled={!open.length || picks.length === open.length || ordering || saving}
+        onPress={() => setPicked(open)} />
+    </View>
+    {rows.map(r => <React.Fragment key={r.code}>
+      <View style={s.divider} />
+      <Option name={r.label} testID={"trust-report-section-" + r.code} saving={ordering || saving}
+        detail={r.state === "included" || r.state === "arriving" ? SECTION_NOTE[r.state] : r.reason || r.detail}
+        reason={r.state === "unavailable" ? r.reason || "This report isn’t available for this car." : undefined}
+        locked={r.state === "included" || r.state === "arriving"}
+        checked={r.state === "included" || r.state === "arriving" || picks.includes(r.code)}
+        toggle={() => setPicked(picks.includes(r.code) ? picks.filter(c => c !== r.code) : [...picks, r.code])} />
+      {errors[r.code] ? <Text style={[s.warning, s.rowNote]}>{errors[r.code]}</Text> : null}
+    </React.Fragment>)}
+  </View>;
   const audience = <View style={s.copy} accessibilityLiveRegion="polite">
     <Text style={[s.label, { color: current.internal ? C.reportGold : C.green }]}>
       {current.internal ? "Internal only · Dealer File" : "Customer copy"}
@@ -122,6 +202,7 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
       <NavIcon name="check" color={C.green} size={18} />
     </View>
     <Readiness screen={x} />
+    {reports}
     <View style={s.panel}>
       <Option name="Purchase Offer" detail={offer != null ? rand(offer) : "No offer recorded"} reason={offerIssue}
         testID="trust-report-offer" checked={includeOffer && hasOffer} saving={saving || editing}
@@ -148,15 +229,18 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     </View>
     {missing && !editing ? <Btn small kind="graphite" label="Remove unavailable options" disabled={saving}
       onPress={() => { if (!hasOffer) setIncludeOffer(false); if (coverIssue) setIncludeCovers(false); }} /> : null}
-    {x.historyArriving ? <Text style={s.warning}>Wait for vehicle history to arrive before generating the PDF.</Text> : null}
+    {x.historyArriving ? <Text style={s.warning}>Wait for vehicle history to arrive before generating the PDF.</Text>
+      : sections?.arriving ? <Text style={s.warning}>Your reports are on their way. Generate the PDF once they arrive.</Text>
+      : null}
+    {errors.all ? <Text style={s.warning}>{errors.all}</Text> : null}
     <View style={s.summary}>{audience}</View>
   </View>;
   return <TrustReportSheet path={preview?.path ?? null} filename={current.filename} editionLabel={current.label}
     ownerCopy={current.internal ? "internal" : "customer"} controls={controls} onClose={x.closeTrustReport}
     builderActions={!preview ? <View style={[s.actions, !desk && s.phone]}>
-      <Text style={s.detail}>Opens in preview</Text>
-      <Btn block={!desk} kind="report" icon="eye" label="Generate PDF" testID="trust-report-generate" disabled={blocked}
-        onPress={() => setPreview(current)} />
+      <Text style={s.detail}>{picks.length ? "Orders the ticked reports, then opens in preview" : "Opens in preview"}</Text>
+      <Btn block={!desk} kind="report" icon="eye" label={ordering ? "Ordering…" : picks.length ? "Order and generate PDF"
+        : "Generate PDF"} testID="trust-report-generate" disabled={blocked} onPress={() => void generate()} />
     </View> : undefined} />;
 }
 
@@ -172,6 +256,8 @@ const s = StyleSheet.create({
   panel: { backgroundColor: C.slate, borderRadius: 12, borderWidth: 1, borderColor: C.mist,
     ...Platform.select({ web: { boxShadow: "inset 0 1px 0 " + C.washGlyph, backgroundImage: "linear-gradient(165deg, " + C.wash + ", transparent 65%)" } }) },
   divider: { height: 1, backgroundColor: C.washGlyph },
+  panelHead: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
+  rowNote: { paddingHorizontal: 14, paddingBottom: 10 },
   line: { flexDirection: "row", alignItems: "center", paddingRight: 8 },
   switchRow: { flex: 1, flexDirection: "row", alignItems: "center", padding: 14, gap: 8, borderRadius: 10 },
   track: { width: 44, height: 25, padding: 3, borderRadius: 14, backgroundColor: CONTROL.surface, borderWidth: 1, borderColor: CONTROL.edge,

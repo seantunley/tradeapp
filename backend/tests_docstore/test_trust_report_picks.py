@@ -1,0 +1,205 @@
+"""#1479: the Trust Report's pick list (routes/submission_pdfs, core/trust_sections). The dealer picks the reports for
+their own car's Trust Report; one the car can't have says why; one it already has is reused, never bought again; any
+other goes through its own order flow and claim, so a supplier is paid once; finance history rides on the ownership
+order (one call, its own charge); the tyres and recall analysis is one job per car. No prices, no supplier names."""
+import json
+
+import pytest
+
+from billing import capture, config, suspension  # noqa: F401  loaded now, so use_test_db points their `db` at each test's
+from test_api_core import RECENT, URL, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+VIN = "WBA8E9G50GNT12345"
+BMW = {"id": "sub-x", "reference": "TA-1479", "dealership_id": "DA", "dealer_id": "ua", "make_name": "BMW",
+       "model_name": "3 Series", "year": 2018, "mileage": 90000, "vin": VIN, "created_at": RECENT,
+       "trust_report_sections": []}
+
+
+def _suppliers(monkeypatch, calls):
+    """Every paid call this flow can make, counted; none reaches a real supplier."""
+    from routes import cartrust, kredo_vin_history
+    from services import bimmervin_client, outvin_client
+
+    async def ownership(current, sub, vin, before_send=None):
+        calls.append("ownership")
+        if before_send:
+            await before_send()
+        return {"client_guid": f"guid-{len(calls)}"}
+
+    class Kredo:
+        async def vin_history(self, vin):
+            calls.append("accident")
+            return {"claim-history": {"request": {"vin": vin}, "result": {"claim": [
+                {"@id": "c1", "claim": {"accident-date": "2025-11-04"}, "vehicle": {"car-manufacturer": "BMW"}}]}}}
+
+    async def spec(vin):
+        calls.append("spec")
+        return {"status": "ok", "vin": vin, "options": [{"code": "S01", "description": "Sunroof"}]}
+    monkeypatch.setattr(cartrust, "_kredo_order", ownership)
+    monkeypatch.setattr(kredo_vin_history, "get_kredo_client", lambda: Kredo())
+    monkeypatch.setattr(bimmervin_client, "fetch_bimmer_spec", spec)
+    monkeypatch.setattr(outvin_client, "configured", lambda: False)
+
+
+def _states(body):
+    return {s["code"]: s["state"] for s in body["sections"]}
+
+
+def test_the_pick_list_says_what_each_report_is_for_this_car(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([
+            dict(BMW), {**BMW, "id": "sub-novin", "vin": "TBC"},
+            # From before #1479: no stored sections; it keeps every report it has.
+            {**{k: v for k, v in BMW.items() if k != "trust_report_sections"}, "id": "sub-old", "make_name": "Suzuki",
+             "tyre_estimate": {"estimate": {"tyre_spec": "195/80 R15"}, "generated_at": RECENT},
+             "reports": {"kredo_cartrust": {"status": "completed", "ownership_status": "populated"}}}])
+        await db.report_orders.insert_one({"id": "o1", "submission_id": "sub-old", "type": "kredo_vin_history",
+                                           "status": "delivered", "ordered_at": RECENT})
+        monkeypatch.setattr("services.outvin_client.configured", lambda: False)
+        a = auth(tokens["a"])
+        got = {s: (await api.get(f"/api/submissions/{s}/trust-report/sections", headers=a)).json()
+               for s in ("sub-x", "sub-novin", "sub-old")}
+        other = await api.get("/api/submissions/sub-x/trust-report/sections", headers=auth(tokens["b"]))
+        return got, other.status_code
+
+    got, other = run(monkeypatch, scenario)
+    assert _states(got["sub-x"]) == {"accident": "available", "tyres": "available", "ownership": "available",
+                                     "spec": "available", "finance": "available", "service": "unavailable"}
+    reasons = {s["code"]: s.get("reason") for s in got["sub-x"]["sections"]}
+    assert reasons["service"] == "Service history isn't available for this make."
+    assert _states(got["sub-novin"]) == {**dict.fromkeys(("accident", "ownership", "spec", "finance", "service"),
+                                                         "unavailable"), "tyres": "available"}
+    assert all("17-character VIN" in s["reason"] for s in got["sub-novin"]["sections"] if s["code"] != "tyres")
+    assert _states(got["sub-old"]) == {"accident": "included", "tyres": "included", "ownership": "included",
+                                       "finance": "included", "spec": "unavailable", "service": "unavailable"}
+    assert [s["label"] for s in got["sub-x"]["sections"]] == [
+        "Accident", "Tyres and recall analysis", "Ownership", "Spec data", "Finance history", "Service history"]
+    text = json.dumps(got).lower()
+    for word in ("price", "cost", "zar", " r1", "kredo", "cartrust", "bimmer", "outvin", "mbtools", " ai ", "model"):
+        assert word not in text, word  # no prices (billing only), no supplier, no AI wording
+    assert other == 403
+
+
+def test_run_all_orders_each_report_once_through_its_own_flow(monkeypatch):
+    calls: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(BMW))
+        a, every = auth(tokens["a"]), {"sections": ["accident", "tyres", "ownership", "spec", "finance", "service"]}
+        first = (await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=every)).json()
+        made = list(calls)
+        again = (await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=every)).json()
+        pdf = await api.get("/api/submissions/sub-x/valuation.pdf", headers=a)
+        car = await db.submissions.find_one({"id": "sub-x"}, {"_id": 0})
+        orders = await db.report_orders.find({"submission_id": "sub-x"}, {"_id": 0, "type": 1, "status": 1}).to_list(9)
+        jobs = await db.report_ai_jobs.find({}, {"_id": 0, "id": 1, "status": 1, "ordered_by_id": 1}).to_list(9)
+        return first, made, again, list(calls), pdf.status_code, car, orders, jobs
+
+    first, made, again, calls_after, pdf, car, orders, jobs = run(monkeypatch, scenario)
+    assert sorted(made) == ["accident", "ownership", "spec"]  # one call each: ownership and finance share one
+    assert calls_after == made                                # the second request paid nothing
+    assert _states(first) == {"accident": "included", "spec": "included", "ownership": "arriving",
+                              "finance": "arriving", "tyres": "arriving", "service": "unavailable"}
+    assert first["arriving"] is True and first["errors"] == {"service": "Service history isn't available for this make."}
+    assert again["errors"] == first["errors"] and _states(again) == _states(first)
+    kct = car["reports"]["kredo_cartrust"]
+    assert kct["status"] == "pending" and kct["sections"] == ["ownership", "finance"]
+    assert sorted(car["trust_report_sections"]) == ["accident", "spec"]
+    assert sorted((o["type"], o["status"]) for o in orders) == [("bmw_options", "delivered"),
+                                                                 ("kredo_vin_history", "delivered")]
+    assert jobs == [{"id": "sub-x:picked", "status": "pending", "ordered_by_id": "ua"}]
+    assert pdf == 409  # the Trust Report waits for the picked reports to arrive
+
+
+def test_a_report_the_car_already_has_is_reused_and_charged_once(monkeypatch):
+    """Finance history from a delivered ownership report: no supplier call, charged once (finance_history), kept on
+    the car. Picked while an ownership order is on its way: added to that order, charged by its callback."""
+    calls: list = []
+    charged: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item, dealership_id, (actor or {}).get("id")))
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        kct = {"status": "completed", "ownership_status": "populated", "sections": ["ownership"],
+               "ack": {"client_guid": "g1"}}
+        await db.submissions.insert_many([
+            {**BMW, "reports": {"kredo_cartrust": kct}},
+            {**BMW, "id": "sub-y", "reports": {"kredo_cartrust": {**kct, "status": "pending"}}}])
+        a, finance = auth(tokens["a"]), {"sections": ["finance"]}
+        done = (await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=finance)).json()
+        await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=finance)
+        riding = (await api.post("/api/submissions/sub-y/trust-report/sections", headers=a, json=finance)).json()
+        cars = {c["id"]: c async for c in db.submissions.find({"id": {"$in": ["sub-x", "sub-y"]}}, {"_id": 0})}
+        return done, riding, cars
+
+    done, riding, cars = run(monkeypatch, scenario)
+    assert calls == []
+    assert charged == [("finance:sub-x", "finance_history", "DA", "ua")]
+    assert _states(done)["finance"] == "included" and done["errors"] == {}
+    assert cars["sub-x"]["reports"]["kredo_cartrust"]["sections"] == ["ownership", "finance"]
+    assert _states(riding)["finance"] == "arriving"
+    assert cars["sub-y"]["reports"]["kredo_cartrust"]["sections"] == ["ownership", "finance"]
+    assert cars["sub-y"]["trust_report_sections"] == []
+
+
+def test_finance_history_alone_never_opens_the_ownership_report(monkeypatch):
+    """Bought for finance history: the car's page has no ownership report to read or download, and no owner's name
+    leaves the server. Ordering the ownership report then opens the one held: no supplier call, one charge."""
+    calls: list = []
+    charged: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item))
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        from core.cover_view import ownership_report_view
+        from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION
+        kct = {"status": "completed", "ownership_status": "populated", "sections": ["finance"], "ordered_at": RECENT,
+               "ack": {"client_guid": "g1"}, "ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": "s"},
+               "ownership_summary": {"count": 1, "last_change": "2024-09-18", "timeline": [
+                   {"name": "SA BANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"},
+                   {"name": "J SENTINEL", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}]}}
+        await db.submissions.insert_one({**BMW, "reports": {"kredo_cartrust": kct}})
+        a = auth(tokens["a"])
+        status = (await api.get("/api/kredo/cartrust/status/sub-x", headers=a)).json()
+        pdf = (await api.get("/api/kredo/cartrust/pdf/sub-x", headers=a)).status_code
+        car = (await api.get("/api/submissions/sub-x", headers=a)).text
+        order = {"submission_id": "sub-x"}
+        await api.post("/api/kredo/cartrust/order", headers=a, json=order)
+        await api.post("/api/kredo/cartrust/order", headers=a, json=order)
+        opened = (await api.get("/api/kredo/cartrust/status/sub-x", headers=a)).json()
+        return ownership_report_view(kct), status, pdf, car, opened
+
+    view, status, pdf, car, opened = run(monkeypatch, scenario)
+    assert [e["name"] for e in view["ownership_summary"]["timeline"]] == ["SA BANK"]
+    assert not view["ownership_summary"].get("count")
+    assert status["status"] == "not_ordered" and status["report"] is None and pdf == 404
+    assert "SENTINEL" not in car
+    assert calls == [] and charged == [("report:g1", "ownership_report")]
+    assert opened["status"] == "completed" and "J SENTINEL" in json.dumps(opened)
+
+
+def test_only_the_cars_own_dealer_may_order(monkeypatch):
+    calls: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(BMW))
+        body = {"sections": ["accident", "ownership"]}
+        codes = [(await api.post("/api/submissions/sub-x/trust-report/sections", headers=auth(tokens[who]),
+                                 json=body)).status_code for who in ("admin", "b")]
+        return codes, await db.report_orders.count_documents({})
+
+    codes, orders = run(monkeypatch, scenario)
+    assert codes == [403, 403] and orders == 0 and calls == []

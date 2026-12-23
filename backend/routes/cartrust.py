@@ -39,7 +39,7 @@ from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
 from core.vin import VIN_RE, typed_vin, vin_unknown
-from routes import report_ai
+from core import trust_sections
 
 router = APIRouter()
 
@@ -81,6 +81,43 @@ async def kredo_cartrust_order(
     Kredo processes the request asynchronously and will POST to
     `/api/kredo/cartrust/callback` when the PDF is ready.
     """
+    return await order_ownership(payload, current)
+
+
+async def add_sections(sub_id: str, codes: tuple, actor: dict) -> bool:
+    """Add what the dealer wants (ownership, finance history) to the car's existing ownership order: no supplier call.
+    On its way: its callback charges each. Delivered already: each one added is charged here, in the same write (never
+    when no record was found). False when there is no such order. An order from before #1479 (no sections) holds both."""
+    await docstore.prepare(db, ("submissions", *billing_capture.tables()))
+    fields = {"_id": 0, "id": 1, "dealership_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in (
+        "status", "sections", "ownership_status", "ack.client_guid")}}
+    async with docstore.transaction(db):
+        before = await db.submissions.find_one({"id": sub_id}, fields)
+        held = trust_sections.ownership_sections(((before or {}).get("reports") or {}).get("kredo_cartrust") or {})
+        if set(codes) <= held:
+            return True
+        done = await db.submissions.update_one(
+            {"id": sub_id, "reports.kredo_cartrust.status": {"$in": ["ordering", "pending", "completed"]},
+             "reports.kredo_cartrust.sections": {"$exists": True}},
+            {"$addToSet": {"reports.kredo_cartrust.sections": {"$each": list(codes)}}})
+        if not done.matched_count:
+            return False
+        # Read again now the row is locked: a callback that completed it meanwhile didn't see these, so they are
+        # charged here; one that comes after reads them itself. The charge keys refuse a second charge either way.
+        sub = await db.submissions.find_one({"id": sub_id}, fields)
+        kct = sub["reports"]["kredo_cartrust"]
+        if kct["status"] == "completed" and kct.get("ownership_status") != "no_record":
+            if "ownership" in set(codes) - held:
+                await billing_capture.report("kredo_cartrust", (kct.get("ack") or {}).get("client_guid") or sub_id,
+                                             sub.get("dealership_id"), actor)
+            if "finance" in set(codes) - held:
+                await trust_sections.charge("finance", sub, actor)
+    return True
+
+
+async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sections: tuple = ("ownership",)) -> dict:
+    """The order itself. `sections`: what it is for (core.trust_sections, #1479): the ownership report, finance history
+    (the title holders, from the same supplier call) or both. Kept on the order, so its callback charges each."""
     if current.get("role") == "admin":
         raise HTTPException(
             403,
@@ -107,6 +144,8 @@ async def kredo_cartrust_order(
     # ordered again, and an "ordering" claim older than 5 minutes is released only if it provably never reached the
     # supplier: no `dispatched_at` (#326 review 2). A claim that was sent is never released on its own.
     existing = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
+    if existing and existing.get("status") == "pending":  # ordered again after no answer: still for all it was for
+        sections = tuple(dict.fromkeys((*(existing.get("sections") or ()), *sections)))
     now_dt = datetime.now(timezone.utc)
     claimed_at = now_utc()
     claim = await db.submissions.update_one(
@@ -123,12 +162,16 @@ async def kredo_cartrust_order(
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
         ]},
         {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": claimed_at, "ordered_by_id": current["id"],
-                                                  "ordered_by_role": current.get("role")}}},
+                                                  "ordered_by_role": current.get("role"), "sections": list(sections)}}},
     )
     if claim.matched_count == 0:
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
         now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
+        if set(sections) - trust_sections.ownership_sections(report or {}) \
+                and await add_sections(payload.submission_id, sections, current):
+            # One bought for finance history alone now holds what this order is for, with no supplier call (#1479).
+            report = {**(report or {}), "sections": [*((report or {}).get("sections") or ()), *sections]}
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report), **ownership_progress(report or {})}
     # This claim, and nothing that replaced it: every later write is fenced on it.
     fence = {"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering",
@@ -145,7 +188,7 @@ async def kredo_cartrust_order(
     try:
         # Every table storing the order and its event touches, opened before the supplier is paid (#326 review 3).
         await business_events.prepare("submissions")
-        return await _place_cartrust_order(payload, current, sub, vin, mark_sent)
+        return await _place_cartrust_order(payload, current, sub, vin, mark_sent, sections)
     except _AcceptedNotStored as kept:
         # The supplier accepted the order (and will bill it), but storing it failed. Never put the previous state
         # back: that would let it be paid for again. Kept as pending, marked for staff to reconcile (#326 review).
@@ -195,7 +238,8 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
     return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
 
 
-async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send=None) -> dict:
+async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send=None,
+                                sections: tuple = ("ownership",)) -> dict:
     calendar, revision = await read_calendar(db)
     raw = await _kredo_order(current, sub, vin, before_send)
     now = now_utc()
@@ -205,6 +249,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, bef
         "hold": plan(calendar, revision, datetime.now(timezone.utc), payload.submission_id, 0),
         "ordered_by_id": current["id"],
         "ordered_by_role": current.get("role"),
+        "sections": list(sections),  # what the callback charges (#1479)
         "ordered_by_email": current.get("email"),
         "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
         "vin": vin,
@@ -904,7 +949,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks", report_ai.JOB, *ownership_notifications.TABLES, *cartrust_files.TABLES,
+                                "cartrust_unmatched_callbacks", *ownership_notifications.TABLES, *cartrust_files.TABLES,
                                 *billing_capture.tables()))
 
     # The docs describe the callback as containing at minimum:
@@ -1111,10 +1156,18 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             applied += first.matched_count
             delivered = bool(first.matched_count and fetched)
             if first.matched_count and fetched and ownership_status != "no_record":
-                # The report reached the dealer for the first time: charged now, with the completion (billing, #863).
+                # The report reached the dealer for the first time: charged now, with the completion (billing, #863),
+                # as what it was ordered for: the ownership report, finance history (the title holders) or both (#1479).
+                # Read after the completion locked the row: a pick added while it was on its way is either seen here
+                # or, arriving after, finds the report completed and is charged by the pick itself.
                 ordered = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-                await billing_capture.report("kredo_cartrust", client_guid, sub.get("dealership_id"),
-                                             {"id": ordered.get("ordered_by_id"), "role": ordered.get("ordered_by_role")})
+                actor = {"id": ordered.get("ordered_by_id"), "role": ordered.get("ordered_by_role")}
+                now_kct = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.sections": 1})
+                charges = trust_sections.ownership_charges(((now_kct or {}).get("reports") or {}).get("kredo_cartrust") or {})
+                if "ownership" in charges:
+                    await billing_capture.report("kredo_cartrust", client_guid, sub.get("dealership_id"), actor)
+                if "finance" in charges:
+                    await trust_sections.charge("finance", sub, actor)
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
@@ -1125,10 +1178,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 if fetched and ownership_status == "populated":
                     await ownership_notifications.mark_received(db, sub_id=sub_id)
                 files |= sub_files
-                if fetched and guid_field.endswith("ack.client_guid"):
-                    # the car's tyre estimate and recall check for the report: a job kept with it (#633); not for a
-                    # part of the first order that arrives after the re-order replaced it (its job would be refused)
-                    await report_ai.enqueue(sub_id, client_guid)
+                # No tyre estimate and recall check follows the report any more: it is made only when the dealer picks
+                # it for the Trust Report (#1479, routes/report_ai.request).
 
         if vin_order_id:
             completed_ok = bool(fetched)

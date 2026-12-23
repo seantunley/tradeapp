@@ -221,6 +221,7 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 - [test_tenancy.py](../../backend/tests_docstore/test_tenancy.py)
 - [test_threat.py](../../backend/tests_docstore/test_threat.py)
 - [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py)
+- [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py)
 - [test_trust_report_privacy.py](../../backend/tests_docstore/test_trust_report_privacy.py)
 - [test_trust_report_seal.py](../../backend/tests_docstore/test_trust_report_seal.py)
 - [test_tu_catalogue_year.py](../../backend/tests_docstore/test_tu_catalogue_year.py)

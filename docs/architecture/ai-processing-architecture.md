@@ -124,6 +124,16 @@ stateDiagram-v2
 
 Done means worker returned successfully (possibly skipped already-current or no longer-needed work); does not imply both results are newly generated. Recovery reconcile actual report order and current result before replay, disable real external calls in restore drill.
 
+### Made only when picked (#1479, in review)
+
+The ownership callback no longer enqueues this job. Since 23 December 2026 the owner's rule is that the tyre estimate and recall check, the Trust Report's "Tyres and recall analysis", is made only when the dealer picks it in the Trust Report builder.
+
+- `report_ai.request(car, actor)` inserts one row per car, `<car>:picked`, with `client_guid` empty and the picking dealer as `ordered_by_id` and `ordered_by_role`. The row ID is the claim, so two requests make one job.
+- A failed row is restarted by one compare-and-set on its `failed` status. Any other existing row is left alone and its status returned.
+- The same drain, lease, attempts and backoff run it. The guard checks the picking dealer's current access, not an order, and a removed car fails the job.
+- At delivery, one transaction under the job's lease does three things: marks the job done, adds `tyres` to the car's `trust_report_sections` and charges `tyres_recall` (`capture.record("tyres:<car>", …)`). It charges only while billing is on, and never for an admin.
+- Rows queued by ownership reports before this change still run as before, with no charge. Cars that already have both results keep them, and a later pick reuses them without a paid call.
+
 ## 6. Operations, governance and verification
 
 Inspect app operator status, provider breaker and quota, job lease/attempts/last_error, source fingerprint and current report, authorization and schema refusal. Do not bypass provider breaker or repeated billing through blind retries. Separate source-generated AI content from verified supplier data in UI/reports. Review approved input data, retention, vendor processing location and output safety before new purposes; no direct evidence of vendor retention settings. Test [test_ai_hardening.py](../../backend/tests_docstore/test_ai_hardening.py), [test_ai_provider.py](../../backend/tests_docstore/test_ai_provider.py), [test_ai_prompt_inputs.py](../../backend/tests_docstore/test_ai_prompt_inputs.py), [test_ai_sdk_contract.py](../../backend/tests_docstore/test_ai_sdk_contract.py), [test_report_ai.py](../../backend/tests_docstore/test_report_ai.py): wrong owner, revoked session, edited input/report, invalid schema, quota concurrency and rollback, breaker and provider errors, duplicate job/claim, failed lease, stale order, commercial subscription refused, token revocation and redaction. Source inventory only, no new tests or paid calls executed. See [integrations](integrations-architecture.md), [background](background-processing.md), [security](security-architecture.md), [reporting](reporting-architecture.md), [governance](data-governance.md).

@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-404 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+406 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -726,6 +726,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in, or a download grant for this path | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
 | POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
 | POST | `/api/submissions/{sub_id}/share` | signed in | A link to this car's valuation details, for the dealership that loaded it, while it is in the live feed. |
+| GET | `/api/submissions/{sub_id}/trust-report/sections` | signed in | The Trust Report's reports for the car's own dealership: each one included, arriving, available or unavailable (with the reason). A status read: it never orders |
+| POST | `/api/submissions/{sub_id}/trust-report/sections` | signed in | Order the picked reports for the car's Trust Report (#1479). A report the car already has is reused: no supplier call, charged once if it isn't in this Trust Re |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
 | GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer. |
 | GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. |

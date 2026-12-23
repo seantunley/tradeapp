@@ -331,6 +331,17 @@ Stored supplier answers stay where they were on the car's record: `reports`, the
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Ownership orders for the Trust Report (#1479, in review)
+
+The ownership order record (`reports.kredo_cartrust`) now carries `sections`, which says what the order is for: `ownership`, `finance` or both. One supplier call delivers both, because finance history is the report's title holders (#1087).
+
+- The pick list and the car page's order can add a section to an existing order (`add_sections`), with no supplier call. That write is fenced on the order's status. A section added to a delivered order is charged there.
+- A pending order placed again after 24 hours without an answer keeps the sections it was for.
+- The callback re-reads `sections` after its completion has locked the row, and charges each section once. Orders from before this change have no `sections` and are charged as the ownership report.
+- The callback no longer enqueues the tyre estimate and recall job. That job runs only when it is picked ([processing](ai-processing-architecture.md)).
+- New valuations start with an empty `trust_report_sections` list ([submission builder](../../backend/services/submission_builder.py)). It is a few short codes, so it is small enough for the light copy.
+- No new supplier, credential or call.
+
 ## Revision history
 
 | Date | Version | Change |

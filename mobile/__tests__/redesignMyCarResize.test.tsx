@@ -589,6 +589,40 @@ describe("Trust Report builder", () => {
     expect(patches()).toHaveLength(0);
   });
 
+  it("orders the ticked reports (Run all), says why one is unavailable, shows no prices and waits for arrivals", async () => {
+    const row = (code: string, label: string, state: string, reason?: string) =>
+      ({ code, label, detail: label + " for this VIN", state, ...(reason ? { reason } : {}) });
+    const listed = (arriving: boolean) => ({ arriving, sections: [
+      row("accident", "Accident", "included"), row("tyres", "Tyres and recall analysis", arriving ? "arriving" : "available"),
+      row("ownership", "Ownership", arriving ? "arriving" : "available"),
+      row("spec", "Spec data", "unavailable", "Spec data isn’t available for this make."),
+      row("finance", "Finance history", arriving ? "arriving" : "available"),
+      row("service", "Service history", "unavailable", "Service history isn’t available for this make.")] });
+    await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    const read = mockPending.find((p) => p.path === "/api/submissions/s1/trust-report/sections" && !p.init?.method);
+    await act(async () => { read!.resolve(listed(false)); });
+    const at = (code: string) => screen.getByTestId("trust-report-section-" + code);
+    expect(at("accident")).toBeChecked();
+    expect(at("accident")).toBeDisabled();
+    expect(at("spec")).toBeDisabled();
+    expect(at("spec")).toHaveTextContent(/Spec data isn’t available for this make\./);
+    await fireEvent.press(screen.getByTestId("trust-report-section-spec-info"));
+    expect(screen.getByTestId("trust-report-section-spec-info-text")).toHaveTextContent("Spec data isn’t available for this make.");
+    await fireEvent.press(screen.getByTestId("trust-report-run-all"));
+    for (const code of ["tyres", "ownership", "finance"]) expect(at(code)).toBeChecked();
+    expect(screen.getByTestId("trust-report-sections")).not.toHaveTextContent(/R\s?\d|price|cost/i);
+    await fireEvent.press(screen.getByTestId("trust-report-generate"));
+    const post = mockPending.find((p) => p.init?.method === "POST");
+    expect(post!.path).toBe("/api/submissions/s1/trust-report/sections");
+    expect(JSON.parse(post!.init!.body!)).toEqual({ sections: ["tyres", "ownership", "finance"] });
+    await act(async () => { post!.resolve({ ...listed(true), errors: {} }); });
+    expect(screen.queryByTestId("report-path")).toBeNull();
+    expect(screen.getByTestId("trust-report-generate")).toBeDisabled();
+    expect(screen.getByText("Your reports are on their way. Generate the PDF once they arrive.")).toBeTruthy();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("shows the highest open cover, never a declined one, and says whether each switch is on", async () => {
     const list = [{ ...covers[0], id: "x", price_zar: 900000, status: "declined" }, { ...covers[0], id: "y", price_zar: 310000, status: "active" }];
     const r = await render(<VehicleRedesign view={view({ covers: list })} />);

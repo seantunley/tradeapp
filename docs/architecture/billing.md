@@ -255,6 +255,21 @@ Each owner edition reads its media descriptors, submitter and dealership togethe
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Trust Report picks: finance history and tyres (#1479, in review)
+
+The Trust Report's pick list ([routes](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review)) records two new items. The item codes, their prices and their switches come from the billing module's item list.
+
+| Item | Key | Recorded when |
+| --- | --- | --- |
+| `finance_history` | `finance:<car>` | The ownership callback delivers an order whose `sections` include finance, or finance is added to an ownership order already delivered. Nothing is recorded when no ownership record was found. |
+| `tyres_recall` | `tyres:<car>` | The picked tyres and recall job is marked done, in the same transaction, or the pick reuses both existing results. |
+
+Both items are recorded through `capture.record`, only while billing is on and never for an admin, which is the same guard as `capture.report`.
+
+Accident, ownership, service and spec are still charged by `capture.report` at their own delivery. The ownership report is charged only when its order's `sections` include ownership, so a finance-only order is charged as finance history. Orders from before this change carry no `sections` and are charged as the ownership report, as before.
+
+Reusing a report the Trust Report already includes charges nothing. The Trust Report fee is unchanged: once per car at the first build.
+
 ## Revision history
 
 | Date | Change | Scope |

@@ -10,6 +10,7 @@ from typing import Optional
 
 from core.media_execution import reports as report_pool
 from core.pdf_support import _prefetch_pdf_images
+from core.trust_sections import SECTION_OF
 
 from .cartrust import add_cartrust
 from .commercial import add_cover_schedule, add_customer_offer
@@ -30,11 +31,16 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
                               cover_offers: Optional[list] = None, submitter: Optional[dict] = None,
                               dealership: Optional[dict] = None, *, cover_agent: bool = False,
                               offer_zar: Optional[int] = None, offer_at: Optional[str] = None,
-                              dealer_file: bool = False, customer_copy: bool = False, certificate: Optional[dict] = None) -> bytes:
+                              dealer_file: bool = False, customer_copy: bool = False, certificate: Optional[dict] = None,
+                              sections: Optional[frozenset] = None) -> bytes:
+    """`sections`: the report sections the car has bought (core.trust_sections.bought); the rest are left out. None
+    prints every report the car has."""
+    if sections is not None:  # a report order of a type no section covers (a retired report) still prints
+        reports = [r for r in reports or [] if r.get("type") not in SECTION_OF or SECTION_OF[r["type"]] in sections]
     ctx = PdfContext(sub=sub, reports=reports, expired=expired, cover_offers=cover_offers,
                      images=PdfImages(await _prefetch_pdf_images(sub)), submitter=submitter, dealership=dealership,
                      cover_agent=cover_agent, offer_zar=offer_zar, offer_at=offer_at, dealer_file=dealer_file,
-                     customer_copy=customer_copy, certificate=certificate)
+                     customer_copy=customer_copy, certificate=certificate, sections=sections)
     await report_pool.run(add_header, ctx)
     if offer_zar is not None:
         add_customer_offer(ctx)
@@ -50,12 +56,14 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
 
 def _finish_sections(ctx: PdfContext, dealer_file: bool) -> None:
     add_market_values(ctx)
-    add_factory_options(ctx)
+    if ctx.shows("spec"):
+        add_factory_options(ctx)
     add_insights(ctx)
     add_ownership_history(ctx)
     add_report_index(ctx)
     add_report_pages(ctx)
-    add_cartrust(ctx)
+    if ctx.shows("ownership"):
+        add_cartrust(ctx)
     if dealer_file:
         add_cover_schedule(ctx)
     add_terms(ctx)

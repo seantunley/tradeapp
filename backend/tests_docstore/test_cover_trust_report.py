@@ -189,7 +189,7 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
             reads.append(set(keys))
             return {key: blobs[key] for key in reads[-1]}
 
-        async def render(car, reports, *, expired, cover_agent, certificate):
+        async def render(car, reports, *, expired, cover_agent, certificate, sections):
             assert certificate["price_zar"] == 257000
             assert cover_agent and set(car["photos"]) == {"front", "rear"}
             assert car["reconditioning_items"][0]["photos"] == [car["photos"]["front"]]

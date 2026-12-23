@@ -66,16 +66,51 @@ def notes_block(notes: set) -> list:
     return [Paragraph(esc(n), small) for n in sorted(notes)]
 
 
+def _is_holder(entry) -> bool:
+    return isinstance(entry, dict) and entry.get("role") == "title_holder"
+
+
+def _finance_history(ctx: PdfContext, kct_report: dict, timeline) -> None:
+    """Finance history on its own (#1479): the banks or finance houses holding the title (#1087), from the ownership
+    data. Names only, through the cleaner (person_text), as the ownership table prints them."""
+    story = ctx.story
+    holders = [e for e in timeline if _is_holder(e)] if isinstance(timeline, list) else []
+    story.append(section("FINANCE HISTORY"))
+    if _ownership_pending(ctx.sub):
+        story.append(Paragraph(
+            "<b>Finance history pending.</b> Open the report again once the ownership check is complete.", body))
+        if not holders:
+            return
+    elif not holders:
+        story.append(Paragraph(esc({
+            "populated": "No bank or finance house is recorded as holding the title in the available records.",
+            "no_record": "No finance records were returned for this car.",
+        }.get(kct_report.get("ownership_status"), "Finance information is not yet available in this report.")), small))
+        return
+    rows = []
+    for idx, entry in enumerate(holders[:MAX_OWNERS], start=1):
+        kind = {"current": "Current", "previous": "Previous"}.get(str(entry.get("kind") or "").strip().lower(), "")
+        iso = str(entry.get("date_iso") or "")
+        rows.append([str(idx), Paragraph(esc(person_text(entry.get("name")) or "Unknown"), val_style), kind,
+                     fmt_date(iso) if _ISO_DATE.match(iso) else ""])
+    story.append(data_table(["#", "Bank or finance house", "Status", "Date"], rows,
+                            [10, CONTENT_W_MM - 10 - 26 - 28, 26, 28], right=(3,)))
+
+
 def add_ownership_history(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
 
     # The per-owner timeline captured from NaTIS, in our own layout: no vendor page, no vendor branding.
     kct_report = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    if not kct_report:
+    if not kct_report or not (ctx.shows("ownership") or ctx.shows("finance")):
         return
     from services.cartrust_store import open_summary
     ownership_summary = open_summary(kct_report.get("ownership_summary")) or {}  # stored sealed (#466)
     timeline = ownership_summary.get("timeline") if isinstance(ownership_summary, dict) else None
+    if not ctx.shows("ownership"):
+        return _finance_history(ctx, kct_report, timeline)
+    if not ctx.shows("finance") and isinstance(timeline, list):  # owners only: the title holders are finance's
+        timeline = [e for e in timeline if not _is_holder(e)]
     # A saved copy is a snapshot. Keep the wording valid across closing and reopening
     # without caching a countdown or treating title holders as a final owner count.
     pending = _ownership_pending(sub)

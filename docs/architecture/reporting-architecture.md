@@ -281,6 +281,51 @@ A report still reads the full car record, photos and stored supplier reports inc
 
 The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## The Trust Report's picked reports (#1479, in review)
+
+The owner decided this on 23 December 2026. When the owning dealer builds the Trust Report in the [builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx), they tick which reports it includes. The choices are Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, and a **Run all** control ticks every one still open. Purchase Offer and Covers Received are unchanged. The screen shows no prices.
+
+The rules live in [core/trust_sections.py](../../backend/core/trust_sections.py). The two routes are in [submission_pdfs.py](../../backend/routes/submission_pdfs.py).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/submissions/{id}/trust-report/sections` | A status read for the car's own dealership. Each report is `included`, `arriving`, `available` or `unavailable`, with a plain reason. It never orders or charges anything. |
+| `POST /api/submissions/{id}/trust-report/sections` with `{"sections": [codes]}` | Orders the ticked reports. It returns the same view plus `errors` (code to the dealer's message). It refuses admins with 403, runs once per car at a time (the `trust_report_order` claim) and is blocked while the dealership is on hold. |
+
+How each pick is met:
+
+- **Unavailable.** Without a valid 17-character VIN, only tyres can be added. Spec data needs a spec report for the make, taken in the order of `SPEC_ORDER`: Porsche, Ferrari, the general factory options (about 40 makes, only where configured), BMW and MINI, then the Mercedes family. Service history needs a Jaguar or Land Rover.
+- **Already on the car.** The report is reused, with no supplier call. A reused ownership, finance or tyres result that isn't bought yet is charged once, in the same write that adds it.
+- **Accident, spec or service.** The report's existing order route runs on the server, with its own checks, claim, delivery and charge (`capture.report`).
+- **Ownership and finance history.** These come from one supplier call. Finance history is the ownership data's title holders (#1087).
+  - An existing order, on its way or delivered, gets the pick added to its `sections` (`add_sections` in [cartrust.py](../../backend/routes/cartrust.py)). A delivered one is charged there, in the same write.
+  - Otherwise the existing ownership order flow and claim run, marked with `sections`.
+  - The ownership callback charges `ownership_report`, `finance_history` or both, as the order's `sections` say. It re-reads them after its completion has locked the row.
+- **Tyres and recall analysis.** This is now made only when picked, never after the ownership callback. One job per car (`<car>:picked` in `report_ai_jobs`; the row ID is the claim) runs in the background. The job is marked done, the section is added to the car and `tyres_recall` is charged in one transaction.
+
+What the PDF prints:
+
+- **Always:** car details, photos, condition, panels, service and reconditioning, the TransUnion values and the market estimate.
+- **Only when bought:** the report sections. The car stores them in `trust_report_sections`. That is a union: a later order adds sections and never removes them.
+- **What counts as bought:**
+  - every accident, spec or service order delivered on the car, however it was ordered;
+  - the ownership order's `sections`;
+  - for a car without the field (from before this change), its factory options copy and its tyres and recall analysis too. An ownership order from before carries no `sections` and counts as both ownership and finance. Existing Trust Reports therefore print as before.
+- **Bought as finance history alone**, the ownership report stays closed to dealers. The car's page shows it as not ordered, its PDF returns 404, and the dealer view (`ownership_report_view`) holds title holders only. Ordering the ownership report later opens the one held, with no supplier call and one charge.
+- **The covering dealers' copy** prints the same sections and stays free. The sections are part of its fingerprint.
+- **Finance history** prints only when bought. Its names pass through the ownership cleaner (`person_text`), and the same rule hides the financial-interest section of the ownership page without it. The ownership history without finance lists owners only.
+- **While a picked report is on its way** the PDF waits. The history wait returns 409, as before. A pending tyres job returns 409 with "This report is in progress: the tyres and recall analysis is still being made."
+
+Charges follow the billing rule. Each is recorded only for what the dealer received, once, in the delivery's write, and never for an admin. Finance uses `capture.record("finance:<car>", "finance_history", …)` and tyres uses `capture.record("tyres:<car>", "tyres_recall", …)`. Both are recorded only while billing is on. The Trust Report fee is still `capture.trust_report` at the first build.
+
+**Speed and cost.**
+- The pick list reads a narrow projection, `trust_sections.PROJECTION`. It reads no photos, payloads or results, only their presence and status, and at most 50 order rows of two fields.
+- A paid call happens only on the dealer's Order and generate PDF, never on opening. Each paid call goes through its report's existing claim. Ownership and finance share one supplier call.
+- The builder polls only the small sections read, every 20 seconds for at most 15 minutes, while a tyres job runs.
+- There is no new table, index or setting.
+
+Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
+
 ## Revision history
 
 | Date | Version | Change |
