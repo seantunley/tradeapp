@@ -51,7 +51,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
 - **Bank small changes into one PR** (owner, 14 Dec 2026). Don't open a PR for each tiny change. Before opening one, look for an open PR that is banking small changes and add to it; if there is none, start one.
   - Small means low risk and quick to review: wording, spacing and styling, a small bug fix, a test, documentation or a rule in this file.
-  - Give each change its own commit, and list each one in the PR description with its issue ("Closes #N").
+  - Give each change its own commit, and list each one in the PR description, with its issue ("Closes #N") where it has one.
   - Stop adding once the external review has started, because the reviewed commit must not move; only review fixes go in after that. Later small changes start the next banked PR.
   - A change keeps its own PR when it is large, or touches sign-in, dealership access, billing, the database, dependencies or performance.
 - Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected by the "Protect main" ruleset (owner, 12 Dec 2026, #793): PR required, required checks (backend, mobile, secrets, documentation-governance), not strict, no force-push, no deletion, no bypass actors, merge commits and squash allowed. It has no GitHub approval rule: there is one GitHub account, which can't approve its own PRs. Approval is the external reviewer's written pass plus the owner's "clear". A required approval is added only if the reviewer gets their own account.
@@ -91,7 +91,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
   - `severity: low|medium|high|critical` for bugs and risks.
-- Agent briefs give the existing issue number and tell the agent not to create another; if the issue can't be created first, creating it is the agent's first step.
+- Agent briefs give the existing issue or PR number and tell the agent not to create another issue. If the work needs an issue under the rules above and has none, and it can't be created first, creating it is the agent's first step.
 
 ## Commits
 
