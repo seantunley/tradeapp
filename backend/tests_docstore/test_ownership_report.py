@@ -463,18 +463,24 @@ LONG_VALUES = {  # a finance field over several lines, in a section of fields
     "a name field then bold": [("Title Holder:", PLAIN), ("Name: FIRST SAMPLE", PLAIN), ("SAMPLE CAPITAL", BOLD)]}
 
 
+BOLD_ROWS = {  # a bold cell in the middle of the row, which reads like a section's heading (#1488 review)
+    "bold status and role": [("SAMPLE CAPITAL [HIDDEN]", PLAIN), ("CURRENT TITLE_HOLDER", BOLD), ("18/09/2024", PLAIN)],
+    "bold role": [("SAMPLE CAPITAL [HIDDEN] CURRENT", PLAIN), ("TITLE HOLDER", BOLD), ("18/09/2024", PLAIN)],
+    "bold status": [("SAMPLE CAPITAL [HIDDEN]", PLAIN), ("CURRENT", BOLD), ("TITLE_HOLDER 18/09/2024", PLAIN)]}
+
+
 @pytest.mark.parametrize("style", [PLAIN, BOLD], ids=["plain", "bold name"])
-@pytest.mark.parametrize("layout", [*BROKEN_ROWS, *LONG_VALUES])
+@pytest.mark.parametrize("layout", [*BROKEN_ROWS, *BOLD_ROWS, *LONG_VALUES])
 def test_the_dealers_download_never_names_the_title_holder_however_the_pdf_breaks_it(monkeypatch, layout, style):
     """#1488 re-review: through the dealer's own route. The owner's rows, one of them broken too, and the car's fields stay."""
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
-    if layout in BROKEN_ROWS:
-        first, *rest = BROKEN_ROWS[layout]
-        page = [("Ownership History", HEAD), ("Name ID Status Type Date", PLAIN), (OWNER_ROW, PLAIN), (first, style),
-                *((ln, PLAIN) for ln in rest), ("KEPTOWNER TWO [HIDDEN] PREVIOUS", PLAIN), ("OWNER 03/04/2020", PLAIN),
-                ("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), ("Year KEPTYEAR", PLAIN)]
-        kept = ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTWHITE", "KEPTYEAR")
+    if layout not in LONG_VALUES:
+        (first, _), *rest = BOLD_ROWS.get(layout) or [(ln, PLAIN) for ln in BROKEN_ROWS[layout]]
+        page = [("Ownership History", HEAD), ("Name ID Status Type Date", PLAIN), (OWNER_ROW, PLAIN), (first, style), *rest,
+                ("Year KEPTYEAR", PLAIN), ("Make: KEPTMAKE", PLAIN), ("KEPTOWNER TWO [HIDDEN] PREVIOUS", PLAIN),
+                ("OWNER 03/04/2020", PLAIN), ("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN)]
+        kept = ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTWHITE", "KEPTYEAR", "KEPTMAKE")
     else:
         page = [("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), *LONG_VALUES[layout], ("Year: KEPTYEAR", PLAIN),
                 ("Ownership History", HEAD), (OWNER_ROW, PLAIN)]
@@ -497,6 +503,43 @@ def test_the_dealers_download_never_names_the_title_holder_however_the_pdf_break
     assert "SAMPLE" in full and "CAPITAL" in full
     for value in kept:
         assert value in text and value in full, value
+
+
+@pytest.mark.parametrize("cells", [
+    ["SAMPLE CAPITAL", "[HIDDEN]", "CURRENT", "TITLE_HOLDER", "18/09/2024"],
+    ["SAMPLE CAPITAL", "[HIDDEN]", "PREVIOUS", "TITLE HOLDER", "18/09/2024"],
+    ["IMPORT SAMPLE", "BANK", "[HIDDEN]", "CURRENT TITLE_HOLDER", "18/09/2024"]], ids=lambda c: c[-2])
+def test_no_way_of_breaking_and_bolding_the_title_holders_row_prints_the_name(cells):
+    """#1488 review: every layout, not the ones seen so far: a line break or none after each cell, each line plain or
+    bold. The name never stays, the owners and the car's fields around it do, and the full copy has it all."""
+    from itertools import product
+
+    from services.cartrust_ownership import _pdf_extract_sections, without_finance
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    layouts = 0
+    for cuts in product(" \n", repeat=len(cells) - 1):
+        lines = "".join(c + cut for c, cut in zip(cells, [*cuts, ""])).split("\n")
+        for styles in product((PLAIN, BOLD), repeat=len(lines)):
+            layouts += 1
+            broken = list(zip(lines, styles))
+            page = [("Ownership History", HEAD), ("Name ID Status Type Date", PLAIN), (OWNER_ROW, PLAIN), *broken,
+                    ("Year KEPTYEAR", PLAIN), ("Make: KEPTMAKE", PLAIN), ("KEPTOWNER TWO [HIDDEN] PREVIOUS OWNER 03/04/2020", PLAIN),
+                    ("Vehicle Confirmation", HEAD), ("Colour: KEPTWHITE", PLAIN)]
+            buf = io.BytesIO()
+            c = canvas.Canvas(buf, pagesize=A4)
+            for n, (text, (font, size)) in enumerate(page):
+                c.setFont(font, size)
+                c.drawString(40, 780 - 20 * n, text)
+            c.save()
+            full = _pdf_extract_sections(buf.getvalue())[0]
+            left = str(without_finance(full))
+            name = " ".join(cells[:cells.index("[HIDDEN]")]).split()
+            assert not [w for w in name if w in left], broken
+            for kept in ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTYEAR", "KEPTMAKE", "KEPTWHITE"):
+                assert kept in left and kept in str(full), (kept, broken)
+            assert all(w in str(full) for w in name), broken
+    assert layouts == 162
 
 
 def test_a_bold_value_stays_with_its_label_and_a_heading_stays_a_heading():

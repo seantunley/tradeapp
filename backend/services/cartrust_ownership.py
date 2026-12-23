@@ -690,7 +690,8 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
     A heading is a short line, without digits or a colon, set in bold or in a larger type than the body text. A
     heading-like line straight after a heading (a table's column header) stays in that heading's section. One after a
     label whose value is still to come ("Title Holder:") is that value and joins the label, unless its words are those
-    of a section's heading (_HEADING_WORDS). Lines
+    of a section's heading (_HEADING_WORDS). An owner's row comes before any heading (#1488 review): a line with its
+    hidden ID cell is never one, nor are the bold lines after it until the row is complete. Lines
     before the first heading go under "Report details". A line that is only branding is dropped. Never raises.
     """
     notes: set[str] = set()
@@ -737,6 +738,7 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
     # What the last lines are about: a finance "field" (label and value), a finance "row", or neither; and whether the
     # field's value has already run on to a line of its own.
     finance, runs = "", False
+    row: list[str] = []  # the lines so far of an owner's row that isn't complete yet, from its hidden ID cell on
     for ln in lines:
         raw = re.sub(r"\s+", " ", ln.get("text") or "").strip()
         if not raw or _PAGE_NUMBER.match(raw):
@@ -751,9 +753,16 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
                                      for c in chars)
         this_type = (chars[-1].get("fontname"), round(chars[-1]["size"])) if chars else None
         after_heading = bool(sections) and not sections[-1]["lines"]
-        if styled and len(text) <= 60 and not re.search(r"[\d:]", text) and not after_heading:
+        known = bool(_HEADING_WORDS.fullmatch(text) or _LEGAL.match(text))
+        if _HIDDEN_CELL.search(text):
+            row = [] if _ANY_LABEL.match(text) else [text]
+        elif row and (len(row) == MAX_ROW_LINES or _starts_afresh(text, row=True)
+                      or (styled and known and not _ROW_PIECE.fullmatch(text))):
+            row = []
+        elif row:
+            row.append(text)
+        if styled and not row and len(text) <= 60 and not re.search(r"[\d:]", text) and not after_heading:
             last = sections[-1]["lines"][-1] if sections else ""
-            known = bool(_HEADING_WORDS.fullmatch(text) or _LEGAL.match(text))
             # A finance value runs on in the type it is set in, or in any type once it has gone past its first line.
             runs_on = finance == "field" and (this_type == last_type or runs)
             if (open_label or runs_on) and not known:
@@ -766,7 +775,9 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
             unsure = bool(finance) and not known
             sections.append({"heading": text, "lines": [], "legal": bool(_LEGAL.match(text)), "unsure": unsure})
             person, open_label, last_type = is_person_section(text), _finance_label(text), this_type
-            finance, runs = "field" if open_label else finance if unsure else "", False
+            # "Title Holder: SAMPLE" set like a heading: its value may run on too.
+            value = open_label or (not known and bool(_FINANCE.search(text)))
+            finance, runs = "field" if value else finance if unsure else "", False
             continue
         if not sections:
             sections.append({"heading": "Report details", "lines": [], "legal": False})
@@ -776,7 +787,10 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
         # Under a finance heading ("Title Holder"), lines set like headings are still its value.
         open_label = text.endswith(":") or _finance_label(text) or (open_label and after_heading and styled)
         last_type = this_type
-        if _finance_line(text, person):
+        whole = _PDF_OWNER_ROW.match(" ".join(row)) if row else None
+        if whole:
+            row, finance, runs = [], "row" if role_of(whole) == "title_holder" else "", False
+        elif _finance_line(text, person):
             finance, runs = "field" if ":" in text or _label_only(text) else "row", False
         elif finance and not _starts_afresh(text):
             runs = True
@@ -809,12 +823,16 @@ _SUB_LABEL = re.compile(r"\s*(?:name|company|institution|holder|branch|account|r
 # Any sign of finance in a section, also a "TITLE" and a "HOLDER" broken over two lines.
 _FINANCE_CUE = re.compile(rf"{_FINANCE.pattern}|\btitle|holder", re.I)
 _HIDDEN_CELL = re.compile(r"\[HIDDEN\]", re.I)
+MAX_ROW_LINES = 5  # an owner's row broken at every cell after the name: ID, status, "TITLE", "HOLDER", date
+# A piece of an owner's row after the name, also when its words could be a heading's ("CURRENT", "TITLE HOLDER").
+_ROW_PIECE = re.compile(r"(?:CURRENT|PREVIOUS|OWNER|TITLE|HOLDER|[\W\d_])+", re.I)
 # A table's column headers: two or more of these words and nothing else.
 _TABLE_HEAD = re.compile(r"\s*(?:(?:owner|name|surname|initials?|id|number|no|status|kind|type|role|date|from|to)\b\W*){2,}", re.I)
-# A field of the vehicle printed without a colon ("Colour WHITE"), or a line that says nothing was found.
+# A field of the vehicle printed without a colon ("Colour WHITE"), or a line that says nothing was found. Words a company's
+# name may well start with ("IMPORT", "SERIES", "BODY") are left out: those fields need their colon.
 _VEHICLE_FIELD = re.compile(r"\s*(?:make|model|year|colou?r|vin|chassis|engine|regist(?:er|ration)|licen[cs]e|odometer|mileage"
-                            r"|reading|body|fuel|transmission|tare|mass|series|description|category|province|police|saps|stolen"
-                            r"|theft|microdot|accident|damage|claims?|recalls?|roadworthy|import|export|no)\b\W*\w", re.I)
+                            r"|reading|fuel|transmission|tare|police|saps|stolen|theft|microdot|accident|damage|claims?|recalls?"
+                            r"|roadworthy|no)\b\W*\w", re.I)
 
 
 # A real section heading is made of these words only; any other bold line after an open label is the label's value.
@@ -855,13 +873,16 @@ def _drop_finance(items: list, text_of, about) -> list:
     return out
 
 
-def _starts_afresh(text: str) -> bool:
-    """A line that can't be the rest of the one above: a "Label:", an owner's own line or a complete owner row."""
+def _starts_afresh(text: str, row: bool = False) -> bool:
+    """A line that can't be the rest of the one above: a "Label:", an owner's own line or a complete owner row. With an
+    owner's `row` open, "OWNER 01/02/2024" and "CURRENT OWNER 01/02/2024" are the rest of it."""
+    if row and _ROW_PIECE.fullmatch(text):
+        return False
     return any(r.match(text) for r in (_ANY_LABEL, _NAME_LINE, _PDF_OWNER_ROW))
 
 
 def _whole_rows(lines: list[str]) -> list[str]:
-    """Owner rows the PDF broke over up to four lines, put back together, so each is judged by its own role. A row starts
+    """Owner rows the PDF broke over up to MAX_ROW_LINES lines, put back together, so each is judged by its own role. A row starts
     at the line holding its hidden ID cell, which comes after the name; one that doesn't add up stays in pieces."""
     out: list[str] = []
     run: list[str] = []
@@ -869,9 +890,9 @@ def _whole_rows(lines: list[str]) -> list[str]:
         row = _PDF_OWNER_ROW.match(line)
         if run and not (row and row["lead"]) and not _HIDDEN_CELL.search(line) and not _ANY_LABEL.match(line):
             run.append(line)
-            if _OWNER_ROW.match(" ".join(run)):
+            if _PDF_OWNER_ROW.match(" ".join(run)):
                 out, run = [*out, " ".join(run)], []
-            elif len(run) == 4:
+            elif len(run) == MAX_ROW_LINES:
                 out, run = out + run, []
             continue
         out, run = out + run, []
@@ -894,8 +915,10 @@ def _sure_lines(lines: list[str], person: bool) -> list[str]:
         if row and role_of(row) == "owner":
             keep = bool(row["lead"])
         elif _finance_line(line, person):
-            finance, value = "label" if _label_only(line) else "else", False
+            finance, value = "label" if _label_only(line) and not row else "else", False
             continue
+        elif _HIDDEN_CELL.search(line) and not _ANY_LABEL.match(line):
+            keep = False  # a row that doesn't add up: its role is not known, so neither is whose name it holds
         elif _TABLE_HEAD.fullmatch(line):
             keep = True
         elif finance and _SUB_LABEL.match(line):
@@ -946,20 +969,26 @@ def _finance_row(row: list, columns: list, person: bool) -> bool:
 def without_finance(sections: list[dict]) -> list[dict]:
     """The report's sections for a dealer who hasn't bought finance history (#1479): no section, column, row or line
     about finance or a title holder, whatever the section is called (#1488 review). A section read from the PDF
-    (`lines`) that mentions finance keeps only the lines recognised as something else (_sure_lines); one from the JSON
-    (`columns`, `rows`) has its cells to go by. The supplier's legal limitations stay."""
+    (`lines`) keeps only the lines recognised as something else (_sure_lines) when it mentions finance, or holds owners in
+    a PDF that does, or has an owner's row that doesn't add up; one from the JSON (`columns`, `rows`) has its cells to go
+    by. The supplier's legal limitations stay."""
     out = []
+    mentioned = any(_FINANCE_CUE.search(t) for s in sections if not s.get("legal") for t in (str(s["heading"]), *s.get("lines", [])))
     for s in sections:
         if s.get("legal"):
             out.append({**s, "lines": [ln for ln in s["lines"] if not _TITLE_HOLDER.search(ln)]})
             continue
-        piece = bool(_HIDDEN_CELL.search(str(s["heading"])))  # a table row in bold, read as a heading
-        if _FINANCE.search(str(s["heading"])) and not piece:
+        lines, known = s.get("lines", []), bool(_HEADING_WORDS.fullmatch(str(s["heading"])))
+        # A name in bold on a line of its own reads as a heading ("SAMPLE BANK"), with the rest of its row under it.
+        name = bool(lines) and not known and bool(_HIDDEN_CELL.search(lines[0]))
+        if _FINANCE.search(str(s["heading"])) and not name:
             continue
         s, person = dict(s), is_person_section(s["heading"])
-        if "lines" in s and (piece or s.get("unsure") or any(_FINANCE_CUE.search(ln) for ln in s["lines"])):
-            s["lines"] = _sure_lines(s["lines"], person)
-            if not _HEADING_WORDS.fullmatch(s["heading"]):  # it may be a piece of the name too
+        hidden = [ln for ln in _whole_rows(lines) if _HIDDEN_CELL.search(ln) and not _ANY_LABEL.match(ln)]
+        if s.get("unsure") or any(_FINANCE_CUE.search(ln) for ln in lines) or (lines and mentioned and (person or hidden)) \
+                or not all(_PDF_OWNER_ROW.match(ln) for ln in hidden):
+            s["lines"] = _sure_lines(lines, person)
+            if not known:  # it may be a piece of the name too
                 s["heading"] = "Further details"
         if "rows" in s:
             # A finance column goes, then each row is judged by what is left of it.
