@@ -20,6 +20,7 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { VIN_RULE, vinProblem } from "@/src/utils/vin";
 import { body, TYPE } from "../fonts";
+import { newCar } from "../nav";
 import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
 import { C, HOME, vehicleColors } from "../tokens";
@@ -117,7 +118,7 @@ function useDeskRead() {
       const disc = await get();
       if (!disc) return; // cancelled
       if (!usableDisc(disc)) throw new Error("No VIN or registration could be read. Try again, or type them in.");
-      if (await stashScan(disc, { owner, target: "submit" })) router.push("/submit" as never);
+      if (await stashScan(disc, { owner, target: "submit" })) router.push(newCar("scan"));
     } catch (e: any) {
       setError(e?.message || "That disc couldn't be read. Try again, or type the details in.");
     } finally {
@@ -174,7 +175,7 @@ function GetCover() {
   const go = () => {
     const bad = vinProblem(vinText); // a VIN typed wrong doesn't move forward (#456): Enter in a field says why
     if (bad) { toast.warning("Check the VIN", bad); return; }
-    if (check.ok) router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(check.vin)}` as never);
+    if (check.ok) router.push(`${newCar()}&reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(check.vin)}` as never);
   };
 
   const stage = (() => {

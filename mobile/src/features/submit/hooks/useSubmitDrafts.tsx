@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { draftWriter } from "../draftCheckpoint";
+import { draftFinishing } from "../finishDraft";
 import { clipId, MAX_CLIPS } from "../inspectionRecording";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
@@ -195,8 +196,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     if (!uid || JSON.stringify(draft) === blank) return null;
     return { uid, data: { draft, saved: writer?.snapshot(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
   }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
-  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
-  const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
+  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in, a disc just scanned, #1499): the kept
+  // one waits for a visit that brings nothing, New valuation or Enter manually.
+  const asked = ["draft", "resubmit_from", "link", "reg", "vin", "scan"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
   useEffect(() => {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
@@ -224,6 +226,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const generation = authGeneration();
     (async () => {
       try {
+        await draftFinishing(id);
         const res = await apiFetch(`/api/drafts/${encodeURIComponent(id)}`, { signal: request.signal });
         if (request.signal.aborted || generation !== authGeneration()) return;
         if (!res?.draft?.data) throw new Error("Draft not available");

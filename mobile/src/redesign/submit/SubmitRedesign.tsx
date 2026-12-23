@@ -2,7 +2,8 @@
  * Submit (app.js vSubmit, desktop.css `.wz`): six steps on the desktop (the last is Review & submit) between the step
  * rail and the live summary, with the step's title and buttons fixed on top of its ink block; five steps on the phone,
  * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
- * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
+ * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in), ?draft=ID,
+ * or ?scan= and ?new= (nav newCar: another car, scanned here or typed in on the form).
  */
 import React, { useRef, useState } from "react";
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -57,9 +58,9 @@ function confirmReset(yes: () => void) {
 
 export function SubmitRedesign() {
   const { user } = useAuth();
-  const { link, reg, vin, resubmit_from } = useLocalSearchParams();
+  const { link, reg, vin, resubmit_from, scan, new: another } = useLocalSearchParams();
   // Cached tabs must never write a different car (or another account) into the previous draft.
-  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from])} />;
+  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from, scan, another])} />;
 }
 
 function DealerWizard() {

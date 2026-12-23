@@ -14,6 +14,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
+import { newCar } from "@/src/redesign/nav";
 import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useDeskBack } from "@/src/redesign/trading-desk/useDeskBack";
 
@@ -78,7 +79,7 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
     return <CarUnavailable expired={!!expired}
       error={noLongerOwned ? "This vehicle is no longer available as a valuation for this dealership." : loadError || null}
       onBack={fromDesk ? backToDesk : () => router.back()} onRetry={() => { setLoading(true); loadSub(); }}
-      onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
+      onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push(newCar())} />;
   }
   if (loading || !sub) {
     // "Expired" branch — sub was fetched and came back 404 (retention

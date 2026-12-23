@@ -11,6 +11,11 @@ export function advanceCapture(router: ImperativeRouter, to: Href) {
   router.push(to);
 }
 
+let cars = 0;
+/** Submit with a clean form for another car (#1499). Each visit has an address of its own, so the car left unfinished
+ * keeps its form's contents as its own draft. "scan": a disc just read is waiting to be filled in; "new": nothing is. */
+export const newCar = (how: "scan" | "new" = "new") => `/submit?${how}=${Date.now().toString(36)}${(cars += 1)}` as const;
+
 export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
 

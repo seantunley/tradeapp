@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { dayMonthTime } from "@/src/redesign/format";
-import { checkpointValues } from "../draftCheckpoint";
+import { checkpointValues, type DraftWriter } from "../draftCheckpoint";
+import { finishDraft, offline } from "../finishDraft";
 import type { SubmitVehicleVM } from "../useSubmitVehicle";
 
-const offline = () => Platform.OS === "web" && typeof navigator !== "undefined" && navigator.onLine === false;
 const savedAt = (revision?: string) => revision ? `Saved at ${dayMonthTime(revision).split(" · ").pop()} · Saved drafts` : "";
 
 /** Dealer wizard only. No customer data goes into browser/device storage. */
@@ -24,6 +24,15 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen
     || (params?.draft && params.draft !== loadedDraftId));
   const paused = blocked || vm.savingDraft || vm.submitting;
+  // What this car's form holds now, for when it closes or takes another car: a new one started, a draft opened (#1499).
+  const open = useRef<{ writer: DraftWriter; data: Parameters<DraftWriter["save"]>[0] } | null>(null);
+  useEffect(() => {
+    open.current = !current || blocked || pristine ? null : { writer, data: { ...current.data, wizard_step: step } };
+  });
+  useEffect(() => () => {
+    const left = open.current;
+    if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data);
+  }, [writer]);
   useEffect(() => {
     const changedStep = last.current !== step;
     last.current = step;

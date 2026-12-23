@@ -127,10 +127,11 @@ export function useSubmitFields() {
   // The tab survives a save, reset or submission. Clear only this tab's draft link
   // so opening that same ID again triggers a fresh read, even after switching tabs.
   const clearDraft = useCallback(() => {
+    writer.drop();
     setWriter(draftWriter());
     setLoadedDraftId(null);
     if (params.draft) navigation.setParams({ draft: undefined });
-  }, [navigation, params.draft]);
+  }, [navigation, params.draft, writer]);
   const [savingDraft, setSavingDraft] = useState(false);
   // Edit & Re-submit — when present, the Submit form is pre-populated
   // from an existing priced submission and, on final submit, POSTs to

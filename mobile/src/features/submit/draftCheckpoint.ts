@@ -26,6 +26,12 @@ export function checkpointValues(data: Values, saved?: Values) {
   };
 }
 
+/** Whether `data` is what `saved` holds. Photos are compared by the form's own strings, never copied. */
+export function sameDraft(data: Values, saved?: Values) {
+  const a = data as Record<string, unknown>, b = (saved ?? {}) as Record<string, unknown>;
+  return !!saved && Object.keys(a).every((k) => k === "wizard_step" || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
 /** One writer per form. Capture the session at scheduling time. A second save (including Save draft)
  * waits for the first ID/revision and sends only changes since that acknowledgement. */
 export function draftWriter(opened?: Snapshot, interrupted = false) {
@@ -33,7 +39,7 @@ export function draftWriter(opened?: Snapshot, interrupted = false) {
   const createKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   let saved = opened;
   let pending = Promise.resolve();
-  let closed = false;
+  let closed = false, dropped = false;
   const live = () => !closed && generation === authGeneration();
   const save = (data: Values) => {
     const write = pending.then(async () => {
@@ -56,6 +62,10 @@ export function draftWriter(opened?: Snapshot, interrupted = false) {
     await apiFetch(`/api/drafts/${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}`,
       { method: "DELETE", generation });
   }
-  return { save, remove, live, settled: () => pending, snapshot: () => saved, opened: !!opened,
+  /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
+  const drop = () => { dropped = true; };
+  return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
+    settled: () => pending, snapshot: () => saved, opened: !!opened,
     openedStep: opened?.data?.wizard_step, interrupted };
 }
+export type DraftWriter = ReturnType<typeof draftWriter>;

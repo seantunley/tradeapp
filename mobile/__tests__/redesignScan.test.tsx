@@ -251,9 +251,31 @@ describe("scan screen", () => {
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
     await flush();
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
-    expect(mockRouter.push).toHaveBeenCalledWith("/submit");
+    expect(mockRouter.push).toHaveBeenCalledWith(expect.stringMatching(/^\/submit\?scan=\w+$/)); // a form of its own (#1499)
     jest.restoreAllMocks();
     expect((await takeScan("u1", "submit"))?.parsed).toEqual(GOOD.parsed);
+  });
+
+  test("Re-scan from the form goes back to that form with the disc, or without one (#1499)", async () => {
+    mockParams = { returnPath: "submit" };
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    await flush();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+    expect((await takeScan("u1", "submit"))?.parsed).toEqual(GOOD.parsed);
+    await screen.unmount();
+    mockRouter.back.mockClear();
+    await open();
+    await fireEvent.press(screen.getByTestId("scan-manual"));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
   });
 
   test("the light switches the camera's torch", async () => {
@@ -472,7 +494,7 @@ describe("scan screen", () => {
       expect(screen.queryByTestId("vin-check")).toBeNull();
       await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
       await flush();
-      expect(mockRouter.push).toHaveBeenCalledWith("/submit");
+      expect(mockRouter.push).toHaveBeenCalledWith(expect.stringMatching(/^\/submit\?scan=\w+$/));
       jest.restoreAllMocks();
       expect((await takeScan("u1", "submit"))?.parsed?.vin).toBe("AHTKB3CD702614574"); // the corrected VIN goes on
     });
@@ -669,7 +691,7 @@ describe("scan screen", () => {
     expect(screen.getByTestId("scan-capture")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("scan-manual"));
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
-    expect(mockRouter.push).toHaveBeenCalledWith("/submit");
+    expect(mockRouter.push).toHaveBeenCalledWith(expect.stringMatching(/^\/submit\?new=\w+$/)); // an empty form (#1499)
     jest.restoreAllMocks();
   });
 });

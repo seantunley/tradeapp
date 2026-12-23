@@ -55,7 +55,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { takeDiscPhotoRequest, wantsDiscPhoto } from "./galleryRequest";
 import { C, nativeApp, useTokens } from "../tokens";
-import { advanceCapture } from "../nav";
+import { advanceCapture, newCar } from "../nav";
 import { PhoneMark } from "../PhoneMark";
 import { phoneMotion } from "../phoneMotion";
 import { Btn, Tag } from "../ui";
@@ -449,9 +449,11 @@ export function ScanRedesign() {
     }
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
-  const enterWizard = () => nativeApp() ? advanceCapture(router, "/submit") : router.replace("/submit");
-  // Opened from a form (a VIN report, the TransUnion value lookup, a car's disc): Type it goes back to it (#1231).
-  const caller = !!params.returnPath && params.returnPath !== "submit";
+  // From Get cover or Home: a form of its own for this car (#1499), never the one left unfinished.
+  const enterWizard = (how: "scan" | "new") => nativeApp() ? advanceCapture(router, newCar(how)) : router.replace(newCar(how));
+  // Opened from a form (Submit's Re-scan, a VIN report, the TransUnion value lookup, a car's disc): Type it goes back to
+  // it (#1231).
+  const caller = !!params.returnPath && (params.returnPath !== "submit" || router.canGoBack());
   // Defer until focus settles, including StrictMode's setup/cleanup rehearsal. Use the
   // normal scan pipeline so printed VIN review, photo resizing and session checks still apply.
   useEffect(() => {
@@ -494,10 +496,11 @@ export function ScanRedesign() {
       const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
       if (kept && current()) {
         const target = scanReturnTarget(params);
-        // The lookup is a sheet on Home, still open underneath: back to it, and it takes the disc (#1231).
-        if (params.returnPath === "tuLookup") close();
-        else if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
-        else enterWizard();
+        // The lookup is a sheet on Home, and Submit's Re-scan came from a form: still open underneath, so back to it,
+        // and it takes the disc (#1231, #1499).
+        if (params.returnPath === "tuLookup" || (params.returnPath === "submit" && caller)) close();
+        else if (target && params.returnPath !== "submit") router.replace(target);
+        else enterWizard("scan");
       }
     } catch (e: any) {
       if (current()) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
@@ -555,7 +558,7 @@ export function ScanRedesign() {
             <Side icon="type" label="Type it" a11y="Enter details manually" testID="scan-manual" onPress={() => {
               endScan(session.current, Date.now() - openedAt.current, "manual");
               if (caller) close();
-              else enterWizard();
+              else enterWizard("new");
             }} />
           </View>
           {web ? null : (
