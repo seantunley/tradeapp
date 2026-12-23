@@ -68,7 +68,7 @@ The billing wall labels the vin_report fee category VIN reports to distinguish i
 |---|---|---|
 | A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`) |
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
-| The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
+| The first Trust Report for a car's own dealership | `trust:<car id>`, the same for every version of an edited car (see below) | `routes/submission_pdfs.py` |
 | The finance history section, item `finance_history` | `finance:<car id>` | Target: the Trust Report pick list of #1479 (in progress) calls `capture.record`. Today nothing records it. |
 | The tyres and recall analysis section, item `tyres_recall` | `tyres:<car id>` | Target: the Trust Report pick list of #1479 (in progress). Today nothing records it. |
 
@@ -334,6 +334,13 @@ Both items are recorded through `capture.record`, only while billing is on and n
 Accident, ownership, service and spec are still charged by `capture.report` at their own delivery. The ownership report is charged only when its order's `sections` include ownership, so a finance-only order is charged as finance history. Orders from before this change carry no `sections` and are charged as the ownership report, as before.
 
 Reusing a report the Trust Report already includes charges nothing. The Trust Report fee is unchanged: once per car at the first build.
+
+## One charge for an order that was repeated, interrupted or moved (#1499, in review)
+
+- **An edited car.** While the VIN is unchanged, the bought reports and their orders move to the new version ([report_carry.py](../../backend/core/report_carry.py)). `report_car_id` keeps the ID of the version they were first bought on. `charge_id` uses it in the `trust:`, `finance:` and `tyres:` keys, so an edit never charges them again. With another VIN nothing moves, and the new version's reports are new purchases.
+- **An interrupted order.** A factory options or service history order that was cut off keeps its order ID when the next request takes it over, so its `report:<order id>` key can be charged once. An answer that was paid for and couldn't be stored is kept uncharged, and is charged when it is delivered.
+- **An ownership order without an answer** is charged when its report arrives, under our own reference, and never if none comes. A report that staff attach to its order takes the same path. A dealer who orders again after 24 hours is charged for the report that is delivered. TradeAPP may then have paid the supplier twice.
+- **Accident and claims.** A repeated order returns the stored answer, with no supplier call and no charge. Only a refresh that names the answer it replaces is a new purchase.
 
 ## Revision history
 

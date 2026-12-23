@@ -991,6 +991,16 @@ The widget script is shared across mounts. A failed load releases the shared pro
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
+## Report orders on the car page and VIN Reports (#1499, in review)
+
+- **Ownership row.** [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) shows "Order again" once the server answers `can_reorder`, with "The ownership report never arrived. You can order it again." An order that isn't confirmed shows "Your order isn't confirmed yet" and can't be pressed.
+- **VIN Reports.** The [list](../../mobile/src/redesign/vin/VinReportsRedesign.tsx), on phone and desktop, shows the same sentence under an unconfirmed ownership order.
+- **Accident and claims.** [useVehicleData](../../mobile/src/features/vehicle/hooks/useVehicleData.ts) no longer asks for a fresh lookup when the report is ordered. The server returns what the car already has.
+- **Editing.** The notice in [SubmitRedesign](../../mobile/src/redesign/submit/SubmitRedesign.tsx) says that paid reports move with the car unless its VIN changes. If some stayed behind, a message after saving names them ([useSubmitAction](../../mobile/src/features/submit/hooks/useSubmitAction.tsx)).
+- **Operations.** [OwnershipView](../../mobile/src/features/operations/views/OwnershipView.tsx) has the cards for unconfirmed orders and unmatched reports.
+
+Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, `submitDealershipScope`, `ownershipOperations`, `tuLookupModel` and `adminTuLookup`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1256,7 +1266,7 @@ WeBuyCars (and Cars.co.za, which shares its names) files open-top cars under mod
 
 ### Home lookup: mileage and a model when the VIN is unlinked (#1399)
 
-The Home **TransUnion value lookup** ([TuLookupSheet.tsx](../../mobile/src/redesign/home/TuLookupSheet.tsx)) now asks for the mileage with the VIN and plate, so its values are adjusted for the kilometres as Get Cover's are; the typed mileage survives a disc scan of the same car, or of a blank form, and is cleared for another car; a scanned VIN that differs from the typed one always means another car, whatever the plate (`afterScan`). When TransUnion can't link the VIN (MSG039, "no vehicle code linked"), the sheet shows year, make, model and derivative from our own catalogue (`/api/vehicles/options`, the lists and cache Get Cover uses, `loadOptions` in `useCatalogue.ts`) and **Look up by model** asks again with the chosen derivative's M&M code. The server already handles a code with the VIN (#1120): it reuses the VIN's stored "no car" for the same VIN, plate and mileage and goes straight to the code, so this is one more TransUnion call, only for an unlinked VIN. A derivative the list gives no single code for (`derivative_mm_codes` leaves out names with several) also asks for fuel and gearbox, which narrow it; if a code still isn't unique the sheet says to load the car through Get Cover, and never guesses one. A list that fails to load shows **Try again**. While the model lookup runs, New lookup is held and the picks stay on screen, so a failed lookup keeps them; a reply that arrives after New lookup or Close is ignored. The model lists are free. Tests: `tuLookupModel.test.tsx`, `redesignHome.test.tsx`.
+The Home **TransUnion value lookup** ([TuLookupSheet.tsx](../../mobile/src/redesign/home/TuLookupSheet.tsx)) now asks for the mileage with the VIN and plate, so its values are adjusted for the kilometres as Get Cover's are; the typed mileage survives a disc scan of the same car, or of a blank form, and is cleared for another car; a scanned VIN that differs from the typed one always means another car, whatever the plate (`afterScan`). When TransUnion can't link the VIN (MSG039, "no vehicle code linked"), the sheet shows year, make, model and derivative from our own catalogue (`/api/vehicles/options`, the lists and cache Get Cover uses, `loadOptions` in `useCatalogue.ts`) and **Look up by model** asks again with the chosen derivative's M&M code. The server already handles a code with the VIN (#1120): it reuses the VIN's stored "no car" for the same VIN, plate and mileage and goes straight to the code, so this is one more TransUnion call, only for an unlinked VIN. The sheet also asks for the year of production (#1499), because most makers' VINs don't say it: the lookup is sent only with a four-digit year, **Look up by model** starts from it, and a disc scan of another car clears it with the mileage. The admin phone's [lookup](../../mobile/src/components/home/TuValuesGuideModal.tsx) asks for the year and the mileage too. A derivative the list gives no single code for (`derivative_mm_codes` leaves out names with several) also asks for fuel and gearbox, which narrow it; if a code still isn't unique the sheet says to load the car through Get Cover, and never guesses one. A list that fails to load shows **Try again**. While the model lookup runs, New lookup is held and the picks stay on screen, so a failed lookup keeps them; a reply that arrives after New lookup or Close is ignored. The model lists are free. Tests: `tuLookupModel.test.tsx`, `redesignHome.test.tsx`.
 
 ### Car pages: a bottom action bar on the phone (#1399)
 
@@ -1276,6 +1286,7 @@ The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.ts
 - **Generate.** With ticks, the button reads "Order and generate PDF". It posts the ticks, refreshes the car and its ownership wait, and opens the preview only once nothing is arriving and nothing failed.
   - A row's error shows under it, in the server's words.
   - While a report is on its way, the builder says so and keeps Generate disabled.
+  - An ownership order that isn't confirmed says so in its row (#1499).
 - **Reads.** The panel reads `GET …/trust-report/sections` when it opens and when the history wait changes. Opening it never orders anything. While a tyres and recall analysis is being made, it polls that small read every 20 seconds, at most 45 times.
 - **Unchanged.** Purchase Offer and Covers Received are unchanged.
 - **Test.** `redesignMyCarResize.test.tsx`, "orders the ticked reports (Run all)…".

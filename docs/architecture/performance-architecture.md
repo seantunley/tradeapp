@@ -233,6 +233,16 @@ In a separate disposable PostgreSQL run with 200 simultaneous indexed searches o
 
 A [local integration run](../../backend/tests_docstore/test_vehicle_page.py) on 20 December 2026 used synthetic rows with tiny thumbnails. For 4,006 visible History rows, the legacy response was 2,290,965 decoded bytes in 398 ms and the new first page was 23,092 bytes in 69 ms. For 4,005 active valuations the corresponding readings were 749,028 bytes in 360 ms and 30,092 bytes in 99 ms. These single samples cover in-process requests including serialization. They exclude hosted network and rendering time.
 
+## What the report order fixes cost (#1499, in review)
+
+- **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
+- **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.
+- **An edit** takes one more read of the car's report fields and a few small claim reads, inside a write that already locks the car. It also queues one saved-search scan for the worker.
+- **Long model ranges.** A version sold for more than 15 years now takes one market search, or two when the car's own year has no exact advert. It counts against the same budgets.
+- **Lists, polls and the car page** read no new column. The ownership status read carries one more short field.
+
+These are counts from the code. No timing was measured, because no page or list read changed.
+
 ## Revision history
 
 | Date | Version | Change |

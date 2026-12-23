@@ -1,0 +1,19 @@
+docs/modules/ownership-hours.md	| 2026-12-23 | {version} | Orders without an answer, ordering again after 24 hours and settling them in Operations (#1499). |
+docs/modules/capacity.md	| 2026-12-23 | {version} | A version sold for over 15 years is searched around the car's own year (#1499). |
+docs/modules/cover-certificates.md	| 2026-12-23 | {version} | An edited car's certificate prints the reports that moved with it (#1499). |
+docs/modules/cover-picks.md	| 2026-12-23 | {version} | An edited car is matched with the saved searches again (#1499). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-23 | {version} | Market analysis and advert text run one at a time per car; a pending job moves with an edited car (#1499). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Interrupted report orders, edited cars and the unresolved ownership routes; `/admin/report-orders` removed (#1499). |
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | The saved-search scan after an edit (#1499). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | Limits for interrupted orders and long searches; no new setting (#1499). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | Releasing the report order fixes; no owner job (#1499). |
+docs/architecture/disaster-recovery.md	| 2026-12-23 | {version} | Where unanswered ownership orders are listed after a restore (#1499). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Report order states, the year in the TransUnion lookups and the edit notice (#1499). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-23 | {version} | The two findings about ownership orders and reports (#1499). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | What stops a second payment for each supplier call; the 15-year limit in searches (#1499). |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | One alert per car, whatever the version (#1499). |
+docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Unconfirmed orders and unmatched reports in Ownership History (#1499). |
+docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | The cost of the report order fixes (#1499). |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | Reports move with an edited car; interrupted orders are offered again (#1499). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Editing a car that has reports; the year in TransUnion lookups (#1499). |
+docs/architecture/billing.md	| 2026-12-23 | #1499 | One charge for an order that was repeated, interrupted or moved with an edited car. |

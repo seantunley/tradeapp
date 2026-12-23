@@ -641,6 +641,14 @@ Release the API before the web app. This adds no table, index, setting or secret
 
 Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
 
+## Releasing the report order fixes (#1499, in review)
+
+No table, index, setting or secret is added, so there is no owner job. New fields sit inside stored records, and records without them are read as before. The API can go out before the web app: older app versions keep working. An older version sends no year with a TransUnion lookup, so it is asked for one when the VIN can't settle it, and its user needs the update to give it.
+
+After the release, open Operations, Ownership History once. Reports that matched no order before this change are listed there without a file, because none was kept then. Dismiss each one, or ask the supplier to send it again.
+
+If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way.
+
 ## Revision history
 
 | Date | Version | Change |

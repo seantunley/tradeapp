@@ -109,7 +109,6 @@ The vehicle report route still rejects an accident and claim history request wit
 | admin/makes-catalogue | 2 |
 | admin/partner-clients | 6 |
 | admin/public-submissions | 7 |
-| admin/report-orders | 1 |
 | admin/reports | 3 |
 | admin/reward-redemptions | 3 |
 | admin/rewards | 3 |
@@ -807,14 +806,14 @@ Both routes are for the car's own dealership and are checked with `owns`.
 - **`GET /api/submissions/{id}/trust-report/sections`** is a status read. It returns `{"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}`.
   - `code` is one of `accident`, `tyres`, `ownership`, `spec`, `finance` or `service`.
   - `state` is `included`, `arriving`, `available` or `unavailable`. The tyres and recall analysis goes back to `available` when the car's details change after it was made, because the PDF no longer prints it. Picking it again has it remade, without a second charge.
-  - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends, while its row still reads `arriving`.
+  - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends. Its row reads `arriving` until the server takes a new order for it, 24 hours after the first one, and then `available` (#1499).
   - It never orders, charges or shows a price.
 - **`POST`** on the same path takes `{"sections": [codes]}`. An unknown code returns 422. It returns the same view with `"errors": {code: message}`.
   - It refuses admins with 403 and is blocked while the dealership is on hold.
   - Each code goes through its report's existing order route and claim on the server, or reuses what the car has. One request per car runs at a time; a second gets 409.
   - The messages are the dealer's words, never a supplier's text: "No records were found for this car. Nothing was charged.", "This report isn't available right now. Nothing was charged.", or the reason the report is unavailable.
 - **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call. While such an order is still being placed, it returns 409.
-- **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying.
+- **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying. With a `submission_id` the VIN looked up is always the car's own, and the body's `vin` may be left out (#1499). `refresh: true` pays again only when `seen` holds the `cached_at` of the answer it replaces. Without it, the stored answer is returned.
 - **`GET /api/kredo/cartrust/status/{id}`** answers a dealer `not_ordered`, and the ownership PDF returns 404, while the report is bought as finance history alone. Bought as the ownership report alone, this answer, the car's own detail and the ownership PDF leave out the title holders and financial interest. In the PDF, owner rows are read before headings, so a bold cell in the middle of a row never starts a section of its own. A section of the supplier's report then prints only the lines recognised as something other than finance when it mentions finance, when it lists owners in a report that mentions finance anywhere, when a title holder's row may have been cut by a bold cell read as the next heading, or when it has an owner row that doesn't add up. Those lines are complete owner rows (one broken over several lines is put back together first), labelled fields, vehicle fields and column headers. Any other line there is left out, because it may be part of the finance house's name. Under a heading that is itself about finance, which may be only a bold cell of the title holder's row, complete owner rows and the vehicle's own fields stay and nothing else does. The pick list offers Finance history separately.
 - **`POST /api/submissions/{id}/tyre-estimate`** and **`/vehicle-insights`** answer a dealer 403 while billing is on. They charge nothing, and the app calls them from the admin page only.
 - **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
@@ -1142,6 +1141,18 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 ## Own year first in live listings (#1483)
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
+## Report orders that were interrupted, and edited cars (#1499, in review)
+
+- **`GET /api/operations/ownership/unresolved`** (admin) lists ownership orders the supplier never confirmed and reports that matched no order. It returns metadata only, at most 50 of each. `POST …/ownership/orders/release`, `…/ownership/reports/{id}/attach` and `…/ownership/reports/{id}/dismiss` need a security operator with recent authentication and a reason. Something settled meanwhile answers 409. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review).
+- **`GET /api/kredo/cartrust/status/{id}`** may carry `ownership_unconfirmed` or `can_reorder`, true or absent.
+- **`POST /api/vin-reports/order`** for an ownership report whose answer was lost returns the order as `pending` with `ownership_unconfirmed`. It used to answer 502 and mark the order failed. The same VIN answers 409 to that dealer until the report arrives or staff release the order. The list and the look-up by `request_id` carry the same field.
+- **`POST /api/submissions/{id}/reports`** answers 503 when the supplier's answer couldn't be stored. The answer is kept on the order, and the next order delivers it without a second supplier call. An order cut off more than 10 minutes ago is taken over by the next request.
+- **`POST /api/submissions/{id}/resubmit`** answers 423 while a report for the car is being fetched. It isn't a 409, because on a 409 the app gives up its TransUnion quote and would pay for another. Its reply has `reports_left`, the names of the paid reports that stayed with the old version. That list is empty unless the VIN changed. An order for a replaced version answers 409.
+- **`POST /api/kredo/tu-values`** takes `manufacture_year`. Without it, the server uses a year only when the VIN can mean just one. Otherwise it answers 400 and asks for the year, before anything is paid.
+- **`GET /api/live-listings`** no longer refuses a range of more than 15 years. It searches the 15 years around `car_year` or `card_year`, or the latest 15 when neither is sent.
+- **`POST /api/submissions/{id}/market-analysis`** and **`/ad-blurb`** answer 409 while the same result is being made for the car, before any paid call.
+- **`GET /api/admin/report-orders`** is removed. No screen called it.
 
 ## Revision history
 

@@ -171,7 +171,7 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `enqueue(..., "push", ...)` also writes the dealer's alert ([alerts](../../backend/core/alerts.py)) in the same savepoint, keyed by the outbox key, so a duplicate enqueue adds neither. [send_push and send_push_gated](../../backend/core/notifications.py) record the alert before reading the switch; the [saved-search](../../backend/core/saved_searches.py) scan records once per car (`search:<car>`), whatever the dealer's switch says, and the sender records nothing, so its retries add nothing. Every push names the dealership its news is about (`dealership_id`) for the alert. The `_push` sender is unchanged: it filters by `payload.pref`, now set on every push but the rewards notices. [Start-up](../../backend/core/startup.py) copies a dealer's old `cover_outcome` email choice (off) to `cover_accepted` and `cover_lost` with two `update_many` calls that only fill unset switches, so later starts change nothing. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `enqueue(..., "push", ...)` also writes the dealer's alert ([alerts](../../backend/core/alerts.py)) in the same savepoint, keyed by the outbox key, so a duplicate enqueue adds neither. [send_push and send_push_gated](../../backend/core/notifications.py) record the alert before reading the switch; the [saved-search](../../backend/core/saved_searches.py) scan records once per car (`search:<car>`, where the car is its first version however often it is edited, #1499), whatever the dealer's switch says, and the sender records nothing, so its retries add nothing. Every push names the dealership its news is about (`dealership_id`) for the alert. The `_push` sender is unchanged: it filters by `payload.pref`, now set on every push but the rewards notices. [Start-up](../../backend/core/startup.py) copies a dealer's old `cover_outcome` email choice (off) to `cover_accepted` and `cover_lost` with two `update_many` calls that only fill unset switches, so later starts change nothing. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 ## Give cover make discovery (#1280)
 
 [The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
@@ -218,6 +218,14 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 - `noc_watch` reads Operations and Backups every 30 seconds. Its schedule is `always`, because it reads the operations store alone, which economy mode doesn't put to sleep. It starts only when `OPS_DATABASE_URL` is set.
 
 A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
+
+## Saved searches after an edit (#1499, in review)
+
+An edited car queues `saved-search-scan:<new version>` in the transaction that saves it, as a new car does. The scan skips a dealer who was alerted about an earlier version, or gave a cover on one, and points the alert they have at the current version. Its message rows are keyed by the car's first version, so a retry or a later edit adds none.
+
+A message still waiting when its car is edited is sent about the current version: the sender follows `replaced_by_id`. While the edit is being saved it raises `Retry` and goes out with the next attempt. Before this change such a message was dropped.
+
+One scan per edit reads the saved searches with alerts on once, on the worker, as for a new car. No timer or job is added.
 
 ## Revision history
 
