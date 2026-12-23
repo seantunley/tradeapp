@@ -7,3 +7,4 @@ docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The Trust
 docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The Trust Report builder's reports to include (#1479, in review). Only the new section was checked. |
 docs/modules/cover-certificates.md	| 2026-12-23 | The covering dealer's copy prints the owner's picked report sections (#1479, in review). |
 docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Listed test_trust_report_picks.py (#1479, in review). Only the test list was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Picking the Trust Report's reports (#1479, in review). Only the new section was checked. |

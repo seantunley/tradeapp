@@ -255,7 +255,7 @@ Each owner edition reads its media descriptors, submitter and dealership togethe
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Trust Report picks: finance history and tyres (#1479, in review)
+## Charges for the Trust Report's picks (#1479, in review)
 
 The Trust Report's pick list ([routes](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review)) records two new items. The item codes, their prices and their switches come from the billing module's item list.
 
