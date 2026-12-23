@@ -52,10 +52,10 @@ export function pageFor(path: string): string | undefined {
   return Object.hasOwn(DEALER, page) || Object.hasOwn(OTHER, page) ? page : undefined;
 }
 
-/** Fetch one page's code. A failure is left to the visit itself, which shows the error and can try again. */
+/** Fetch one page's code. */
 export function loadPage(path: string): Promise<unknown> | undefined {
   const page = pageFor(path);
-  return page ? (DEALER[page] ?? OTHER[page])().catch(() => undefined) : undefined; // silent-ok: see above
+  return page ? (DEALER[page] ?? OTHER[page])().catch(() => undefined) : undefined; // silent-ok: the visit itself asks again and shows the error
 }
 
 /** False on a phone app, and where the reader is saving data or on a very slow line. */

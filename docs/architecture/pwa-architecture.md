@@ -293,6 +293,8 @@ A direct GET for a supported static route can start fetching its public route sc
 
 A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
 
+The same answer carries `start`: the features that are on, the dealer's trading desk access and the unread alert count. [The app](../../mobile/src/features/session/start.ts) keeps them in memory only, for the sign-in that asked, and drops them when the sign-in or the dealership changes. An older server sends no `start`, and the app asks for each as before.
+
 ## Installed apps and the cockpit's sign-in check (#1459, in review)
 
 An installed app that has not updated yet has no check to show. The server's refusal then appears as "Confirm with your passkey or authenticator code". Updating the app, or signing in again, gets past it. Nothing about the check is stored on the device or by the service worker.

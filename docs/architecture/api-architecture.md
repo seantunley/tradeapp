@@ -259,6 +259,8 @@ GET binary resources often cannot attach bearer headers (browser image/open-tab)
 
 The optional `startup=1` query applies to POST /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enrol/confirm and /api/auth/passkey/verify. An unfinished challenge still returns only its next step. On success the user matches GET /api/auth/me?startup=1, with province and available dealerships. The final account check supplies the home dealership without another lookup. Omitting the flag keeps the original pictures and legacy null fields.
 
+With the flag, sign-in, `GET /api/auth/me` and `POST /api/auth/access` also return `start` (#1444): `features` as `GET /api/app-config` gives them and, for a dealer, `desk` as `GET /api/trading-desk/access` gives it and `unread`, the number of unread alerts. The answers come from the same functions as those routes, for the account just checked. If one can't be read, `start` is `{}`, a warning is logged and the sign-in still succeeds. The app then asks each route as before.
+
 POST /api/auth/forgot-password, the sign-in lock notice and POST /api/admin/regional-managers send their emails through the notification layer's email provider (`notifications.dispatch.send_email_now`, [#1297](https://github.com/seantunley/tradeapp/issues/1297)). The regional invitation answers 503 while email is switched off, paused or not set up. The forgot-password answer is the same whether or not the email went.
 
 ## 5. Authorization and tenant scoping
