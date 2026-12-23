@@ -31,10 +31,10 @@ function usePriceDraft(saved: number | null, persist: (amount: number | null) =>
     onChange: setDraft,
     reset: () => setDraft(null),
     dirty: draft != null && parseRand(draft) !== saved,
-    flash,
+    flash: flash && draft == null, // "Saved" never stands over a newer amount
     save: async () => {
       if (draft == null || !await persist(parseRand(draft))) return false;
-      setDraft(null);
+      setDraft((now) => (now === draft ? null : now)); // typed on while it saved: that amount is still to be saved (#1499)
       setFlash(true);
       setTimeout(() => setFlash(false), 1400);
       return true;
