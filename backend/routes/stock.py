@@ -539,7 +539,7 @@ async def untransfer_from_stock(
         if unlinked.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being moved out of stock. Try again.")
         await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id,
-                                   submission_id=sid)
+                                   dealership_id=sub.get("dealership_id"), submission_id=sid)
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
     return {"submission_id": sid, "removed_stock_id": stock_id}
 
@@ -741,7 +741,8 @@ async def mark_sold(
         if sold.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being marked sold. Try again.")
         await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}",
-                                   "stock_items", sid, sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
+                                   "stock_items", sid, dealership_id=item.get("dealership_id"), sale_price_zar=body.sale_price_zar,
+                                   days_to_sell=days_to_sell)
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
     return {"id": sid, **update}
 
