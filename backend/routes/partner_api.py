@@ -460,31 +460,43 @@ async def admin_list_partner_clients(current: dict = Depends(require_admin)):
     return {"clients": rows}
 
 
+class PartnerKeyRotate(BaseModel):
+    restore: bool = False  # for a revoked partner: switch it on again, with this new key only
+
+
 @router.post("/admin/partner-clients/{client_id}/rotate-key")
 async def admin_rotate_partner_key(
     client_id: str,
     request: Request,
+    payload: Optional[PartnerKeyRotate] = None,
     current: dict = Depends(require_admin),
 ):
+    """A new key, shown once; the old one stops working. With `restore`, a revoked partner is switched on again by the
+    same write that replaces its key, so the revoked key never works again, not even for a moment (#1499)."""
     if (ask := step_up(request)) is not None:
         return ask
-    client = await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "active": 1})
-    if not client:
+    restore = bool(payload and payload.restore)
+    if not await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "Client not found")
-    if client.get("active") is False:  # a new key would answer 401 like the old one (#1499)
-        raise HTTPException(409, "This partner is revoked, so a new key wouldn't work. Switch it on again first.")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
-        await db.partner_api_clients.update_one(
-            {"id": client_id},
+        r = await db.partner_api_clients.update_one(
+            {"id": client_id, "active": False if restore else {"$ne": False}},
             {"$set": {
                 "api_key_hash": _hash_key(raw_key),
                 "api_key_prefix": raw_key[:8] + "…" + raw_key[-4:],
                 "key_rotated_at": now_utc(),
+                **({"active": True} if restore else {}),
             }},
         )
-        await business_events.emit("partner.key_rotated", "Partner API key replaced; the old key stopped working",
-                                   "partner_api_clients", client_id)
+        if not r.matched_count:
+            raise HTTPException(409, "This partner is already switched on. If its new key was lost, rotate the key." if restore else
+                                "This partner is revoked, so a new key wouldn't work. Switch it on again, which gives it a new key.")
+        await business_events.emit("partner.key_rotated", "Partner API client switched on again with a new key" if restore else
+                                   "Partner API key replaced; the old key stopped working", "partner_api_clients", client_id)
+        if restore:
+            await business_events.emit("partner.client_changed", "Partner API client changed: active", "partner_api_clients",
+                                       client_id, fields=["active"])
     return {
         "client_id": client_id,
         "api_key": raw_key,
@@ -527,11 +539,10 @@ class PartnerClientUpdate(BaseModel):
 async def admin_update_partner_client(
     client_id: str,
     payload: PartnerClientUpdate,
-    request: Request,
     current: dict = Depends(require_admin),
 ):
-    if payload.active and (ask := step_up(request)) is not None:  # gives access back: a fresh check, as for a new key
-        return ask
+    if payload.active:  # the revoked key would work again (#1499): a partner comes back with a new one, in one step
+        raise HTTPException(409, "Switching a partner on again gives it a new key. Use Switch on again on the Partner API page.")
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update.")

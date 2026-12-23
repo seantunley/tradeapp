@@ -183,7 +183,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/partner-clients` | admin |  |
 | PATCH | `/api/admin/partner-clients/{client_id}` | admin |  |
 | POST | `/api/admin/partner-clients/{client_id}/revoke` | admin |  |
-| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin | A new key, shown once; the old one stops working. With `restore`, a revoked partner is switched on again by the same write that replaces its key, so the revoked |
 | GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
 
 ## admin/people

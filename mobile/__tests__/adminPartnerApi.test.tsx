@@ -121,16 +121,32 @@ test("Copy writes the new key to the clipboard on a phone, and says so when it c
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("a revoked partner is offered Switch on again, not a new key", async () => {
+test("a revoked partner is offered Switch on again, which shows its new key", async () => {
   clients = [{ ...clients[0], active: false }];
-  answer = () => { clients = [{ ...clients[0], active: true }]; return { client: clients[0] }; };
+  answer = () => { clients = [{ ...clients[0], active: true }]; return { api_key: "fbp_back" }; };
   await open();
   expect(screen.queryByText("Rotate Key")).toBeNull();
   await fireEvent.press(screen.getByText("Switch on again"));
   await wait();
-  expect(sent()).toEqual([["PATCH", "/api/admin/partner-clients/k", { active: true }]]);
+  expect(sent()).toEqual([["POST", "/api/admin/partner-clients/k/rotate-key", { restore: true }]]);
+  expect(screen.getByText("fbp_back")).toBeTruthy();
   expect(screen.getByText("Rotate Key")).toBeTruthy();
   expect(screen.queryByText("Switch on again")).toBeNull();
+});
+
+test("Switch on again that is cancelled, or fails, leaves the partner revoked and shows no key", async () => {
+  clients = [{ ...clients[0], active: false }];
+  await open();
+  jest.spyOn(Alert, "alert").mockImplementationOnce((_title, _message, buttons) => { buttons?.[0].onPress?.(); });
+  await fireEvent.press(screen.getByText("Switch on again"));
+  await wait();
+  expect(sent()).toEqual([]);
+  answer = () => { throw new Error("offline"); };
+  await fireEvent.press(screen.getByText("Switch on again"));
+  await wait();
+  expect(sent()).toHaveLength(1);
+  expect(screen.getByText("REVOKED")).toBeTruthy();
+  expect(screen.queryByText("Copy")).toBeNull();
 });
 
 test("the limit on a card is the one the server applies: 0 is unlimited, none saved is 30", async () => {

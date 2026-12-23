@@ -544,10 +544,10 @@ An admin session can stay open for hours. A stolen or forgotten one could make i
 | Change the email a dealer signs in with (its other details save without the check) | `PATCH /api/admin/dealers/{id}` |
 | Add a person, or accept an application | `POST /api/admin/dealerships/{id}/users`, `POST /api/admin/onboarding/{id}/accept` |
 | Manager, Give Cover and group manager rights | `PATCH /api/admin/users/{id}/permissions`, `PATCH .../pricing-agent`, `PUT .../dealer-group` |
-| Create or replace a partner key, or switch a revoked partner on again (#1499) | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key`, `PATCH .../{id}` with `active: true` |
+| Create or replace a partner key, or switch a revoked partner on again (#1499) | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key`, with `restore: true` for a revoked one |
 | Delete a record for good | `POST /api/admin/trash/{id}/purge` |
 
-Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. A revoked partner gets no new key until it is switched on again; its other settings save without the check. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
+Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. A revoked partner is switched on again and given its new key in one write, so the old key stays off throughout; its other settings save without the check. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
 
 ## Limits that count networks on IPv6 (#1459, in review)
 

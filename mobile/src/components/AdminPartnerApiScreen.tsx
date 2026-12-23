@@ -193,13 +193,14 @@ export default function AdminPartnerApiScreen() {
   const switchOn = useCallback(async (client: PartnerClient) => {
     const generation = authGeneration();
     const confirmed = await dlg.confirm({ title: `Switch ${client.name} on again?`,
-      message: "The key they had before works again. Rotate it afterwards if someone else may have it.", confirmLabel: "Switch on" });
+      message: "They get a new key, shown once. The key they had before stays off.", confirmLabel: "Switch on" });
     if (!confirmed) return;
     try {
       const r = await send(generation, (session) =>
-        apiFetch(`/api/admin/partner-clients/${client.id}`, { method: "PATCH", body: JSON.stringify({ active: true }), generation: session }));
+        apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", body: JSON.stringify({ restore: true }), generation: session }));
       if (!r) return; // the sign-in check was cancelled: still revoked
-      toast.success("API access is back on", `${client.name} can call the API again.`);
+      if (r?.api_key) showKey(r.api_key, client.name);
+      toast.success("API access is back on", `${client.name} can call the API again with the new key.`);
       await load();
     } catch (e) {
       toast.error("Couldn't switch the partner on", e);

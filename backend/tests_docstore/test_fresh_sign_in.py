@@ -18,7 +18,7 @@ HELD = [
     ("POST", f"/api/admin/onboarding/{ANY}/accept", {"manager": True, "cover_agent": False}),
     ("POST", "/api/admin/partner-clients", {"name": "Valuer Co", "cost_zar_per_lookup": 10}),
     ("POST", "/api/admin/partner-clients/none/rotate-key", None),
-    ("PATCH", "/api/admin/partner-clients/none", {"active": True}),
+    ("POST", "/api/admin/partner-clients/none/rotate-key", {"restore": True}),
     ("POST", "/api/admin/trash/none/purge", {"reason": "No longer needed"}),
 ]
 

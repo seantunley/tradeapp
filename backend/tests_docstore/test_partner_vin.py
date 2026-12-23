@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from core import business_events
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 VIN = "WVGZZZ5NZJW402485"
@@ -237,8 +238,9 @@ def test_the_partner_and_the_admin_see_the_same_south_african_month(monkeypatch)
     assert bad == [400] * 4
 
 
-def test_a_revoked_partner_gets_no_new_key_until_it_is_switched_on_again(monkeypatch):
-    """#1499: a rotation for a revoked partner gave out a key that answered 401."""
+def test_a_revoked_partner_comes_back_only_with_a_new_key(monkeypatch):
+    """#1499: a rotation for a revoked partner gave out a key that answered 401, and switching it on again made the
+    revoked key work until somebody replaced it."""
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
         await db.outvin_vin_cache.insert_one({"vin": VIN, "payload": {"model": "Touareg III"}})
@@ -247,14 +249,39 @@ def test_a_revoked_partner_gets_no_new_key_until_it_is_switched_on_again(monkeyp
 
         async def look(key):
             return (await api.get(f"/api/partner/v1/vin-lookup/{VIN}", headers=auth(key))).status_code
-        await api.post(url + "/revoke", headers=admin)
-        refused = await api.post(url + "/rotate-key", headers=admin)
-        off = await look(made["api_key"])
-        on = (await api.patch(url, headers=admin, json={"active": True})).json()["client"]["active"]
-        again = await look(made["api_key"])
-        new = (await api.post(url + "/rotate-key", headers=admin)).json()["api_key"]
-        return refused, off, on, again, await look(new), await look(made["api_key"])
 
-    refused, *rest = run(monkeypatch, scenario)
-    assert refused.status_code == 409 and "Switch it on again first" in refused.json()["detail"] and "api_key" not in refused.text
-    assert rest == [401, True, 200, 200, 401]
+        async def stored():
+            return await db.partner_api_clients.find_one({"id": made["client_id"]}, {"_id": 0, "active": 1, "api_key_hash": 1})
+        await api.post(url + "/revoke", headers=admin)
+        before, old = await stored(), []
+        refused = [await api.post(url + "/rotate-key", headers=admin), await api.patch(url, headers=admin, json={"active": True})]
+        old.append(await look(made["api_key"]))
+
+        # The event can't be recorded: nothing of the change stays, and no key is given out.
+        real = business_events.emit
+
+        async def broken(name, *a, **k):
+            if name == "partner.client_changed":
+                raise RuntimeError("no trail")
+            return await real(name, *a, **k)
+        monkeypatch.setattr(business_events, "emit", broken)
+        try:
+            failed = (await api.post(url + "/rotate-key", headers=admin, json={"restore": True})).text
+        except RuntimeError as e:
+            failed = str(e)
+        monkeypatch.setattr(business_events, "emit", real)
+        kept = await stored() == before
+        old.append(await look(made["api_key"]))
+
+        back = await api.post(url + "/rotate-key", headers=admin, json={"restore": True})
+        old.append(await look(made["api_key"]))
+        twice = await api.post(url + "/rotate-key", headers=admin, json={"restore": True})
+        shown = (await api.get("/api/admin/partner-clients", headers=admin)).text
+        new = back.json()["api_key"]
+        return refused, failed, kept, old, await look(new), twice, new in shown
+
+    refused, failed, kept, old, new, twice, shown = run(monkeypatch, scenario)
+    assert [r.status_code for r in refused] == [409, 409] and not any("api_key" in r.text for r in refused)
+    assert "fbp_" not in failed and kept
+    assert old == [401, 401, 401] and new == 200
+    assert twice.status_code == 409 and "api_key" not in twice.text and not shown

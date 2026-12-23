@@ -753,7 +753,7 @@ The cockpit draws itself again whenever its badge is read, about once a minute. 
 
 On a car page each action's answer is added to the car as it is at that moment, and only while that car is open ([useAdminDashboardData](../../mobile/src/features/admin-dashboard/hooks/useAdminDashboardData.tsx)), so two that overlap both stay. Look up again also reads the queue once, for its "needs attention" count.
 
-[Make catalogue](../../mobile/src/components/AdminCatalogueScreen.tsx) saves only what was switched, one save after another. **Hide these** and **Offer these** change exactly what the list shows and ask first, with the names. [Partner API](../../mobile/src/components/AdminPartnerApiScreen.tsx) has Edit and Switch on again, refuses a rate that isn't whole rands above 0, and names the month its figures are for. These screens and Advertising open only in the web cockpit, except Partner API, which a phone opens too.
+[Make catalogue](../../mobile/src/components/AdminCatalogueScreen.tsx) saves only what was switched, one save after another. **Hide these** and **Offer these** change exactly what the list shows and ask first, with the names. [Partner API](../../mobile/src/components/AdminPartnerApiScreen.tsx) has Edit and Switch on again (which shows the partner's new key once), refuses a rate that isn't whole rands above 0, and names the month its figures are for. These screens and Advertising open only in the web cockpit, except Partner API, which a phone opens too.
 
 ## Web startup through the bound origin (#1196)
 
