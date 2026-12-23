@@ -2,12 +2,13 @@
  * Support: the help centre (HelpCentre, #823) in the Help dialog and at /support. Its Contact support page holds
  * Talk to us (WhatsApp, call, email) and Send feedback (signed-in dealers, emailed to support). Signed-out visitors can also open Why TradeAPP. Public: App Store reviewers open it signed out.
  */
-import React, { useRef, useState } from "react";
+import React, { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { FontGate, TextLink, useWide } from "../auth/parts";
 import type { VehicleSupport } from "../dealerDialogContext";
 import { body, TYPE } from "../fonts";
@@ -128,11 +129,13 @@ function Feedback({ vehicle }: { vehicle?: VehicleSupport }) {
   );
 }
 
-export function SupportContent({ embedded = false, vehicle }: { embedded?: boolean; vehicle?: VehicleSupport } = {}) {
+export function SupportContent({ embedded = false, vehicle, initialTicket }: { embedded?: boolean; vehicle?: VehicleSupport; initialTicket?: string } = {}) {
   const router = useRouter();
   const wide = useWide() || embedded;
   const { user } = useAuth();
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   const scroll = useRef<ScrollView>(null);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const contact = (
     <View style={s.contactPage}>
       <View style={[s.columns, wide && s.columnsWide]}>
@@ -144,8 +147,10 @@ export function SupportContent({ embedded = false, vehicle }: { embedded?: boole
       </View> : null}
     </View>
   );
-  const body = <HelpCentre wide={wide} contact={contact} hours={CONTACT.hours} about={vehicle?.reference}
-    toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })} />;
+  const body = <HelpCentre key={[user?.id, generation, initialTicket].join("/")} wide={wide} contact={contact}
+    tickets={!user ? "public" : user.role === "dealer" ? "dealer" : undefined}
+    initialTicket={user?.role === "dealer" ? initialTicket : undefined} hours={CONTACT.hours} about={vehicle?.reference}
+    toTop={toTop} />;
   if (embedded) return body;
   return (
     <SupportShell>
@@ -157,8 +162,8 @@ export function SupportContent({ embedded = false, vehicle }: { embedded?: boole
   );
 }
 
-export function SupportRedesign() {
-  return <FontGate><SupportContent /></FontGate>;
+export function SupportRedesign({ initialTicket }: { initialTicket?: string } = {}) {
+  return <FontGate><SupportContent initialTicket={initialTicket} /></FontGate>;
 }
 
 const s = StyleSheet.create({

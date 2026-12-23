@@ -729,6 +729,10 @@ The owning dealer ticks the reports to include, or uses Run all, and generates t
 
 A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". In the first case the car's page still offers the ownership report, and ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 
+## Helpdesk and trading updates (#1472, in review)
+
+Support agents and managers work from the ticket queue. [Session validation](../../backend/core/auth.py) skips the trading audience cache for these roles. The [change feed](../../backend/routes/changes.py) returns a null version for helpdesk credentials before opening a stream or calculating activity counters. The shared-store branch also checks the live role. This prevents a support session from observing dealership activity through the trading watcher. [Access tests](../../backend/tests_docstore/test_helpdesk_staff.py) check the poll response for both roles.
+
 ## Daily billing pass after a deploy (#1465)
 
 A deploy between two billing passes sends nothing early: the [sync worker](../../backend/billing/sync.py) waits for the next 15:00 SAST. The operator's view now matches that. The billing job shows the last finished pass and the next planned one instead of an unknown state. A pass that is due, stopped at its limit, or falls on a month's last day still runs at once, and shows as running. **Sync now** is unchanged.

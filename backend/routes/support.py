@@ -13,8 +13,12 @@ from core.auth import get_current_user
 from core.config import SUPPORT_EMAIL
 from core.db import db
 import docstore
+from routes import helpdesk, helpdesk_issues, helpdesk_staff
 
 router = APIRouter()
+router.include_router(helpdesk.router)
+router.include_router(helpdesk_staff.router)
+router.include_router(helpdesk_issues.router)
 PER_DAY = 10
 KEEP_DAYS = 2
 TOO_MANY = "Thanks, we've had a lot from you today. Please try again tomorrow."

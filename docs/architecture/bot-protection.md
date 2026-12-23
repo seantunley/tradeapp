@@ -238,6 +238,12 @@ For a web release configured with a public site key, the sign-in and forgot-pass
 
 A passkey preference never submits a challenge automatically. Password fallback retains bot protection. Passkey prompts consume admission budget at creation. Redis can reject a spent challenge early. PostgreSQL consumption remains mandatory for success.
 
+## Helpdesk sign-in admission (#1472, in review)
+
+The signed-out [access form](../../backend/routes/helpdesk.py) uses the dedicated support_request action and rejects missing server configuration in production. The native client has no browser challenge. Rolling request limits apply to all callers. A supplied address never grants access to another conversation. Security NOC groups browser failures and server decisions under Sign-in assistance.
+
+The helpdesk uses the existing [sign-in route](../../backend/routes/auth.py) with its browser challenge, per-address and account admission, and bounded password hashing. After the password check the server refuses a disabled, archived, held or locked helpdesk account before offering factor enrolment. [Staff creation](../../backend/routes/helpdesk_staff.py) checks operator permission and second-factor freshness before performing password checks. The hash shares the sign-in concurrency limit and runs before acquiring the security action lock. [Tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise a disabled account and an operator who signs out during validation.
+
 ## Verification recovery and monitoring (#1470)
 
 The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits for an explicit widget response. A script error removes the failed script node. The next mount starts a fresh download shared by concurrent widgets. A download has ten seconds to complete. Twenty seconds of silence without a challenge triggers recovery. Once the widget asks for human interaction the application stops its timer. Provider timeouts still count.

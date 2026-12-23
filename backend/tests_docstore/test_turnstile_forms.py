@@ -269,6 +269,10 @@ def test_verification_reports_keep_browser_signals_separate_from_server_checks(m
                              headers={**WEB, "X-Turnstile-Token": "bad"})
         assert bad.status_code == 403, bad.text
         await turnstile.verify("good-public_valuation", "192.0.2.1")
+        assert (await api.post(endpoint, json={**signal, "surface": "support_request"})).status_code == 202
+        refused = await api.post("/api/helpdesk/public", headers={**WEB, "X-Turnstile-Token": "bad"},
+                                 json={"category": "account", "message": "Locked out", "email": "a@example.com"})
+        assert refused.status_code == 403
         wall = "/api/operations/security/wall?part=local"
         assert (await api.get(wall, headers=auth(tokens["a"]))).status_code == 403
         res = await api.get(wall, headers=auth(tokens["admin"]))
@@ -276,6 +280,7 @@ def test_verification_reports_keep_browser_signals_separate_from_server_checks(m
         data = res.json()
         forms = data["current"]["verification"]["forms"]
         assert forms["public_valuation"] == {"verified": 1}
+        assert forms["support_request"]["load"] == forms["support_request"]["rejected"] == 1
         row = forms["onboarding"]
         assert row.pop("last") <= data["end"]
         assert row == {"load": 1, "retry": 1, "recovered": 1, "rejected": 1}

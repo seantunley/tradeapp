@@ -511,6 +511,10 @@ The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package
 
 No new setting, secret or switch. A new valuation is stored with `trust_report_sections: []` ([submission builder](../../backend/services/submission_builder.py)), and a car without the field is treated as from before the change ([trust_sections](../../backend/core/trust_sections.py)). The two new charge items follow the billing module's switches and admin prices. Until they exist there, nothing is recorded for them.
 
+## Support issue integration (#1472, in review)
+
+HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, preview an issue, correct its link or read its status. Removing a ticket link does not change the GitHub issue. Without the variable remote actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.

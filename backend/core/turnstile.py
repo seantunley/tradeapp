@@ -41,6 +41,7 @@ ACTION_PUBLIC_VALUATION = "public_valuation"
 ACTION_LOGIN = "login"
 ACTION_ACCESS_REQUEST = "access_request"
 ACTION_FORGOT_PASSWORD = "forgot_password"
+ACTION_SUPPORT_REQUEST = "support_request"
 
 # Only these fixed labels may reach logs. A failure can carry several codes.
 _UNAVAILABLE_CODES = {"missing-input-secret", "invalid-input-secret", "internal-error"}
@@ -50,7 +51,7 @@ _KNOWN_CODES = _UNAVAILABLE_CODES | {
 
 # Live wall, scoped to this API process like the other local security controls.
 # Fixed form names and outcomes only. An anonymous signal cannot set a server outcome.
-_FORMS = (ACTION_LOGIN, ACTION_ACCESS_REQUEST, ACTION_FORGOT_PASSWORD, "onboarding", ACTION_PUBLIC_VALUATION)
+_FORMS = (ACTION_LOGIN, ACTION_ACCESS_REQUEST, ACTION_FORGOT_PASSWORD, "onboarding", ACTION_SUPPORT_REQUEST, ACTION_PUBLIC_VALUATION)
 _WINDOW = 900
 _buckets: dict[int, Counter] = {}
 _started = int(time.time())

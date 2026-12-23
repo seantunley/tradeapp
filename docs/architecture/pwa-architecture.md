@@ -301,6 +301,10 @@ An installed app that has not updated yet has no check to show. The server's ref
 
 The [public loader](../../mobile/public/index.html) moves one clipped strip through six messages. Logo motion starts after half a second. Reduced motion displays only the first line. The layout placeholders stay inert. This change introduces no boot script, extra asset, HTML cache or session data. Measure first contentful paint with the same origin, primed worker and cached scripts. Read the browser paint entries directly so the measurement avoids forcing layout during parsing.
 
+## Support on installed clients (#1472, in review)
+
+Signed-in users can open tickets through Support or an authorised alert. A notification opens the server-provided ticket route through the existing account-bound tap flow. The ticket and screenshot endpoints require a current session and return private no-store responses. The picker resizes a screenshot locally. The stored image is fetched only on demand and the visible session owns the preview. The foreground check stops when the staff view is hidden. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Opening the NOC status page from an alert (#1468)
 
 A NOC alert carries the path `/status`, which is now on the app's list of paths a notification may open. An administrator can open it while on the status page, the Operations console or the Backup panel, not only inside the main app. If the status page is already showing, no second copy is stacked. The page reads again when the app returns to the front, if its answer is more than 30 seconds old.

@@ -243,6 +243,10 @@ The remediation operator list now requests a bounded page of 50 matches. A faile
 
 A closure moves waiting submissions into the scheduled count. During an open window, overdue counts active checks whose due time has passed. Compare that count to processing volume. Average time includes overnight waits, so a longer average after a weekend can coincide with zero overdue checks. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Support queue signals (#1472, in review)
+
+New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Change |

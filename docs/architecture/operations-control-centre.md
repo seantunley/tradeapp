@@ -613,6 +613,8 @@ The Ownership view lists scheduled and processing volumes, overdue checks, accep
 
 ## Verification recovery and monitoring (#1470)
 
+The Turnstile panel includes Sign-in assistance for the signed-out helpdesk form. If this row alone shows repeated failures, first check that the form and API both use the support_request action. Check the login row separately before reporting a sign-in outage. A ticket receipt does not run a new check.
+
 Open Security NOC and select Turnstile in the status strip. The existing live local read supplies the last fifteen minutes of activity on the responding API process. This adds no browser polling interval, database query or call to the verification provider. Pausing the board or losing refreshes changes the status to Paused or Stale. An older API without this reading shows Unavailable.
 
 Check browser download errors first when a dealer cannot start an application. If a request reached the server, check the refusal, mismatch and unavailable counters. A browser recovery indicates that a fresh response was obtained. It does not prove the application was submitted.
