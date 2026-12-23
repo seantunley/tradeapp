@@ -403,6 +403,12 @@ async def unchecked(db, kind: str) -> list:
         if old:
             out.append(f"{old} outside buyers' requests to receive nothing more. Each is kept only as a code made with "
                        "the key in use at the time, so removing that key forgets it.")
+        from notifications import deliveries
+        waiting = await deliveries.on_earlier_key(db)
+        if waiting:
+            out.append(f"{waiting} messages still waiting to be sent. Each knows its recipient's address only by an "
+                       "earlier key, or doesn't say by which, so it would never go once that key is removed. Run this "
+                       "again when they have gone or expired.")
     return out
 
 

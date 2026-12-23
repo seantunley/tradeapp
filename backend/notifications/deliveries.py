@@ -63,6 +63,16 @@ def same_destination(row: dict, to: str) -> bool:
     return row.get("destination_fp") in [fingerprint(row["channel"], to, key) for key in field_crypto.KEYS]
 
 
+async def on_earlier_key(store=db) -> int:
+    """How many messages still to be sent need a record key other than the first: `same_destination` can't recognise
+    their address without it. One queued before its key was noted counts too, until it has gone or expired. Read only
+    when someone wants to remove a key (core.key_rotation, #1499)."""
+    from core import field_crypto
+    return await store[COLL].count_documents({
+        "status": {"$in": [*OPEN, "sending"]}, "expires_at": {"$gt": _now().isoformat()},
+        "destination_kid": {"$ne": field_crypto._kid(field_crypto.KEYS[0])}})
+
+
 def mask(channel: str, to: str) -> str:
     to = to or ""
     if channel == "email" and "@" in to:
@@ -75,10 +85,13 @@ def mask(channel: str, to: str) -> str:
 async def create(*, delivery_id: str, event: str, channel: str, provider: str, recipient_ref: str, to: str,
                  expires_at: str, actor_id: Optional[str] = None, pinned: Optional[str] = None) -> None:
     """Call inside the transaction that queued the outbox row."""
+    from core import field_crypto
     now = _now()
+    key = field_crypto.KEYS[0]
     await db[COLL].insert_one({
         "_id": delivery_id, "id": delivery_id, "event": event, "channel": channel, "provider": provider,
-        "recipient_ref": recipient_ref, "destination": mask(channel, to), "destination_fp": fingerprint(channel, to),
+        "recipient_ref": recipient_ref, "destination": mask(channel, to), "destination_fp": fingerprint(channel, to, key),
+        "destination_kid": field_crypto._kid(key),  # which key that was, never the key (on_earlier_key)
         "status": "queued", "reason": None, "pinned": pinned,
         "attempts": 0, "created_at": now.isoformat(), "updated_at": now.isoformat(), "expires_at": expires_at,
         "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat(), "requested_by": actor_id,
@@ -125,7 +138,8 @@ async def page(filters: dict, cursor: Optional[str] = None) -> dict:
         if bound != key or not isinstance(created_at, str) or not isinstance(rid, str):
             raise ValueError("cursor_invalid")
         query["$or"] = [{"created_at": {"$lt": created_at}}, {"created_at": created_at, "id": {"$lt": rid}}]
-    rows = await db[COLL].find(query, {"_id": 0, "history": 0, "requested_by": 0, "destination_fp": 0}).sort(
+    rows = await db[COLL].find(query, {"_id": 0, "history": 0, "requested_by": 0, "destination_fp": 0,
+                                           "destination_kid": 0}).sort(
         [("created_at", -1), ("id", -1)]).to_list(PAGE + 1)
     more = len(rows) > PAGE
     rows = rows[:PAGE]

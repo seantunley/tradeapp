@@ -483,6 +483,74 @@ def test_a_message_queued_before_a_key_change_still_goes_only_to_its_own_address
 
 
 @db_only
+def test_an_earlier_key_is_kept_while_a_waiting_message_needs_it(monkeypatch):
+    """#1521 review: the key check answered "nothing needs an earlier key" while messages waited whose address is known
+    only by it. Once it was removed they were skipped as if the recipient had changed their address."""
+    from collections import Counter
+    from datetime import datetime, timedelta, timezone
+    from core import field_crypto, key_rotation, storage
+    mail = _mail(monkeypatch)
+    old, new = field_crypto.KEYS[0], b"n" * 32
+    monkeypatch.setattr(storage, "r2_problem", lambda: "")
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+
+        async def check():
+            """The key check's exit code with nothing else left on an earlier key, and what it says about messages."""
+            notes = await key_rotation.unchecked(db, "all")
+            return key_rotation.verdict(Counter(field_key_1=1), notes)[0], [n for n in notes if "messages" in n]
+
+        async def row(delivery):
+            return await db.notification_deliveries.find_one({"id": delivery}, {"_id": 0})
+
+        async def change(delivery, **fields):
+            await db.notification_deliveries.update_one({"id": delivery}, {"$set": fields})
+
+        noted, unnoted = await _test_send(api), await _test_send(api)
+        await db.notification_deliveries.update_one({"id": unnoted}, {"$unset": {"destination_kid": ""}})  # an older row
+        assert (await check())[0] == 0                       # one key only: there is none to remove
+        monkeypatch.setattr(field_crypto, "KEYS", [new, old])
+        fresh = await _test_send(api)
+        assert (await row(fresh))["destination_kid"] == field_crypto._kid(new)
+        shown = (await api.get(f"{BASE}/deliveries/{fresh}", headers=strong())).json()
+        listed = (await api.get(f"{BASE}/deliveries", headers=strong())).json()["deliveries"]
+        assert len(listed) == 3 and not any(k.startswith("destination_") for r in (shown, *listed) for k in r)
+
+        code, told = await check()
+        assert code == 1 and told[0].startswith("2 messages")  # not the one queued since the change
+        for status in ("deferred", "sending"):                 # paused, or a try that may still go back in the queue
+            await change(noted, status=status)
+            assert (await check())[1][0].startswith("2 messages")
+        await change(noted, status="queued")
+        ends = (await row(noted))["expires_at"]
+        await change(noted, expires_at=(datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat())
+        assert (await check())[1][0].startswith("1 messages")  # an expired one is never sent
+        await change(noted, expires_at=ends)
+
+        address = (await db.users.find_one({"id": "adm"}))["email"]
+        await _drain()
+        assert [(await row(d))["status"] for d in (noted, unnoted, fresh)] == ["accepted"] * 3
+        assert await check() == (0, [])                        # gone out: the earlier key can go
+
+        # The mail server's password is sealed again with the first key, as the check's own counts ask for.
+        settings = (await api.get(f"{BASE}/settings", headers=strong())).json()
+        assert (await _install(api, settings["revision"])).status_code == 200
+        kept, moved = await _test_send(api), await _test_send(api)
+        monkeypatch.setattr(field_crypto, "KEYS", [new])       # removed; what was queued since the change still goes
+        await db.notify_outbox.update_one({"id": moved}, {"$set": {"next_at": "9999"}})
+        await _drain()
+        await db.users.update_one({"id": "adm"}, {"$set": {"email": "amy@example.com"}})
+        return address, await row(kept), await row(moved)
+
+    address, kept, moved = with_governance(monkeypatch, scenario)
+    from notifications import deliveries
+    assert kept["status"] == "accepted" and mail.sent == [address] * 4
+    assert moved["status"] == "queued" and deliveries.same_destination(moved, address)
+    assert not deliveries.same_destination(moved, "amy@example.com")  # a changed address never inherits a message
+
+
+@db_only
 def test_producers_are_off_by_default(monkeypatch):
     _mail(monkeypatch)
     import notifications

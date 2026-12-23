@@ -359,6 +359,7 @@ async def get_delivery(delivery_id: str, current: dict = Depends(require_admin))
         raise HTTPException(404, "Not found")
     row.pop("requested_by", None)
     row.pop("destination_fp", None)
+    row.pop("destination_kid", None)
     return row
 
 
