@@ -2,6 +2,7 @@
 import { Platform } from "react-native";
 import type { IconName } from "./NavIcon";
 import type { Href, ImperativeRouter } from "expo-router";
+import { offline } from "@/src/utils/connection";
 
 /** Finish a native capture tab without leaving it in Back history. Expo's tab replace
  * removes an entry by tab index, which can drop the caller instead of Scan or Submit. */
@@ -108,7 +109,7 @@ export function activeTab(pathname: string): NavKey | "" {
 }
 
 /** Start just the route module on intent. Do not mount a screen or read dealer data. */
-export function warmDealerRoute(path: string) {
+export async function warmDealerRoute(path: string): Promise<void> {
   if (Platform.OS !== "web" || typeof window === "undefined") return;
   const connection = (window.navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })?.connection;
   if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
@@ -119,6 +120,18 @@ export function warmDealerRoute(path: string) {
     : path === "/vehicle/[id]" ? import("../../app/(app)/vehicle/[id]")
     : path === "/history" ? import("../../app/(app)/history")
     : path === "/more" ? import("../../app/(app)/more")
+    : path === "/saved-drafts" ? import("../../app/(app)/saved-drafts")
+    : path === "/scan" ? import("../../app/(app)/scan")
     : null;
-  void route?.catch(() => undefined); // silent-ok: navigation handles failures when the user opens the route
+  await route?.catch(() => undefined); // silent-ok: navigation handles failures when the user opens the route
+}
+
+const BESIDE_SUBMIT = ["/", "/get-cover", "/submissions", "/vehicle/[id]", "/cover", "/history", "/more", "/saved-drafts", "/scan"];
+/** With the Submit form open the main screens are fetched one after another, so they still open when the signal goes
+ * (#1499). Code only; the browser keeps each file until the next web version. */
+export async function warmBesideSubmit(): Promise<void> {
+  for (const path of BESIDE_SUBMIT) {
+    if (offline()) return;
+    await warmDealerRoute(path);
+  }
 }

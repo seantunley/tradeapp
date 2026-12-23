@@ -1,8 +1,8 @@
 import { AppState, Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
+import { offline } from "@/src/utils/connection";
+import { guardWork } from "@/src/utils/unsavedWork";
 import type { DraftWriter } from "./draftCheckpoint";
-
-export const offline = () => Platform.OS === "web" && typeof navigator !== "undefined" && navigator.onLine === false;
 
 /** The form closed or took another car before its last changes were saved (#1499): they still go to its own draft. Tried
  * at once, then whenever the app is back online or in front, and ever more slowly, until they are saved, the draft
@@ -11,7 +11,8 @@ export function finishDraft(writer: DraftWriter, data: Parameters<DraftWriter["s
   let busy = false, over = false, told = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
-  const stop = () => { over = true; clearTimeout(timer); sub.remove(); web?.removeEventListener("online", attempt); };
+  const release = guardWork(() => !over);
+  const stop = () => { over = true; release(); clearTimeout(timer); sub.remove(); web?.removeEventListener("online", attempt); };
   const attempt = async () => {
     if (busy || over) return;
     if (!writer.live()) { stop(); return; }

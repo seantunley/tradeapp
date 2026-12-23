@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { dayMonthTime } from "@/src/redesign/format";
 import { checkpointValues, type DraftWriter } from "../draftCheckpoint";
-import { finishDraft, offline } from "../finishDraft";
+import { offline } from "@/src/utils/connection";
+import { finishDraft } from "../finishDraft";
 import type { SubmitVehicleVM } from "../useSubmitVehicle";
 
 const savedAt = (revision?: string) => revision ? `Saved at ${dayMonthTime(revision).split(" · ").pop()} · Saved drafts` : "";

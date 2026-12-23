@@ -5,7 +5,7 @@
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in), ?draft=ID,
  * or ?scan= and ?new= (nav newCar: another car, scanned here or typed in on the form).
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 
@@ -25,7 +25,7 @@ import { TYPE, body as bodyFont } from "../fonts";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
-import { advanceCapture } from "../nav";
+import { advanceCapture, warmBesideSubmit } from "../nav";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
@@ -76,6 +76,10 @@ function DealerWizard() {
     ? user?.dealer_group?.dealerships.find((d) => d.id === linked)?.name ?? (user?.dealership?.id === linked ? user.dealership.name : null)
     : null;
   const router = useRouter();
+  useEffect(() => {
+    const timer = setTimeout(() => { void warmBesideSubmit(); }, 3000); // after the form's own files and photos
+    return () => clearTimeout(timer);
+  }, []);
   const { width } = useWindowDimensions();
   const desk = useDesk();
   const steps = stepsFor(desk);

@@ -7,6 +7,7 @@ import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { offerUnfinished, takeUnfinished } from "@/src/features/session/unfinished";
+import { guardWork } from "@/src/utils/unsavedWork";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -196,6 +197,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     if (!uid || JSON.stringify(draft) === blank) return null;
     return { uid, data: { draft, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
   }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
+  // What the form holds that its draft doesn't: the page is not reloaded over it (#1499).
+  useEffect(() => guardWork(() => {
+    const data = collectDraftPayload();
+    return JSON.stringify(data) !== blank && (!writer?.live() || writer.leaves(data));
+  }), [blank, writer, collectDraftPayload]);
   // Opened for another car (a draft, a re-submit, a scan link, a plate typed in, a disc just scanned, #1499): the kept
   // one waits for a visit that brings nothing, New valuation or Enter manually.
   const asked = ["draft", "resubmit_from", "link", "reg", "vin", "scan"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);

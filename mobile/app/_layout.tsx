@@ -26,6 +26,7 @@ import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { PasskeyOffer } from "@/src/redesign/auth/PasskeyOffer";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
+import { ScreenUnavailable } from "@/src/components/feedback/ScreenUnavailable";
 import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
@@ -222,7 +223,9 @@ function RootNavigation() {
   usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && inApp, user?.id,
     (url) => { if (url !== pathname) router.push(url as any); });
 
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
+  // The boundary of every screen, also those inside the app's own layouts (#1499).
+  return <Stack unstable_screenErrorBoundary={ScreenUnavailable}
+    screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
 
 function ThemedStatusBar() {

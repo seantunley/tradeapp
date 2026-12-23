@@ -32,8 +32,9 @@ jest.mock("@/src/features/scan/discScan", () => ({ takeScan: async () => { const
 /* eslint-disable import/first */
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
-import { newCar } from "@/src/redesign/nav";
+import * as nav from "@/src/redesign/nav";
 import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
+import { unsavedWork } from "@/src/utils/unsavedWork";
 /* eslint-enable import/first */
 
 const photo = (n: string) => `data:image/jpeg;base64,${n.repeat(40)}`;
@@ -255,17 +256,17 @@ describe("another car while one is unfinished (S2)", () => {
 
   test("a new scan or New valuation opens a form of its own; the car left there is saved", async () => {
     const at = (href: string) => Object.fromEntries(new URL(href, "https://x").searchParams);
-    expect(newCar()).not.toBe(newCar());
-    mockParams = at(newCar("scan"));
+    expect(nav.newCar()).not.toBe(nav.newCar());
+    mockParams = at(nav.newCar("scan"));
     const page = await render(<SubmitRedesign />);
     await scanned(disc("AAA111GP", VIN_A));
     await act(async () => { mockForm.setMileage("86,000"); });
-    mockParams = at(newCar("scan"));
+    mockParams = at(nav.newCar("scan"));
     await act(async () => { await page.rerender(<SubmitRedesign />); });
     await scanned(disc("BBB222GP", VIN_B, "Volkswagen"));
     expect(mockForm).toMatchObject({ manualLicenseNumber: "BBB222GP", vin: VIN_B, make: "Volkswagen", mileage: "", colour: "Red" });
     expect(saves().map((s) => [s.data.license_number, s.data.mileage])).toEqual([["AAA111GP", "86,000"]]);
-    mockParams = at(newCar());
+    mockParams = at(nav.newCar());
     await act(async () => { await page.rerender(<SubmitRedesign />); });
     expect(mockForm).toMatchObject({ manualLicenseNumber: "", vin: "TBC", make: null });
     expect(saves().map((s) => s.data.license_number)).toEqual(["AAA111GP", "BBB222GP"]);
@@ -350,5 +351,37 @@ describe("another car while one is unfinished (S2)", () => {
     await act(async () => { result.current.resetForm(); await new Promise((r) => setTimeout(r, 5)); });
     await wait(1700);
     expect(saves()).toEqual([]);
+  });
+});
+
+describe("the form keeps the page and the screens beside it (M22)", () => {
+  test("the page may reload only once everything filled in is in its draft", async () => {
+    expect(unsavedWork()).toBe(false);
+    const { unmount } = await open();
+    expect(unsavedWork()).toBe(false); // an empty form
+    await scanned(disc("AAA111GP", VIN_A));
+    expect(unsavedWork()).toBe(true);
+    mockApi.mockResolvedValue({ draft: { id: "d1", updated_at: "r1" } });
+    await wait(1700);
+    expect(unsavedWork()).toBe(false); // saved
+    await scanned(disc("BBB222GP", VIN_B));
+    let answer: (v: unknown) => void = () => {};
+    mockApi.mockImplementation(() => new Promise((r) => { answer = r; }));
+    await act(async () => { await unmount(); await new Promise((r) => setTimeout(r, 5)); });
+    expect(unsavedWork()).toBe(true); // the form is gone, its last changes are still on their way
+    await act(async () => { answer({ draft: { id: "d1", updated_at: "r2" } }); await new Promise((r) => setTimeout(r, 5)); });
+    expect(unsavedWork()).toBe(false);
+  });
+
+  test("the main screens are fetched ahead while the form is open", async () => {
+    const warm = jest.spyOn(nav, "warmBesideSubmit").mockResolvedValue();
+    jest.useFakeTimers();
+    try {
+      const page = await render(<SubmitRedesign />);
+      expect(warm).not.toHaveBeenCalled(); // the form itself first
+      await act(async () => { await jest.advanceTimersByTimeAsync(3100); });
+      expect(warm).toHaveBeenCalledTimes(1);
+      await page.unmount();
+    } finally { jest.useRealTimers(); warm.mockRestore(); }
   });
 });
