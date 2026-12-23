@@ -15,6 +15,7 @@ import type { ReportRow } from "./Tabs";
 import { useMarket } from "./useMarket";
 import { useOutcome } from "./useOutcome";
 import { useOutcomeSheet } from "./useOutcomeSheet";
+import { useExternalCovers } from "./useExternalCovers";
 
 const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
@@ -53,6 +54,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const stage = stageOf(sub, covers.length);
   const valuation = valuationOf(sub);
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
+  const external = useExternalCovers(sub, !!v.canEditDealerOffer, v.coversLoadedAt); // managers only; the server checks it too
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   // Keep the same search alive across collapse/reopen, but never start it for another car on a phone.
   const [marketCar, setMarketCar] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const cond = conditionLabel(sub);
   return {
     v, sub, covers, coverCount, highest: standing[0]?.price_zar, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
-    needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, market, reportRows,
+    needsCheck: needsSubmissionCheck(sub), valuation, outcome, external, sheet, market, reportRows,
     requestMarket: () => setMarketCar(sub?.id ?? null),
     trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,
     ownershipOpen: ownershipOpen && !!v.canOrderReports, closeOwnership: () => setOwnershipOpen(false),

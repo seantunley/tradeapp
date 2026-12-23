@@ -26,7 +26,9 @@ export type Buyer = { id: string; version: string; name: string; person: string;
 type Directory = { items: Buyer[]; more: boolean; enabled: boolean };
 const endpoint = "/api/external-dealers";
 const placeholders = { name: "Dealership or branch", person: "First and last name", email: "buyer@dealer.example", mobile: "+27 82 000 0000" };
-const blank = { name: "", person: "", email: "", mobile: "" };
+export type BuyerForm = Pick<Buyer, "name" | "person" | "email" | "mobile">;
+export const blank: BuyerForm = { name: "", person: "", email: "", mobile: "" };
+export const formReady = (form: BuyerForm) => Object.values(form).every(v => v.trim());
 const labels: Record<string, string> = { matched: "Buyer confirmed", pending: "Awaiting reply", review: "Needs review",
   queued: "Queued", sent: "Email sent", opened: "Link opened", verified: "Mobile verified",
   retrying: "Retrying email", failed: "Delivery failed", unrequested: "No request", withdrawn: "Withdrawn", expired: "Expired" };
@@ -63,6 +65,26 @@ function useRead<T>(url: string, delay = 0, vehicleDealershipId?: string | null)
   return { data: result?.key === key ? result.data : undefined, error: result?.key === key && result.error, reload: () => refresh(n => n + 1) };
 }
 
+/** An outside dealer's details and the confirmation that they may be used. Shared by the directory and external covers. */
+export function BuyerFields({ form, change, permission, setPermission, use }: {
+  form: BuyerForm; change: (key: keyof BuyerForm, value: string) => void;
+  permission: boolean; setPermission: (v: boolean) => void; use: "sale" | "cover";
+}) {
+  return <>
+    {([["name", "Dealership name"], ["person", "Contact person"], ["email", "Work email"], ["mobile", "Mobile number"]] as const)
+      .map(([key, title]) => <Labelled key={key} label={title} labelStyle={[body(700), { color: C.white }]}>
+        <Field placeholder={placeholders[key]} value={form[key]} testID={"external-" + key} onChangeText={value => change(key, value)}
+          keyboardType={key === "email" ? "email-address" : key === "mobile" ? "phone-pad" : "default"}
+          autoCapitalize={key === "email" ? "none" : "words"} maxLength={key === "mobile" ? 23 : key === "name" ? 100 : key === "person" ? 80 : 254} />
+      </Labelled>)}
+    <Text style={[s.hint, { color: C.sky }]}>Check both details with the {use === "sale" ? "buyer" : "dealer"}. They need their email and mobile to confirm a {use}.</Text>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: permission }} style={s.row}
+      testID="external-permission" onPress={() => setPermission(!permission)}>
+      <Text style={s.heading}>{permission ? "☑" : "☐"}</Text><Text style={[s.hint, s.grow]}>I’m authorised to share these details for {use === "sale" ? "purchase" : "cover and purchase"} confirmations.</Text>
+    </Pressable>
+  </>;
+}
+
 function Edit({ buyer, close, saved }: { buyer?: Buyer; close: () => void; saved: (b: Buyer) => void }) {
   const [form, setForm] = useState(buyer ? { name: buyer.name, person: buyer.person, email: buyer.email, mobile: buyer.mobile } : blank);
   const [permission, setPermission] = useState(false);
@@ -87,21 +109,12 @@ function Edit({ buyer, close, saved }: { buyer?: Buyer; close: () => void; saved
   };
   return <Sheet open onClose={close} title={buyer ? "Edit external dealer" : "Add external dealer"} accent={C.green}
     actions={<>
-      <Btn kind="success" label={busy ? "Saving…" : "Save dealer"} disabled={busy || !permission || Object.values(form).some(v => !v.trim())}
+      <Btn kind="success" label={busy ? "Saving…" : "Save dealer"} disabled={busy || !permission || !formReady(form)}
         onPress={() => void persist(false)} testID="save-external" /></>}>
     <View style={s.stack}>
     <Text style={s.hint}>Private to your dealership. Saving a contact sends no message and creates no account.</Text>
-    {([["name", "Dealership name"], ["person", "Contact person"], ["email", "Work email"], ["mobile", "Mobile number"]] as const)
-      .map(([key, title]) => <Labelled key={key} label={title} labelStyle={[body(700), { color: C.white }]}>
-        <Field placeholder={placeholders[key]} value={form[key]} testID={"external-" + key} onChangeText={value => setForm(f => ({ ...f, [key]: value }))}
-          keyboardType={key === "email" ? "email-address" : key === "mobile" ? "phone-pad" : "default"}
-          autoCapitalize={key === "email" ? "none" : "words"} maxLength={key === "mobile" ? 23 : key === "name" ? 100 : key === "person" ? 80 : 254} />
-      </Labelled>)}
-    <Text style={[s.hint, { color: C.sky }]}>Check both details with the buyer. They need their email and mobile to confirm a sale.</Text>
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: permission }} style={s.row}
-      testID="external-permission" onPress={() => setPermission(v => !v)}>
-      <Text style={s.heading}>{permission ? "☑" : "☐"}</Text><Text style={[s.hint, s.grow]}>I’m authorised to share these details for purchase confirmations.</Text>
-    </Pressable>
+    <BuyerFields use="sale" form={form} change={(key, value) => setForm(f => ({ ...f, [key]: value }))}
+      permission={permission} setPermission={setPermission} />
     {buyer ? <Btn small kind={buyer.active ? "danger" : "ghost"} label={buyer.active ? "Archive dealer" : "Restore dealer"}
       onPress={() => void persist(true)} disabled={busy || !permission} /> : null}
     </View>
@@ -200,12 +213,12 @@ export function DirectoryList({ pick, vehicleDealershipId }: {
   </View>;
 }
 
-function Badge({ phase }: { phase: string }) {
-  const color = phase === "matched" ? C.green : ["review", "failed"].includes(phase) ? C.amber :
+export function Badge({ phase, label }: { phase: string; label?: string }) {
+  const color = phase === "matched" ? C.green : ["review", "failed", "changed"].includes(phase) ? C.amber :
     ["verified", "opened", "sent"].includes(phase) ? C.sky : C.sand;
   return <View style={[s.badge, { backgroundColor: color + "18" }]}>
     <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
-    <Text style={[s.small, { color }]}>{labels[phase] || "No request"}</Text>
+    <Text style={[s.small, { color }]}>{label || labels[phase] || "No request"}</Text>
   </View>;
 }
 

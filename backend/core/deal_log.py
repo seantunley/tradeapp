@@ -122,11 +122,11 @@ COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
 _PROJECTION = {
     "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1, "details.reason": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
-    "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
+    "changed_fields": 1, "document.price_zar": 1, "document.amount": 1, "document.kind": 1, "document.status": 1, "document.type": 1,
     "document.state": 1, "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
     # Values only for fields shown with a value: photos, reports and other bodies stay in Postgres.
     **{f"changes.{k}": 1 for k, (_, kind) in VEHICLE_FIELDS.items() if kind != "none"},
-    **{f"changes.{k}": 1 for k in ("deal", "status", "price_zar", "state")},
+    **{f"changes.{k}": 1 for k in ("deal", "status", "price_zar", "state", "amount", "active")},
 }
 
 
@@ -201,8 +201,9 @@ def _field_line(label: str, kind: str, old: Any, new: Any) -> tuple[str, Optiona
 class _Names:
     """People, dealerships and covers named in the log, read once per request."""
 
-    def __init__(self, users: dict, dealerships: dict, covers: dict, home: dict):
+    def __init__(self, users: dict, dealerships: dict, covers: dict, home: dict, external: frozenset = frozenset()):
         self.users, self.dealerships, self.covers, self.home = users, dealerships, covers, home
+        self.external = external  # ids of the car's external covers (#1478)
 
     def cover(self, cover_id: Optional[str]) -> str:
         c = self.covers.get(cover_id or "") or {}
@@ -269,6 +270,22 @@ def _deal_lines(old: dict, new: dict, names: _Names) -> list[tuple[str, Optional
     return lines
 
 
+def _external_cover(op: str, changes: dict, document: dict) -> list[tuple[str, Optional[str], str]]:
+    """An outside dealer's cover on the car (#1478). The dealer is never named: the log has no contact details."""
+    if op == "insert":
+        return [("Added an external cover", _value(_ZAR, document.get("amount")), "covers")]
+    if "active" in changes and _pair(changes["active"])[1] is False:
+        return [("Removed an external cover", None, "covers")]
+    lines = []
+    if "amount" in changes:
+        old, new = _pair(changes["amount"])
+        lines.append(("Changed an external cover", f"{_value(_ZAR, old)} → {_value(_ZAR, new)}", "covers"))
+    what = {"pending": "Asked an outside dealer to confirm their cover", "matched": "An outside dealer confirmed their cover",
+            "review": "An outside dealer didn't confirm their cover",
+            "withdrawn": "An external cover request was stopped"}.get(_pair(changes["state"])[1] if "state" in changes else None)
+    return [*lines, (what, None, "covers")] if what else lines
+
+
 def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str]]:
     """(what, detail, kind) lines for one trail entry; empty when it has nothing a dealer needs."""
     collection, op = entry.get("collection"), entry.get("op") or (entry.get("event") or "").rsplit(".", 1)[-1]
@@ -293,6 +310,8 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     # insert says "Ordered".
     if entry.get("event") == "report.ordered" and collection == "submissions":
         return [(what, None, "reports")] if (what := _ON_CAR.get((entry.get("details") or {}).get("kind"))) else []
+    if collection == "outside_sales" and entry.get("entity_id") in names.external:
+        return _external_cover(op, changes, entry.get("document") or {})
     if collection == "outside_sales":
         status = _pair(changes["state"])[1] if "state" in changes else (entry.get("document") or {}).get("state")
         what = {"pending": "Requested outside sale confirmation", "matched": "Buyer confirmed purchase and price",
@@ -378,7 +397,9 @@ async def deal_log(sub: dict) -> dict:
     covers = await db.cover_offers.find({"submission_id": sub_id}, {
         "_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1}).to_list(None)
     orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "id": 1}).to_list(None)
-    ids = [sub_id, *(c["id"] for c in covers), *(o["id"] for o in orders)]
+    external = frozenset(r["id"] for r in await db.outside_sales.find(
+        {"submission_id": sub_id, "kind": "cover"}, {"_id": 0, "id": 1}).to_list(None))
+    ids = [sub_id, *(c["id"] for c in covers), *(o["id"] for o in orders), *sorted(external)]
     trail = db.audit_events
     # Newest first, so a capped log keeps the latest entries; shown oldest first.
     changes = await trail.find({"entity_id": {"$in": ids}}, _PROJECTION).sort("at", -1).to_list(MAX_ENTRIES)
@@ -387,6 +408,7 @@ async def deal_log(sub: dict) -> dict:
     entries = sorted([*changes, *downloads], key=lambda e: e.get("at") or "")
     truncated = len(changes) >= MAX_ENTRIES or len(downloads) >= MAX_ENTRIES
     names = await _names(covers, entries)
+    names.external = external
     out = []
     for entry in entries:
         who, dealership = _who(entry, names)

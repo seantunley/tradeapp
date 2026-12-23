@@ -12,6 +12,7 @@ let mockDesk = true;
 let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
 jest.mock("@/src/redesign/ExternalDealers", () => ({ DirectoryList: () => null }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 let mockPending: Pending[] = [];
 
 jest.mock("@/src/api", () => ({

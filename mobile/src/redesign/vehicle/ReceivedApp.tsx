@@ -14,6 +14,7 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import type { DetailPhotos } from "./useDetailPhotos";
 import { Contact, StateCallout } from "./parts";
+import { ExternalCovers } from "./ExternalCovers";
 import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -212,6 +213,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
             {x.v.coversLoadedAt === null ? <Btn kind="link" label="Retry covers" onPress={() => void x.v.loadCoverOffers()} /> : null}
           </View>
         ) : null}
+        <ExternalCovers x={x} />
         {past.length ? (
           <Disclosure
             key={decided ? "results" : "past"}

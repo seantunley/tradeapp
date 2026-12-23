@@ -20,6 +20,7 @@ import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
+import { ExternalCovers } from "./ExternalCovers";
 import { useCoverSignal } from "../useCoverSignal";
 import { coverChange, pricePosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
@@ -170,6 +171,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
             x.v.coversLoadedAt === undefined ? "Loading covers…" : x.committed ? "No covers received." : "No covers yet. Dealer covers will appear here."}</Text></View></View> : null}
         </ScrollRegion>
       </View>
+      <ExternalCovers x={x} />
       <Outcome x={x} now={now} />
     </View>
     {history ? <CoverTradingDesk x={x} open initialCoverId={history.id} now={now} onClose={() => setHistory(null)} onContact={c => setContactId(c.id)} /> : null}
