@@ -411,6 +411,10 @@ Three advisories published on 22 December 2026 failed both audit gates. Two are 
 
 The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
 
+## domutils advisories held (#1489)
+
+Two high advisories published on 23 December 2026 affect `domutils` before 4.1.0: `GHSA-42h4-gpjh-8xhf` (`removeSubsets()`) and `GHSA-67qx-9g9r-35qr` (`getFeed()`). The app gets version 3 only through `react-native-svg` and `css-select` 5, and no `react-native-svg` release takes the fixed version yet. `css-select` runs only in that library's CSS loaders. The lint rules and `dependencyBoundary.test.ts` keep those loaders out of the app (#911). Both advisories are dated exceptions in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and are removed when `react-native-svg` ships a fix.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
