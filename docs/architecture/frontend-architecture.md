@@ -496,6 +496,8 @@ The deal log words these changes as Good, Fair or Poor, and leaves out the weigh
 
 The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
 
+In review (#1480), the [desktop sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects one of six locally bundled vehicle photos by South African calendar date. It updates at midnight or when a hidden tab returns. Only the selected WebP loads on a normal visit. An image error falls back to the original Hilux JPEG. The photo owns its timer independently of the sign-in form. Narrow web and [native](../../mobile/src/redesign/auth/SignInImage.tsx) keep their original pictures. [Rotation tests](../../mobile/__tests__/dailySignInPhoto.test.tsx) exercise the date boundary and returning to the tab.
+
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
 ### First visit and dealer access (#1385)

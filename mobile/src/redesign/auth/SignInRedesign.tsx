@@ -4,10 +4,9 @@
  * TradeAPP. The second step (authenticator or recovery code, required in production) is SecondStepRedesign.
  */
 import React, { useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
-import { Asset } from "expo-asset";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import { warmDealerRoute } from "../nav";
@@ -27,10 +26,10 @@ import { Field, FOCUS_ROOM, PasswordField } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
 import { useSecurityCheck } from "./securityCheck";
 import { SecondStepRedesign } from "./SecondStepRedesign";
-import { SIGN_IN_PHOTO } from "./AccessLayout";
+import { SignInImage } from "./SignInImage";
 import { SignInAction } from "./SignInAction";
 
-/** The prototype's sign-in photo (app.js vSignin: hilux), sized for the web (#622). */
+/** Original Hilux for the other signed-out screens. */
 export { SIGN_IN_PHOTO } from "./AccessLayout";
 
 function useSignIn() {
@@ -207,12 +206,11 @@ function Photo({ desk }: { desk: boolean }) {
   const { height } = useWindowDimensions();
   return (
     <View style={[s.photo, desk ? { flex: 1 } : { height: Math.min(268, Math.max(142, height * 0.23)) }]}>
-      {Platform.OS === "web" ? React.createElement("img", {
-        src: Asset.fromModule(desk ? SIGN_IN_PHOTO : require("@/assets/images/stock/hilux-white-mobile.webp")).uri,
-        fetchPriority: "high", alt: "", style: { ...s.fill, objectFit: "cover" },
-      }) : <Image source={SIGN_IN_PHOTO} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />}
-      <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
+      <SignInImage desk={desk} />
+      <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]}
+        locations={[0, desk ? 0.72 : 0.45, 1]} style={[s.scrim, desk && { height: "55%" }]} />
       <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
+        {desk && <View style={s.accent} />}
         <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : s.mobileTitle, { color: C.white }]}>{"Get cover.\nGive cover."}</Text>
       </View>
     </View>
@@ -259,8 +257,7 @@ const s = StyleSheet.create({
   siDesk: { flexDirection: "row" },
   photo: { overflow: "hidden", backgroundColor: C.slate },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
-  // `.photo` (center/cover): a bundled photo carries its own size, so the box is pinned to the block's, centred crop.
-  fill: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
+  accent: { width: 46, height: 4, borderRadius: 2, backgroundColor: mint, marginBottom: 16 },
   brand: { position: "absolute", alignItems: "flex-start" },
   mobileTitle: { ...TYPE.displayMd, fontSize: 32, lineHeight: 36 },
   formDesk: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
