@@ -50,18 +50,32 @@ async def list_saved(current: dict = Depends(require_pricing_agent)):
     return {"saved_searches": rows}
 
 
+def _same(filters: dict) -> dict:
+    """What makes two searches the same one, as the app decides it (useSaved.ts `key`): the order makes were picked in doesn't."""
+    full = {**Filters().model_dump(), **filters}
+    return {**full, "q": full["q"].strip(), "make": sorted(full["make"]), "mil": sorted(full["mil"])}
+
+
 @router.post("/cover/saved-searches")
 async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent)):
-    row = {"id": str(uuid.uuid4()), "user_id": current["id"], "name": payload.name.strip(),
-           "filters": payload.filters.model_dump(), "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
-           "alerts": True, "created_at": now_utc()}
-    # The count and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235).
+    chosen = {"name": payload.name.strip(), "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
+              "alerts": True}
+    row = {"id": str(uuid.uuid4()), "user_id": current["id"], "filters": payload.filters.model_dump(), **chosen, "created_at": now_utc()}
+    # The read and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235) or store
+    # one search twice: a double tap, or a second try after a lost answer, gets the search already saved (#1499).
     await docstore.prepare(db, ["saved_searches"])
     async with docstore.transaction(db):
         await docstore.lock(f"saved-searches:{current['id']}")
-        if await db.saved_searches.count_documents({"user_id": current["id"]}) >= MAX_PER_USER:
+        saved = await db.saved_searches.find({"user_id": current["id"]}, {"_id": 0}).to_list(MAX_PER_USER)
+        same = next((s for s in saved if _same(s.get("filters") or {}) == _same(row["filters"])), None)
+        if same:
+            row = {**same, **chosen}
+            if row != same:
+                await db.saved_searches.update_one({"id": same["id"], "user_id": current["id"]}, {"$set": chosen})
+        elif len(saved) >= MAX_PER_USER:
             raise HTTPException(400, f"You can keep up to {MAX_PER_USER} saved searches. Delete one first.")
-        await db.saved_searches.insert_one(row)
+        else:
+            await db.saved_searches.insert_one(row)
     row.pop("_id", None)
     row.pop("user_id", None)
     return {"saved_search": row}
