@@ -35,6 +35,8 @@ type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | 
   | "scans" | "security" | "protection" | "controls" | "runbooks" | "thresholds" | "ownership";
 
 type Wall = "wall" | "securityWall" | "billing" | "costs";
+/** The names the NOC overview's links use (#1468). */
+const PANELS: Record<string, Wall> = { operations: "wall", security: "securityWall", billing: "billing", costs: "costs" };
 const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
   { id: "wall", label: "Operations NOC", icon: "tv-outline", testID: "ops-wall" },
   { id: "securityWall", label: "Security NOC", icon: "shield-checkmark-outline", testID: "ops-security-wall" },
@@ -84,24 +86,34 @@ function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label:
   );
 }
 
-export function OperationsScreen({ ops, onBack, onBackups }: { ops: OperationsData; onBack: () => void; onBackups?: () => void }) {
-  const [requested, setWall] = useState<Wall | null>(null);
+export function OperationsScreen({ ops, onBack, onBackups, panel, onPanelClosed }: {
+  ops: OperationsData; onBack: () => void; onBackups?: () => void; panel?: string; onPanelClosed?: () => void;
+}) {
+  const [requested, setRequested] = useState<Wall | null>(panel && Object.hasOwn(PANELS, panel) ? PANELS[panel] : null);
+  // Opened by a link: closing it goes back there. Anything opened from this console closes to this console.
+  const [linked, setLinked] = useState(!!requested);
+  const setWall = useCallback((next: Wall | null) => { setLinked(false); setRequested(next); }, []);
+  // Running costs opens only once the server has said this administrator may see it.
+  const waiting = linked && requested === "costs" && ops.phase === "loading";
   const selectedWall = (requested === "securityWall" && ops.data?.features?.security === false)
     || (requested === "costs" && ops.data?.features?.running_costs !== true) ? null : requested;
   // Clear the selection in the component that owns it. A later grant must not reopen this wall.
-  if (requested !== selectedWall) setWall(null);
+  if (requested !== selectedWall && !waiting) setWall(null);
   const desktop = useLayout().wide && Platform.OS === "web" && !selectedWall;
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => { ops.refresh(); setRevision((n) => n + 1); }, [ops.refresh]);
+  if (waiting) return <View testID="ops-opening" style={{ flex: 1, backgroundColor: "#0b0e11" }} />;
   return <OperationsRefresh.Provider value={{ revision, refresh }}>
     <DesktopConsole.Provider value={desktop}>
-      <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} onBackups={onBackups} wall={selectedWall} setWall={setWall} />
+      <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} onBackups={onBackups} wall={selectedWall} setWall={setWall}
+        leave={linked && onPanelClosed ? onPanelClosed : () => setWall(null)} />
     </DesktopConsole.Provider>
   </OperationsRefresh.Provider>;
 }
 
-function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
+function OperationsContent({ ops, onBack, onBackups, wall, setWall, leave }: {
   ops: OperationsData; onBack: () => void; onBackups?: () => void; wall: Wall | null; setWall: (wall: Wall | null) => void;
+  leave: () => void;
 }) {
   const { s, c } = useOpsStyles();
   const theme = useTheme();
@@ -151,17 +163,18 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
   if (wall === "costs") return <ReadScope.Provider value={measurement}>
-    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
-      <CostsHost onExit={() => setWall(null)} />
+    <React.Suspense fallback={<Button label="Back" onPress={leave} />}>
+      <CostsHost onExit={leave} />
     </React.Suspense>
   </ReadScope.Provider>;
   if (wall === "billing") return <ReadScope.Provider value={measurement}>
-    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
-      <BillingHost onExit={() => setWall(null)} />
+    <React.Suspense fallback={<Button label="Back" onPress={leave} />}>
+      <BillingHost onExit={leave} />
     </React.Suspense>
   </ReadScope.Provider>;
   if (wall === "securityWall") return <ReadScope.Provider value={measurement}>
     <SecurityHost onExit={(target) => {
+      if (!target) { leave(); return; }
       setWall(null);
       if (target === "security" && securityAvailable) { setEvidence(null); setView("security"); }
     }} />
@@ -171,8 +184,10 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       setHold(false); setWall(null); setEvidence(null); setView("ownership");
     } : undefined} onExit={(destination) => {
       setHold(false);
+      if (!destination) { leave(); return; }
       setWall(null);
-      if (destination) { setEvidence(null); setView(destination); }
+      setEvidence(null);
+      setView(destination);
     }} />
   </ReadScope.Provider>;
 

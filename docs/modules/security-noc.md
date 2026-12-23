@@ -145,7 +145,14 @@ On disposable PostgreSQL 18.7 with two million synthetic audit rows, three warm 
 | 15 minutes | 81.51 ms | 0.11 ms | 27,916 → 8 |
 | 24 hours | 92.59 ms | 6.23 ms | 27,916 → 289 |
 
-The threat timestamp uses a whole-second prefix inside an Extended JSON date. Its retention rule does not create a matching B-tree. On 90,000 synthetic threat rows both queries scanned 1,446 blocks and took about 14–15 ms. Under #1057 compare plans and buffers at realistic retention volumes before deciding whether the write and storage cost of another index is justified.
+The threat timestamp uses a whole-second prefix inside an Extended JSON date. Until #1465 no index matched it, so each 15-minute refresh read all 90 days of events. `DATE_SECOND` in [query_indexes.py](../../backend/query_indexes.py) now holds that expression once, for the query and for its index `security_events__at_second`. On 60,000 synthetic events in PostgreSQL 16, with the median of nine warm runs:
+
+| Window | Rows | Without the index | With the index | Shared blocks before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 15 minutes | 8 | 10.48 ms | 0.03 ms | 4,294 → 5 |
+| 24 hours | 601 | 9.94 ms | 0.93 ms | 4,294 → 52 |
+
+The index took 2.4 MB for those 60,000 events and adds one entry to each recorded threat. These are local measurements. The table gets this one index only, not the helper indexes that searches through the document store need. A missing index makes the wall slower and changes no result. The owner job builds it (see [schema changes](../architecture/deployment-and-release.md)).
 
 Live polling waits 60 seconds after the prior request completes. Hidden or paused views suspend reads and manual mode refreshes on demand. The replay fetches once, then filters and seeks locally. Per-source PostgreSQL statement timeout is 1,250 ms with an overall 4.5-second local budget. Row buffers are capped. High-volume scans can still time out. Inspect query costs under #1057 before adding indexes.
 
@@ -251,6 +258,12 @@ The wall lists events from the last 15 minutes, so a critical finding used to le
 - A dash means the count could not be read. It never means that nothing is open.
 
 The count is one more read on the connection the wall already holds, with the same 1,250 ms limit. On a local PostgreSQL with synthetic data the local part went from 23 to 25 ms. A failure of this read leaves the other sources as they were.
+
+## Colour and alerts on the NOC overview (#1468)
+
+The [NOC overview](noc-status.md) counts open critical and high findings with one read, `security_wall.open_findings`. An open critical finding or a failed check of the audit trail is red and sends a push. High findings and a failing scan are amber. So is an audit trail with no verdict, either because no check has run since the last restart or because the check could not finish. A failure that was told stays open until a check passes. There is no extra email, because the scan already emails each serious finding.
+
+`/operations?panel=security` opens this panel directly. The close button now says **Back** and returns to where the panel was opened from.
 
 ## Revision history
 

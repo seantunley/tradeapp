@@ -1098,6 +1098,12 @@ The existing `POST /api/client-errors` endpoint accepts a strict second payload.
 
 The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
 
+## NOC status and test alert (#1468)
+
+`GET /api/operations/panels` returns one entry for each NOC panel the caller may open: a tone (red, amber, green, unknown or off), a headline, the problems behind it and a few display figures. It requires an administrator, answers with `Cache-Control: private, no-store` and leaves Running costs out for anyone but its owner. A panel that can't be read is an `unknown` entry in a 200 response, so one failure never hides the others. The first read took about 110 ms on a local copy. Answers are shared for 15 seconds, and 591 bytes are sent.
+
+`POST /api/operations/panels/test-alert` sends one push and queues one email to the caller only. A second call within a minute returns 429. The limit is held per API process. The existing `GET /api/operations/status`, for on-call use during an outage, is unchanged. See [the module](../modules/noc-status.md).
+
 ## Own year first in live listings (#1483)
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
@@ -1217,7 +1223,7 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 
 ## Private cost dashboard · #1169
 
-[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. Since #1465 the answer adds `suppliers`: for each paid service the answered and unanswered calls this month, the owner's price and the amounts. `preferences.supplier_prices` holds rand per answered call for a fixed list of services; an unknown service returns 422. A save that leaves the field out keeps the stored prices, so a page opened before the release can't clear them. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## External dealer confirmations (#991)
 

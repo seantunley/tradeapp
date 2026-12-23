@@ -25,6 +25,9 @@ HISTORY_AGENT = string_key("agent_user_id")
 HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')} DESC NULLS LAST, seq ASC"
 HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
 
+# A BSON date held as Extended JSON, to the whole second. The Security NOC reads its 15 minutes by this (#1465).
+DATE_SECOND = """(left(doc->'at'->>'$date', 19) COLLATE "C")"""
+
 QUERY_INDEXES = {
     "recon_costs": ["as_of"],
     "recon_research": ["submitted_at"],
@@ -56,6 +59,7 @@ QUERY_INDEXES = {
     "market_snapshots": ["observed_at"],  # point reads use _id, retention uses this timestamp
     "notification_deliveries": ["created_at", "purge_at"],  # #866: the delivery log's keyset page and its daily purge
     "notify_outbox": ["next_at"],  # the due-work read sorts by next_at (#866)
+    "security_events": [],  # only the Security NOC's window, below
 }
 
 # Read from the light copy only (docstore.LIGHT, #1459). Opening a car by its id was a pass over every car.
@@ -88,6 +92,8 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
     that tell the planner how rare non-string and NUL rows are (without them it guesses "many" and reads the
     whole table instead of the small partial index)."""
     base = _table_name(coll)[:24]
+    if coll == "security_events":  # read by its own SQL, so docstore's helper indexes would only slow the writes
+        return [(f"{base}__at_second", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({DATE_SECOND} ASC NULLS FIRST)")]
     nul_expr = NUL_ROWS.rsplit(" > ", 1)[0]
     specs = [(f"{base}__nul", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {NUL_ROWS}"),
              (f"{base}__st_nul", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON ({nul_expr}) FROM {{tbl}}")]

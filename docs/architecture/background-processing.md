@@ -206,6 +206,15 @@ The worker keeps the phase and next due time on each open hold. When hours chang
 
 The [running-costs pass](../../backend/core/running_costs/store.py) still claims each UTC date once. If a free reading failed, the book also stores when to try those services again: one hour later, at most twice a day. A server that finds the retry already taken does nothing. AWS Cost Explorer charges for each request and is never retried. The loop picks its next wake-up from its own copy of that time, so choosing it reads nothing from the database.
 
+## NOC alert jobs (#1468)
+
+Two jobs compare the NOC panels with what administrators were last told. See [the rules](../modules/noc-status.md).
+
+- `noc_alerts` reads Security, Billing and Running costs. It has the `activity` schedule, at most every five minutes, so in economy mode it runs only after a write, while the database is still awake from it.
+- `noc_watch` reads Operations and Backups every 30 seconds. Its schedule is `always`, because it reads the operations store alone, which economy mode doesn't put to sleep. It starts only when `OPS_DATABASE_URL` is set.
+
+A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
+
 ## Revision history
 
 | Date | Version | Change |

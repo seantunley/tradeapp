@@ -18,7 +18,7 @@ import { NAV_GROUPS, type AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
 // Cockpit sections that live in the address (?view=), so a link, the back button and a refresh land on the same one.
-const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance" && k !== "backups" && k !== "operations"));
+const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => !["governance", "status", "backups", "operations"].includes(k)));
 
 function initialsOf(
   user: { name?: string | null; email?: string; dealer_info?: { first_name: string; last_name: string } } | null,
@@ -105,12 +105,8 @@ export function AdminShell() {
 
   const navigate = useCallback(
     (to: AdminDestination) => {
-      if (to === "backups") {
-        router.push("/backups" as never);
-        return;
-      }
-      if (to === "operations") {
-        router.push("/operations" as never); // the operations console is its own full-screen route
+      if (to === "status" || to === "operations" || to === "backups") {
+        router.push(("/" + to) as never); // each is its own full-screen route
         return;
       }
       if (to === "governance") {

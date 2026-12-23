@@ -965,6 +965,15 @@ Sign-in, password reset, access requests and both dealer application boundaries 
 
 The widget script is shared across mounts. A failed load releases the shared promise and removes its script element so another attempt can start without a page reload. Native clients and the passkey-only view do not mount a widget.
 
+## NOC overview and status page (#1468)
+
+[`app/status.tsx`](../../mobile/app/status.tsx) is a root route for administrators, beside `/operations` and `/backups`. Unlike them it also works on a phone. [`StatusScreen`](../../mobile/src/features/noc-status/StatusScreen.tsx) picks a board (wide screens that may open the consoles) or a list from the same cards. The board's text unit follows the shorter side of the window, so it stays readable on a wall TV. `useInsight` does the polling, so hidden tabs wait and economy mode reads on demand.
+
+- The cockpit sidebar has **NOC overview** and the administrator's phone home has **NOC status**.
+- `/operations?panel=billing` opens one panel. `OperationsScreen` remembers that it came from a link, so closing the panel returns there. A panel opened from the console still closes to the console. The panels' close buttons now say **Back**.
+- `useAdminFace` in `AdminText.tsx` holds the cockpit's typeface and focus ring, shared by the cockpit bar and this page.
+- `useDevicePush` holds the logic of the dealer's **This device** line. `DevicePush.tsx` and the alert settings both use it. The dealer's card looks and behaves as before.
+
 ## Live listings send the car's year (#1483)
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.

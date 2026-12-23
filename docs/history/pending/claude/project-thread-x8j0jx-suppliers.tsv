@@ -1,0 +1,8 @@
+docs/modules/running-costs.md	| 2026-12-22 | {version} | Paid supplier calls are counted and priced by the owner (#1465). That section and the multiplier sentence only were checked. |
+docs/modules/security-noc.md	| 2026-12-22 | {version} | The threat reads use their own time index, with before and after measurements (#1465). That paragraph only was checked. |
+docs/architecture/database-architecture.md	| 2026-12-22 | {version} | Added the time index on `security_events` (#1465). That entry only was checked. |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | Supplier counts and prices in the running-costs answer (#1465). That paragraph only was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | Supplier counts in the owner cost book and the `security_events` time index (#1465). That section only was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-22 | {version} | Supplier counts and the threat index after a restore (#1465). Those sentences only were checked. |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-22 | {version} | Supplier counts share the token batches (#1465). That paragraph only was checked. |
+docs/architecture/operations-control-centre.md	| 2026-12-22 | {version} | Paid calls counted by the outbound meter and the indexed threat reads (#1465). That section only was checked. |

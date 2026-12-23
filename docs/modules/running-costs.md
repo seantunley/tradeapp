@@ -48,7 +48,7 @@ Set these values on the server only. Scope credentials to the designated account
 
 [Token aggregation](../../backend/core/running_costs/tokens.py) runs only when an owner ID is set. It groups SDK usage by UTC month, provider, allowlisted model, task and input length tier. Prompts, photos, answers and account or vehicle references stay out of the book. Unknown models are grouped as other. Calls with missing usage count as incomplete, even if the provider returned an error. Each worker buffers up to 4,096 calls, groups writes after 250 ms and drains on shutdown. The database transaction runs outside the request context. A crash, a full buffer or a failed batch can understate spend. Failed writes and overflow log warnings. An ambiguous commit is never automatically replayed. Old request quotas cannot reconstruct token counts.
 
-Current spend uses measured API rates and an optional development subscription allocation. The commercial environment ignores that allocation. The production scenario replaces text charges with the selected API price and keeps Gemini disc reading separate. A change of model conservatively reprices all input without assuming cache hits. Cache reads and writes stay distinct for the same API model. Output includes reported reasoning once. The volume multiplier applies to AI only. The standalone calculator is a separate what-if estimate. Neither setting changes the active model, provider, or credentials.
+Current spend uses measured API rates and an optional development subscription allocation. The commercial environment ignores that allocation. The production scenario replaces text charges with the selected API price and keeps Gemini disc reading separate. A change of model conservatively reprices all input without assuming cache hits. Cache reads and writes stay distinct for the same API model. Output includes reported reasoning once. The volume multiplier applies to AI and paid supplier calls. The standalone calculator is a separate what-if estimate. Neither setting changes the active model, provider, or credentials.
 
 The first month starts on the first recorded call. Later forecasts include quiet days from the first of the UTC month and the partial current day. Short samples can be volatile. History retains the last saved or collected estimate for each of twelve months, not final invoices. Daily collection and rollover close the previous month using its final token counts while preserving the cloud snapshot. The immediately preceding group is retained privately for late batches from another replica. Compare estimates to provider reports before using them for budgeting. This meter only covers calls made through TradeAPP. External development tools and other consumers of the same API key are outside its scope.
 
@@ -89,7 +89,39 @@ Each saved month keeps the amount per service. A month with nothing priced reads
 
 The monthly forecast divides by the hours that have passed instead of whole calendar days, with a floor of one day. On the morning of the second day it no longer halves the estimate. Provider prices were checked on 22 December 2026 against [Neon](https://neon.com/pricing) and [Railway](https://railway.com/pricing): Neon compute at USD 0.106 (Launch) and 0.222 (Scale) per CU-hour, 500 GB transfer per project, then USD 0.09 per GB.
 
-TransUnion, Kredo and other paid supplier calls are not in these figures yet. They follow in a separate change under #1465.
+## Paid supplier calls (#1465)
+
+Every outbound request already passes one [counter](../../backend/core/ops_telemetry.py). It now also tells the [supplier book](../../backend/core/running_costs/suppliers.py) when the request went to a service that charges per call. Only the service and whether it answered are kept: never the vehicle, the dealer, the phone number or the reply. The counts share the encrypted monthly book, the 250 ms batches and the owner setting of the token meter. With no owner set, nothing is counted.
+
+| Service on the dashboard | Request counted |
+| --- | --- |
+| TransUnion values | Kredo `/public/tu_values` |
+| CarTrust ownership reports | Kredo `/public/cartrust_pdf` |
+| Accident and claims history | Kredo `/vinhistory` |
+| Service history | Kredo `/vehicle/outvin` |
+| OutVIN factory options | OutVIN `/vehicle/` |
+| BMW factory options | Bimmervin `/vehicle-order-json` |
+| SMS messages | BulkSMS `/messages` |
+
+Open **Paid supplier calls** and enter what each supplier charges for one answered call, in rand before VAT. Contracts are private, so no price is in the code. The amount is answered calls times that price. The forecast divides by the time since the first counted call of the month and later months count from the first. A service with calls and no price shows **Add prices**, counts as incomplete and is never treated as free. Enter zero for a call that is free. Production view multiplies supplier calls by the same volume as the AI calls.
+
+A closed month keeps its own supplier prices and exchange rate, saved with it in the encrypted history. A call that arrives late is added at those prices. Changing a price or the rate affects the current month only. A service that had no price when its month closed stays incomplete there. The dashboard's answer leaves the saved price lists out, because only closing a month needs them.
+
+Compare the counts with each invoice, because the counter sees the HTTP answer and not the bill:
+
+- A reply that says no value or no record exists counts as answered. The supplier did the lookup.
+- A refused, failed or timed-out request counts as no answer and costs nothing here, even if the supplier charges for it. A 401 is left out, because the client signs in again and repeats the call.
+- A long SMS counts as one message and can use more credits.
+- Fixed monthly fees belong under **Additional services**.
+- The Land Rover portal is free and is not counted. A new paid supplier needs a line in `ROUTES`.
+
+A page opened before this change saves without the prices. The [route](../../backend/routes/running_costs.py) then keeps the stored ones.
+
+## Budget colour and alert (#1468)
+
+The [NOC overview](noc-status.md) compares this month's estimate, including token use and supplier calls, with the monthly budget set here. Over budget is red and sends an alert to the owner. From 80% it is amber. Without a budget the card says so and nothing is sent. A service that can't be read is amber, and an alert for being over budget stays open until every service can be read again. The card says how many suppliers have no price, because their calls are not in the estimate. Only the owner sees the card or gets the message, and the message has no amount.
+
+`/operations?panel=costs` opens this dashboard once the server has confirmed access. The close button now says **Back**.
 
 ## Revision history
 

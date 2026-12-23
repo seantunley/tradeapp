@@ -343,6 +343,7 @@ export function useHomeScreen() {
         // cockpit's "Partner API" tile — just wrapped for mobile
         // chrome. Admin-only.
         { key: "partner-api", label: "Partner API", hint: "Resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
+        { key: "noc-status", label: "NOC status", hint: "Red, amber or green for each panel", icon: "pulse", to: "/status", tint: "#EC4899" },
         // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
         { key: "governance", label: "Audit and logs", hint: "Findings · audit trail · system log · reports", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
       ]

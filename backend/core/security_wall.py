@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import docstore
 from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat, turnstile
 from docstore.query import string_key
+from query_indexes import DATE_SECOND
 
 _log = logging.getLogger(__name__)
 
@@ -77,14 +78,16 @@ def _query(db, source):
     if source == "threats":
         # Threat times are BSON datetime values (relaxed Extended JSON), unlike the audit's ISO strings.
         # Windows start on whole UTC seconds. Compare that prefix even if the milliseconds were omitted.
+        # query_indexes holds an index on exactly this expression (#1465).
+        second = DATE_SECOND
         return f"""SELECT doc->'at'->>'$date' AS at, doc->>'signal' AS code, doc->>'user_id' AS uid,
             doc->>'ip' AS ip, doc->>'action' AS action, doc->>'severity' AS severity,
             doc->>'closed_at' AS outcome_at, doc->>'id' AS id,
             left(doc->>'path', 80) AS path, doc->>'method' AS method, doc->>'kind' AS resource,
             doc->>'budget' AS budget, doc->>'dropped_total' AS dropped
             FROM {db[threat.EVENTS]._tbl}
-            WHERE left(doc->'at'->>'$date', 19) >= left($1, 19) AND left(doc->'at'->>'$date', 19) < left($2, 19)
-            ORDER BY left(doc->'at'->>'$date', 19) DESC, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
+            WHERE {second} >= left($1, 19) AND {second} < left($2, 19)
+            ORDER BY {second} DESC NULLS LAST, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
     return f"""SELECT doc->>'first_seen' AS at, doc->>'rule' AS code, doc->>'severity' AS severity,
         doc->>'status' AS status, doc->>'id' AS id, doc->>'last_seen' AS seen,
         coalesce(doc->'evidence'->>'user_id', doc->'evidence'->>'actor_id') AS uid,
@@ -270,6 +273,13 @@ async def _still_open(conn, db):
             WHERE doc->>'status' = 'open' AND doc->>'category' = 'security'
               AND doc->>'severity' IN ('critical', 'high')""")
     return dict(row)
+
+
+async def open_findings(db):
+    """The same counts on their own, for the panels' status and its alerts (core/noc_status, #1468)."""
+    pool = await db[docstore.AUDIT_COLLECTION]._pool.get()
+    async with docstore._pooled(pool) as conn:
+        return await _still_open(conn, db)
 
 
 async def _local(db, start, end, replay, operator, still_open=None):

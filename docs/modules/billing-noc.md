@@ -169,6 +169,12 @@ The [billing wall](../../mobile/src/features/operations/billingWall/BillingSurfa
 
 **Fit.** With the performance strip closed, the wall fits the window from 1280 × 720 to 2560 × 1440. The service strip was cut off by 39 to 58 pixels at every size measured except 1440 × 900.
 
+## Colour and alerts on the NOC overview (#1468)
+
+The [NOC overview](noc-status.md) shows Billing as red, amber or green from the same rules as this panel's exception list. The server repeats those rules in `core/noc_status.py`, so a change to `exceptions` in `billingWall/model.ts` needs the same change there. Client conflicts, a failed sync or daily check, accounts on hold and refused payments are red and send an alert. The alert gives counts, never amounts. After a restart, a job that has not run yet does not count as recovered. The overview shows it in amber, as this panel shows it as "Unverified".
+
+`/operations?panel=billing` opens this panel directly. The close button now says **Back** and returns to the overview or to the Operations tab, whichever it was opened from.
+
 ## Revision history
 
 | Date | Version | Change |
