@@ -304,7 +304,7 @@ The delivery, the charge and the audit event are one transaction, so when it fai
 | Report | Where the answer is kept | What delivers it |
 | --- | --- | --- |
 | Factory options and service history on a car | The car's `report_orders` row | The next order for that car and report |
-| Accident and claims on a car | The car's `report_orders` row, made at that moment for a first order. After a refresh the row stays `delivered`, with the report the car has | The next order for that car and VIN, or the next refresh |
+| Accident and claims on a car | The car's `report_orders` row, made at that moment for a first order. After a refresh the row stays `delivered`, with the report the car has | The next order for that car and VIN, or the next refresh (from a day after the report the car has) |
 | Any VIN Reports order except ownership | The `vin_report_orders` row | The next order by the same person for the same dealership, VIN and report |
 
 - **What is kept** is what the finished report would hold, stored the same way: for accident and claims the cleaned list, for service history the supplier's answer as the finished order stores it. Nothing more is kept in plain text than a finished report has.

@@ -26,6 +26,7 @@ from __future__ import annotations
 from core.media_execution import reports as report_pool
 
 import uuid
+from datetime import timedelta
 from typing import Any, Optional
 
 import docstore
@@ -235,6 +236,11 @@ def _summary(current: dict, row: dict) -> dict:
                                  "ownership_resumes_at", "ownership_next_check_at", "ownership_unconfirmed") if k in item}
 
 
+def _by_request(user_id: str, request_id: str) -> dict:
+    """The caller's order for one press: the order made for it, or the recent one it was answered with."""
+    return {"user_id": user_id, "$or": [{"request_id": request_id}, {"repeat_request_ids": request_id}]}
+
+
 @router.post("/vin-reports/order")
 async def order_vin_report(
     payload: VinReportOrderRequest,
@@ -268,19 +274,10 @@ async def order_vin_report(
     now = now_utc()
     dealer_id = current.get("dealership_id")
     ownership = entry["id"] == "kredo_cartrust"
-    # The caller's own order for this report that ended without it (_ended) is finished by this one, with the answer it
-    # has or a new call (#1499). It keeps its id, which its charge is keyed by. One with an answer comes first.
-    left = None if ownership else await db.vin_report_orders.find_one(
-        {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
-         "$or": [{"status": "interrupted"}, {"status": "pending", "ordered_at": {"$lt": call_cutoff()}}]},
-        {"_id": 0, "id": 1, "status": 1, "ordered_at": 1, "answer": 1}, sort=[("status", 1), ("ordered_at", -1)])
-    as_read = {k: left.get(k) for k in ("id", "status", "ordered_at")} if left else None
-    order_id = left["id"] if left else str(uuid.uuid4())
-
     # Create the order row immediately in `pending` so we can always
     # look it up later even if the vendor call blows up mid-way.
     base_row = {
-        "id": order_id,
+        "id": str(uuid.uuid4()),
         "user_id": current["id"],
         "user_role": current.get("role"),
         "dealership_id": dealer_id,
@@ -296,7 +293,6 @@ async def order_vin_report(
         "completed_at": None,
         "request_id": payload.request_id,
     }
-    mine = {"id": order_id, "status": "pending", "ordered_at": now}  # this order, not one that took it over
     if ownership:
         # Our reference is stored before the call: an order whose answer is lost is still found by its report (#1499).
         base_row["kredo_client_guid"] = str(uuid.uuid4())
@@ -306,13 +302,13 @@ async def order_vin_report(
     await business_events.prepare("vin_report_orders", *billing_capture.tables())
     # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
     # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
-    replay = None
+    replay = repeat = left = None
     async with write_guard(dealer_id if current.get("role") == "dealer" else None, current):
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
-            replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, projection)
-            if replay and {k: replay.get(k) for k in ("id", "status", "ordered_at")} == as_read:
-                replay = None  # the same press again, and its report never came: finished now
+            replay = await db.vin_report_orders.find_one(_by_request(current["id"], payload.request_id), projection)
+            if replay and (replay.get("vin") != vin or replay.get("report_type") != entry["id"]):
+                raise HTTPException(409, "This request was already used for a different report.")
         if ownership and not replay:
             # Different presses (including from a second device) must not buy another report during the same wait.
             await docstore.lock(f"vin-ownership:{current['id']}:{vin}")
@@ -326,16 +322,51 @@ async def order_vin_report(
             calendar, revision = await read_calendar(db)
             base_row["ownership_starts_at"] = start_of_wait(calendar, parse_iso(now)).isoformat()
             base_row["ownership_calendar_revision"] = revision
-        if not replay and left:
-            if not (await db.vin_report_orders.update_one(as_read, {"$set": base_row})).matched_count:
+        if not ownership and (not replay or _ended(replay) is not replay):
+            # Different presses, or the same one again after its report never came: one at a time for this report.
+            await docstore.lock(f"vin-repeat:{current['id']}:{entry['id']}:{vin}")
+            same = {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"]}
+            # Asked for again within a day, under any key: the stored answer, "no records" included. The supplier is
+            # paid once (#1510). An order a supplier couldn't answer is tried again.
+            repeat = await db.vin_report_orders.find_one(
+                {**same, "ordered_at": {"$gte": (parse_iso(now) - timedelta(days=1)).isoformat()},
+                 "$or": [{"status": "completed"}, {"status": "pending", "ordered_at": {"$gte": call_cutoff()}},
+                         {"failure": "no_records"}]},
+                projection, sort=[("ordered_at", -1)])
+            if repeat:
+                if payload.request_id and not replay:
+                    # This press is that order from now on. If its answer is lost, the app asks again with the same key,
+                    # perhaps after the day is over, and must get this order, never a second one (#1513 review).
+                    await db.vin_report_orders.update_one(
+                        {"id": repeat["id"]}, {"$addToSet": {"repeat_request_ids": payload.request_id}})
+                replay = repeat
+            else:
+                # The caller's own order for this report that ended without it (_ended) is finished by this one, with
+                # the answer it has or a new call (#1499). One with an answer comes first.
+                left = await db.vin_report_orders.find_one(
+                    {**same, **({"id": replay["id"]} if replay else {}),
+                     "$or": [{"status": "interrupted"}, {"status": "pending", "ordered_at": {"$lt": call_cutoff()}}]},
+                    {"_id": 0, "id": 1, "status": 1, "ordered_at": 1, "answer": 1, "request_id": 1},
+                    sort=[("status", 1), ("ordered_at", -1)])
+        if left:
+            # It keeps its id, which its charge is keyed by, and every press it was made for or answered.
+            replay, first_press = None, left.get("request_id")
+            base_row.update(id=left["id"], request_id=first_press or payload.request_id)
+            again = {"$addToSet": {"repeat_request_ids": payload.request_id}} \
+                if first_press and payload.request_id and payload.request_id != first_press else {}
+            if not (await db.vin_report_orders.update_one({k: left.get(k) for k in ("id", "status", "ordered_at")},
+                                                          {"$set": base_row, **again})).matched_count:
                 raise HTTPException(409, "This report was already ordered again. Open My reports to check it.")
         elif not replay:
             await db.vin_report_orders.insert_one(base_row)
+    if repeat and repeat.get("failure") == "no_records":  # after the key is stored, not inside its transaction
+        raise HTTPException(404, failed_message(repeat))
     if replay:
-        if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
-            raise HTTPException(409, "This request was already used for a different report.")
         order = present(current, replay)
         return {"order": order, "async_pending": order.get("status") == "pending", "replayed": True}
+
+    order_id = base_row["id"]
+    mine = {"id": order_id, "status": "pending", "ordered_at": now}  # this order, not one that took it over
 
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
@@ -621,7 +652,7 @@ async def my_orders(
 
 @router.get("/vin-reports/request/{request_id}")
 async def order_by_request(request_id: str, current: dict = Depends(get_current_user), accept: Optional[str] = Header(None)):
-    """The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the
+    """The caller's order for one press of Order (its request_id), made for it or answering it; 404 when the caller has none for it (yet), the
     same for another user's key. How the app settles an order whose answer was lost (review #229, #244)."""
     # The recovery path needs the same confirmation as placing the order. Keep the caller filter
     # even for admins and include only the status needed to honour the ownership hold.
@@ -629,7 +660,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
     fields = _SUMMARY_FIELDS if compact else {**_SUMMARY_FIELDS, "request_id": 1, "completed_at": 1}
     if not compact and current.get("role") == "admin":
         fields = {**_ROW, "result_data": 0}
-    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
+    row = await db.vin_report_orders.find_one(_by_request(current["id"], request_id), fields)
     if not row:
         raise HTTPException(404, "No order for this request")
     order = _summary(current, row) if compact else _for(current, row)

@@ -810,6 +810,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/vin-reports/makes` | signed in | Return a de-duplicated list of makes the platform knows about. |
 | GET | `/api/vin-reports/mine` | signed in | List the caller's own VIN report orders (newest first). |
 | POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report. Failed vendor calls are stored as `status=failed`. |
-| GET | `/api/vin-reports/request/{request_id}` | signed in | The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the same for another user's key. How the app settles |
+| GET | `/api/vin-reports/request/{request_id}` | signed in | The caller's order for one press of Order (its request_id), made for it or answering it; 404 when the caller has none for it (yet), the same for another user's  |
 | GET | `/api/vin-reports/{order_id}` | signed in |  |
 | GET | `/api/vin-reports/{order_id}/pdf` | signed in, or a download grant for this path |  |

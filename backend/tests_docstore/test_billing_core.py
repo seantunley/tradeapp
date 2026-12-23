@@ -273,6 +273,9 @@ def test_not_charged_admin_failed_empty_off_or_unbilled(monkeypatch):
     async def scenario(api, tokens, db):
         await bill(db)                                   # DA is billed, vin_report on
         out = {}
+
+        def car(n):  # another VIN each time: the same one again within a day is the stored answer (#1510)
+            return {**PORSCHE, "vin": PORSCHE["vin"][:-1] + str(n)}
         # An admin's order (admins have no dealership, and are never charged).
         out["admin"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["admin"]), json=PORSCHE)).status_code
         # A failed order, and an answer with nothing in it: both become failed orders in the route.
@@ -280,20 +283,20 @@ def test_not_charged_admin_failed_empty_off_or_unbilled(monkeypatch):
         monkeypatch.setattr(vr, "decode_porsche_vin", lambda vin: {"status": "error", "error": "bad"})
         out["failed"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
         monkeypatch.setattr(vr, "decode_porsche_vin", lambda vin: {"status": "ok", "make": "Porsche"})
-        out["empty"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["empty"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(2))).status_code
         monkeypatch.setattr(vr, "decode_porsche_vin", real)
         out["none so far"] = await charges(db)
         # The item switched off: the order is delivered and nothing is recorded.
         await db.billing_items.update_one({"id": "vin_report"}, {"$set": {"enabled": False}})
         items.forget()
-        out["item off"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["item off"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(3))).status_code
         # A dealership whose client was never started (DB), and one whose billing was stopped.
         await db.billing_items.update_one({"id": "vin_report"}, {"$set": {"enabled": True}})
         items.forget()
         out["unbilled"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["b"]), json=PORSCHE)).status_code
         await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False}})
         clients.forget()
-        out["stopped"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["stopped"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(4))).status_code
         out["rows"] = await charges(db)
         out["orders"] = await db.vin_report_orders.count_documents({"status": "completed"})
         return out
@@ -323,8 +326,9 @@ def test_accident_history_is_charged_when_something_is_found_and_again_on_a_refr
         body = {"vin": "WVWZZZ1KZAW000001", "submission_id": "sub-a"}
         out = [(await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["source"]]  # charged
         out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["source"])  # cache
-        for _ in range(2):  # a refresh names the answer it replaces (#1499)
-            seen = (await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["cached_at"]
+        for days in (2, 1):  # a refresh names the answer it replaces (#1499), which is a day old or more (#1509)
+            seen = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+            await db.submissions.update_one({"id": "sub-a"}, {"$set": {"reports.kredo_vin_history.fetched_at": seen}})
             out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]),
                                        json={**body, "refresh": True, "seen": seen})).json()["source"])
         # The same request again, its reply lost, and one from an older app version, which names none: the stored answer.

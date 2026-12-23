@@ -436,6 +436,46 @@ def test_a_report_that_arrives_before_the_suppliers_answer_is_never_written_over
     assert len(events) == 1
 
 
+async def _aged(db, sub_id: str, **by) -> str:
+    """The car's stored accident history as if the supplier had answered that long ago; its new `cached_at`."""
+    at = _ago(**by)
+    await db.submissions.update_one({"id": sub_id}, {"$set": {"reports.kredo_vin_history.fetched_at": at}})
+    return at
+
+
+def test_an_admin_never_reaches_the_supplier_for_an_accident_history(monkeypatch):
+    """#1519 review: only a request with a car stopped at the stored answer, so an admin's without one paid."""
+    from routes import kredo_vin_history as kv
+    calls: list = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+    monkeypatch.setattr(kv, "get_kredo_client", Supplier)
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await _car(db, "h1")
+        ask = lambda who, **body: api.post("/api/kredo/vin-history", headers=who, json={"vin": VIN, **body})  # noqa: E731
+        no_car = [(await ask(who, **more)).status_code for who in (admin, a)
+                  for more in ({}, {"cache_only": True}, {"cache_only": False, "refresh": True, "seen": "x"}, {"submission_id": ""})]
+        missed = [(await ask(admin, submission_id="h1", **more)).json() for more in ({}, {"cache_only": False}, {"refresh": True})]
+        missed.append((await ask(a, submission_id="h1", cache_only=True)).json())
+        assert calls == [] and await db.report_orders.count_documents({}) == 0
+        assert (await ask(a, submission_id="h1")).json()["source"] == "kredo" and calls == [VIN]
+        seen = await _aged(db, "h1", days=2)
+        held = [(await ask(admin, submission_id="h1", refresh=True, seen=seen)).json(),
+                (await ask(a, submission_id="h1", cache_only=True, refresh=False)).json()]
+        return no_car, missed, held, seen
+
+    no_car, missed, held, seen = run(monkeypatch, scenario)
+    assert no_car == [400] * 8
+    assert [(r["result"], r["source"]) for r in missed] == [(None, "cache")] * 4
+    assert [(r["result"]["claim_count"], r["source"], r["cached_at"]) for r in held] == [(1, "cache", seen)] * 2
+    assert calls == [VIN]
+
+
 def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(monkeypatch):
     """M2 and M3 (#1499): the app asked for a refresh on every order, so a repeat after a lost reply paid and was charged
     again; and the VIN came from the request, so another car's history could be stored on this one."""
@@ -457,7 +497,9 @@ def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(mo
             "vin": "WAUZZZ8V7GA012345", "submission_id": "h1", "refresh": True, **more})
         both = await asyncio.gather(ask(), ask())
         retry = await ask()
-        first = retry.json()["cached_at"]
+        same_day = [await ask(seen=retry.json()["cached_at"]), await ask(seen=await _aged(db, "h1", hours=23, minutes=59))]
+        assert [r.json()["source"] for r in same_day] == ["cache", "cache"] and calls == [VIN], calls
+        first = await _aged(db, "h1", days=1)
         renewed = await asyncio.gather(ask(seen=first), ask(seen=first))
         repeat = await ask(seen=first)
         await db.submissions.insert_one({"id": "h2", "dealership_id": "DA", "dealer_id": "ua", "vin": "TBC", "created_at": RECENT})
@@ -468,7 +510,7 @@ def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(mo
     both, retry, renewed, repeat, no_vin, rows = run(monkeypatch, scenario)
     assert sorted(r.status_code for r in both) == [200, 409] and retry["source"] == "cache" and retry["vin"] == VIN
     assert sorted(r.status_code for r in renewed) == [200, 409] and repeat["source"] == "cache"
-    assert calls == [VIN, VIN], calls  # the order, and the one refresh asked for
+    assert calls == [VIN, VIN], calls  # the order, and the one refresh asked for a day later (#1509)
     assert no_vin == 400 and rows == [{"vin": VIN, "submission_id": "h1"}]
 
 
@@ -686,6 +728,15 @@ def test_a_vin_report_that_couldnt_be_saved_is_delivered_by_the_next_order_and_c
             assert charged == [(kind, theirs.json()["order"]["id"]), (kind, row["id"])]
             rows = await db.vin_report_orders.find({"user_id": "ua", "report_type": kind}, {"_id": 0}).to_list(None)
             assert len(rows) == 1 and rows[0]["result_data"] and "answer" not in rows[0]
+
+            # Both presses are that order for good: asked again once the day is over, neither buys another (#1519 review).
+            await db.vin_report_orders.update_one({"id": row["id"]}, {"$set": {"ordered_at": _ago(hours=24, minutes=1)}})
+            for n in (1, 2):
+                press = f"{kind[:5].replace('_', '-')}-press-{n}"
+                looked = (await api.get(f"/api/vin-reports/request/{press}", headers=short)).json()["order"]
+                sent = (await order(kind, press)).json()
+                assert looked["id"] == sent["order"]["id"] == row["id"] and sent["replayed"] is True
+            assert calls == [kind, kind] and len(charged) == 2
             assert (await api.get(f"/api/vin-reports/{row['id']}", headers=a)).json()["order"]["result_data"]
     run(monkeypatch, scenario)
 
@@ -754,8 +805,51 @@ def test_a_vin_report_cut_off_mid_call_stops_processing_and_can_be_ordered_again
     assert during["cut"] == ("pending", None)
     assert after["cut"][0] == "failed" and after["cut"][1].startswith("Accident & Claim History was cut off")
     assert "Nothing was charged" in after["cut"][1] and after["owners"][0] == "pending"
-    assert sorted(r.status_code for r in two) == [200, 409] and calls == [VIN]
+    assert [r.status_code for r in two] == [200, 200] and calls == [VIN]  # the second is told of the first's order
+    assert {r.json()["order"]["id"] for r in two} == {"cut"} and sum("replayed" in r.json() for r in two) == 1
     assert set(done) == {"cut", "owners"} and done["cut"][0] == "completed"
+
+
+def test_two_presses_at_once_buy_one_vin_report_and_one_charge(monkeypatch):
+    """#1519 review: a second press, under its own key, bought the same report again while the first was on its way, and
+    again after it finished. A supplier that couldn't answer is still asked again."""
+    import asyncio
+    from billing import capture
+    from routes import vin_reports
+    from services.kredo_client import KredoAPIError
+    calls, charged, down = [], [], []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            await asyncio.sleep(0.2)
+            if down:
+                raise KredoAPIError("down")
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+
+    async def charge(kind, order_id, *args):
+        charged.append(order_id)
+        return True
+    monkeypatch.setattr(vin_reports, "get_kredo_client", Supplier)
+    monkeypatch.setattr(capture, "report", charge)
+
+    async def scenario(api, tokens, db):
+        a = {**auth(tokens["a"]), "Accept": "application/json; view=summary"}
+        press = lambda n, vin=VIN: api.post("/api/vin-reports/order", headers=a, json={  # noqa: E731
+            "make": "BMW", "vin": vin, "report_type": "vin_history", "request_id": f"press-000{n}"})
+        together = await asyncio.gather(press(1), press(2))
+        later = await press(3)
+        assert [r.status_code for r in (*together, later)] == [200] * 3
+        assert len({r.json()["order"]["id"] for r in (*together, later)}) == 1 and calls == [VIN]
+        assert charged == [later.json()["order"]["id"]] and later.json()["order"]["status"] == "completed"
+        down.append(True)
+        other = VIN[:-1] + "2"
+        failed = await press(4, other)
+        down.clear()
+        again = await press(5, other)
+        assert failed.status_code == 502 and again.status_code == 200 and calls == [VIN, other, other]
+        assert await db.vin_report_orders.count_documents({}) == 3 and len(charged) == 2
+    run(monkeypatch, scenario)
 
 
 def _accident_supplier(monkeypatch, calls: list, charged: list) -> dict:
@@ -818,7 +912,7 @@ def test_an_accident_report_that_couldnt_be_saved_is_used_by_the_next_order_and_
         assert (await ask()).json()["source"] == "cache"
 
         # A refresh whose answer couldn't be saved: the report the car has stays, and the refresh finishes it.
-        seen = done.json()["cached_at"]
+        seen = await _aged(db, "h1", days=1)
         saving["fails"] = True
         assert (await ask(refresh=True, seen=seen)).status_code == 503
         assert [[(o["status"], "answer" in o) for o in r] for r in await shown()] == [[("delivered", False)]] * 3
@@ -860,7 +954,7 @@ def test_an_accident_report_that_was_saved_after_all_is_not_kept_as_a_second_one
         row = await db.report_orders.find_one({"submission_id": "h1"}, {"_id": 0})
         again = (await ask()).json()
         paid = list(calls)
-        renewed = (await ask(refresh=True, seen=again["cached_at"])).json()
+        renewed = (await ask(refresh=True, seen=await _aged(db, "h1", days=1))).json()
         return lost.status_code, row, again, paid, renewed
 
     lost, row, again, paid, renewed = run(monkeypatch, scenario)
