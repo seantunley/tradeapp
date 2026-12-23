@@ -883,13 +883,23 @@ def use_database(db) -> None:
     _db = db
 
 
+async def _log_written() -> None:
+    """Every line logged so far has been written. A logger hands its line to the event loop, which queues it on its
+    next turn (SystemLogHandler.emit), so a turn goes by before the queue is waited for: an empty queue alone doesn't
+    mean that no line is on its way (#1499). The second round is for a line the writer logged with its last one."""
+    for _ in range(2):
+        await asyncio.sleep(0)
+        await _handler.queue.join()
+
+
 async def flush(timeout: float = 5.0) -> None:
-    """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    """Wait until the system log lines logged so far are written, including one being written right now (shutdown,
+    tests)."""
     say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
     try:
-        await asyncio.wait_for(_handler.queue.join(), timeout)
+        await asyncio.wait_for(_log_written(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
     if _log_backlog:

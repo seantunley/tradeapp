@@ -207,6 +207,39 @@ def test_anonymous_refusals_get_one_row_a_minute(monkeypatch, refusal_minute):
     assert "3 repeat(s)" in said[0] and "0 over the limit" in said[0] and "SAST" in said[0]
 
 
+def test_flush_waits_for_lines_still_on_their_way_to_the_queue(monkeypatch):
+    """#1499: the last lines before a shutdown are stored: one logged in this very turn of the event loop, one from
+    another thread, and the one the writer logs itself when the database takes lines again."""
+    async def scenario(db, governance):
+        log = logging.getLogger("t")
+        found = []
+        for _ in range(5):  # the line and the flush in one turn: nothing else can have queued it
+            log.warning("last words")
+            await governance.flush()
+            found.append(await db.system_logs.count_documents({"message": "last words"}))
+        await asyncio.to_thread(log.warning, "from a thread")
+        await governance.flush()
+        thread = await db.system_logs.count_documents({"message": "from a thread"})
+
+        real, down = governance._store, [True]
+
+        async def store(*a):
+            if down[0]:
+                raise OSError("database away")
+            return await real(*a)
+        monkeypatch.setattr(governance, "_store", store)
+        log.warning("while away")
+        await governance.flush()
+        down[0] = False
+        log.warning("back")
+        await governance.flush()
+        return found, thread, [e["message"] async for e in db.system_logs.find({}, {"message": 1}).sort("at", 1)]
+
+    found, thread, messages = run(monkeypatch, scenario)
+    assert found == [1, 2, 3, 4, 5] and thread == 1
+    assert messages[-3:-1] == ["while away", "back"] and "taking lines again" in messages[-1]
+
+
 def test_anonymous_refusal_count_is_said_when_the_minute_goes_quiet(monkeypatch, refusal_minute):
     """#311 review: a burst followed by silence is still said at the minute's end, without another request; addresses
     over the per-minute limit are counted apart from repeats."""
