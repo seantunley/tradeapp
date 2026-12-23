@@ -683,17 +683,20 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
 
 @router.post("/admin/dealers/{dealer_id}/archive")
 async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_admin)):
-    """Soft-delete a dealer: hide from lists, block login, PRESERVE all data."""
+    """Soft-delete a dealer: hide from lists, block login, PRESERVE all data. Any covers they still have open close, and
+    each car's owner is told, as when the account is deleted (#1499)."""
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     ts = now_utc()
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
+    await docstore.prepare(db, ("users", "cover_offers", "submissions", notify_outbox.COLL))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one(
             {"id": dealer_id},
             end_sessions({"$set": {"archived_at": ts, "active": False}}),
         )
+        await close_covers_of(dealer_id)
         await business_events.emit("user.archived", f"User archived; {sub_count} submission(s) kept", "users", dealer_id,
                                    dealership_id=user.get("dealership_id"))
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
@@ -701,7 +704,8 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
 
 @router.post("/admin/dealers/{dealer_id}/restore")
 async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_admin)):
-    """Restore an archived dealer back to the active list."""
+    """Restore an archived dealer back to the active list. Covers that closed with the archive stay closed: their owners
+    were told so. One an outcome had settled follows that outcome again (#1499)."""
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
@@ -715,6 +719,7 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
             {"id": dealer_id},
             {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
         )
+        await db.cover_offers.update_many({"agent_user_id": dealer_id, "account_removed": True}, {"$unset": {"account_removed": ""}})
         await business_events.emit("user.restored", "Archived user restored", "users", dealer_id,
                                    dealership_id=user.get("dealership_id"), active=not suspended)
     return {"status": "restored", "active": not suspended}

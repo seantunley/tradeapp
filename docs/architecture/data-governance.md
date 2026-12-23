@@ -302,7 +302,7 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 
 A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
 
-Deleting a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
+Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
 ## Revision history
 

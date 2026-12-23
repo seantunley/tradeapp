@@ -100,10 +100,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealers/{dealer_id}` | admin |  |
 | PATCH | `/api/admin/dealers/{dealer_id}` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/active` | admin |  |
-| POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. |
+| POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. Any covers they still have open close, and each car's owner is told, as when the account  |
 | POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
-| POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. |
+| POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. Covers that closed with the archive stay closed: their owners were told so. One an outcome had settled follo |
 | GET | `/api/admin/dealers/{dealer_id}/summary` | admin | One dealer for the Accounts person page (#1086): the fields of one row of GET /admin/dealers, read by id. |
 
 ## admin/dealerships

@@ -306,11 +306,12 @@ def test_group_editor_choices_are_projected_scoped_and_admin_only(monkeypatch):
     run(monkeypatch, scenario)
 
 
-@pytest.mark.parametrize("by", ["admin", "self"])
+@pytest.mark.parametrize("by", ["admin", "self", "archive", "archive, then restore"])
 def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
     """Review M14 (#1499). Removing a dealer who only gives covers, or that dealer deleting their own account, left their
     covers open with no name or phone, and the owner could still sell to them. Now they close, the owner is told, and
-    changing an outcome later doesn't bring them back."""
+    changing an outcome later doesn't bring them back. A dealer with vehicles of their own is archived instead: the same,
+    until they are restored; then a cover an outcome had settled follows that outcome again."""
     async def scenario(api, tokens, db):
         import docstore
         import governance
@@ -335,6 +336,10 @@ def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
         assert sold.status_code == 200, sold.text
         if by == "admin":
             gone = await api.delete("/api/admin/dealers/leaver", headers=auth(tokens["admin"]))
+        elif by != "self":
+            await db.submissions.insert_one({**car, "id": "own", "reference": "TA-own", "dealer_id": "leaver", "dealership_id": "DA"})
+            assert (await api.delete("/api/admin/dealers/leaver", headers=auth(tokens["admin"]))).status_code == 409
+            gone = await api.post("/api/admin/dealers/leaver/archive", headers=auth(tokens["admin"]))
         else:
             me_ = auth(server.sign_token("leaver", "leaver@example.com", "dealer", amr=("pwd", "otp")))
             gone = await api.request("DELETE", "/api/auth/me", headers=me_, json={"password": GOOD})
@@ -345,6 +350,9 @@ def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
             **sub, "buyer": {"kind": "cover", "cover_id": "open-leaver", "expected_price_zar": 150000, "expected_version": RECENT}})
         told = await db.notify_outbox.find({"payload.title": "A cover has closed"}, {"_id": 0}).to_list(None)
         alerts = (await api.get("/api/alerts", headers=b)).json()["items"]
+        if by == "archive, then restore":
+            assert (await api.post("/api/admin/dealers/leaver/restore", headers=auth(tokens["admin"]))).status_code == 200
+            assert {c["id"]: c.get("status") for c in await state()} == after  # restoring reopens nothing by itself
         await api.patch("/api/submissions/sold/deal", headers=b, json={"done": None})
         reopened = {c["id"]: c["status"] for c in await state() if c["id"].startswith("sold")}
         log = (await api.get("/api/submissions/open/deal-log", headers=b)).json()["entries"]
@@ -357,7 +365,7 @@ def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
     assert [(t["to"], t["payload"]["message"], t["payload"]["dealership_id"]) for t in told] == [
         (["ub"], "The cover of R150,000 on 2021 VW Polo has closed, because that dealer's TradeAPP account was closed.", "DB")]
     assert "A cover has closed" in alerts
-    assert reopened == {"sold-leaver": "closed", "sold-stays": "active"}
+    assert reopened == {"sold-leaver": "active" if by == "archive, then restore" else "closed", "sold-stays": "active"}
     assert any(w.startswith("Cover from ") and w.endswith(" closed") for w in log), log
 
 

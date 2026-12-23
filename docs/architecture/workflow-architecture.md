@@ -750,7 +750,7 @@ These rules correct lists and records that disagreed with the cover rules above.
 - **A swipe ends when the dealer covers the car.** [Placing a cover](../../backend/routes/cover.py) removes the dealer's own swipe in the same transaction. A swipe left over from before is ignored when the cover is newer, so a car whose cover the owner declined, or a condition change cancelled, comes back to Waiting. A swipe made after the owner declined the cover puts the car under Declined.
 - **A switched-off dealership's cars leave Give Cover.** Nobody there can sign in to sell or decline. While a dealership is switched off, archived or deleted, its cars are in neither Waiting nor Declined, take no new cover or price, send no saved-search alert, and their shared links show nothing. A cover that already stands stays under Given and can't be changed. Switching the dealership on brings everything back.
 - **A cover belongs to the dealership it was given for.** The owner sees that dealership by its present name, also when a group manager covers for a branch. A new price moves the cover to the dealership the manager is acting for. A condition change tells the group manager too.
-- **A removed dealer's covers close.** When an account is deleted, by an admin or by the dealer, the open covers close in the same transaction and each car's owner gets a push notice and an alert. A cover that an outcome had already settled is marked, so undoing that outcome leaves it closed. Restoring the account reopens nothing.
+- **A removed dealer's covers close.** When an account is deleted, by an admin or by the dealer, or archived by an admin, the open covers close in the same transaction and each car's owner gets a push notice and an alert. A cover that an outcome had already settled is marked, so undoing that outcome leaves it closed. Restoring the account reopens nothing. After an archived account is restored, a cover that an outcome had settled follows that outcome again.
 - **A cover saved without a status is open.** The owner can decline it, as they could already sell to it.
 - **The dates of a sale belong to the sale that stands.** A correction keeps them. Undoing the outcome, or recording no deal, clears them, and the next sale gets its own.
 - **A car that closes by itself is nobody's doing.** The close still runs when somebody opens the outcomes list or the Overview, but it is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
@@ -762,7 +762,7 @@ flowchart TD
   S[Dealer swipes the car away] --> D[Declined]
   D -->|Gives a cover| G[Given, swipe removed]
   G -->|Owner declines, or a condition change cancels| W[Waiting again]
-  G -->|Dealer's account is deleted| C[Closed, owner told]
+  G -->|Dealer's account is deleted or archived| C[Closed, owner told]
   G -->|Car's dealership switched off| F[Stays in Given, can't be changed]
   F -->|Switched on again| G
   W -->|Swiped again| D

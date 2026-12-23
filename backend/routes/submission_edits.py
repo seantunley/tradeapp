@@ -300,9 +300,10 @@ ACCOUNT_REMOVED = "account removed"  # closed_reason: the covering dealer's acco
 
 
 async def close_covers_of(user_id: str) -> None:
-    """A removed dealer's standing covers close, and each car's owner is told (#1499): the owner could otherwise still
-    sell to a cover with nobody behind it. Call it in the transaction that removes the account, after the removal, which
-    waits for a cover being placed (tenancy.recheck_reach holds the user's row). Restoring the account reopens none."""
+    """The standing covers of a dealer whose account is deleted or archived close, and each car's owner is told (#1499):
+    the owner could otherwise still sell to a cover with nobody behind it. Call it in the transaction that removes the
+    account, after the removal, which waits for a cover being placed (tenancy.recheck_reach holds the user's row).
+    Restoring the account reopens none."""
     from core import live_changes
     from core.car_name import car_name
     from core.deals import deal_open

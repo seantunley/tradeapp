@@ -126,7 +126,7 @@ In `submissions`, `cover_revision` tracks the last change affecting a cover, and
 stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
 previous price's history. The independent audit event retains the closure after renewal.
 
-When a dealer's account is deleted (#1499, in review), an open cover becomes `closed` with `closed_reason` `account removed`. A
+When a dealer's account is deleted or archived (#1499, in review), an open cover becomes `closed` with `closed_reason` `account removed`. A
 cover that an outcome had settled keeps its status and gets `account_removed: true`, which keeps it closed if that outcome is
 undone. Both are fields inside the stored document: no table, column or index changed.
 
