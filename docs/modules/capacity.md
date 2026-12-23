@@ -229,7 +229,7 @@ Declined, Saved and Given share the bounded page index. Standing covers can outl
 
 ## Photos for the rows on screen (#1444)
 
-A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
+A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). A phone build asks for those within half a screen of what is showing, however long the list is. This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
 
 ## Rollback
 

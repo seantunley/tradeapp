@@ -273,7 +273,7 @@ Two builds were opened turn by turn against one local server with the hosted dis
 | Admin submissions, first visit | 1,345 ms | 504 ms | 1,572 KB | 393 KB |
 | Admin submissions, again | 1,258 ms | 436 ms | 1,573 KB | 6 KB |
 
-Home and Get cover on a phone are the same as before within a few per cent. The cost is one more small request for each screenful of rows. A row on screen shows its frame for about 0.2 s before its photo.
+Home and Get cover on a phone were the same as before within a few per cent. Since then Home also waits with the photos of other dealers' cars until their rows are on screen, and a phone build asks only for photos within half a screen; neither was timed. The cost is one more small request for each screenful of rows. A row on screen shows its frame for about 0.2 s before its photo.
 
 ## Revision history
 
