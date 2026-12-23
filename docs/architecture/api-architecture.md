@@ -1098,6 +1098,10 @@ The existing `POST /api/client-errors` endpoint accepts a strict second payload.
 
 The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
 
+## Own year first in live listings (#1483)
+
+GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
 ## Revision history
 
 | Date | Version | Change |
