@@ -111,8 +111,9 @@ ENTRIES: tuple = (
     _entry("audit-seal", "core", "Audit trail seal key",
            "Signs the seals on the audit trail, so rewriting the trail needs this key as well as the database.",
            ("railway",),
-           "Move the current value to AUDIT_SEAL_KEY_PREVIOUS and put the new one in AUDIT_SEAL_KEY, so existing seals "
-           "still verify.",
+           "Add the current value to the end of AUDIT_SEAL_KEY_PREVIOUS (comma-separated) and put the new one in "
+           "AUDIT_SEAL_KEY. Never remove an earlier key: seals are not signed again, so the entries sealed with it "
+           "could no longer be checked.",
            variables=("AUDIT_SEAL_KEY", "AUDIT_SEAL_KEY_PREVIOUS")),
     _entry("public-pdf-links", "core", "Public valuation link key",
            "Signs the links to public valuation PDFs. SECRET_KEY is used when PUBLIC_PDF_SECRET is not set.",
