@@ -453,6 +453,36 @@ def test_worker_lost_mid_send_and_changed_address(monkeypatch):
 
 
 @db_only
+def test_a_message_queued_before_a_key_change_still_goes_only_to_its_own_address(monkeypatch):
+    """#1499: the first record key changes while messages wait. Their address is known under the earlier key, as long
+    as that key is listed; a changed address still stops them."""
+    from core import field_crypto
+    from notifications import deliveries
+    mail = _mail(monkeypatch)
+    old, new = field_crypto.KEYS[0], b"n" * 32
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        kept = await _test_send(api)
+        monkeypatch.setattr(field_crypto, "KEYS", [new, old])
+        await _drain()
+        monkeypatch.setattr(field_crypto, "KEYS", [old, new])
+        moved = await _test_send(api)
+        monkeypatch.setattr(field_crypto, "KEYS", [new, old])
+        address = (await db.users.find_one({"id": "adm"}))["email"]
+        await db.users.update_one({"id": "adm"}, {"$set": {"email": "amy@example.com"}})
+        await _drain()
+        return address, [(await db.notification_deliveries.find_one({"id": d}, {"_id": 0})) for d in (kept, moved)]
+
+    address, (kept, moved) = with_governance(monkeypatch, scenario)
+    assert kept["status"] == "accepted" and mail.sent == [address]
+    assert moved["status"] == "skipped" and moved["reason"] == "destination_changed"
+    monkeypatch.setattr(field_crypto, "KEYS", [new])  # a key that is no longer listed proves nothing
+    assert not deliveries.same_destination(kept, address)
+    assert not deliveries.same_destination({**kept, "destination_fp": None}, address)
+
+
+@db_only
 def test_producers_are_off_by_default(monkeypatch):
     _mail(monkeypatch)
     import notifications

@@ -51,7 +51,7 @@ async def _wait(row: dict, reason: str) -> None:
 
 async def _destination(row: dict, to: dict):
     dest = await recipients.address(to, row["channel"])
-    if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
+    if not dest or not deliveries.same_destination(row, dest):
         return None  # changed since it was queued: the new address does not inherit the message
     return dest
 

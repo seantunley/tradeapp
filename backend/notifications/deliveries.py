@@ -32,11 +32,13 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _fp_key() -> bytes:
+def _fp_key(key: Optional[bytes] = None) -> bytes:
+    """Derived from one record key: the first listed, which every new fingerprint uses, unless another is given."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     from core import field_crypto
-    return HKDF(hashes.SHA256(), 32, salt=None, info=b"tradeapp notification destination v1").derive(field_crypto.KEYS[0])
+    return HKDF(hashes.SHA256(), 32, salt=None, info=b"tradeapp notification destination v1").derive(
+        key or field_crypto.KEYS[0])
 
 
 def normalise(channel: str, to: str) -> str:
@@ -47,11 +49,18 @@ def normalise(channel: str, to: str) -> str:
     return "27" + digits[1:] if digits.startswith("0") and len(digits) == 10 else digits
 
 
-def fingerprint(channel: str, to: str) -> str:
+def fingerprint(channel: str, to: str, key: Optional[bytes] = None) -> str:
     """A keyed fingerprint of the whole destination: compared at send time, so any change to the address or number
     (not only one the mask would show) stops a queued message. Never reversible without the key."""
     import hmac
-    return hmac.new(_fp_key(), f"{channel}:{normalise(channel, to)}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_fp_key(key), f"{channel}:{normalise(channel, to)}".encode(), hashlib.sha256).hexdigest()
+
+
+def same_destination(row: dict, to: str) -> bool:
+    """Whether `to` is the whole address the message was queued for. Its fingerprint may be from any listed record
+    key, so a message queued before a key change still goes, and only to that address (#1499)."""
+    from core import field_crypto
+    return row.get("destination_fp") in [fingerprint(row["channel"], to, key) for key in field_crypto.KEYS]
 
 
 def mask(channel: str, to: str) -> str:
