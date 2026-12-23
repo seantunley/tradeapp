@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,7 +17,7 @@ from core.car_fields import car_fields
 from core.db import db
 from core.report_catalog import vendor_result_has_data
 from core.tenancy import owns
-from core.util import now_utc
+from core.util import now_utc, parse_iso
 from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
 
 router = APIRouter()
@@ -73,6 +74,19 @@ def _normalise_vin_history(raw: dict) -> dict:
     }
 
 
+REFRESH_AFTER = timedelta(days=1)  # a stored answer younger than this is returned, never paid for again
+
+
+def _stored(sub: Optional[dict], refresh: bool, vin: str) -> Optional[dict]:
+    """The car's stored answer as a reply, or None when a new lookup is wanted: none stored, or a refresh of one that
+    is a day old or more (#1509)."""
+    kept = ((sub or {}).get("reports") or {}).get("kredo_vin_history")
+    at = parse_iso((kept or {}).get("fetched_at"))
+    if not kept or (refresh and (at is None or datetime.now(timezone.utc) - at >= REFRESH_AFTER)):
+        return None
+    return {"result": kept.get("result"), "cached_at": kept.get("fetched_at"), "source": "cache", "vin": vin}
+
+
 class KredoVinHistoryRequest(BaseModel):
     vin: str
     submission_id: Optional[str] = None
@@ -101,7 +115,9 @@ async def kredo_vin_history(
       Never touches Kredo. Used to auto-populate the screen on mount.
     * `refresh=False` (default) → return cached result if present; otherwise
       call Kredo and cache the fresh response (dealer only).
-    * `refresh=True` → always call Kredo. Rewrites the cache (dealer only).
+    * `refresh=True` → call Kredo again when the stored answer is a day old or more (dealer only).
+
+    A lookup is always for the car's own VIN: its history is what every report on the car prints (#1509).
     """
     is_admin = current.get("role") == "admin"
     # Admins are hard-gated to cache-only: a fresh fetch would let admins see
@@ -118,26 +134,23 @@ async def kredo_vin_history(
     sub: Optional[dict] = None
     if payload.submission_id:
         sub = await db.submissions.find_one(
-            {"id": payload.submission_id}, car_fields("reports.kredo_vin_history")
+            {"id": payload.submission_id}, car_fields("vin", "reports.kredo_vin_history")
         )
         if not sub:
             raise HTTPException(404, "Valuation not found")
         # Dealers may only look up VINs on their own dealership's submissions.
         if not is_admin and not await owns(current, sub):
             raise HTTPException(403, "You cannot access this valuation")
+        if typed_vin(payload.vin) != typed_vin(sub.get("vin")):
+            raise HTTPException(400, "That VIN isn't this vehicle's. Correct the vehicle's VIN first.")
         # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
         # only see what the owner already ordered (RTE-19..28).
         if not is_admin and not payload.cache_only and not await owns(current, sub):
             payload.cache_only = True
 
-        cached = ((sub.get("reports") or {}).get("kredo_vin_history") or None)
-        if cached and not payload.refresh:
-            return {
-                "result": cached.get("result"),
-                "cached_at": cached.get("fetched_at"),
-                "source": "cache",
-                "vin": vin,
-            }
+        kept = _stored(sub, payload.refresh, vin)
+        if kept:
+            return kept
         if payload.cache_only:
             return {
                 "result": None,
@@ -162,10 +175,7 @@ async def kredo_vin_history(
 
     async def lookup() -> dict:
         fresh = await db.submissions.find_one({"id": payload.submission_id}, car_fields("reports.kredo_vin_history"))
-        stored = ((fresh or {}).get("reports") or {}).get("kredo_vin_history")
-        if stored and not payload.refresh:
-            return {"result": stored.get("result"), "cached_at": stored.get("fetched_at"), "source": "cache", "vin": vin}
-        return await _paid_lookup(payload, current, sub, vin)
+        return _stored(fresh, payload.refresh, vin) or await _paid_lookup(payload, current, sub, vin)
     return await _one_at_a_time(payload.submission_id, "kredo_vin_history", current, lookup)
 
 
