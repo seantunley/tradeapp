@@ -28,10 +28,13 @@ minute is logged as an error at once; when the minute rolls over (on the next AP
 (high) is written with the count per signal. An address is only ever restricted for requests nobody is signed in on:
 many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
 
-Shared mode coordinates the windows, throttles, address blocks and write cap. Local mode keeps them in memory,
+Shared mode coordinates the windows, throttles, address blocks and write cap: the shared list alone decides who is
+refused, so a release on one server counts on all of them. Local mode keeps them in memory,
 and bounded (MAX_KEYS each, least
 recently used dropped first, expired entries swept every minute). Events, holds and locks are in the database, so
-every server sees and enforces those. Every finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
+every server sees and enforces those. An address an operator blocks by hand is in the database too (one small
+`operations_settings` row, BLOCKS) and is loaded again at start-up, so a release of the server doesn't end it. Every
+finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
 Operations console with the actions to lock, release or sign the user out everywhere."""
 from __future__ import annotations
 
@@ -78,6 +81,8 @@ IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready
 # In shared mode only local operational summaries use these counters and block details.
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
+_unshared: set[str] = set()  # shared mode: blocks the shared list didn't take, so this server enforces them itself
+BLOCKS = "address-blocks"  # operations_settings: {"blocks": [{"ip", "until"}]}, the addresses blocked by hand
 _state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
 _indexed_for = None
 
@@ -111,6 +116,7 @@ def sweep(now: float, force: bool = False) -> None:
     _state["swept"] = now
     for k in [k for k, t in _blocked.items() if t <= now]:
         del _blocked[k]
+    _unshared.intersection_update(_blocked)
     for k in [k for k, w in _seen.items() if not w["req"] or w["req"][-1] < now - WINDOW_S]:
         del _seen[k]
 
@@ -134,8 +140,74 @@ def blocked(key: str, now: float) -> bool:
     return False
 
 
-def blocked_addresses(now: float) -> list[tuple[str, float]]:
-    return [(k[3:], t) for k, t in _blocked.items() if k.startswith("ip:") and t > now]
+async def refused(key: str, now: float) -> bool:
+    """Whether this user or address is refused now. In shared mode the shared list decides, for every server alike."""
+    if not scale_store.enabled():
+        return blocked(key, now)
+    return (key in _unshared and blocked(key, now)) or bool(await shared_limits.blocked(key))
+
+
+async def refuse(key: str, seconds: int, now: float) -> None:
+    """Refuse this user or address for `seconds`, on every server."""
+    block(key, seconds, now)
+    if scale_store.enabled():
+        try:
+            await shared_limits.block(key, seconds)
+            _unshared.discard(key)
+        except HTTPException:
+            _unshared.add(key)  # never lost because the shared list didn't answer
+            raise
+
+
+async def release(key: str) -> None:
+    """Stop refusing this user or address, on every server."""
+    _blocked.pop(key, None)
+    _unshared.discard(key)
+    if scale_store.enabled():
+        await shared_limits.unblock(key)
+
+
+async def _kept_blocks(db, now: float, *, locked: bool = False) -> list:
+    rows = db.operations_settings
+    row = ((await rows.find_locked({"id": BLOCKS}) or [None])[0] if locked
+           else await rows.find_one({"id": BLOCKS}, {"_id": 0, "blocks": 1}))
+    return [b for b in (row or {}).get("blocks") or [] if b["until"] > now]
+
+
+async def keep_block(db, ip: str, until: float | None, now: float) -> None:
+    """In the operator's transaction: record (or, with no `until`, forget) an address blocked by hand."""
+    kept = [b for b in await _kept_blocks(db, now, locked=True) if b["ip"] != ip]
+    if until:
+        kept.append({"ip": ip, "until": until})
+    await db.operations_settings.update_one({"id": BLOCKS}, {"$set": {"id": BLOCKS, "blocks": kept}}, upsert=True)
+
+
+async def load_blocks(db) -> None:
+    """At start-up: the addresses blocked by hand, for the time each has left."""
+    now = time.time()
+    try:
+        kept = await _kept_blocks(db, now)
+    except Exception:  # silent-ok: logged as an error; the server still starts, and an operator can block again
+        return logger.exception("security: the addresses blocked by hand could not be loaded")
+    for b in kept:
+        try:
+            await refuse(f"ip:{b['ip']}", max(1, int(b["until"] - now)), now)
+        except HTTPException:  # silent-ok: `refuse` keeps it on this server when the shared list doesn't answer
+            logger.warning("security: a block made by hand is enforced on this server only")
+
+
+async def blocked_addresses(db, now: float) -> list[tuple[str, float]]:
+    """(address, refused until) for the console. In shared mode the shared list answers for every address this server
+    knows of: its own blocks, those made by hand, and those in the last hour's findings (an automatic block may have
+    been made by another server, or before a restart)."""
+    if not scale_store.enabled():
+        return [(k[3:], t) for k, t in _blocked.items() if k.startswith("ip:") and t > now]
+    import governance
+    since = datetime.fromtimestamp(now - ADDRESS_BLOCK_S, timezone.utc)
+    found = await db[EVENTS].find({"at": {"$gte": since}, "user_id": None}, {"_id": 0, "ip": 1}).limit(1000).to_list(1000)
+    keys = {k for k in _blocked if k.startswith("ip:")} | {f"ip:{b['ip']}" for b in await _kept_blocks(db, now)}
+    keys |= {f"ip:{governance.limit_ip(e['ip'])}" for e in found if e.get("ip")}
+    return [(k[3:], now + left) for k, left in (await shared_limits.blocks_left(sorted(keys))).items() if left]
 
 
 def mask_ip(ip: str) -> str:
@@ -216,9 +288,7 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False, 
         if restrict:
             await db.users.update_one({"id": uid}, restrict)  # a whole update (end_sessions wraps one)
     if block_s:
-        block(key, block_s, now)
-        if scale_store.enabled():
-            await shared_limits.block(key, block_s)
+        await refuse(key, block_s, now)
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),
                    ctx["path"][:120], action)
     return event
@@ -308,7 +378,7 @@ class ThreatMiddleware:
         key = sub or f"ip:{governance.limit_ip(ctx['ip'])}"
         shared = scale_store.enabled()
         try:
-            denied = blocked(key, now) or (shared and await shared_limits.blocked(key))
+            denied = await refused(key, now)
         except HTTPException:
             if path == "/api/auth/logout" and scope["method"] == "POST":
                 return await self.app(scope, receive, send)  # keep database revocation available

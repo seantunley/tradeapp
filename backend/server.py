@@ -535,8 +535,9 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
-    from core import kill_switches
+    from core import kill_switches, threat
     await kill_switches.load(db)  # an operator's kill switches before any traffic (#96)
+    await threat.load_blocks(db)  # and the addresses an operator blocked by hand
     if READ_STANDBY:
         # Keep authentication, access logging and the audit writer. Never take ownership
         # of primary migrations, scheduled jobs, sweeps, deliveries or the collector.

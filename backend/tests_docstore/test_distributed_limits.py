@@ -206,6 +206,11 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         await shared_limits.block("u", 12)
         self.assertTrue(await shared_limits.blocked("u"))
         self.assertFalse(await shared_limits.blocked("v"))
+        left = await shared_limits.blocks_left(["v", "u"])
+        self.assertTrue(left["v"] == 0 < left["u"] <= 12)
+        await shared_limits.unblock("u")
+        self.assertFalse(await shared_limits.blocked("u"))
+        self.assertEqual(await shared_limits.blocks_left([]), {})
         self.assertTrue(await shared_limits.first_decoy("u", 60))
         self.assertFalse(await shared_limits.first_decoy("u", 60))
 

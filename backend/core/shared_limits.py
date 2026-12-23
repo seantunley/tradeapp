@@ -141,6 +141,19 @@ async def block(identity, seconds):
     """, ["blocked:" + digest(identity)], seconds)
 
 
+async def unblock(identity):
+    return await _eval("return redis.call('DEL',KEYS[1])", ["blocked:" + digest(identity)])
+
+
+async def blocks_left(identities):
+    """Seconds each is still refused for, 0 when it isn't. The list keeps only one-way codes, so it can be asked about
+    a name but never read out."""
+    identities = list(identities)
+    left = await _eval("local out = {} for i=1,#KEYS do out[i] = redis.call('TTL',KEYS[i]) end return out",
+                       ["blocked:" + digest(i) for i in identities]) if identities else []
+    return {i: max(0, int(s)) for i, s in zip(identities, left)}
+
+
 async def first_decoy(identity, seconds):
     return await _eval("return redis.call('SET',KEYS[1],'1','EX',ARGV[1],'NX')",
                        ["decoy:" + digest(identity)], seconds)
