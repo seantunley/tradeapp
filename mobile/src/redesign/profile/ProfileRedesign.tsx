@@ -9,7 +9,7 @@ import { ProfileModals } from "@/src/features/profile/ProfileModals";
 import { body, heading, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { C, useDesk } from "../tokens";
-import { Btn, Panel, TabsBar } from "../ui";
+import { Btn, Callout, Panel, TabsBar } from "../ui";
 import { BillingPanel, HoldBanner } from "../billing/Billing";
 import { outstandingStamp, type Account } from "../billing/model";
 import { useBillingAccount, useInvoices, type Invoices } from "../billing/useBilling";
@@ -82,7 +82,11 @@ function Desktop({ v, embedded, reporting }: { v: ProfileView; embedded: boolean
       <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       {tab === "personal" ? <View style={s.grid}><View style={s.cell}>{contact}</View><View style={s.cell}>{referral}</View></View> : null}
-      {tab === "dealership" ? (
+      {tab === "dealership" && v.loadFailed ? (
+        <Callout lead="Couldn’t load dealership details" style={{ alignSelf: "flex-start" }}>
+          <Btn small label="Retry" onPress={v.retryDetails} style={{ marginTop: 8, alignSelf: "flex-start" }} testID="profile-details-retry" />
+        </Callout>
+      ) : tab === "dealership" ? (
         <View style={s.grid}>
           {[invoice, address, banking].map((section, index) => <View key={index} style={s.cell}>{section}</View>)}
         </View>
