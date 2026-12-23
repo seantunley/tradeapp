@@ -117,28 +117,38 @@ function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
-  const debounceRef = useRef<any>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The search in the box now, and the latest read asked for: a slow answer to an older search is dropped, so it can't
+  // replace a newer one's cars (#1499).
+  const wanted = useRef<{ q: string; status: StatusKey }>({ q: "", status: "all" });
+  const asked = useRef(0);
 
   const load = useCallback(async () => {
+    const mine = ++asked.current;
+    if (debounceRef.current) clearTimeout(debounceRef.current); // this read is for the same search
     try {
       const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
-      if (status !== "all") params.set("status", status);
+      if (wanted.current.q) params.set("q", wanted.current.q);
+      if (wanted.current.status !== "all") params.set("status", wanted.current.status);
       const qs = params.toString();
       const data = await apiFetch(`/api/history${qs ? "?" + qs : ""}`);
+      if (mine !== asked.current) return;
       setItems(data.submissions || []);
       setFailed(false);
     } catch (e) {
       console.log("history load error", e);
+      if (mine !== asked.current) return;
       setItems([]); // never the cars of another search under this one
       setFailed(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mine === asked.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [q, status]);
+  }, []);
 
-  // Initial + focus load.
+  // Initial + focus load. `load` never changes, so typing doesn't run this again.
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
@@ -146,15 +156,18 @@ function HistoryScreen() {
     }, [load])
   );
 
-  // Debounced re-fetch as user types.
+  // One read once the typing stops, and none when the search is the one already read (on opening, or a space typed).
   useEffect(() => {
+    if (wanted.current.q === q.trim() && wanted.current.status === status) return;
+    wanted.current = { q: q.trim(), status };
+    asked.current++; // what is on its way is for the search before this one
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setLoading(true);
-      load();
+      void load();
     }, 350);
-    return () => clearTimeout(debounceRef.current);
   }, [q, status, load]);
+  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
 
   const onRefresh = () => {
     setRefreshing(true);

@@ -58,6 +58,29 @@ test.each(SCREENS)("%s: a failed read says so, and Try again loads it", async (_
   await view.unmount();
 });
 
+test("History: one read per pause in typing, and a slow answer to an older search never replaces a newer one's", async () => {
+  const held: Record<string, (rows: any[]) => void> = {};
+  const paths = () => mockFetch.mock.calls.map(([p]) => p);
+  mockFetch.mockImplementation((path) => new Promise((r) => { held[path] = (rows) => r({ submissions: rows }); }));
+  const Screen = require("../app/(app)/history").default;
+  const view = await render(<Screen />);
+  await wait(400);
+  expect(paths()).toEqual(["/api/history"]); // opening reads once
+  const type = async (text: string) => { await fireEvent.changeText(screen.getByTestId("history-search"), text); };
+  for (const text of ["B", "BM", "BMW"]) await type(text);
+  await wait(400);
+  for (const text of ["BMW ", "BMW X", "BMW X5"]) await type(text);
+  await wait(400);
+  expect(paths()).toEqual(["/api/history", "/api/history?q=BMW", "/api/history?q=BMW+X5"]);
+  await act(async () => { held["/api/history?q=BMW+X5"]([{ ...CAR, id: "x5", reference: "TA-X5" }]); });
+  await act(async () => { held["/api/history?q=BMW"]([{ ...CAR, id: "318", reference: "TA-318" }]); held["/api/history"]([CAR]); });
+  expect(screen.getByText("TA-X5")).toBeTruthy();
+  expect(screen.queryByText("TA-318")).toBeNull();
+  expect(screen.queryByText("TA-000123")).toBeNull();
+  expect(screen.getByText("1 result")).toBeTruthy();
+  await view.unmount();
+});
+
 test("a pending report is read again by pulling down or Check again, and stays on screen while it is", async () => {
   mockParams = { orderId: "o1" };
   let status = "pending", reads = 0, offline = false;
