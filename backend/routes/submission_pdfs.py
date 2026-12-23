@@ -337,7 +337,11 @@ async def _pick_state(sub_id: str, user: dict) -> tuple:
         raise HTTPException(403, "Not authorized")
     orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
     job = await db.report_ai_jobs.find_one({"id": trust_sections.TYRES_JOB.format(sub_id)}, {"_id": 0, "status": 1})
-    return sub, orders, (job or {}).get("status")
+    status = (job or {}).get("status")
+    if status != "pending":  # being made: arriving, whatever is stored
+        from routes.submission_ai import analysis_current
+        sub["tyres_current"] = await analysis_current(sub)
+    return sub, orders, status
 
 
 @router.get("/submissions/{sub_id}/trust-report/sections")
@@ -382,10 +386,10 @@ async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
         elif state["state"] in ("included", "arriving"):
             continue
         elif code == "tyres":
-            if sub.get("tyre_estimate") and sub.get("vehicle_insights"):  # both made already: reused
+            if _both_current(sub):
                 reuse.add(code)
-            else:
-                flows[code] = _pick_tyres(sub_id, current)
+            else:  # none, one, or made before the car's details changed; not charged again if it was bought
+                flows[code] = _pick_tyres(sub_id, current, "tyres" not in trust_sections.bought(sub, orders))
         elif code in trust_sections.OWNERSHIP:
             continue  # below: one supplier call for both
         elif trust_sections.has(code, sub, orders):
@@ -406,7 +410,8 @@ async def _order_picks(sub_id: str, picks: list, current: dict) -> dict:
             errors.update(dict.fromkeys(codes, _PICK_FAILED.get(status, _PICK_FAILED_OTHER)))
         else:
             delivered |= set(result.get("delivered", ()))
-    await _keep_picks(sub, reuse, delivered, current)
+    if await _keep_picks(sub, reuse, delivered, current):
+        errors["tyres"] = "This car's details changed while the reports were ordered. Please pick this report again."
     return errors
 
 
@@ -423,8 +428,12 @@ async def _pick_report(code: str, sub: dict, current: dict) -> dict:
     return {"delivered": [code]}
 
 
-async def _pick_tyres(sub_id: str, current: dict) -> dict:
-    await report_ai.request(sub_id, current)  # made in the background; charged and kept when it is delivered
+def _both_current(sub: dict) -> bool:
+    return bool(sub.get("tyre_estimate") and sub.get("vehicle_insights") and sub.get("tyres_current"))
+
+
+async def _pick_tyres(sub_id: str, current: dict, charge: bool) -> dict:
+    await report_ai.request(sub_id, current, charge)  # made in the background; charged and kept when it is delivered
     return {}
 
 
@@ -438,15 +447,22 @@ async def _pick_ownership(sub_id: str, codes: list, current: dict) -> dict:
     return {}
 
 
-async def _keep_picks(sub: dict, reuse: set, delivered: set, current: dict) -> None:
+async def _keep_picks(sub: dict, reuse: set, delivered: set, current: dict) -> bool:
     """Store the bought sections on the car (a union: never removes one) and charge each reused report that isn't in
     the Trust Report yet, in one write. A car from before #1479 keeps what it already printed (trust_sections.legacy).
     Accident, spec and service were charged by their own delivery; ownership and finance history live on their order
-    (cartrust.add_sections)."""
+    (cartrust.add_sections). True when the tyres and recall analysis was left out: the car changed since it was
+    checked, while the other reports were ordered, so it is neither kept nor charged."""
     if not (reuse or delivered):
-        return
+        return False
+    from routes.submission_ai import analysis_current
     sub_id = sub["id"]
     fresh = await db.submissions.find_one({"id": sub_id}, trust_sections.PROJECTION) or sub
+    changed = "tyres" in reuse and not await analysis_current(fresh)
+    if changed:
+        reuse = reuse - {"tyres"}
+        if not (reuse or delivered):
+            return True
     orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
     charge = reuse - trust_sections.bought(fresh, orders)
     import docstore
@@ -456,6 +472,7 @@ async def _keep_picks(sub: dict, reuse: set, delivered: set, current: dict) -> N
             "$each": sorted(reuse | delivered | trust_sections.legacy(fresh))}}})
         if "tyres" in charge:
             await trust_sections.charge("tyres", fresh, current)
+    return changed
 
 
 async def _reconditioning(sub_id: str, user: dict) -> tuple:

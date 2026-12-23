@@ -753,25 +753,72 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
 
 
 _TITLE_HOLDER = re.compile(r"title[\s_-]*holder", re.I)
-_FINANCE_HEADING = re.compile(r"financ|title[\s_-]*holder", re.I)
+# Words that say a heading, label, column or line is about who finances the car.
+# ponytail: a list of words; a bank named with none of them, under a label with none, would still print.
+_FINANCE = re.compile(r"financ|title[\s_-]*holder|bank\b|\b(?:absa|fnb|mfc)\b|hire\s*purchase|credit\s+(?:agreement|provider)"
+                      r"|settlement|instal?ment|encumbr|\blien|\blease[ds]?\b|\blessor|outstanding\s+(?:balance|amount)", re.I)
+# A finance label itself, where a name may stand: an owner's own name may hold "finance" ("BLUE FINANCE STAFF CC").
+_LABEL = (r"(?:financed\b|financier|financial\s+(?:interest|institution|status|agreement|details)"
+          r"|finance\s+(?:by|house|company|institution|interest|agreement|status|details|provider|holder)|bank\s*:)")
+_FINANCE_LABEL = re.compile(rf"^\s*{_LABEL}|{_LABEL}\s*(?:name\s*)?:", re.I)
+_NAME_COLUMN = re.compile(r"name|surname|initial|owner(?!\s*(?:type|kind|status|role|date))", re.I)
+_OWNER_LABEL = re.compile(r"\s*(?:(?:registered|previous|current|first|last)\s+)?owners?\b", re.I)
+_NAME_LINE = re.compile(r"\s*(?:(?:registered|previous|current|first|last)\s+)?(?:owners?\b|(?:sur)?name\s*:|initials?\s*:)", re.I)
+
+
+def _finance_line(line: str, person: bool) -> bool:
+    """A line of the PDF that is about finance. One naming an owner is judged by its labels only."""
+    if _TITLE_HOLDER.search(line):
+        return True
+    if _OWNER_ROW.match(line) or _PDF_OWNER_ROW.match(line):
+        return False
+    label, colon, _ = line.partition(":")
+    named = _NAME_LINE.match(line) or (person and not (colon and _FINANCE.search(label)))
+    return bool((_FINANCE_LABEL if named else _FINANCE).search(line))
+
+
+def _finance_row(row: list, columns: list, person: bool) -> bool:
+    """A table row that is about finance: by its label or any other cell, except an owner's own name."""
+    cells = [str(v or "") for v in row]
+    if any(_TITLE_HOLDER.search(v) for v in cells):
+        return True
+    owner = any(_OWNER_LABEL.fullmatch(v.strip()) for v in cells)
+    first_is_name = bool(_NAME_COLUMN.search(str(columns[0]))) if columns else person
+    for i, v in enumerate(cells):
+        name = (bool(_NAME_COLUMN.search(str(columns[i]))) if i < len(columns) else i == 0 and person) \
+            or (i > 0 and not first_is_name and _OWNER_LABEL.match(cells[0]))
+        if _FINANCE_LABEL.search(v) and not owner if name else _FINANCE.search(v):
+            return True
+    return False
 
 
 def without_finance(sections: list[dict]) -> list[dict]:
-    """The report's sections for a dealer who hasn't bought finance history (#1479): no section on finance or title
-    holders, and no line, row or column naming a title holder in any other. For sections read from the PDF (`lines`)
-    and from the JSON (`columns`, `rows`)."""
+    """The report's sections for a dealer who hasn't bought finance history (#1479): no section, column, row or line
+    about finance or a title holder, whatever the section is called (#1488 review). For sections read from the PDF
+    (`lines`) and from the JSON (`columns`, `rows`). The supplier's legal limitations stay."""
     out = []
     for s in sections:
-        if _FINANCE_HEADING.search(str(s["heading"])):
+        if s.get("legal"):
+            out.append({**s, "lines": [ln for ln in s["lines"] if not _TITLE_HOLDER.search(ln)]})
             continue
-        s = dict(s)
+        if _FINANCE.search(str(s["heading"])):
+            continue
+        s, person = dict(s), is_person_section(s["heading"])
         if "lines" in s:
-            s["lines"] = [ln for ln in s["lines"] if not _TITLE_HOLDER.search(ln)]
+            kept, label_only = [], False
+            for ln in s["lines"]:
+                gone = label_only or _finance_line(ln, person)
+                # A label on a line of its own: its value is the next line.
+                label_only = not label_only and gone and bool(re.fullmatch(rf"\s*{_LABEL}\s*:?\s*", ln, re.I))
+                if not gone:
+                    kept.append(ln)
+            s["lines"] = kept
         if "rows" in s:
-            gone = {i for i, c in enumerate(s["columns"]) if _TITLE_HOLDER.search(str(c))}
+            # A finance column goes, then each row is judged by what is left of it.
+            gone = {i for i, c in enumerate(s["columns"]) if _FINANCE.search(str(c))}
             s["columns"] = [c for i, c in enumerate(s["columns"]) if i not in gone]
-            s["rows"] = [[v for i, v in enumerate(r) if i not in gone] for r in s["rows"]
-                         if not any(_TITLE_HOLDER.search(str(v)) for v in r)]
+            rows = [[v for i, v in enumerate(r) if i not in gone] for r in s["rows"]]
+            s["rows"] = [r for r in rows if any(r) and not _finance_row(r, s["columns"], person)]
         out.append(s)
     return out
 

@@ -54,7 +54,7 @@ def test_the_pick_list_says_what_each_report_is_for_this_car(monkeypatch):
             dict(BMW), {**BMW, "id": "sub-novin", "vin": "TBC"},
             # From before #1479: no stored sections; it keeps every report it has.
             {**{k: v for k, v in BMW.items() if k != "trust_report_sections"}, "id": "sub-old", "make_name": "Suzuki",
-             "tyre_estimate": {"estimate": {"tyre_spec": "195/80 R15"}, "generated_at": RECENT},
+             "tyre_estimate": _analysis({**BMW, "make_name": "Suzuki"})["tyre_estimate"],
              "reports": {"kredo_cartrust": {"status": "completed", "ownership_status": "populated"}}}])
         await db.report_orders.insert_one({"id": "o1", "submission_id": "sub-old", "type": "kredo_vin_history",
                                            "status": "delivered", "ordered_at": RECENT})
@@ -326,6 +326,129 @@ def test_an_ownership_order_never_answered_does_not_hold_the_pdf_for_good(monkey
     assert told["errors"] == {"finance": "This report is already being ordered for this car."}
     assert told["arriving"] is True
     assert car["reports"]["kredo_cartrust"]["sections"] == ["ownership"] and calls == []
+
+
+def _analysis(car, *stale, version=None):
+    """Both results as they are stored, made for `car` as it is, or (`stale`) for other inputs."""
+    from core.cover_view import AI_PROMPT_VERSION
+    from routes import submission_ai
+    return {k: {"generated_at": RECENT, "prompt_version": version or AI_PROMPT_VERSION, body: {"notes": "x"},
+                "input_fp": "0" * 24 if k in stale else submission_ai._result_fp(k, car)}
+            for k, body in (("tyre_estimate", "estimate"), ("vehicle_insights", "insights"))}
+
+
+@pytest.mark.parametrize("stale", [(), ("tyre_estimate",), ("vehicle_insights",), ("tyre_estimate", "vehicle_insights")])
+@pytest.mark.parametrize("earlier_job", [False, True])
+def test_the_analysis_is_reused_and_charged_only_while_it_is_for_the_car_as_it_is(monkeypatch, stale, earlier_job):
+    """#1488 review: results made before the car's details were corrected are what the PDF leaves out, so they are
+    never reused or charged; they are made again, even when an earlier job finished, and charged on delivery."""
+    from routes import report_ai, submission_ai
+    charged, made = [], []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append(key)
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    def maker(key):
+        async def make(sub_id, me, guard=None, fence=None):
+            car = await submission_ai.db.submissions.find_one({"id": sub_id}, {"_id": 0})
+            if await guard(car) is None:
+                return car[key]
+            made.append(key)
+            await submission_ai.db.submissions.update_one({"id": sub_id}, {"$set": {key: _analysis(car)[key]}})
+        return make
+    for key in report_ai.KEYS:
+        monkeypatch.setattr(submission_ai, f"_{key}", maker(key))
+
+    async def scenario(api, tokens, db):
+        from docstore import prepare
+        await prepare(db, [report_ai.JOB])
+        await db.submissions.insert_one({**BMW, **_analysis(BMW, *stale)})
+        if earlier_job:
+            await db.report_ai_jobs.insert_one({"_id": "sub-x:picked", "id": "sub-x:picked", "submission_id": "sub-x",
+                                                "client_guid": None, "status": "done", "attempts": 1})
+        a, tyres, url = auth(tokens["a"]), {"sections": ["tyres"]}, "/api/submissions/sub-x/trust-report/sections"
+        first = (await api.post(url, headers=a, json=tyres)).json()
+        at_once = list(charged)
+        await report_ai.drain()
+        after = (await api.get(url, headers=a)).json()
+        # Corrected after it was bought: gone from the report, so it can be picked again, made again, not charged again.
+        await db.submissions.update_one({"id": "sub-x"}, {"$set": {"derivative_name": "330i"}})
+        corrected = (await api.get(url, headers=a)).json()
+        await api.post(url, headers=a, json=tyres)
+        await report_ai.drain()
+        last = (await api.get(url, headers=a)).json()
+        return [_states(x)["tyres"] for x in (first, after, corrected, last)], at_once
+
+    states, at_once = run(monkeypatch, scenario)
+    assert states == ["arriving" if stale else "included", "included", "available", "included"]
+    assert at_once == ([] if stale else ["tyres:sub-x"]) and charged == ["tyres:sub-x"]
+    assert made == [*stale, "tyre_estimate", "vehicle_insights"]
+
+
+def test_an_analysis_that_went_stale_while_it_was_made_is_made_again_before_it_is_charged(monkeypatch):
+    from routes import report_ai, submission_ai
+    charged = []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append(key)
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        from docstore import prepare
+        await prepare(db, [report_ai.JOB])
+        await db.submissions.insert_one(dict(BMW))
+        me = await db.users.find_one({"id": "ua"}, {"_id": 0, "id": 1, "role": 1})
+        await report_ai.request("sub-x", me)
+
+        async def make(_row):  # the mileage is corrected once both are made
+            await db.submissions.update_one({"id": "sub-x"}, {"$set": {**_analysis(BMW), "mileage": 12}})
+        monkeypatch.setattr(report_ai, "_make", make)
+        finished = await report_ai.drain()
+        car = await db.submissions.find_one({"id": "sub-x"}, {"_id": 0})
+        return finished, await db.report_ai_jobs.find_one({}, {"_id": 0}), car["trust_report_sections"]
+
+    finished, job, sections = run(monkeypatch, scenario)
+    assert finished == 0 and job["status"] == "pending" and "changed" in job["last_error"]
+    assert sections == [] and charged == []
+
+
+def test_a_car_from_before_the_pick_list_is_never_charged_for_its_analysis(monkeypatch):
+    """It counts as bought (owner, 23 Dec 2026), so a correction has it made again without a charge."""
+    from routes import report_ai
+    charged = []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append(key)
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        from docstore import prepare
+        await prepare(db, [report_ai.JOB])
+        old = {k: v for k, v in BMW.items() if k != "trust_report_sections"}
+        await db.submissions.insert_one({**old, **_analysis(BMW, "tyre_estimate")})
+        a, url = auth(tokens["a"]), "/api/submissions/sub-x/trust-report/sections"
+        await api.post(url, headers=a, json={"sections": ["tyres"]})
+
+        async def make(_row):
+            await db.submissions.update_one({"id": "sub-x"}, {"$set": _analysis(BMW)})
+        monkeypatch.setattr(report_ai, "_make", make)
+        finished = await report_ai.drain()
+        return finished, _states((await api.get(url, headers=a)).json())["tyres"]
+
+    assert run(monkeypatch, scenario) == (1, "included") and charged == []
+
+
+def test_the_pick_list_reads_every_field_the_analysis_is_checked_against():
+    from core.trust_sections import PROJECTION
+    from routes.submission_ai import _PROMPT_INPUTS
+    assert {*_PROMPT_INPUTS["tyre_estimate"], *_PROMPT_INPUTS["vehicle_insights"]} <= set(PROJECTION)
 
 
 def test_the_paid_analysis_is_never_made_free_beside_the_pick_list(monkeypatch):

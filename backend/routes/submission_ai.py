@@ -235,6 +235,20 @@ async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = N
     return mark_aged(view)
 
 
+async def analysis_current(sub: dict) -> bool:
+    """The car's tyre estimate and recall check, those it has, are for the car as it is now: what current_ai_results
+    lets the PDF print (#1488 review). `sub` holds their prompt fields, and each one's input_fp and prompt_version
+    (trust_sections.PROJECTION), so this reads nothing more, except for results from before per-field fingerprints."""
+    made = {k: sub[k] for k in ("tyre_estimate", "vehicle_insights") if isinstance(sub.get(k), dict) and sub[k]}
+    changed = [r for k, r in made.items() if r.get("input_fp") != _result_fp(k, sub)]
+    if not made or not changed:
+        return bool(made)
+    if any(r.get("prompt_version") == AI_PROMPT_VERSION for r in changed):
+        return False  # it has a per-field fingerprint, and that differs: no need for the whole car
+    kept = await current_ai_results({"id": sub.get("id"), **made})
+    return all(k in kept and not kept[k].get("inputs_unverified") for k in made)
+
+
 MARKET_ESTIMATE_MAX_AGE_DAYS = 30  # owner, 8 Dec 2026
 
 

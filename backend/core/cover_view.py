@@ -269,7 +269,10 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # f4afbc9056c3308d: vehicle-only-9 (#671/#672): the market context's two read times are written in SAST
 # (_market_analysis_context's TransUnion "looked up" date via core.sast.sast_date; live_listings_lines' read time via
 # _read_at). Checked against main: those two lines and an import only; no field added or removed, vehicle data only.
-AI_PROMPT_SOURCE = "f4afbc9056c3308d"
+# 4248d8b4528d36f3: #1479 adds one line to the tyre_estimate and vehicle_insights routes, a permission check
+# (_not_for_free) that runs before anything is read. Checked against main: no prompt text, field or vehicle data
+# changed, so vehicle-only-9 still describes them.
+AI_PROMPT_SOURCE = "4248d8b4528d36f3"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).

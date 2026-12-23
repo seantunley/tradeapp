@@ -217,6 +217,16 @@ def test_the_ownership_report_alone_leaves_the_title_holders_and_financial_inter
         assert finance not in text, finance
 
 
+def test_the_trust_report_gives_no_finance_value_under_any_label_or_column_without_finance_history():
+    """#1488 review: the same forms as the downloaded ownership report's test, on the Trust Report's own page."""
+    from test_ownership_report import FINANCE_FORMS, FINANCE_KEPT
+    sub = _sub({"cartrust_json": FINANCE_FORMS}, {"count": 0, "timeline": []})
+    text = _text(sub, [], frozenset({"ownership"}))
+    assert "SAMPLE" not in text and "SAMPLE" in _text(sub, [], frozenset({"ownership", "finance"}))
+    for kept in FINANCE_KEPT:
+        assert kept in text, kept
+
+
 def test_finance_history_says_plainly_when_no_title_holder_is_recorded():
     owner = {"name": "ONLYOWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}
     sub = _sub({"cartrust_json": {"pdf_sections": {}}}, {"count": 1, "timeline": [owner]})

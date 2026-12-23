@@ -1098,7 +1098,7 @@ Both routes are for the car's own dealership and are checked with `owns`.
 
 - **`GET /api/submissions/{id}/trust-report/sections`** is a status read. It returns `{"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}`.
   - `code` is one of `accident`, `tyres`, `ownership`, `spec`, `finance` or `service`.
-  - `state` is `included`, `arriving`, `available` or `unavailable`.
+  - `state` is `included`, `arriving`, `available` or `unavailable`. The tyres and recall analysis goes back to `available` when the car's details change after it was made, because the PDF no longer prints it. Picking it again has it remade, without a second charge.
   - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends, while its row still reads `arriving`.
   - It never orders, charges or shows a price.
 - **`POST`** on the same path takes `{"sections": [codes]}`. An unknown code returns 422. It returns the same view with `"errors": {code: message}`.

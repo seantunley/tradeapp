@@ -36,8 +36,11 @@ _SPEC_COPIES = ("bimmer_spec", "mb_spec", "outvin_spec", "porsche_vin_decode", "
 _LIVE = ("ordering", "pending", "completed")
 # What the pick list reads of the car: no photos, payloads or results, only their presence.
 PROJECTION = {"_id": 0, **dict.fromkeys((
-    "id", "dealership_id", "dealer_id", "vin", "make_name", "make", FIELD, "tyre_estimate.generated_at",
-    "vehicle_insights.generated_at", *(f"{k}.status" for k in _SPEC_COPIES),
+    "id", "dealership_id", "dealer_id", "vin", "make_name", "make", FIELD,
+    # What the analysis was made for, and what it is checked against (submission_ai._PROMPT_INPUTS; a test compares).
+    "model_name", "derivative_name", "year_of_production", "year", "tyre_condition", "mileage",
+    *(f"{r}.{k}" for r in ("tyre_estimate", "vehicle_insights") for k in ("generated_at", "input_fp", "prompt_version")),
+    *(f"{k}.status" for k in _SPEC_COPIES),
     *(f"reports.kredo_cartrust.{k}" for k in ("status", "sections", "ownership_status", "ack.client_guid",
                                               "ordered_by_id", "ordered_by_role", "ordered_at", "hold.open",
                                               "hold.deadline_at", "hold.resumes_at"))), 1)}
@@ -95,11 +98,12 @@ def bought(sub: dict, orders: Any) -> frozenset:
 
 
 def has(code: str, sub: dict, orders: Any) -> bool:
-    """The car holds this section's data."""
+    """The car holds this section's data. The tyres and recall analysis counts only while it is for the car as it is
+    now (`tyres_current`, set by the reader: submission_ai.analysis_current), as the PDF prints it."""
     if code in OWNERSHIP:
         return _kct(sub).get("status") == "completed"
     if code == "tyres":
-        return _tyres(sub)
+        return _tyres(sub) and bool(sub.get("tyres_current"))
     return code in _delivered(orders) or (code == "spec" and _spec_copy(sub))
 
 

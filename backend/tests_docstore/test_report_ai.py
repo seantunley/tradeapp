@@ -211,7 +211,7 @@ def test_a_button_call_is_stopped_at_its_deadline_and_frees_the_claim(monkeypatc
 def test_a_picked_analysis_is_made_once_kept_on_the_trust_report_and_charged_at_delivery(monkeypatch, fake):
     """#1479: picked for the Trust Report, the analysis is one job per car (a second pick adds none), made as the
     dealer who picked it; on delivery the section is kept on the car and charged once (tyres_recall), with the job's
-    "done". Done, a pick makes nothing more; failed, a pick starts it again."""
+    "done". Picked again once done or failed, it starts again, and pays for nothing that is still current."""
     from billing import capture, config
     charged = []
 
@@ -230,7 +230,7 @@ def test_a_picked_analysis_is_made_once_kept_on_the_trust_report_and_charged_at_
         used: list = []
         fake_api(monkeypatch, used)
         finished = await report_ai.drain()
-        picks.append(await report_ai.request("sub-p", me))
+        picks.append(await report_ai.request("sub-p", me, charge=False))  # bought: the pick list says so
         await report_ai.drain()
         jobs = await db.report_ai_jobs.find({}, {"_id": 0}).to_list(None)
         car = await db.submissions.find_one({"id": "sub-p"}, {"_id": 0})
@@ -239,7 +239,7 @@ def test_a_picked_analysis_is_made_once_kept_on_the_trust_report_and_charged_at_
         return picks, finished, len(used), jobs, car
 
     picks, finished, paid, jobs, car = run(monkeypatch, scenario)
-    assert picks == ["pending", "pending", "done", "pending"]
+    assert picks == ["pending"] * 4
     assert finished == 1 and paid == 2
     assert [(j["id"], j["status"], j["ordered_by_id"]) for j in jobs] == [("sub-p:picked", "done", "ua")]
     assert car["trust_report_sections"] == ["spec", "tyres"] and car["tyre_estimate"] and car["vehicle_insights"]

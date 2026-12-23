@@ -342,6 +342,47 @@ def test_without_finance_history_no_section_row_or_column_names_a_title_holder()
                                                             "rows": [["ONLYBANK"]]}}}, None, False)
 
 
+FINANCE_FORMS = {"pdf_sections": {
+    "vehicle": {"heading": "Vehicle Check", "columns": ["Description", "Value"], "rows": [
+        ["Financial Interest", "SAMPLE BANK"], ["Financed by", "SAMPLE CREDIT ONE"], ["Finance house", "SAMPLE CREDIT TWO"],
+        ["Settlement amount", "SAMPLE CREDIT THREE"], ["Note", "Vehicle financed by SAMPLE CREDIT FOUR"],
+        ["Registered owner", "KEPT FINANCE OWNER CC"], ["Colour", "KEPTWHITE"]]},
+    "numbered": {"heading": "Checks", "columns": ["No", "Check", "Result"],
+                 "rows": [["1", "Financial interest", "SAMPLE CREDIT FIVE"], ["2", "Province", "KEPTGAUTENG"]]},
+    "wide": {"heading": "Registration", "columns": ["Status", "Financial Interest", "Finance Company Name"],
+             "rows": [["KEPTACTIVE", "SAMPLE CREDIT SIX", "SAMPLE CREDIT SEVEN"]]},
+    "owners": {"heading": "Registered Owners", "columns": ["Owner Name", "Type", "Date"], "rows": [
+        ["KEPT FINANCE STAFF CC", "OWNER", "2024-01-02"], ["FINANCE HOUSE KEPT CC", "OWNER", "2024-01-02"],
+        ["SAMPLE CREDIT EIGHT", "FINANCIAL INTEREST", "2024-01-02"],
+        ["Financial Interest", "SAMPLE CREDIT NINE", "2024-01-02"]]}}}
+FINANCE_KEPT = ("KEPT FINANCE OWNER CC", "KEPTWHITE", "KEPTGAUTENG", "KEPTACTIVE", "KEPT FINANCE STAFF CC",
+                "FINANCE HOUSE KEPT CC")
+
+
+def test_without_finance_history_no_label_column_or_line_gives_a_finance_value():
+    """#1488 review: the finance rule reads row labels, column headers and the PDF's labelled lines, whatever the
+    section is called, and never takes an owner for a finance house because of their name."""
+    from pdf_documents.cartrust import render_ownership_report
+    from services.cartrust_ownership import without_finance
+    whole = pdf_text(render_ownership_report(SUB, FINANCE_FORMS, None))
+    text = pdf_text(render_ownership_report(SUB, FINANCE_FORMS, None, False))
+    assert whole.count("SAMPLE") == 10 and "SAMPLE" not in text and "inanc" not in text.replace("Reference", "")
+    for kept in FINANCE_KEPT:
+        assert kept in text, kept
+
+    def left(heading, *lines, legal=False):
+        return [ln for s in without_finance([{"heading": heading, "lines": list(lines), "legal": legal}]) for ln in s["lines"]]
+    kept = ["Colour: WHITE", "Owner: KEPT FINANCE CC", "Registered owner KEPT FINANCE CC",
+            "FINANCE HOUSE KEPT CC [HIDDEN] CURRENT OWNER 14/04/2026"]
+    assert left("Vehicle Check", *kept, "Financial Interest: SAMPLE BANK", "Financed by SAMPLE CREDIT", "Finance house: X",
+                "Owner: J SMITH Financial Interest: SAMPLE CREDIT", "Interest held by SAMPLE BANK",
+                "Financial Interest", "SAMPLE CREDIT ON ITS OWN LINE", "Year: 2020") == [*kept, "Year: 2020"]
+    assert left("Ownership History", "KEPT FINANCE CC", "Financial Interest: SAMPLE CREDIT",
+                "SAMPLE [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026") == ["KEPT FINANCE CC"]
+    # The supplier's legal limitations are not about this car's finance.
+    assert left("Disclaimer", "No liability to financial institutions.", legal=True) == ["No liability to financial institutions."]
+
+
 def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):
     cartrust_reports, _, user = _routes(monkeypatch, "dealer", fresh=False)
     text = pdf_text(asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user)).body)
