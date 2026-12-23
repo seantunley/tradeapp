@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `2fb86fe1ae6c72925cebfc0b0e7257013aae9ba1`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
+TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `1e277fd1d83c1d0800112498db5321d83a0bf463`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
 
 It answers one question for administrators: is anything wrong, and where? It gives Operations, Security, Billing, Running costs and Backups one colour each. The same answer feeds the wide overview board, the phone page and the alerts, so they can't disagree. Investigation stays in each panel. Cloudflare readings on the Security panel (part four of #1468) and a profit view are not part of this module.
 
@@ -32,7 +32,7 @@ flowchart TD
 
 | Panel | Red | Amber |
 | --- | --- | --- |
-| Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived |
+| Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived in the last seven days |
 | Security | An open critical finding, or the audit trail failed its check | An open high finding, or the security scan is failing |
 | Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list |
 | Running costs | The monthly estimate is over budget | It reached 80% of budget, or a service can't be read |
@@ -40,9 +40,11 @@ flowchart TD
 
 `green` needs every reading to arrive and nothing to be wrong. `unknown` means the readings did not arrive. `off` means the module is switched off, or there is nothing to compare with, such as no budget. The Billing rules repeat `exceptions` in `billingWall/model.ts`. Change both together.
 
+The Running costs card also shows how many suppliers answered calls without a price, because the estimate can't count those calls.
+
 ## Data model
 
-There is no new table or index. One `operations_settings` row, `noc-alerts`, holds for each panel the open red problems that were told, with their counts, and a sequence number. The sequence makes the notice keys, `noc-alert:<panel>:<sequence>`, so a retry can't send a message twice. The row holds no names, amounts or addresses. The switches are the existing `notification_preferences` and `notification_email` maps on the user, under the key `noc_alerts`.
+There is no new table or index. One `operations_settings` row, `noc-alerts`, holds for each panel the open red problems that were told, with their counts, and a sequence number. It is saved whenever that list changes, with or without a message, and never while a panel stays the same. The sequence goes up with each message and makes the notice keys, `noc-alert:<panel>:<sequence>`, so a retry can't send a message twice. The row holds no names, amounts or addresses. The switches are the existing `notification_preferences` and `notification_email` maps on the user, under the key `noc_alerts`.
 
 ## API and events
 
@@ -55,7 +57,7 @@ There is no new table or index. One `operations_settings` row, `noc-alerts`, hol
 
 ### When a message goes out
 
-1. A red problem that was not told yet, or more of the same kind than was told, sends "*Panel*: needs attention". Several new problems share one message.
+1. A red problem that was not told yet, or more of the same kind than was told, sends "*Panel*: needs attention". Several new problems share one message. A problem that shrank or went while others stayed red is told again when it grows or returns.
 2. When every red problem that was told has gone, one "*Panel*: back to normal" goes out. Operations and Backups must stay clear for ten minutes first, because a server problem can come and go.
 3. `unknown` sends nothing and clears nothing. `off` forgets what was open and sends nothing.
 4. A backup problem waits for its confirmed incident, which needs a second reading.
@@ -91,7 +93,7 @@ An open page reads once a minute while it is visible. In economy mode it reads o
 
 ## Reliability and failure
 
-- **Restart or second server:** the decision is taken again under a database lock, against the stored row.
+- **Restart or second server:** the decision is taken again under a database lock, against the stored row. The row also keeps what shrank or went without a message, so a restart in between doesn't hide its return.
 - **Business database down:** the message can't be queued. The devices read earlier are rung once for each new problem with the fixed label. The full message follows when the database answers.
 - **A server that is fully down** can't tell anyone. The GitHub uptime check covers that case.
 - **Old answer on screen:** after two minutes (five in economy mode) the colours go grey, the words say "Last known" and the top line says "Status not current".
@@ -106,11 +108,12 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 ## Testing
 
-`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, restarts, the clear delay, the switches, fixed lock-screen labels and a database that is down. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
+`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, a problem that returns while the panel stays red, restarts, the clear delay, the switches, fixed lock-screen labels and a database that is down. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
 
 ## Known limitations and decisions
 
 - A panel that can't be read for a long time shows on the page but sends no alert.
+- Alerts compare counts. If one critical finding is acknowledged and another opens between two checks, the count is the same and no push goes out. The new finding still sends its own email from the security scan.
 - The full panels still need a computer or a tablet. The phone page lists the problems only.
 - Security sends a push but no email from here, because each serious finding already has its own.
 - Wall screens stay signed in only as long as the session does.
@@ -120,4 +123,5 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-23 | 1.1 | After review: the told row is saved on every change, a seven-day window for technical alerts, and suppliers with no price (#1468). |
 | 2026-12-22 | 1.0 | First reference, with the shared status, alerts, overview board and phone page (#1468). |

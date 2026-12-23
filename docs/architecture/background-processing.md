@@ -213,7 +213,7 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 - `noc_alerts` reads Security, Billing and Running costs. It has the `activity` schedule, at most every five minutes, so in economy mode it runs only after a write, while the database is still awake from it.
 - `noc_watch` reads Operations and Backups every 30 seconds. Its schedule is `always`, because it reads the operations store alone, which economy mode doesn't put to sleep. It starts only when `OPS_DATABASE_URL` is set.
 
-A pass writes nothing unless there is something to tell. Then the decision is repeated under a transaction lock and the messages are queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
+A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
 
 ## Revision history
 
