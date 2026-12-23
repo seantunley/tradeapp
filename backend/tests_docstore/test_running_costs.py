@@ -445,6 +445,49 @@ def test_supplier_prices_forecast_and_history():
     assert set(suppliers.KINDS) == set(Preferences.model_validate({"supplier_prices": dict.fromkeys(suppliers.KINDS, 1.)}).supplier_prices)
 
 
+@database
+def test_a_closed_month_keeps_its_own_supplier_prices_and_exchange_rate(monkeypatch):
+    """Settings changed in January price January. December stays at R1 and R20, also when a late call arrives (#1465)."""
+    from core.running_costs import store
+    monkeypatch.setenv("COST_OWNER_USER_ID", "adm")
+    december = datetime(2026, 12, 31, 23, 30, tzinfo=timezone.utc)
+    january = datetime(2027, 1, 3, tzinfo=timezone.utc)
+    call = {"supplier": "sms", "answered": True}
+
+    async def scenario(api, sessions, db):
+        async def settings(now, **prefs):
+            book = await store.read()
+            book["preferences"] = Preferences(**prefs).model_dump()
+            record_month(book, now, await store.read("-tokens"))
+            await store.write(book)
+            return book["history"]
+
+        async def rand(month):
+            entry = (await store.read())["history"][month]
+            return round(entry["suppliers"] * entry["fx"], 4)
+        await store.write({"month": "2026-12", "start": "2026-12-01", "groups": {}, "suppliers": {},
+                           "suppliers_from": "2026-12-01"}, "-tokens")
+        await tokens.persist([(call, december)] * 100)
+        assert (await settings(december, fx=20, supplier_prices={"sms": 1}))["2026-12"]["suppliers"] == pytest.approx(5, rel=.01)
+        was = await rand("2026-12")
+        await settings(january, fx=10, supplier_prices={"sms": 1})
+        after_rate = await rand("2026-12")
+        await settings(january, fx=10, supplier_prices={"sms": 2, "tu_value": 9})
+        after_price = await rand("2026-12")
+        assert was == pytest.approx(100, rel=.01) and after_rate == after_price == pytest.approx(100, rel=.001)
+        await tokens.persist([(call, january)])  # the month rolls over
+        await tokens.persist([(call, december)])  # another server's late batch
+        assert await rand("2026-12") == pytest.approx(101, rel=.001)
+        history = await settings(january, fx=10, supplier_prices={"sms": 2})
+        assert history["2027-01"]["suppliers"] == pytest.approx(.2 * 31 / 2)  # one call at R2 and R10, over two days
+        assert history["2026-12"]["fx"] == 20 and history["2026-12"]["supplier_gaps"] == 0
+        shown = (await store.read())["history"]["2026-12"]
+        assert shown["supplier_prices"] == {"sms": 1}
+        page = await api.get(PATH, headers=auth(sessions["admin"]))
+        assert "supplier_prices" not in str(page.json()["history"])  # kept in the sealed book, no use to the page
+    with_governance(monkeypatch, scenario)
+
+
 def test_live_duration_is_not_text_usage():
     assert tokens.live_duration({"seconds": 60}) == {
         "seconds": 60, "active_seconds": None, "paused_seconds": None}
