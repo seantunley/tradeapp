@@ -589,7 +589,8 @@ function groupedRead(path: string, signal: AbortSignal | null | undefined, gener
 }
 
 // Private read bodies keep their requested scope without invalidating concurrent reads.
-const bodyReads = new Set(["/api/vehicle-page", "/api/stats/deal-outcomes/page", "/api/recon/estimate", "/api/recon/status"]);
+const bodyReads = new Set(["/api/vehicle-page", "/api/stats/deal-outcomes/page", "/api/cover/deadlines",
+  "/api/trading-desk/deadlines", "/api/recon/estimate", "/api/recon/status"]);
 function writesData(path: string, options: RequestInit) {
   const method = (options.method || "GET").toUpperCase();
   return method !== "GET" && !(method === "POST" && bodyReads.has(path));

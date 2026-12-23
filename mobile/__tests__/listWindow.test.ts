@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 
+import { useFeedDeadlines } from "@/src/redesign/give/feedDeadlines";
 import { useListWindow } from "@/src/redesign/submissions/useListWindow";
 
 type Body = { offset: number; limit: number; q?: string; snapshot?: boolean };
@@ -99,4 +100,17 @@ it("shows nothing of another search's answer", async () => {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 260)); });
   expect(asked().at(-1)).toMatchObject({ q: "polo", offset: 0 });
   expect(ids()).toEqual(cars.slice(0, 40));
+});
+
+it("reads cover deadlines again when the next one changes group, then once a minute until it has", async () => {
+  mockFetch.mockImplementation(async (_, init) => ({ ...answer(JSON.parse(init.body)), submissions: [], changes_at: "2026-12-10T10:00:00Z" }));
+  const at = Date.parse("2026-12-10T10:00:00Z");
+  const { rerender } = await renderHook(({ now }: { now: number }) => useFeedDeadlines(false, "standing", now), { initialProps: { now: at - 1 } });
+  await act(async () => {});
+  expect(mockFetch.mock.calls[0][0]).toBe("/api/cover/deadlines");
+  for (const [now, times] of [[at - 1, 1], [at, 2], [at, 2], [at + 60_000, 3]]) {
+    await rerender({ now });
+    await act(async () => {});
+    expect(mockFetch).toHaveBeenCalledTimes(times);
+  }
 });

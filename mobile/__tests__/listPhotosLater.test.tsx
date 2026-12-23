@@ -4,13 +4,16 @@ import { act, render, renderHook, screen } from "@testing-library/react-native";
 import React from "react";
 import { Text } from "react-native";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
-import { loadFeedDeadlines } from "@/src/redesign/give/feedDeadlines";
+import { useFeedDeadlines } from "@/src/redesign/give/feedDeadlines";
 import { ListPhoto, listPicture } from "@/src/redesign/ListPhoto";
 import { useDeskFeed } from "@/src/redesign/trading-desk/useDeskFeed";
 
 const PHOTO = "data:image/jpeg;base64,QQ==";
 const mockFetch = jest.fn<(path: string) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return { useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); } };
@@ -28,7 +31,7 @@ beforeEach(() => {
     : { submissions: [{ id: "a", thumbnail: null, thumbnail_pending: true, thumbnail_rev: "1", my_cover: { id: "c", price_zar: 1 } }], next: null });
 });
 
-test.each([["receiving", "/api/submissions/photos"], ["giving", "/api/cover/thumbnails"]] as const)(
+test.each<["receiving" | "giving", string]>([["receiving", "/api/submissions/photos"], ["giving", "/api/cover/thumbnails"]])(
   "the trading desk's %s list draws first and asks for its photos from %s", async (pane, path) => {
     const { result } = await renderHook(() => useDeskFeed(pane, true));
     await act(async () => {});
@@ -40,9 +43,9 @@ test.each([["receiving", "/api/submissions/photos"], ["giving", "/api/cover/thum
   });
 
 test.each([true, false])("cover deadlines ask for photos of cars this dealer covered (desk %s)", async desk => {
-  const { cars } = await loadFeedDeadlines(new AbortController().signal, desk);
-  expect(mockFetch.mock.calls.every(([path]) => path.includes("pictures=0"))).toBe(true);
-  await render(<Rows cars={cars} />);
+  const { result } = await renderHook(() => useFeedDeadlines(desk, "all", 0));
+  await act(async () => {});
+  await render(<Rows cars={result.current.rows.map(row => row.car)} />);
   await act(async () => {});
   expect(photosAsked()).toEqual(["/api/cover/given/photos?ids=a"]);
 });

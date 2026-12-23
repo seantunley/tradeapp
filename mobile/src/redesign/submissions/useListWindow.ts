@@ -16,7 +16,7 @@ type Page<T> = { submissions: T[]; total: number; next_offset: number | null; ch
 
 /** `again`: sent as well with a read that isn't a visit (a change, a retry, the next rows). */
 export function useListWindow<T extends { id: string }, P extends Page<T> = Page<T>>(path: string, query: object,
-  { channel, skipUnchanged, again }: { channel?: ChangeChannel; skipUnchanged?: boolean; again?: object } = {}) {
+  { channel, skipUnchanged, watch = true, again }: { channel?: ChangeChannel; skipUnchanged?: boolean; watch?: boolean; again?: object } = {}) {
   const { q, setQ, term, pending } = useSearchTerm();
   const key = JSON.stringify({ ...query, q: term || undefined });
   const growing = useRef(false);
@@ -36,9 +36,9 @@ export function useListWindow<T extends { id: string }, P extends Page<T> = Page
     } while (list.next_offset != null && list.next_offset < target);
     return { ...list, key };
   };
-  const load = useScopedLoad((signal, visit, _publish, previous) =>
+  const load = useScopedLoad<P & { key: string }>((signal, visit, _publish, previous) =>
     read(signal, visit, null, previous ? previous.next_offset ?? previous.total : PAGE),
-  { requestKey: key, key: () => key, watch: true, channel, skipUnchanged, clearOnDenied: true, versionOf: page => page.change_version });
+  { requestKey: key, key: () => key, watch, channel, skipUnchanged, clearOnDenied: true, versionOf: page => page.change_version });
 
   const data = !pending && load.data?.key === key ? load.data : null;
   const error = pending ? null : load.error;
