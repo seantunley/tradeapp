@@ -395,21 +395,69 @@ def test_without_finance_history_no_label_column_or_line_gives_a_finance_value()
     assert left("Disclaimer", "No liability to financial institutions.", legal=True) == ["No liability to financial institutions."]
 
 
-def test_a_title_holder_split_from_its_label_in_the_pdf_never_prints_without_finance_history():
-    """#1488 review: read from the document itself, label and value on lines of their own."""
+HEAD, PLAIN, BOLD, BIG = ("Helvetica-Bold", 12), ("Helvetica", 10), ("Helvetica-Bold", 10), ("Helvetica", 14)
+
+
+@pytest.mark.parametrize("holder", [
+    [("Title Holder:", PLAIN), ("SAMPLE CAPITAL", PLAIN)],
+    [("Title Holder:", PLAIN), ("SAMPLE CAPITAL", BOLD)],
+    [("Title Holder:", PLAIN), ("SAMPLE CAPITAL", BIG)],
+    [("Title Holder:", PLAIN), ("SAMPLE CAPITAL", HEAD)],
+    [("Title Holder:", BOLD), ("SAMPLE CAPITAL", BOLD)],
+    [("Title Holder", PLAIN), ("SAMPLE CAPITAL", BOLD)],
+    [("Title Holder", BOLD), ("SAMPLE CAPITAL", BOLD)],
+    # A value over two lines, in either type.
+    [("Title Holder:", PLAIN), ("SAMPLE", BOLD), ("CAPITAL", BOLD)],
+    [("Title Holder:", PLAIN), ("SAMPLE", PLAIN), ("CAPITAL", PLAIN)],
+    [("Title Holder: SAMPLE", BOLD), ("CAPITAL", BOLD)],
+    [("Title Holder: SAMPLE", PLAIN), ("CAPITAL", PLAIN)],
+    # A label without a value, then the next section.
+    [("Title Holder: SAMPLE CAPITAL", PLAIN), ("Bank:", PLAIN)]], ids=str)
+@pytest.mark.parametrize("after", [[], [("Mileage History", HEAD), ("Reading: KEPTKM", PLAIN)]], ids=["same section", "next section"])
+def test_a_title_holder_split_from_its_label_in_the_pdf_never_prints_without_finance_history(holder, after):
+    """#1488 review: read from the document itself, label and value on lines of their own, whatever type the value is
+    set in. A bold or larger value is not the next section's heading."""
     from pdf_documents.cartrust import render_ownership_report
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
-    for n, (text, bold) in enumerate([("Vehicle Check", True), ("Title Holder:", False), ("SAMPLE CAPITAL", False),
-                                      ("Colour: KEPTWHITE", False)]):
-        c.setFont("Helvetica-Bold" if bold else "Helvetica", 12 if bold else 10)
-        c.drawString(40, 780 - 18 * n, text)
+    # The unrelated fields follow the holder in its own section, or (`after`) come before it with a section after it.
+    fields = [("Year: KEPTYEAR", PLAIN), ("Make: KEPTMAKE", PLAIN)]
+    page = [("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), *(fields + holder + after if after else holder + fields)]
+    for n, (text, (font, size)) in enumerate(page):
+        c.setFont(font, size)
+        c.drawString(40, 780 - 20 * n, text)
     c.save()
     text = pdf_text(render_ownership_report(SUB, None, buf.getvalue(), False))
-    assert "SAMPLE CAPITAL" not in text and "KEPTWHITE" in text
-    assert "SAMPLE CAPITAL" in pdf_text(render_ownership_report(SUB, None, buf.getvalue()))
+    assert "SAMPLE" not in text and "CAPITAL" not in text
+    # A bold "Title Holder" without a colon reads as a section of its own, and goes with everything in it.
+    own_section = holder[0] == ("Title Holder", BOLD) and not after
+    for kept in ("KEPTWHITE", *([] if own_section else ["KEPTYEAR", "KEPTMAKE"]), *(["Mileage History", "KEPTKM"] if after else [])):
+        assert kept in text, kept
+    full = " ".join(pdf_text(render_ownership_report(SUB, None, buf.getvalue())).split())
+    assert "SAMPLE CAPITAL" in full and "KEPTWHITE" in full and "KEPTYEAR" in full
+
+
+def test_a_bold_value_stays_with_its_label_and_a_heading_stays_a_heading():
+    """#1488 review: a label's value is joined to it before headings are inferred; an empty label before a real heading
+    doesn't swallow it, and an owner's section still hides its numbers."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    from services.cartrust_ownership import _pdf_extract_sections
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    for n, (text, (font, size)) in enumerate([
+            ("Vehicle Check", HEAD), ("Colour:", PLAIN), ("WHITE", BOLD), ("Title Holder:", PLAIN), ("SAMPLE CAPITAL", BOLD),
+            ("Bank:", PLAIN), ("Ownership History", HEAD), ("Reference 778899", PLAIN), ("Bank:", PLAIN),
+            ("Owner Extras", HEAD), ("Reference 665544", PLAIN)]):
+        c.setFont(font, size)
+        c.drawString(40, 780 - 20 * n, text)
+    c.save()
+    secs = [(s["heading"], s["lines"]) for s in _pdf_extract_sections(buf.getvalue())[0]]
+    assert secs[0] == ("Vehicle Check", ["Colour: WHITE", "Title Holder: SAMPLE CAPITAL", "Bank:"])
+    assert secs[1][0] == "Ownership History"
+    assert "778899" not in str(secs) and "665544" not in str(secs)
 
 
 def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):

@@ -688,7 +688,9 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
     pages that hold no readable text (scanned images), or a PDF that could not be read at all.
 
     A heading is a short line, without digits or a colon, set in bold or in a larger type than the body text. A
-    heading-like line straight after a heading (a table's column header) stays in that heading's section. Lines
+    heading-like line straight after a heading (a table's column header) stays in that heading's section. One after a
+    label whose value is still to come ("Title Holder:") is that value and joins the label, unless its words are those
+    of a section's heading (_HEADING_WORDS). Lines
     before the first heading go under "Report details". A line that is only branding is dropped. Never raises.
     """
     notes: set[str] = set()
@@ -730,6 +732,8 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
     sizes = [round(c["size"]) for ln in lines for c in ln.get("chars", []) if c["text"].strip()]
     body_size = max(set(sizes), key=sizes.count) if sizes else 0
     sections: list[dict[str, Any]] = []
+    person = False  # the section holds a person's details: it keeps names, kinds and dates only
+    open_label, last_type = False, None  # the last line is a label without its value; the type its last word is set in
     for ln in lines:
         raw = re.sub(r"\s+", " ", ln.get("text") or "").strip()
         if not raw or _PAGE_NUMBER.match(raw):
@@ -737,18 +741,34 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
         text = cell(raw, notes)
         if not has_fact(text):  # the line was only branding
             continue
+        if raw.endswith(":") and not text.endswith(":"):
+            text += ":"  # `cell` drops it, and it says the label's value is still to come
         chars = [c for c in ln.get("chars", []) if c["text"].strip()]
         styled = bool(chars) and all(_HEAVY_FONT.search(c.get("fontname") or "") or c["size"] > body_size + 1
                                      for c in chars)
+        this_type = (chars[-1].get("fontname"), round(chars[-1]["size"])) if chars else None
         after_heading = bool(sections) and not sections[-1]["lines"]
         if styled and len(text) <= 60 and not re.search(r"[\d:]", text) and not after_heading:
+            last = sections[-1]["lines"][-1] if sections else ""
+            # A finance value that runs on to a second line is set in the same type as its first.
+            runs_on = ":" in last and _finance_line(last, person) and this_type == last_type
+            if (open_label or runs_on) and not (_HEADING_WORDS.fullmatch(text) or _LEGAL.match(text)):
+                person = person or is_person_section(text)  # hidden as it would be under a heading of that name
+                joined = cell(f"{last} {raw}", notes)
+                sections[-1]["lines"][-1] = _hide_numbers(joined, 5, False) if person else joined
+                last_type = this_type
+                continue
             sections.append({"heading": text, "lines": [], "legal": bool(_LEGAL.match(text))})
+            person, open_label, last_type = is_person_section(text), _finance_label(text), this_type
             continue
         if not sections:
             sections.append({"heading": "Report details", "lines": [], "legal": False})
-        if is_person_section(sections[-1]["heading"]):
-            text = _hide_numbers(text, 5, False)  # a person's section keeps names, kinds and dates only
+        if person:
+            text = _hide_numbers(text, 5, False)
         sections[-1]["lines"].append(text)
+        # Under a finance heading ("Title Holder"), lines set like headings are still its value.
+        open_label = text.endswith(":") or _finance_label(text) or (open_label and after_heading and styled)
+        last_type = this_type
     return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
 
 
@@ -774,25 +794,40 @@ _ANY_LABEL = re.compile(r"\s*[^:]{1,40}:")
 _SUB_LABEL = re.compile(r"\s*(?:name|company|institution|holder|branch|account|reference|agreement|amount)\b[^:]*:", re.I)
 
 
+# A real section heading is made of these words only; any other bold line after an open label is the label's value.
+# ponytail: a list of words; an unlisted heading straight after an empty label is read as that label's value.
+_HEADING_WORDS = re.compile(
+    r"(?:(?:ownership|owners?|vehicle|car|registration|registered|history|details?|information|confirmation|verification"
+    r"|identification|checks?|reports?|summary|results?|recalls?|service|accidents?|damage|claims?|mileage|odometer|readings?"
+    r"|microdot|police|saps|stolen|theft|financial|finance|interests?|title|holders?|requested|by|only|current|previous"
+    r"|specifications?|licen[cs]e|roadworthy|warranty|import|export|code|status|natis|contact|persons?|personal|market"
+    r"|valuation|and|of|the|for)(?:\W+|$))+", re.I)
+
+
 def _label_only(text: str) -> bool:
     return text.rstrip().endswith(":") or not _LABEL_WORDS.sub("", _FINANCE_WORD.sub("", text))
 
 
+def _finance_label(text: str) -> bool:
+    """A line or heading that is a finance label and nothing else."""
+    return bool(_FINANCE.search(text)) and _label_only(text)
+
+
 def _drop_finance(items: list, text_of, about) -> list:
     """`items` (lines or rows) without the ones about finance (`about`), nor the value of a finance label that stands
-    alone ("Title Holder:", then the name): the next item, and any "Name:" or "Account:" lines of it. Another field's
-    own "Label: value" there means the label had no value, and stays."""
-    out, waiting = [], False  # waiting: a finance label's value is still to come
+    alone ("Title Holder", then the name): the next item, and any "Name:" or "Account:" lines of it. After a label with
+    a colon the value may run over several lines, so everything goes up to the next "Label:" or owner, which stay."""
+    out, waiting = [], ""  # a finance label's value is still to come: one "line" of it, or a whole "field"
     for item in items:
         text = text_of(item)
         if about(item):
-            waiting = _label_only(text)
+            waiting = "field" if ":" in text else "line" if _label_only(text) else ""
         elif waiting and _SUB_LABEL.match(text):
             pass
-        elif waiting and text and not _ANY_LABEL.match(text):
-            waiting = False
+        elif waiting and text and not any(r.match(text) for r in (_ANY_LABEL, _NAME_LINE, _OWNER_ROW, _PDF_OWNER_ROW)):
+            waiting = "field" if waiting == "field" else ""
         else:
-            waiting = False
+            waiting = ""
             out.append(item)
     return out
 
@@ -800,7 +835,7 @@ def _drop_finance(items: list, text_of, about) -> list:
 def _alone(row: list) -> str:
     """A row's only filled cell; for a full row, its label as a field of its own."""
     cells = [str(v) for v in row if v not in (None, "")]
-    return cells[0] if len(cells) == 1 else f"{cells[0]}: {' '.join(cells[1:])}" if cells else ""
+    return cells[0] if len(cells) == 1 else f"{cells[0][:40]}: {' '.join(cells[1:])}" if cells else ""
 
 
 def _finance_line(line: str, person: bool) -> bool:
