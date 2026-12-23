@@ -60,7 +60,7 @@ from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc, parse_iso
 from services.ownership_calendar import read_calendar
-from services.vin_ownership import active_order_start, start_of_wait
+from services.vin_ownership import active_order_start, progress, start_of_wait
 
 # Reuse the same normalisation helper the /kredo/vin-history route uses
 # so the shape stored on the order matches what the app already knows
@@ -222,14 +222,14 @@ class VinReportOrderRequest(BaseModel):
 _SUMMARY_ACCEPT = "application/json; view=summary"
 _SUMMARY_FIELDS = {"_id": 0, "id": 1, "make": 1, "vin": 1, "report_type": 1, "report_label": 1,
                    "ordered_at": 1, "status": 1, "failure": 1, "result_data.ownership_status": 1,
-                   "ownership_starts_at": 1}
+                   "ownership_starts_at": 1, "reconcile.at": 1}
 
 
 def _summary(current: dict, row: dict) -> dict:
     item = _for(current, row)
     return {k: item[k] for k in ("id", "make", "vin", "report_type", "report_label",
                                  "ordered_at", "status", "error", "ownership_stage",
-                                 "ownership_resumes_at", "ownership_next_check_at") if k in item}
+                                 "ownership_resumes_at", "ownership_next_check_at", "ownership_unconfirmed") if k in item}
 
 
 @router.post("/vin-reports/order")
@@ -287,6 +287,8 @@ async def order_vin_report(
     }
     ownership = entry["id"] == "kredo_cartrust"
     if ownership:
+        # Our reference is stored before the call: an order whose answer is lost is still found by its report (#1499).
+        base_row["kredo_client_guid"] = str(uuid.uuid4())
         await docstore.prepare(db, ("operations_settings",))
     # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
     # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
@@ -301,7 +303,7 @@ async def order_vin_report(
             previous = await db.vin_report_orders.find_one(
                 {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
                  "status": {"$in": ["pending", "completed"]}}, _SUMMARY_FIELDS, sort=[("ordered_at", -1)])
-            if previous and active_order_start(previous):
+            if previous and (active_order_start(previous) or progress(previous).get("ownership_unconfirmed")):
                 raise HTTPException(409, "An ownership report for this VIN was already ordered. Open My reports to check it.")
             # Serialize with Operations edits so their refresh sees every order on the old revision.
             await docstore.lock("operations.ownership")
@@ -356,32 +358,41 @@ async def order_vin_report(
             # Build a friendly requester profile from whatever the caller
             # has attached to their user row.
             dealer_info = current.get("dealer_info") or {}
-            ack = await get_kredo_client().order_cartrust_pdf(
-                requester_name=(dealer_info.get("first_name") or current.get("name") or current.get("email") or "Dealer"),
-                requester_surname=(dealer_info.get("last_name") or "User"),
-                requester_email=current.get("email") or "noreply@tradeapp.co.za",
-                requester_phone=(dealer_info.get("phone") or "0000000000"),
-                vin=vin,
-                registration_number=reg,
-                mileage=mileage_val,
-                vehicle_condition=condition,
-                manufacturer=make,
-            )
-            # We DON'T bill / complete here — Kredo will POST to
-            # /api/kredo/cartrust/callback with the presigned PDF URL
-            # (usually inside 60 seconds). The callback updates the
-            # same order row.
-            await db.vin_report_orders.update_one(
-                {"id": order_id},
-                {"$set": {
-                    "status": "pending",
-                    "kredo_ack": ack,
-                    "kredo_client_guid": (ack or {}).get("client_guid"),
-                    "registration_number": reg,
-                    "mileage": mileage_val,
-                    "vehicle_condition": condition,
-                }},
-            )
+            guid = base_row["kredo_client_guid"]
+            try:
+                ack = await get_kredo_client().order_cartrust_pdf(
+                    requester_name=(dealer_info.get("first_name") or current.get("name") or current.get("email") or "Dealer"),
+                    requester_surname=(dealer_info.get("last_name") or "User"),
+                    requester_email=current.get("email") or "noreply@tradeapp.co.za",
+                    requester_phone=(dealer_info.get("phone") or "0000000000"),
+                    vin=vin,
+                    registration_number=reg,
+                    mileage=mileage_val,
+                    vehicle_condition=condition,
+                    manufacturer=make,
+                    client_guid=guid,
+                )
+                # We DON'T bill / complete here — Kredo will POST to
+                # /api/kredo/cartrust/callback with the presigned PDF URL
+                # (usually inside 60 seconds). The callback updates the
+                # same order row, and may already have: the status stays as it is.
+                await db.vin_report_orders.update_one(
+                    {"id": order_id},
+                    {"$set": {
+                        "kredo_ack": ack,
+                        "kredo_client_guid": (ack or {}).get("client_guid") or guid,
+                        "registration_number": reg,
+                        "mileage": mileage_val,
+                        "vehicle_condition": condition,
+                    }},
+                )
+            except BaseException as exc:
+                from routes.cartrust import never_accepted
+                if never_accepted(exc):
+                    raise
+                await _keep_unconfirmed(order_id, vin, guid, exc)
+                if not isinstance(exc, Exception):  # the request was dropped
+                    raise
             is_async_pending = True
             result = None   # not ready yet
         elif entry["id"] == "porsche_vin":
@@ -441,7 +452,7 @@ async def order_vin_report(
     # will flip it to `completed` (PDF stamped there).
     if is_async_pending:
         row = await db.vin_report_orders.find_one({"id": order_id}, projection)
-        return {"order": present(current, row), "async_pending": True}
+        return {"order": present(current, row), "async_pending": (row or {}).get("status") == "pending"}
 
     # Some vendors return empty payloads for VINs they don't have —
     # treat those as failed. Bimmervin /
@@ -492,6 +503,28 @@ async def order_vin_report(
                                         status=(row or {}).get("status"))
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
     return {"order": present(current, row)}
+
+
+async def _keep_unconfirmed(order_id: str, vin: str, guid: str, exc: BaseException) -> None:
+    """An ownership order that was sent without a known outcome (a timeout, a dropped connection, a failed write after
+    it was accepted): it stays pending, so its report still completes it, and staff check with the supplier before that
+    VIN is ordered again (Operations, Ownership History), as for a car's order (cartrust._keep_unknown, #1499)."""
+    from routes.cartrust import STAFF_TABLES, tell_staff
+    logger.error("vin_reports: ownership order %s was sent but its outcome is unknown (%s); kept for staff to "
+                 "reconcile, never ordered again on its own", order_id, type(exc).__name__)
+    try:
+        await docstore.prepare(db, ("vin_report_orders", *STAFF_TABLES))
+        async with docstore.transaction(db):
+            marked = await db.vin_report_orders.update_one({"id": order_id, "status": "pending"}, {"$set": {"reconcile": {
+                "reason": "sent, outcome unknown", "at": now_utc(), "error": type(exc).__name__}}})
+            if marked.matched_count:  # not when its report has arrived already
+                await tell_staff("ownership_order_unknown", guid, f"Ownership order not confirmed: VIN {vin}",
+                                 "An ownership order from the VIN reports page was sent, but the supplier's answer never "
+                                 "came. It may have been accepted. Ask the supplier for an order with this reference, then "
+                                 "release or keep it in Operations, Ownership History. Nothing is ordered again until then.",
+                                 VIN=vin, **{"Order reference": guid})
+    except Exception:  # noqa: BLE001  the order stays pending with its reference, so its report still finds it
+        logger.exception("vin_reports: could not mark ownership order %s to reconcile", order_id)
 
 
 def _supplier_failed(report_id: str, order_id: str, status: Optional[int]) -> str:

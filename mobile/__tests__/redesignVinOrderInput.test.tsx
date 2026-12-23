@@ -89,6 +89,13 @@ it("waits for the scheduled opening before refreshing the VIN list without placi
   }
 });
 
+it("says in the list that an ownership order was sent but isn't confirmed (M6, #1499)", async () => {
+  mockStatus = "pending";
+  mockSchedule = { ownership_unconfirmed: true, make: "Volkswagen", vin: "WVWZZZ6RZEY000321", report_label: "NaTIS Ownership History" };
+  await render(<VinReportsRedesign />);
+  await waitFor(() => expect(screen.getAllByText(/Your order isn't confirmed yet/).length).toBeGreaterThan(0));
+});
+
 it("rechecks a pending summary, stops when ready and never orders again", async () => {
   jest.useFakeTimers();
   const initial = AppState.currentState;

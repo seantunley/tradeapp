@@ -531,3 +531,73 @@ def test_a_factory_options_order_that_was_interrupted_can_be_finished(monkeypatc
         assert charged == ["outvin_spec", "outvin_spec"]
         assert [o["status"] for o in (await shown("f2")).json()["reports"]] == ["delivered"]
     run(monkeypatch, scenario)
+
+
+def test_an_unanswered_order_from_the_vin_reports_page_is_kept_and_never_paid_for_twice(monkeypatch):
+    """M6 (#1499): a lost answer, or a failed save after the supplier accepted, was marked failed. The dealer ordered
+    again at once, and the first report matched nothing."""
+    import httpx
+    from routes import cartrust, vin_reports
+    monkeypatch.setenv("KREDO_API_KEY", "test-key")
+    sent: list = []
+    how = {"lost": True}
+
+    class Supplier:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append(kw["client_guid"])
+            if how["lost"]:
+                raise cartrust.KredoAPIError("no answer") from httpx.ReadTimeout("no answer")
+            return {"client_guid": kw["client_guid"]}
+    monkeypatch.setattr(vin_reports, "get_kredo_client", Supplier)
+    monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
+
+    async def scenario(api, tokens, db):
+        async def pdf(_ref, _url):
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", pdf)
+        a = {**auth(tokens["a"]), "Accept": "application/json; view=summary"}
+
+        def order(vin, press):
+            return api.post("/api/vin-reports/order", headers=a, json={
+                "make": "Volkswagen", "vin": vin, "report_type": "kredo_cartrust", "registration_number": "CA123456",
+                "mileage": 90000, "request_id": press})
+
+        async def arrive(guid, vin, ts):
+            return (await api.post("/api/kredo/cartrust/callback", headers={
+                cartrust.CARTRUST_HMAC_HEADER: "s", cartrust.CARTRUST_TIMESTAMP_HEADER: ts}, json={
+                "vin": vin, "client_guid": guid, "download_url": "https://k/r.pdf", "status": "completed"})).json()
+        first = await order(VIN, "press-0001")
+        # Long after the usual wait, while nobody has released it, the VIN still can't be ordered again.
+        await db.vin_report_orders.update_one({"vin": VIN}, {"$set": {"ordered_at": _ago(days=2), "ownership_starts_at": _ago(days=2)}})
+        again = await order(VIN, "press-0002")
+        listed = (await api.get("/api/vin-reports/mine", headers=a)).json()["orders"]
+        staff = (await api.get("/api/operations/ownership/unresolved", headers=auth(tokens["admin"]))).json()
+        told = await db.audit_findings.count_documents({"rule": "ownership_order_unknown"})
+        arrived = await arrive(sent[0], VIN, "2000")
+        done = (await api.get("/api/vin-reports/mine", headers=a)).json()["orders"]
+
+        # The supplier accepts, and storing its answer fails.
+        how["lost"] = False
+        other = VIN[:-1] + "2"
+        orders = db["vin_report_orders"]
+        real = orders.update_one
+
+        async def refuse(match, change, *args, **kw):
+            if "kredo_ack" in (change.get("$set") or {}):
+                raise ConnectionError("database unreachable")
+            return await real(match, change, *args, **kw)
+        monkeypatch.setattr(orders, "update_one", refuse)
+        unsaved = await order(other, "press-0003")
+        monkeypatch.setattr(orders, "update_one", real)
+        late = await arrive(sent[-1], other, "2001")
+        return first, again.status_code, listed, staff, told, arrived, done, unsaved.json(), late
+
+    first, again, listed, staff, told, arrived, done, unsaved, late = run(monkeypatch, _with_trail(scenario))
+    assert first.status_code == 200 and first.json()["order"]["status"] == "pending"
+    assert first.json()["order"]["ownership_unconfirmed"] is True and "reconcile" not in str(first.json())
+    assert again == 409 and len(sent) == 2
+    assert [(o["status"], o["ownership_unconfirmed"]) for o in listed] == [("pending", True)]
+    assert [(o["kind"], o["client_guid"]) for o in staff["orders"]] == [("vin", sent[0])] and told == 1
+    assert arrived["status"] == "completed" and [o["status"] for o in done] == ["completed"]
+    assert "ownership_unconfirmed" not in done[0]
+    assert unsaved["order"]["ownership_unconfirmed"] is True and late["status"] == "completed"
