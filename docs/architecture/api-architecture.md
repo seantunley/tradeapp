@@ -482,7 +482,7 @@ Each source still reads the permitted submission fields and checks access. Appro
 
 `GET /api/auth/me?startup=1` skips dealer profile and cover originals. Omit the flag for ordinary profile reads. Admin startup keeps both images. The routes in `backend/routes/submissions.py` and `backend/routes/cover.py` add a nullable `change_version` to My Valuations, History, Waiting, Given and Declined, including empty pages. Each samples the session before the first list query. A missing field from an earlier release permits display but cannot establish freshness.
 
-`GET /api/cover/mine?all=1&activity=1` selects a compact history page for Home. It keeps the existing agent check, sort order, limit of 200, page and continuation fields. Deleted cars can leave a page empty while `has_more` remains true. Without both flags the original card contract applies. The shared My Valuations request includes `cover_activity=1` for the additional event field supplied by #902. Servers without that extension ignore the query parameter.
+`GET /api/cover/mine?all=1&activity=1` selects a compact history page for Home. It keeps the existing agent check, sort order, limit of 200, page and continuation fields. Deleted cars can leave a page empty while `has_more` remains true. Without both flags the original card contract applies. `cover_activity=1` on the dealership's own list adds the event field supplied by #902. The app no longer asks for it (#1444); installed older versions do.
 
 On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional `Accept: application/json; thumbs=v1` value may end in up to 96 dot-prefixed, lowercase, 32-digit hex keys. Unknown or malformed values keep the original inline response. [Image selection](../../backend/core/list_thumbnails.py) processes up to 4 MiB of inline image text per page, at most 256 KiB each. Every eligible row carries `thumbnail_key`, the first 128 bits of SHA-256 over the user ID, vehicle ID and outgoing image separated by zero bytes. A matching request key changes only the image field to null (`front_photo` on My Valuations or `thumbnail` on Receiving). Null without a key means there is no image. All other images travel as before.
 
@@ -496,11 +496,26 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 `pictures: false` normally omits each photo (#1459). For the first unsearched In Progress page, `inline_small_page: true` allows up to two rows to include their small `front_photo` values (#1474, in review). History, exports, later pages and lists with more than two results keep their existing behaviour. The API checks dealer membership again and filters links with `listed_photo`. Individual photos above 65,536 characters stay deferred. A deferred row says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
 
+### Dealer lists a page at a time (#1444)
+
+Three more dealer lists use the body and paging of `POST /api/vehicle-page`. Each takes a literal `q`, `offset` and `limit` (1 to 200, 40 when left out) and answers one page with `limit`, `offset`, `next_offset`, `total` and `change_version`. PostgreSQL filters, counts and sorts every row in scope, so a page's counts cover the whole list. Rows come without photos.
+
+| Read | Contract |
+| --- | --- |
+| `POST /api/vehicle-page` with `current: true` | Get cover's Current valuations: open cars still in the live feed. `sort: "activity"` puts the latest cover activity first. |
+| `POST /api/stats/deal-outcomes/page` | One `bucket` of the Deal outcomes report with the report's figures and counts. `snapshot: true` skips closing long-expired open cars, which a visit does first, as the GET does. The access rules and the 90 days are those of the GET. |
+| `POST /api/cover/deadlines` | Give cover's Cover deadlines, for cover agents: every cover the caller gave, those closing first at the top. `filter` is `all`, `standing` or `history`. The answer has each filter's count, the figures, the size of each group and `changes_at`, the next moment a car changes group. |
+| `POST /api/trading-desk/deadlines` | The same for covers given at the dealership in view, with the trading desk's access checks. |
+
+The session middleware, the read budget and the request trail treat all of them as reads, and search terms stay out of the address. The earlier GETs (`/api/submissions/my`, `/api/stats/deal-outcomes/list`, `/api/trading-desk/deadlines` and `/api/cover/mine?all=1`) answer as before for installed older versions. [Tests](../../backend/tests_docstore/test_list_windows.py) compare every page with the whole list the GET gives, in each order and filter, and add and change cars between two pages.
+
+`GET /api/trading-desk/receiving` keeps its contract. PostgreSQL now finds the order by latest activity, and only the page's cars and covers are read in full.
+
 ### Paged worklists (#586)
 
 | Read | Worklist contract |
 | --- | --- |
-| `GET /api/submissions/my?worklist=1` | Up to 40 of the newest 1,000 listed cars. Existing access, archive and retraction rules apply before the cap. Home and Current covers can still request the complete window. |
+| `GET /api/submissions/my?worklist=1` | Up to 40 of the newest 1,000 listed cars. Existing access, archive and retraction rules apply before the cap. Home's worklist reads the complete window in small rows (`dashboard=1&pictures=0`). |
 | `GET /api/history?worklist=1` | Up to 40 cars from the newest 4,000 in scope. This mode covers All time. Combining it with `q` or `since` returns 422. Retracted cars remain outside the dealer facets. |
 | `GET /api/admin/submissions` | Admin permission required. The cockpit uses `bucket` with `limit=40` for the queue. The Home preview adds `recent=1` with `bucket=incoming&limit=4` to rank incoming cars by submission time, falling back to creation time. Bucket counts keep their 4,000-car window. |
 
@@ -911,7 +926,7 @@ In the Operations snapshot, `services` continues to report overall `background_j
 
 [Cover totals](../../backend/core/deals.py) group only the owner’s already scoped vehicle IDs. The result includes the total number of covers, number open and highest open amount. An unusual ID, status, price or document representation sends the entire calculation through the existing projected document reader. Full activity and sale selection still read individual covers.
 
-For the dealer’s own vehicles, [My Submissions](../../backend/routes/submissions.py) accepts `GET /api/submissions/my?dashboard=1` (#1302). The normal authenticated scope and list version apply. Home receives the usual envelope and ordered rows with vehicle identity, search fields, status, dates, deal outcome and offer inputs, cover counts, highest open amount and feed eligibility. It skips images, estimates, recon detail and agent names. Requests for activity, worklist facets, a limit, a nonzero offset or a specific outcome retain the full contract. An older API safely returns full rows.
+For the dealer’s own vehicles, [My Submissions](../../backend/routes/submissions.py) accepts `GET /api/submissions/my?dashboard=1` (#1302). The normal authenticated scope and list version apply. Home receives the usual envelope and ordered rows with vehicle identity, search fields, status, dates, deal outcome and offer inputs, cover counts, highest open amount and feed eligibility. It skips images, estimates, recon detail and agent names. Requests for activity, worklist facets, a limit, a nonzero offset or a specific outcome retain the full contract. An older API safely returns full rows. With `pictures=0` the same small rows also carry a recorded sale's price, `year_of_production` and what a photo needs (`updated_at`, `thumbnail_rev`, `thumbnail_pending`), for Home's worklist (#1444).
 
 [Cover routes](../../backend/routes/cover.py) accept `dashboard=1` on the first ordinary window for `GET /api/cover/submissions` with `worklist=1` and `GET /api/cover/mine`. The client asks for 40 rows. The existing maximum is 60. The compact response has `submissions`, `change_version` and `truncated`. It omits totals, continuation offsets, filter choices, pictures and saved selections. A truncated result is a lower bound. Personalised visits, searches, explicit sorts and subsequent windows keep the full protocol. Old clients omit the flag and old servers return a compatible superset.
 

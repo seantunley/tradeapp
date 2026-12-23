@@ -122,7 +122,7 @@ identity header chooses a budget key. An invalid download grant is refused
 before any allowance is charged. An admitted request still requires the route's
 ordinary role and object authorization.
 
-The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` as a read before group resolution.
+The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` and the other list pages in `core/read_budget.py` as reads before group resolution.
 An authorised manager can page across their live dealerships in All mode. Selecting one dealership limits the page to
 that dealership and the same personal legacy rows as My Valuations. Other POSTs retain the write rule.
 

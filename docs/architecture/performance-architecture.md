@@ -274,6 +274,20 @@ Two builds were opened turn by turn against one local server with the hosted dis
 
 Home and Get cover on a phone are the same as before within a few per cent. The cost is one more small request for each screenful of rows. A row on screen shows its frame for about 0.2 s before its photo.
 
+## Long lists a page at a time (#1444)
+
+[bench_routes](../../backend/scripts/bench_routes.py) on 23 December 2026 with 10,000 made-up cars at 300 dealerships, for a dealership with about 1,000 cars and an agent who gave 1,793 covers. One database round trip costs 9 ms. Medians of three rounds on one machine; they don't predict hosted times.
+
+| List | Read from PostgreSQL | JSON | Sent | ms |
+| --- | --- | --- | --- | --- |
+| Current valuations | 1,061 KB to 62 KB | 823 KB to 59 KB | 57 KB to 5 KB | 306 to 108 |
+| Deal outcomes | 790 KB to 23 KB | 433 KB to 19 KB | 29 KB to 2 KB | 213 to 71 |
+| Cover deadlines | 1,115 KB to 69 KB | 483 KB to 27 KB | 41 KB to 3 KB | 251 to 122 |
+| Trading desk, receiving | 547 KB to 84 KB | 38 KB, the same | 3 KB, the same | 206 to 130 |
+| Home's worklist | 1,061 KB to 371 KB | 823 KB to 308 KB | 57 KB to 30 KB | 306 to 165 |
+
+What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
+
 ## Revision history
 
 | Date | Version | Change |
