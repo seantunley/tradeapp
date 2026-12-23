@@ -1,1 +1,5 @@
 docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Every API endpoint is listed with who may call it, and called as each kind of person (#1502). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Six unused endpoints removed, the vehicle catalogue needs a sign-in, and smaller answers and limits after the endpoint sweep (#1510). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Invoice details are a manager's to change, a fixed list of dealership fields, and signatures compared as bytes (#1510). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Unused supplier lookups removed; a repeated VIN report within a day calls the supplier once (#1510). |
+docs/architecture/billing.md	| 2026-12-23 | {version} | The same VIN report twice in a day is one order and one charge (#1510). |

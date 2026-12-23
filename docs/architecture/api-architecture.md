@@ -474,7 +474,7 @@ Each source still reads the permitted submission fields and checks access. Appro
 
 ### Vehicle dropdown lists (#1019)
 
-`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) needs a sign-in (#1510) and returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
 
 ## 10. Change polling, health and lifecycle
 
@@ -1142,6 +1142,17 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 ## Own year first in live listings (#1483)
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
+## Tighter endpoints after the sweep (#1510)
+
+- **Removed**, because nothing called them: `GET /api/reports/catalog`, `GET /api/kredo/makes`, `/models`, `/years` and `/derivatives`, and `POST /api/kredo/value`. Any signed-in person could make each of the last five call a supplier.
+- `GET /api/vehicles/options` answers 401 without a sign-in. The app always sent one.
+- `GET` and `PATCH /api/my-dealership` return only the fields the company details form shows. The dealership's internal notes, documents and contacts are no longer in the answer. A change to the address, email or invoice notes by someone who isn't a manager is refused with 403, as a change to the bank details already was. Sending those fields unchanged is fine, because the form sends every field.
+- `POST /api/vin-reports/order` returns the stored order when the same person asks for the same report on the same VIN again within a day, whatever `request_id` is sent. A stored "no records" answers 404 again. An order the supplier couldn't answer is tried again.
+- `GET /api/vin-reports/mine` accepts a `limit` of 1 to 200 and answers 422 to any other.
+- `GET /api/history` accepts a `since` as early as year 1. A date before 1970 counts as 1970.
+- A repeated `POST /api/submissions` with the same key returns the stored car without its supplier report, like every other answer to a dealer.
+- A webhook signature or a PDF link's token holding characters outside ASCII is refused instead of answering 500.
 
 ## Revision history
 

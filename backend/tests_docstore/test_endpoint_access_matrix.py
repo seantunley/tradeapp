@@ -83,7 +83,6 @@ ACCESS = {
         POST /api/push/release
         GET /api/push/web-key
         GET /api/redoc
-        GET /api/vehicles/options
         GET /docs/oauth2-redirect
         GET /robots.txt
         """),
@@ -169,17 +168,11 @@ ACCESS = {
         GET /api/dealer/recent-submissions-ticker
         GET /api/drafts
         GET /api/history
-        GET /api/kredo/derivatives
-        GET /api/kredo/makes
-        GET /api/kredo/models
-        POST /api/kredo/value
-        GET /api/kredo/years
         GET /api/live-listings
         GET /api/notifications/preferences
         PUT /api/notifications/preferences
         POST /api/operations/client-performance
         POST /api/register-push
-        GET /api/reports/catalog
         GET /api/rewards/me
         POST /api/rewards/redeem
         POST /api/scan-events
@@ -193,6 +186,7 @@ ACCESS = {
         GET /api/trading-desk/access
         POST /api/unregister-push
         POST /api/vehicles/license-disk/decode
+        GET /api/vehicles/options
         POST /api/vehicles/vin-check
         GET /api/vin-reports/available
         GET /api/vin-reports/makes

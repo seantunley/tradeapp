@@ -1,8 +1,8 @@
-"""Paid vehicle reports on a submission: the catalogue, ordering, listing and their PDFs."""
+"""Paid vehicle reports on a submission: ordering, listing and their PDFs."""
 from __future__ import annotations
 
 import uuid
-from typing import Literal, Optional
+from typing import Literal
 
 import trash
 from fastapi import APIRouter, Depends, HTTPException
@@ -42,47 +42,6 @@ class ReportOrderCreate(BaseModel):
 
 
 # ============ Vehicle report orders (VIN-linked) ============
-@router.get("/reports/catalog")
-async def report_catalog(
-    submission_id: Optional[str] = None,
-    _: dict = Depends(get_current_user),
-):
-    """Return the list of available VIN reports and their costs.
-
-    When a ``submission_id`` is supplied we filter the catalog against
-    ``supported_makes`` so that make-specific reports (currently BMW-only
-    ``bmw_options``) never surface on submissions they can't service.
-    """
-    make: Optional[str] = None
-    if submission_id:
-        sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0, "make_name": 1, "make": 1})
-        if sub:
-            make = (sub.get("make_name") or sub.get("make") or "").upper().strip()
-
-    def _allowed(entry: dict) -> bool:
-        supported = entry.get("supported_makes")
-        if not supported:
-            return True
-        if not make:
-            # Without submission context we can't filter — hide make-restricted
-            # reports so callers don't accidentally offer them everywhere.
-            return False
-        return make in [s.upper() for s in supported]
-
-    return {
-        "reports": [
-            {
-                "type": k,
-                "name": v["name"],
-                "cost_zar": v["cost_zar"],
-                "supported_makes": v.get("supported_makes"),
-            }
-            for k, v in REPORT_CATALOG.items()
-            if _allowed(v)
-        ]
-    }
-
-
 @router.get("/submissions/{sub_id}/reports")
 async def list_submission_reports(sub_id: str, current: dict = Depends(get_current_user)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealer_id": 1, "dealership_id": 1})

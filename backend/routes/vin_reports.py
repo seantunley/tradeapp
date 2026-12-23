@@ -26,13 +26,14 @@ from __future__ import annotations
 from core.media_execution import reports as report_pool
 
 import uuid
+from datetime import timedelta
 from typing import Any, Optional
 
 import docstore
 from billing import capture as billing_capture
 from core import business_events
 from core.tenancy import write_guard
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -308,6 +309,17 @@ async def order_vin_report(
             calendar, revision = await read_calendar(db)
             base_row["ownership_starts_at"] = start_of_wait(calendar, parse_iso(now)).isoformat()
             base_row["ownership_calendar_revision"] = revision
+        if not replay and not ownership:
+            # Asked for again within a day, under any key: the stored answer, "no records" included. The supplier is
+            # paid once (#1510). An order a supplier couldn't answer is tried again.
+            await docstore.lock(f"vin-repeat:{current['id']}:{entry['id']}:{vin}")
+            replay = await db.vin_report_orders.find_one(
+                {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
+                 "ordered_at": {"$gte": (parse_iso(now) - timedelta(days=1)).isoformat()},
+                 "$or": [{"status": {"$in": ["pending", "completed"]}}, {"failure": "no_records"}]},
+                projection, sort=[("ordered_at", -1)])
+            if replay and replay.get("failure") == "no_records":
+                raise HTTPException(404, failed_message(replay))
         if not replay:
             await db.vin_report_orders.insert_one(base_row)
     if replay:
@@ -523,7 +535,7 @@ def _for(current: dict, row: Any) -> Any:
 @router.get("/vin-reports/mine")
 async def my_orders(
     current: dict = Depends(get_current_user),
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=200),
     accept: Optional[str] = Header(None),
 ):
     """List the caller's own VIN report orders (newest first).
