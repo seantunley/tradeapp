@@ -523,7 +523,7 @@ To check a release, export web and open `/login` with a cold browser cache. Coun
 
 ## Failed reads in the cockpit's Billing (#1499)
 
-[useBillingRead](../../mobile/src/features/admin-billing/api.ts) keeps the last answer when a read fails and says which address it was for (`from`). A tab with figures on screen shows [ReadFailed](../../mobile/src/features/admin-billing/ReadFailed.tsx) with Try again. The invoice list drops rows that belong to another filter, while it loads and after a failure; Show more keeps them. A save calls `show` with the server's answer, so the saved values stay on screen without a second read. Tests: [adminBilling.test.tsx](../../mobile/__tests__/adminBilling.test.tsx).
+[useBillingRead](../../mobile/src/features/admin-billing/api.ts) keeps the last answer when a read fails and says which address it was for (`from`). A tab with figures on screen shows [ReadFailed](../../mobile/src/features/admin-billing/ReadFailed.tsx) with Try again. The invoice list drops rows that belong to another filter, while it loads and after a failure; Show more keeps them. A save calls `show` with the server's answer, so the saved values stay on screen without a second read. Payers are named from the client list; `payerName` falls back to the name the server puts on a group payer's row, as a deleted group is on no list. Tests: [adminBilling.test.tsx](../../mobile/__tests__/adminBilling.test.tsx).
 
 ## One key per attempt (#1499)
 
