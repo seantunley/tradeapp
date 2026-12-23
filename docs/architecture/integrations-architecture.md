@@ -205,7 +205,9 @@ The dashboard's [owner totals](../../backend/services/home_analytics.py) use sto
 covers and the dealer's latest offer. Clearing an offer suppresses any legacy amount.
 The [queue totals](../../backend/core/cover_browse.py) count views for the authenticated
 agent within the visible dealerships. Neither request marks a car viewed, starts a
-valuation or adds a call to an external service.
+valuation or adds a call to an external service. The Home tile counts (#1476) come from the
+same two answers and stored records only. The count of cars open across the platform is a
+single number with no vehicle or dealership detail.
 
 ## Notification providers (#866, stage 1)
 

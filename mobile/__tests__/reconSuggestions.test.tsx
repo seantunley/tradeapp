@@ -8,7 +8,7 @@ import { mergeReviewedInspectionMarks } from "@/src/features/submit/guidedInspec
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { pendingRepairs, useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
 import { PanelSuggestion, ReconContext, ReconSummary } from "@/src/redesign/submit/ReconSuggestions";
-import { StepRecon } from "@/src/redesign/submit/StepRecon";
+import { ReconCosts } from "@/src/redesign/submit/StepRecon";
 
 const mockFetch = jest.fn<(path: string, options: RequestInit) => Promise<unknown>>();
 const mockConfirm = jest.fn<() => Promise<boolean>>();
@@ -52,7 +52,7 @@ function Inspection({ enabled = true, unseen = false, review = false, dealership
   const quote = useReconSuggestions(vm, dealership, enabled);
   return <ReconContext.Provider value={enabled && !unseen ? quote : null}>
     <Pressable testID="mark-fender" onPress={() => setMarkedPanels(previous => [...previous, fender])} />
-    {review ? <StepRecon vm={vm} narrow /> : <>
+    {review ? <ReconCosts vm={vm} narrow /> : <>
       <ReconSummary />
       <PanelSuggestion panel={fender.panel} />
     </>}

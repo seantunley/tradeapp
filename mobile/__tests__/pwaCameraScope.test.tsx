@@ -201,11 +201,11 @@ test.each(["previous", ""])("a pending camera shot blocks Continue and Submit wi
   expect(h.result.current.photos.front).toBe(front);
   expect(mockUpload).not.toHaveBeenCalled();
   const pending = "Please wait for the vehicle photo checks to finish.";
-  expect(h.result.current.validateStep(3)).toBe(pending);
+  expect(h.result.current.validateStep(2)).toBe(pending);
   expect(h.result.current.validate()).toBe(pending);
   await act(async () => { finish(); });
   expect(h.result.current.photos.front).toBe("data:image/jpeg;base64,LATE");
-  expect(h.result.current.validateStep(3)).toBeNull();
+  expect(h.result.current.validateStep(2)).toBeNull();
   expect(h.result.current.validate()).toBeNull();
 });
 
