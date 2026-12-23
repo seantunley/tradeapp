@@ -6,3 +6,4 @@ docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | The order te
 docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The disc text check before an ownership order has no setting (#1493). |
 docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Desktop trade and retail sit above Covers received (#1493). |
 docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The vehicle page browser check covers where trade and retail sit (#1493). |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-23 | {version} | Reading another disc replaces the earlier one's plate and text (#1493). Only this section was checked. |

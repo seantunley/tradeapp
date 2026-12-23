@@ -124,7 +124,7 @@ describe("Submit step 1", () => {
 
   it("takes Get cover's VIN as it came, without upper-casing it", async () => {
     const setVin = jest.fn<(v: string) => void>();
-    const vm = { setVin, setManualLicenseNumber: jest.fn(), applyLicenseDiskParsed: jest.fn(), setLicenseDisk: jest.fn(),
+    const vm = { setVin, setManualLicenseNumber: jest.fn(), applyLicenseDiskParsed: jest.fn(),
       formEpoch: { current: 0 }, submittedModalOpen: false } as any;
     mockParams = { vin: PASTED_BAD };
     await renderHook(() => useScanLink(vm, jest.fn()));

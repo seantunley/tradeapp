@@ -195,7 +195,7 @@ describe("scan link dealership (#239 re-review)", () => {
     const [sent, setSent] = useState(false);
     const formEpoch = useRef(0);
     const [linked, setLinked] = useState<string | null>(null);
-    const [fns] = useState(() => ({ applyLicenseDiskParsed: jest.fn(), setLicenseDisk: jest.fn(), setManualLicenseNumber: jest.fn(), setVin: jest.fn() }));
+    const [fns] = useState(() => ({ applyLicenseDiskParsed: jest.fn(), setManualLicenseNumber: jest.fn(), setVin: jest.fn() }));
     const vm = { ...fns, formEpoch, submittedModalOpen: sent } as any;
     useScanLink(vm, setLinked);
     return { linked, setSent, formEpoch, vm };
@@ -209,6 +209,8 @@ describe("scan link dealership (#239 re-review)", () => {
     await act(async () => {}); // the take's answer
     expect(result.current.linked).toBe("DA");
     expect(result.current.vm.applyLicenseDiskParsed).toHaveBeenCalledTimes(1);
+    // no barcode text on this disc: the form is told so, and drops the text of the disc before it (#1493)
+    expect(result.current.vm.applyLicenseDiskParsed).toHaveBeenCalledWith(expect.objectContaining({ licenseNumber: "CA1" }), null);
     await act(async () => { result.current.setSent(true); }); // sent: the success screen
     // Submit another (or the cached tab) has no binding, so the submit hook takes the picker's dealership.
     expect(result.current.linked).toBeNull();

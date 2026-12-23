@@ -79,6 +79,10 @@ Server prepares working RGB image, bounded worker thread; tries barcode first in
 | POST /scan-events | Signed-in, closed telemetry schema,204 |
 | GET /operations/scan-metrics | Admin aggregates 7/30 days |
 
+### Reading another disc into the same form (#1493, in review)
+
+Each disc read into Get cover replaces the one before it. [useVehiclePicker](../../mobile/src/features/submit/hooks/useVehiclePicker.tsx) stores the new barcode text, or clears the old text when only the print was read. A Registration that came from the earlier disc is replaced by the new plate. It is emptied when the new disc gives no plate, unless both discs show the same VIN. A plate the dealer typed stays. This covers a photo on the computer, the phone scanner and a scan link, so a car saved with another car's disc is corrected by scanning its own.
+
 ## 3. Cross-device handoff state and concurrency
 
 ```mermaid
