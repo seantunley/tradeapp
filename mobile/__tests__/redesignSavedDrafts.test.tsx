@@ -49,7 +49,7 @@ const deletes = () => mockApi.mock.calls.filter(([, init]) => init?.method === "
 it("shows the phone step and resumes that draft without opening delete", async () => {
   mockDesk = false;
   await render(<SavedDrafts />);
-  await screen.findByText("Step 2 of 4 · Service history & plans");
+  await screen.findByText("Step 2 of 5 · Photos");
   await fireEvent.press(screen.getByTestId("resume-d1"));
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/submit", params: { draft: "d1" } });
   expect(mockConfirm).not.toHaveBeenCalled();

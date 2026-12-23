@@ -155,52 +155,60 @@ export function Disclosure({
   );
 }
 
-/** `tips`: an ⓘ beside the label of the figure with that label (#726). */
-export function Figures({ items, tips }: { items: [string, string, string?][]; tips?: Record<string, TermTip> }) {
+/** `tips`: an ⓘ beside the label of the figure with that label (#726). `children` is a second row in the same card,
+ * under a line; `bare` draws the row without its own card, for use there. */
+export function Figures({ items, tips, bare, children }: {
+  items: [string, string, string?][]; tips?: Record<string, TermTip>; bare?: boolean; children?: React.ReactNode;
+}) {
   const { width, fontScale } = useWindowDimensions();
   // Keep the entire rand amount visible, even with larger system text and seven-digit prices.
   const tight = items.length === 3 && width < 375;
   const stack = fontScale > 1.24 || (items.some(([, v]) => v.length > 9) && width < 375);
+  const row = (
+    <View style={stack ? { gap: 8 } : [phone.row, { gap: tight ? 6 : 10, alignItems: "stretch" }]}>
+      {items.map(([label, value, color], i) => (
+        <View
+          key={label}
+          style={
+            stack
+              ? {}
+              : [
+                  phone.grow,
+                  { justifyContent: "space-between" },
+                  i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1, paddingLeft: tight ? 6 : 10 },
+                  items.length === 3 && i === 2 && { flex: 0.62 },
+                ]
+          }
+        >
+          {/* TransUnion's own figures carry its small round mark; estimates are labelled "Estimated" and don't (16 Dec 2026, #1218). */}
+          {label.startsWith("TransUnion") ? (
+            <View style={[phone.row, { gap: 5 }]} testID="figure-tu-mark">
+              <TransUnionMark size={13} color={HOME.hint} />
+              <Text style={[phone.meta, phone.grow]}>{label}</Text>
+              {tips?.[label] ? <InfoTip {...tips[label]} /> : null}
+            </View>
+          ) : tips?.[label] ? (
+            <View style={[phone.row, { gap: 0 }]}>
+              <Text style={[phone.meta, phone.grow]}>{label}</Text>
+              <InfoTip {...tips[label]} />
+            </View>
+          ) : <Text style={phone.meta}>{label}</Text>}
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={stack ? undefined : 1}
+            style={[phone.name, { color: color ?? C.white, fontSize: tight && !stack ? 20 : 25 }]}
+          >
+            {value}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+  if (bare) return row;
   return (
     <PhoneCard>
-      <View style={stack ? { gap: 8 } : [phone.row, { gap: tight ? 6 : 10, alignItems: "stretch" }]}>
-        {items.map(([label, value, color], i) => (
-          <View
-            key={label}
-            style={
-              stack
-                ? {}
-                : [
-                    phone.grow,
-                    { justifyContent: "space-between" },
-                    i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1, paddingLeft: tight ? 6 : 10 },
-                    items.length === 3 && i === 2 && { flex: 0.62 },
-                  ]
-            }
-          >
-            {/* TransUnion's own figures carry its small round mark; estimates are labelled "Estimated" and don't (16 Dec 2026, #1218). */}
-            {label.startsWith("TransUnion") ? (
-              <View style={[phone.row, { gap: 5 }]} testID="figure-tu-mark">
-                <TransUnionMark size={13} color={HOME.hint} />
-                <Text style={[phone.meta, phone.grow]}>{label}</Text>
-                {tips?.[label] ? <InfoTip {...tips[label]} /> : null}
-              </View>
-            ) : tips?.[label] ? (
-              <View style={[phone.row, { gap: 0 }]}>
-                <Text style={[phone.meta, phone.grow]}>{label}</Text>
-                <InfoTip {...tips[label]} />
-              </View>
-            ) : <Text style={phone.meta}>{label}</Text>}
-            <Text
-              adjustsFontSizeToFit
-              numberOfLines={stack ? undefined : 1}
-              style={[phone.name, { color: color ?? C.white, fontSize: tight && !stack ? 20 : 25 }]}
-            >
-              {value}
-            </Text>
-          </View>
-        ))}
-      </View>
+      {row}
+      {children ? <View style={{ borderTopWidth: 1, borderTopColor: HOME.edge, paddingTop: 10, zIndex: 2 }}>{children}</View> : null}
     </PhoneCard>
   );
 }

@@ -13,7 +13,7 @@ from core.read_pair import loop_lock, read_pair
 from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
-from core.deals import _dashboard_cover_totals, compute_bucket, feed_days
+from core.deals import _dashboard_cover_totals, compute_bucket, feed_days, listed_now
 from core.sast import in_sast
 from core.util import month_bounds
 
@@ -277,6 +277,10 @@ async def _metric_cars(db, match, limit, *, owner=False):
     return out
 
 
+LISTED_FIELDS = {"_id": 0, **dict.fromkeys(
+    ("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at", "feed_days"), 1)}
+
+
 async def owner_totals(db, scope, now):
     """Count the entire scoped open set independently of Home's detail preview."""
     match = {"$and": [scope, {"retracted": {"$ne": True}, "deal.done": None}]}
@@ -287,7 +291,12 @@ async def owner_totals(db, scope, now):
     amounts = await _dashboard_cover_totals([car["id"] for car in cars]) if cars else {}
     if amounts is None:
         return None
-    result = dict(mine=len(cars), calls=0, hasCover=0, mineDue=0, waiting=0, gaps=0, gapTotal=0, oldest=0)
+    # My Valuations also lists cars with an outcome until they archive. Only their dates are read here.
+    closed = await db.submissions.find(
+        {"$and": [scope, listed_now(), {"retracted": {"$ne": True}, "deal.done": {"$in": [True, False]}}]},
+        LISTED_FIELDS).limit(CAR_LIMIT).to_list(CAR_LIMIT)
+    listed = len(cars) + sum(bool(car.get("id")) and compute_bucket(car) not in ("archived", "retracted") for car in closed)
+    result = dict(mine=len(cars), listed=listed, open=0, calls=0, hasCover=0, mineDue=0, waiting=0, gaps=0, gapTotal=0, oldest=0)
     picks = {"gaps": [], "waiting": [], "mineDue": []}
     day = timedelta(days=1)
     for i, car in enumerate(cars):
@@ -308,6 +317,7 @@ async def owner_totals(db, scope, now):
         fed = _fed(car, start)
         if not fed or (deadline := fed + timedelta(days=feed_days(car))) <= now:
             continue
+        result["open"] += 1  # still open for covers
         if deadline <= now + day:
             picks["mineDue"].append((deadline, sid))
         if not total and start and start <= now - day:
