@@ -125,6 +125,10 @@ When a redemption's answer was lost and the lookup for it also fails, the attemp
 
 The three reward pushes mark themselves `personal: true`: the admins' new voucher request, the dealer's voucher issued, and the request rejected. They are about the recipient's own points, not a dealership's trading. They go to the recipient wherever they work now, their details open, and the dealer's copy is kept in the alert centre under their home dealership. Every push without this marker must name a dealership the recipient still reaches, or it is not sent (review of #1288; see [notifications](notifications-architecture.md#alert-centre-built-449)).
 
+## Balances on the admin list (#1444)
+
+`GET /api/admin/rewards/users` lists at most 1,000 dealer accounts. PostgreSQL adds up the ledger for the people listed ([rewards](../../backend/routes/rewards.py)), so the ledger itself is not sent to the API. The sum covers a person's whole ledger, as before. The list reads only the account fields it shows. An entry whose points are not stored as a number counts as nothing.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -251,6 +251,8 @@ New and open tickets are overdue 24 elapsed hours after their latest visible upd
 
 When a cover is placed or its price changes, the owner's alert, push and email are committed with the cover and its audit entry. If the server stops right after its answer, the next worker still sends them. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
 
+The [security overview](../../backend/routes/security_ops.py) reads its findings and the locked or held accounts in two statements, whatever the period chosen. The [ownership panel](../../backend/routes/operations_ownership.py) reads only cars with a waiting report or one completed today. Its search still passes over every completed ownership report, so watch its time as that number reaches the thousands. The admin queue, its counts and the admin's outcome counts still read a small part of every car. They grow slowly with the number of cars, and a slow rise there is expected rather than a fault.
+
 ## Revision history
 
 | Date | Change |

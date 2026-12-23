@@ -90,7 +90,7 @@ async def list_invoices(response: Response, payer: Optional[str] = None, state: 
         flt["state"] = state
     if issued_from or issued_to:
         flt["issuing_date"] = {**({"$gte": issued_from} if issued_from else {}), **({"$lte": issued_to} if issued_to else {})}
-    rows = await db[invoices.COLL].find(flt, invoices.LIST_FIELDS).sort("issuing_date", -1).to_list(limit)
+    rows = await db[invoices.COLL].find(flt, invoices.LIST_FIELDS).sort("issuing_date", -1).limit(limit).to_list(None)
     return {"invoices": [invoices.dated(r) for r in rows]}  # the period as Lago billed it (#1207)
 
 

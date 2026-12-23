@@ -627,6 +627,8 @@ Checks were combined, not removed or remembered. Each request still reads the se
 
 An update is written only while the record is still the version that was read. If it changed, the record is locked and matched against the filter again.
 
+The [security overview](../../backend/routes/security_ops.py) counts and lists its findings in one statement and the locked or held accounts in another. Both are administrator only, as before. The accounts come back with the six fields the console shows, chosen in PostgreSQL. E-mail addresses are still looked up for the page and never stored on a finding. The [outcome counts](../../backend/routes/stats.py) apply the caller's dealerships in the statement itself. If that scope can't be expressed exactly in SQL the request fails, so it can never count another dealership's cars.
+
 ## Photos for the rows on screen (#1444)
 
 Each photo read checks access itself and never relies on the list that named the car.
