@@ -1,0 +1,3 @@
+docs/architecture/billing.md	| 2026-12-23 | #1479 | One billing item per report and prepaid credits: items and credit prices (sections 1, 3, 4), credit invoices kept out of reminders and holds (section 5), screens (section 7), credits (section 12). Only these places were checked. |
+docs/architecture/database-architecture.md	| 2026-12-23 | {version} | Billing credits: three new transactional tables and billing_charges in TX_COLLECTIONS (#1479). Only this section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Billing credit collections (#1479). Only this section was checked. |
