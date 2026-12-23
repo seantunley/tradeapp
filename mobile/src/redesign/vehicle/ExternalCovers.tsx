@@ -1,19 +1,16 @@
 /** External covers on Covers received (#1478): what outside dealers agreed to pay, added before the deal is done.
- *  Listed on their own: never in the TradeAPP cover count or the highest cover (#645). */
+ *  They are rows of the one covers list, marked External with their status (owner, 23 Dec 2026). */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, blank, BuyerFields, DirectoryList, formReady, type Buyer } from "../ExternalDealers";
 import { body, TYPE } from "../fonts";
 import { dayMonthTime, parseRand, rand } from "../format";
-import { NavIcon } from "../NavIcon";
-import { phone as p } from "../Phone";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Field, Labelled } from "../ui";
-import { D, ds } from "./desktopStyles";
 import { coverPhase, type ExternalCover } from "./useExternalCovers";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -137,44 +134,27 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
   </Sheet>;
 }
 
-export function ExternalCovers({ x }: { x: VehicleScreen }) {
-  const desk = useDesk();
+/** The heading's button, a way to open one cover, and the sheets for both. The covers themselves are rows of Covers received. */
+export function useExternalCoverSheets(x: VehicleScreen) {
   const e = x.external;
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = e.items.find(c => c.id === openId);
-  if (!e.manager || (!e.open && !e.items.length && !e.error)) return null;
-  return <View style={desk ? s.block : null} testID="external-covers">
-    <View style={[s.head, !desk && !e.items.length && [p.edge, { paddingVertical: 6 }]]}>
-      <Text accessibilityRole="header" style={desk ? [ds.text, body(700)] : p.sub}>External covers{e.items.length ? ` (${e.items.length})` : ""}</Text>
-      {e.open ? <Btn small kind="graphite" icon="plus" iconColor={C.green} label="Add external cover" onPress={() => setAdding(true)} testID="add-external-cover" /> : null}
-    </View>
-    {e.items.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => setOpenId(c.id)} testID={`external-cover-${c.id}`}
-      accessibilityLabel={`External cover from ${c.dealer}, ${rand(c.amount)}, ${c.bought ? "bought" : coverPhase(c.phase)}`}
-      style={({ pressed }) => [desk ? s.deskRow : [p.edge, s.phoneRow], pressed && { opacity: 0.7 }]}>
-      <View style={{ flex: 1, minWidth: 0, gap: desk ? 0 : 3 }}>
-        <Text style={desk ? ds.td : p.label}>{c.dealer}</Text>
-        <Text style={desk ? ds.small : p.meta}>{c.person}</Text>
-        {!desk ? <View style={s.badge}><Badge phase={c.bought ? "matched" : c.phase} label={c.bought ? "Bought" : coverPhase(c.phase)} /></View> : null}
-      </View>
-      {desk ? <Badge phase={c.bought ? "matched" : c.phase} label={c.bought ? "Bought" : coverPhase(c.phase)} /> : null}
-      <Text style={desk ? [ds.td, body(700), s.amount] : p.sub}>{rand(c.amount)}</Text>
-      <NavIcon name="chevron" size={17} color={desk ? D.text : C.sand} />
-    </Pressable>)}
-    {e.error ? <Btn small kind="link" label="Couldn’t load external covers · Retry" onPress={e.reload} /> : null}
-    {adding ? <AddCover x={x} close={() => setAdding(false)} /> : null}
-    {open ? <Details key={open.id + open.revision} c={open} x={x} close={() => setOpenId(null)} /> : null}
-  </View>;
+  return {
+    show: setOpenId,
+    add: e.manager && e.open ? <Btn small kind="graphite" icon="plus" iconColor={C.green} label="Add external cover" style={s.add}
+      onPress={() => setAdding(true)} testID="add-external-cover" /> : null,
+    retry: e.error ? <Btn small kind="link" label="Couldn’t load external covers · Retry" onPress={e.reload} /> : null,
+    sheets: <>
+      {adding ? <AddCover x={x} close={() => setAdding(false)} /> : null}
+      {open ? <Details key={open.id + open.revision} c={open} x={x} close={() => setOpenId(null)} /> : null}
+    </>,
+  };
 }
 
 const s = StyleSheet.create({
-  block: { borderTopWidth: 1, borderColor: D.border, marginTop: 10, paddingTop: 8 },
-  head: { flexDirection: "row", flexWrap: "wrap", paddingBottom: 6, alignItems: "center", justifyContent: "space-between", gap: 8 },
+  add: { paddingHorizontal: 10 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  deskRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingVertical: 4, paddingHorizontal: 4, borderTopWidth: 1, borderColor: D.border },
-  phoneRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 64, paddingVertical: 10 },
-  amount: { minWidth: 88, textAlign: "right" },
-  badge: { alignSelf: "flex-start", marginTop: 2 },
   picked: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingVertical: 8, paddingHorizontal: 14, borderWidth: 1.5,
     borderRadius: 14, borderColor: C.green, backgroundColor: C.greenTint },
 });

@@ -7,6 +7,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import type { Buyer, BuyerForm } from "../ExternalDealers";
+import { C } from "../tokens";
 
 export type ExternalCover = {
   id: string; amount: number; dealer: string; person: string; email: string; mobile: string;
@@ -20,11 +21,15 @@ export type NewExternalCover = { amount: number; send: boolean } &
   ({ contact_id: string; contact_version: string } | { contact: BuyerForm & { permission: boolean } });
 
 const PHASES: Record<string, string> = {
-  matched: "Cover confirmed", review: "Needs review", changed: "Vehicle changed", unrequested: "Not confirmed",
+  matched: "Confirmed", review: "Needs review", changed: "Vehicle changed", unrequested: "Not confirmed",
   queued: "Sending request", sent: "Awaiting reply", opened: "Awaiting reply", verified: "Awaiting reply",
   retrying: "Retrying email", failed: "Delivery failed", withdrawn: "Request stopped", expired: "Request expired",
 };
 export const coverPhase = (phase: string) => PHASES[phase] ?? "Not confirmed";
+export const externalStatus = (c: ExternalCover) => c.bought ? "Bought" : coverPhase(c.phase);
+export const externalColor = (c: ExternalCover) => c.bought || c.phase === "matched" ? C.green
+  : ["review", "failed", "changed"].includes(c.phase) ? C.amber : C.sand;
+export const externalTime = (c: ExternalCover) => c.answered || c.created_at;
 
 export function useExternalCovers(sub: any, manager: boolean, coversLoadedAt?: string | null) {
   const id: string | undefined = sub?.id;

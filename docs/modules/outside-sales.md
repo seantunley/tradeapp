@@ -34,7 +34,7 @@ flowchart TD
 
 ## External covers before the deal is done (#1478)
 
-A manager can record what an outside dealer agreed to pay while the deal is still open. **Covers received** on the vehicle page has **Add external cover**: choose a saved dealer or enter a new one (dealership, contact person, work email, mobile), enter the amount in whole rand and choose whether to ask the dealer to confirm now. A new dealer is saved in External dealers.
+A manager can record what an outside dealer agreed to pay while the deal is still open. **Covers received** on the vehicle page has **Add external cover** beside its heading: choose a saved dealer or enter a new one (dealership, contact person, work email, mobile), enter the amount in whole rand and choose whether to ask the dealer to confirm now. A new dealer is saved in External dealers.
 
 ```mermaid
 flowchart TD
@@ -53,7 +53,7 @@ flowchart TD
 - A cover is a row in `outside_sales` with `kind: "cover"`, its own id and the car in `submission_id`. A sale's row keeps the car's id and has neither field. No table or index was added.
 - The email, link, SMS code, limits, opt-out and single reply are those of an outside sale. One thing differs: after the SMS code the page shows the recorded amount, because the dealer is confirming the manager's figure. For a sale the buyer still types the price unseen. The email itself never shows the car or the amount.
 - The request stops working when the amount changes, the cover is removed, the dealer's details change, the deal is recorded, the car is withdrawn or re-submitted, or a condition change cancels the car's covers (`cover_revision`). The cover then stays on the page as **Vehicle changed** where the car itself changed, and can be sent again.
-- External covers are listed apart from TradeAPP covers. They never enter the covers received count, the highest cover, the live feed, ratings, the monthly outside sales report or billing.
+- External covers are rows of the one covers list, sorted with the others and marked **External** with their status, such as Awaiting reply or Confirmed (owner, 23 Dec 2026). The vehicle page counts them, and one can be its highest cover once the dealer has confirmed it. Everywhere else (lists, dashboards, Cover history, the live feed, ratings, the monthly outside sales report, reports and billing) only TradeAPP covers count.
 - When the outcome is recorded, each external cover is offered under **Deal Done**, with the dealer and amount filled in for the manager to check. The price stays editable and nothing is chosen in advance. The sale then follows the outside sale steps above, with its own optional request.
 - The deal log shows a cover added, changed, sent, answered and removed. [The vehicle page](../../mobile/src/redesign/vehicle/ExternalCovers.tsx) makes one small read after its covers load and never polls; a reply refreshes an open page through the existing live signal.
 

@@ -97,6 +97,28 @@ it.each([true, false])("shows only live offers in the current count, keeping pas
   expect(checkCovers).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("lists external covers with the others, marked External with their status (desktop %s)", async desk => {
+  mockDesk = desk;
+  await render(<VehicleRedesign view={view()} />);
+  const outside = (id: string, amount: number, phase: string) => ({ id, amount, phase, dealer: "Bayview " + id, person: "Jamie", email: "j@example.com",
+    mobile: "+27821234567", buyer: null, created_at: "2026-12-01T12:00:00Z", revision: "r", bought: false });
+  await act(async () => { mockPending.find(r => r.path.endsWith("/external-covers"))!.resolve({ enabled: true, open: true,
+    items: [outside("x", 330000, "sent"), outside("y", 320000, "matched"), outside("z", 307000, "unrequested")] }); });
+  expect(screen.getByText("External · Awaiting reply")).toBeTruthy();
+  expect(screen.getByText("External · Confirmed")).toBeTruthy();
+  expect(screen.getByTestId("add-external-cover")).toBeTruthy();
+  // One list by amount; only a confirmed external cover can be the highest.
+  const ids = screen.getAllByTestId(desk ? /^(covers|external)-row-/ : /^(cover-[ab]|external-cover-[xyz])$/).map(r => r.props.testID.slice(-1));
+  expect(ids).toEqual(["x", "y", "a", "z", "b"]);
+  if (desk) {
+    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("5");
+    expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 320 000");
+  } else {
+    expect(screen.getByText("5 covers received")).toBeTruthy();
+    expect(screen.getByTestId("external-cover-y").props.accessibilityHint).toBe("Highest cover");
+  }
+});
+
 describe("Covers received on phones", () => {
   beforeEach(() => { mockDesk = false; });
 

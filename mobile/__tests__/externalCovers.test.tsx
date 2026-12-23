@@ -18,7 +18,7 @@ jest.mock("@/src/redesign/Sheet", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   return { Sheet: ({ open, title, children, actions, testID }: any) => (open ? React.createElement(View, { testID }, React.createElement(Text, null, title), children, actions) : null) };
 });
-const { ExternalCovers } = require("@/src/redesign/vehicle/ExternalCovers");
+const { useExternalCoverSheets } = require("@/src/redesign/vehicle/ExternalCovers");
 const { useExternalCovers } = require("@/src/redesign/vehicle/useExternalCovers");
 const { OutcomeSheets } = require("@/src/redesign/vehicle/parts");
 const { useOutcome } = require("@/src/redesign/vehicle/useOutcome");
@@ -31,11 +31,18 @@ let answer: { items: object[]; enabled: boolean; open: boolean };
 const sub = { id: "car", dealership_id: "B", deal: { done: null } };
 const posts = () => mockApi.mock.calls.filter(([, init]) => init.method && init.method !== "GET");
 
+function Covers({ x }: { x: any }) {
+  const { Pressable, Text } = require("react-native");
+  const sheets = useExternalCoverSheets(x);
+  return <>{sheets.add}{sheets.sheets}{x.external.items.map((c: any) =>
+    <Pressable key={c.id} testID={`external-cover-${c.id}`} onPress={() => sheets.show(c.id)}><Text>{c.dealer}</Text></Pressable>)}</>;
+}
+
 function Page({ manager = true, sale = false }: { manager?: boolean; sale?: boolean }) {
   const external = useExternalCovers(sub, manager, "2026-12-23T08:00:00Z");
   const outcome = useOutcome(sub, () => {}, []);
   return <>
-    <ExternalCovers x={{ title: "2021 Polo", sub, external }} />
+    <Covers x={{ title: "2021 Polo", sub, external }} />
     <OutcomeSheets x={{ title: "2021 Polo", sub, external, outcome }} which={sale ? "sale" : null} onClose={() => {}} />
   </>;
 }
@@ -64,7 +71,6 @@ it("adds a new outside dealer's cover and asks them to confirm it", async () => 
   expect(JSON.parse(posts()[0][1].body!)).toEqual({ amount: 412000, send: true, contact: {
     name: buyer.name, person: buyer.person, email: buyer.email, mobile: buyer.mobile, permission: true } });
   expect(await screen.findByTestId("external-cover-c1")).toBeTruthy();
-  expect(screen.getByText("Sending request")).toBeTruthy();
   expect(screen.queryByTestId("add-external-cover-sheet")).toBeNull();
 });
 
@@ -99,7 +105,7 @@ it("offers the car's external covers as the buyer, with the dealer and amount fi
 
 it("shows and reads nothing for someone who can't manage the car", async () => {
   await render(<Page manager={false} />);
-  expect(screen.queryByTestId("external-covers")).toBeNull();
+  expect(screen.queryByTestId("add-external-cover")).toBeNull();
   expect(mockApi).not.toHaveBeenCalled();
 });
 
