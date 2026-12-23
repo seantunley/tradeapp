@@ -434,3 +434,39 @@ def test_a_report_that_arrives_before_the_suppliers_answer_is_never_written_over
     body, report, events = run(monkeypatch, _with_trail(scenario))
     assert body["status"] == "completed" and report["status"] == "completed" and report["pdf_b64"]
     assert len(events) == 1
+
+
+def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(monkeypatch):
+    """M2 and M3 (#1499): the app asked for a refresh on every order, so a repeat after a lost reply paid and was charged
+    again; and the VIN came from the request, so another car's history could be stored on this one."""
+    import asyncio
+    from routes import kredo_vin_history as kv
+    calls: list = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            await asyncio.sleep(0.2)
+            return {"claim-history": {"result": {"claim": [{"@id": "1"}]}}}
+    monkeypatch.setattr(kv, "get_kredo_client", Supplier)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _car(db, "h1")
+        ask = lambda **more: api.post("/api/kredo/vin-history", headers=a, json={  # noqa: E731
+            "vin": "WAUZZZ8V7GA012345", "submission_id": "h1", "refresh": True, **more})
+        both = await asyncio.gather(ask(), ask())
+        retry = await ask()
+        first = retry.json()["cached_at"]
+        renewed = await asyncio.gather(ask(seen=first), ask(seen=first))
+        repeat = await ask(seen=first)
+        await db.submissions.insert_one({"id": "h2", "dealership_id": "DA", "dealer_id": "ua", "vin": "TBC", "created_at": RECENT})
+        no_vin = await ask(submission_id="h2")
+        return (both, retry.json(), renewed, repeat.json(), no_vin.status_code,
+                await db.report_orders.find({}, {"_id": 0, "vin": 1, "submission_id": 1}).to_list(None))
+
+    both, retry, renewed, repeat, no_vin, rows = run(monkeypatch, scenario)
+    assert sorted(r.status_code for r in both) == [200, 409] and retry["source"] == "cache" and retry["vin"] == VIN
+    assert sorted(r.status_code for r in renewed) == [200, 409] and repeat["source"] == "cache"
+    assert calls == [VIN, VIN], calls  # the order, and the one refresh asked for
+    assert no_vin == 400 and rows == [{"vin": VIN, "submission_id": "h1"}]

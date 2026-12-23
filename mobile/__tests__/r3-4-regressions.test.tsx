@@ -134,7 +134,7 @@ describe("report purchase", () => {
     mockRoute = () => ({ submission: { id: "sub-1" } });
     const { result } = await renderHook(() => useVehicleDocuments(prev as never));
     await act(() => result.current.submitReportOrder());
-    expect(prev.fetchKredoHistory).toHaveBeenCalledWith(true);
+    expect(prev.fetchKredoHistory).toHaveBeenCalledWith(); // never a refresh: a repeated order never pays twice (#1499)
     expect(calls("POST")).toHaveLength(0);
     expect(prev.setOrderingReportType.mock.calls).toEqual([["kredo_vin_history"], [null]]);
   });

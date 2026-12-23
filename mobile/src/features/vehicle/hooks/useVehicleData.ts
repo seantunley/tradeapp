@@ -44,7 +44,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [wakeAt, setWakeAt] = useState<number | null>(null);
   const [cartrustLoading, setCartrustLoading] = useState(false);
   /** The Kredo VIN accident / claim history: the cached result, or a live lookup when `refresh` is set. */
-  const fetchKredoHistory = async (refresh = false) => {
+  // Never `refresh`: an answer the car already has (a reply that was lost) is returned, not paid for again (#1499).
+  const fetchKredoHistory = async () => {
     if (!sub?.id || !sub.vin) return;
     setKredoLoading(true);
     try {
@@ -53,7 +54,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         body: JSON.stringify({
           vin: sub.vin.trim().toUpperCase(),
           submission_id: sub.id,
-          refresh,
         }),
       });
       setKredoHistory(r as KredoHistory);

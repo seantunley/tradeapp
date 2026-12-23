@@ -323,15 +323,21 @@ def test_accident_history_is_charged_when_something_is_found_and_again_on_a_refr
         body = {"vin": "WVWZZZ1KZAW000001", "submission_id": "sub-a"}
         out = [(await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["source"]]  # charged
         out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["source"])  # cache
-        out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json={**body, "refresh": True})).json()["source"])
-        out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json={**body, "refresh": True})).json()["source"])
+        for _ in range(2):  # a refresh names the answer it replaces (#1499)
+            seen = (await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]), json=body)).json()["cached_at"]
+            out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]),
+                                       json={**body, "refresh": True, "seen": seen})).json()["source"])
+        # The same request again, its reply lost, and one from an older app version, which names none: the stored answer.
+        for repeated in ({"seen": seen}, {}):
+            out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]),
+                                       json={**body, "refresh": True, **repeated})).json()["source"])
         # An admin is only ever shown what a dealer ordered.
         out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["admin"]), json=body)).json()["source"])
         order = await db.report_orders.find_one({"submission_id": "sub-a"}, {"_id": 0, "id": 1})
         return out, await charges(db), order["id"]
 
     out, rows, oid = run(monkeypatch, scenario)
-    assert out == ["kredo", "cache", "kredo", "kredo", "cache"] and len(calls) == 3
+    assert out == ["kredo", "cache", "kredo", "kredo", "cache", "cache", "cache"] and len(calls) == 3
     # Paid twice with something in it (the clean answer between them is not charged), once per lookup.
     assert [r["id"] for r in rows][0] == f"report:{oid}" and len(rows) == 2 and {r["item"] for r in rows} == {"accident_report"}
 

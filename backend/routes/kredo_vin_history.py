@@ -75,9 +75,10 @@ def _normalise_vin_history(raw: dict) -> dict:
 
 
 class KredoVinHistoryRequest(BaseModel):
-    vin: str
+    vin: str = ""  # only for an admin's lookup with no car: with one, the car's own VIN is used (#1499)
     submission_id: Optional[str] = None
     refresh: bool = False
+    seen: Optional[str] = None  # with `refresh`: the `cached_at` of the answer to replace
     cache_only: bool = False
 
 
@@ -102,7 +103,11 @@ async def kredo_vin_history(
       Never touches Kredo. Used to auto-populate the screen on mount.
     * `refresh=False` (default) → return cached result if present; otherwise
       call Kredo and cache the fresh response (dealer only).
-    * `refresh=True` → always call Kredo. Rewrites the cache (dealer only).
+    * `refresh=True` with `seen` (the stored answer's `cached_at`) → a new call, which rewrites the cache (dealer
+      only). When the stored answer is another one, or `seen` isn't given, the stored answer is returned: a request
+      repeated after its reply was lost never pays twice (#1499).
+
+    With a submission the VIN asked for is always the car's own, so another car's history never lands on it.
     """
     is_admin = current.get("role") == "admin"
     # Admins are hard-gated to cache-only: a fresh fetch would let admins see
@@ -113,13 +118,13 @@ async def kredo_vin_history(
         payload.cache_only = True
         payload.refresh = False
     vin = clean_vin(payload.vin)
-    if not vin:
+    if not vin and not payload.submission_id:
         raise HTTPException(400, "vin is required")
 
     sub: Optional[dict] = None
     if payload.submission_id:
         sub = await db.submissions.find_one(
-            {"id": payload.submission_id}, car_fields("reports.kredo_vin_history")
+            {"id": payload.submission_id}, car_fields("vin", "reports.kredo_vin_history")
         )
         if not sub:
             raise HTTPException(404, "Valuation not found")
@@ -131,14 +136,10 @@ async def kredo_vin_history(
         if not is_admin and not payload.cache_only and not await owns(current, sub):
             payload.cache_only = True
 
-        cached = ((sub.get("reports") or {}).get("kredo_vin_history") or None)
-        if cached and not payload.refresh:
-            return {
-                "result": cached.get("result"),
-                "cached_at": cached.get("fetched_at"),
-                "source": "cache",
-                "vin": vin,
-            }
+        vin = clean_vin(sub.get("vin"))
+        stored = _stored(sub, payload)
+        if stored:
+            return stored
         if payload.cache_only:
             return {
                 "result": None,
@@ -152,10 +153,10 @@ async def kredo_vin_history(
         # the report to.
         raise HTTPException(400, "submission_id is required for dealer lookups")
 
-    vin = typed_vin(payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
+    vin = typed_vin(sub.get("vin") if sub else payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
     if not VIN_RE.match(vin):
         raise HTTPException(400, VIN_RULE)
-    if not payload.submission_id:
+    if not sub:
         return await _paid_lookup(payload, current, None, vin)
     # One paid lookup per car at a time (#1479): the car's page and the Trust Report's pick list can both ask. The
     # answer is read again inside the claim, so one stored a moment ago is returned, never paid for again.
@@ -163,12 +164,19 @@ async def kredo_vin_history(
 
     async def lookup() -> dict:
         await refuse_replaced(payload.submission_id)
-        fresh = await db.submissions.find_one({"id": payload.submission_id}, car_fields("reports.kredo_vin_history"))
-        stored = ((fresh or {}).get("reports") or {}).get("kredo_vin_history")
-        if stored and not payload.refresh:
-            return {"result": stored.get("result"), "cached_at": stored.get("fetched_at"), "source": "cache", "vin": vin}
-        return await _paid_lookup(payload, current, sub, vin)
+        fresh = await db.submissions.find_one({"id": payload.submission_id}, car_fields("vin", "reports.kredo_vin_history")) or {}
+        if typed_vin(fresh.get("vin")) != vin:
+            raise HTTPException(409, "This car's details changed just now. Try again.")
+        return _stored(fresh, payload) or await _paid_lookup(payload, current, sub, vin)
     return await _one_at_a_time(payload.submission_id, "kredo_vin_history", current, lookup)
+
+
+def _stored(sub: dict, payload: KredoVinHistoryRequest) -> Optional[dict]:
+    """The car's stored answer, or None when a paid lookup is due: none is stored, or this very one is to be replaced."""
+    kept = (sub.get("reports") or {}).get("kredo_vin_history")
+    if not kept or (payload.refresh and payload.seen and payload.seen == kept.get("fetched_at")):
+        return None
+    return {"result": kept.get("result"), "cached_at": kept.get("fetched_at"), "source": "cache", "vin": clean_vin(sub.get("vin"))}
 
 
 async def _paid_lookup(payload: KredoVinHistoryRequest, current: dict, sub: Optional[dict], vin: str) -> dict:
