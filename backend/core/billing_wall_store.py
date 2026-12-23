@@ -141,8 +141,9 @@ async def _accounts(conn, db, details):
 
 async def _pipeline(conn, db, start, stop, failed_since):
     # A charge paid with credits never goes to Lago (#1479), so it is counted apart from what Lago should have accepted.
+    # One the owner invoiced by hand (#1499, capture.by_hand) is settled: Lago is no longer expected to accept it.
     charges = await _rows(conn, f"""
-        SELECT doc->>'item' AS code, count(*) FILTER (WHERE doc->>'status' IS DISTINCT FROM 'credits') AS total,
+        SELECT doc->>'item' AS code, count(*) FILTER (WHERE coalesce(doc->>'status','') NOT IN ('credits','by_hand')) AS total,
                count(*) FILTER (WHERE doc->>'status'='credits') AS credits,
                count(*) FILTER (WHERE doc->>'status'='sent') AS sent,
                count(*) FILTER (WHERE doc->>'status'='pending') AS pending,

@@ -177,5 +177,19 @@ async def request(payer: str, bundle: dict, by: str | None, rid: str | None = No
     return public(row)
 
 
+async def cancellable(r: dict) -> bool:
+    """Nothing will ever invoice this request: it was never sent to Lago, Lago doesn't know its payer, and no started
+    client bills through it (the client was stopped before the request's invoice, #1499)."""
+    return r["state"] == "requested" and not r.get("attempted_at") and not await clients.billed_by(r["payer"]) \
+        and not await db[clients.COLL].find_one({"synced": r["payer"]}, {"_id": 0, "id": 1})
+
+
+async def cancel(r: dict, by: str) -> bool:
+    """False when the billing jobs took it to Lago meanwhile (dunning._credit_invoice): only one of the two can happen."""
+    done = await db[REQUESTS].update_one({"id": r["id"], "state": "requested", "attempted_at": None},
+                                         {"$set": {"state": "cancelled", "cancelled_at": now_utc(), "cancelled_by": by}})
+    return bool(done.matched_count)
+
+
 def public(r: dict) -> dict:
     return {k: r.get(k) for k in ("id", "name", "credits", "price_cents", "at", "state")}

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 import docstore
+import governance
 from billing import capture, clients, credits, dunning, invoice_docs, invoices, items, suspension, sync
 from billing import balances  # noqa: F401 (loaded now, so a test never leaves its own database in it)
 from billing import client as lago_client
@@ -421,6 +422,63 @@ def test_requests_that_cannot_go_ahead_never_hold_up_a_later_one(monkeypatch):
     ready, blocked = with_app(monkeypatch, scenario)
     assert ready == "invoiced" and blocked == {"requested"}
     assert len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")]) == 1  # Lago isn't asked for the others
+
+
+def test_only_a_request_nothing_will_invoice_can_be_cancelled(monkeypatch):
+    """Its client was stopped before Lago knew the payer. One still to be invoiced, or perhaps invoiced, stays."""
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        await bill(db, "dlr-DA", active=False, synced=[])  # started and stopped before its first sync
+        await bill(db, "dlr-DB")
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        await bill(db, "dlr-DC", synced=[], sync_pending=True)  # started, not in Lago yet
+        await docstore.prepare(db, credits.TABLES)
+        bundle = {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}
+        ask = {k: (await credits.request(p, bundle, "u"))["id"] for k, p in
+               (("stopped", "dlr-DA"), ("asked Lago", "dlr-DA"), ("in Lago", "dlr-DB"), ("starting", "dlr-DC"))}
+        await db[credits.REQUESTS].update_one({"id": ask["asked Lago"]}, {"$set": {"attempted_at": "2026-12-20T10:00:00+00:00"}})
+        listed = (await api.get("/api/admin/billing/credits", headers=a)).json()["requests"]
+        cancel = lambda rid, h=a: api.post(f"/api/admin/billing/credits/requests/{rid}/cancel", headers=h)  # noqa: E731
+        got = {k: (await cancel(ask[k])).status_code for k in ("asked Lago", "in Lago", "starting")}
+        got["dealer"] = (await cancel(ask["stopped"], auth(tokens["a"]))).status_code
+        got["stopped"], got["twice"], got["unknown"] = [(await cancel(r)).status_code for r in (ask["stopped"], ask["stopped"], "cr-none")]
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": True, "synced": ["dlr-DA"]}})  # started again
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        reqs = await rows(db, credits.REQUESTS)
+        left = [r["id"] for r in (await api.get("/api/admin/billing/credits", headers=a)).json()["requests"]]
+        return ask, {r["id"]: (r["cancellable"], "attempted_at" in r) for r in listed}, got, reqs[ask["stopped"]], left
+
+    ask, listed, got, req, left = with_app(monkeypatch, scenario)
+    assert listed == {ask["stopped"]: (True, False), ask["asked Lago"]: (False, False), ask["in Lago"]: (False, False),
+                      ask["starting"]: (False, False)}
+    assert got == {"asked Lago": 409, "in Lago": 409, "starting": 409, "dealer": 403, "stopped": 200, "twice": 409, "unknown": 404}
+    assert (req["state"], req["cancelled_by"], "invoice_id" in req) == ("cancelled", "adm", False) and ask["stopped"] not in left
+    assert ask["stopped"] not in {i.get("purchase_order_number") for i in fake.invoices.values()}
+    assert credits.REQUESTS not in governance.NOT_AUDITED  # so the change, and who made it, is on the audit trail
+
+
+def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
+        async with fake.lago() as lago:
+            find = lago.find
+
+            async def cancelled_meanwhile(*args):
+                assert await credits.cancel(r, "adm")
+                return await find(*args)
+            lago.find = cancelled_meanwhile
+            await dunning.issue_credit_invoices(lago)
+        return (await rows(db, credits.REQUESTS))[r["id"]]
+
+    req = with_app(monkeypatch, scenario)
+    assert req["state"] == "cancelled" and "attempted_at" not in req and fake.invoices == {}
 
 
 def test_a_refused_credit_invoice_is_kept_and_the_owner_told(monkeypatch):

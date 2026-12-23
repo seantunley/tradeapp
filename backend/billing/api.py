@@ -7,9 +7,11 @@ Admins (require_admin):
     POST  /api/admin/billing/invoices/{id}/payments      record a payment: amount_cents, paid_on (YYYY-MM-DD), reference
     GET   /api/admin/billing/overdue                     open invoices past their due date, with each payer's hold
     POST  /api/admin/billing/payers/{payer}/suspend|reinstate
+    POST  /api/admin/billing/payers/{payer}/charges/by-hand   charges Lago can't bill any more were invoiced by hand: ids, reference
     GET   /api/admin/billing/credits                     bundles, every payer's credit balance, requests not yet invoiced
     PUT   /api/admin/billing/credits/bundles             replace the bundles: [{id?, name, credits, price_cents, enabled}]
     POST  /api/admin/billing/credits/{payer}/adjust      add or take away credits: credits (+/-), reason, key (once only)
+    POST  /api/admin/billing/credits/requests/{id}/cancel     a request nothing will invoice any more (its client was stopped)
     POST  /api/admin/billing/credits/{payer}/move        move credits this payer can no longer use to who pays now: to, credits, key
 Dealers (their own only):
     GET   /api/billing/invoices                          the dealership's invoices (and its group's, for a group manager)
@@ -31,7 +33,7 @@ import governance
 from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
-from billing import clients, config, credits, invoice_docs, invoices, items, notices, suspension
+from billing import capture, clients, config, credits, invoice_docs, invoices, items, notices, suspension
 from billing.dunning import today_sast
 
 router = APIRouter(prefix="/api", tags=["billing"])
@@ -53,6 +55,11 @@ class PaymentIn(BaseModel):
 
 class HoldIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+class ByHandIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    reference: str = Field(min_length=3, max_length=120)
 
 
 class BundleIn(BaseModel):
@@ -185,6 +192,21 @@ async def reinstate(payer: str, response: Response, current: dict = Depends(requ
     return {"ok": True}
 
 
+@router.post("/admin/billing/payers/{payer}/charges/by-hand")
+async def charges_by_hand(payer: str, payload: ByHandIn, response: Response, current: dict = Depends(require_admin)):
+    """The charges the owner was told to invoice by hand have been: they leave the counts. Nothing is billed here."""
+    _no_store(response)
+    if not PAYER.match(payer):
+        raise HTTPException(400, "A payer is grp-<group id> or dlr-<dealership id>.")
+    if len(payload.reference.strip()) < 3:
+        raise HTTPException(400, "Enter the number of the invoice you made, or a note.")
+    await docstore.prepare(db, (capture.CHARGES, governance.AUDIT_COLLECTION))
+    async with docstore.transaction(db):
+        if not await capture.by_hand(payer, set(payload.ids), payload.reference.strip(), current.get("id") or "admin"):
+            raise HTTPException(409, "Some of these charges are no longer waiting to be invoiced by hand. Reopen Balances and try again.")
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- credits (#1479), admin
 
 @router.get("/admin/billing/credits")
@@ -193,7 +215,10 @@ async def admin_credits(response: Response, current: dict = Depends(require_admi
     balances = await db[credits.BALANCES].find({}, {"_id": 0, "id": 1, "balance": 1, "updated_at": 1}).to_list(5000)
     asked = await db[credits.REQUESTS].find({"state": {"$in": [*credits.WAITING, "refused"]}},
                                             {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
-                                             "state": 1, "error": 1}).sort("at", -1).to_list(200)
+                                             "state": 1, "error": 1, "attempted_at": 1}).sort("at", -1).to_list(200)
+    for r in asked:
+        r["cancellable"] = await credits.cancellable(r)
+        r.pop("attempted_at", None)
     left = {r["payer"]: {"name": r["name"], "move_to": r["move_to"]} for r in await credits.left_behind()}
     return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
                                                               "updated_at": b.get("updated_at"), **left.get(b["id"], {})} for b in balances],
@@ -227,6 +252,20 @@ async def adjust_credits(payer: str, payload: AdjustIn, response: Response, curr
     if got is None:
         raise HTTPException(409, "This adjustment is already recorded.")
     return {"payer": payer, "balance": got}
+
+
+@router.post("/admin/billing/credits/requests/{request_id}/cancel")
+async def cancel_credit_request(request_id: str, response: Response, current: dict = Depends(require_admin)):
+    """A credit request nothing will invoice any more, because its client was stopped before that. On the audit trail."""
+    _no_store(response)
+    await docstore.prepare(db, credits.TABLES)
+    async with clients.changing():  # billing can't be started for it meanwhile
+        r = await db[credits.REQUESTS].find_one({"id": request_id}, {"_id": 0})
+        if not r:
+            raise HTTPException(404, "Request not found")
+        if not await credits.cancellable(r) or not await credits.cancel(r, current.get("id") or "admin"):
+            raise HTTPException(409, "This request can't be cancelled: it is still going to be invoiced, or it may already have an invoice.")
+    return {"ok": True}
 
 
 @router.post("/admin/billing/credits/{payer}/move")

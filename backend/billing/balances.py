@@ -380,8 +380,14 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
         for p, entries in (r.get("ended") or {}).items():  # one per lifecycle, written by the sync, kept for good
             ended.setdefault(p, []).extend(_confirmed(e) for e in entries)
     waiting: dict = {}  # charges not yet in Lago, of any age
-    for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
-        waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
+    by_hand: dict = {}  # charges Lago can't bill any more, for the owner to invoice by hand (dunning.send_late)
+    for ch in await db[capture.CHARGES].find({"$or": [{"status": {"$in": ["pending", "rejected"]}}, {"late.state": "refused"}]},
+                                             {"_id": 0, "id": 1, "payer": 1, "item": 1, "at": 1, "status": 1, "late.state": 1}).to_list(None):
+        if ch.get("status") != "sent":
+            waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
+        if (ch.get("late") or {}).get("state") == "refused":
+            by_hand.setdefault(ch["payer"], []).append(
+                {"id": ch["id"], "name": items.ITEMS.get(ch.get("item"), ch.get("item")), "at": ch.get("at")})
     owing = await db[invoices.COLL].find({"state": "open"}, {"_id": 0, "payer": 1, "due_date": 1, "total_cents": 1,
                                                              "paid_cents": 1, "credit_request": 1}).to_list(None)
     by_payer: dict = {}
@@ -427,7 +433,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
         if missing:
             finals_due[p] = missing
 
-    payers = set(in_lago) | billed | set(finals_due) | set(by_payer) | set(waiting)
+    payers = set(in_lago) | billed | set(finals_due) | set(by_payer) | set(waiting) | set(by_hand)
     names = await clients.names(payers)
     rows = []
     for p in sorted(payers, key=lambda p: (names.get(p) or p).lower()):
@@ -463,6 +469,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
                      "complete": known and not n_waiting and not n_finals,
                      "total_cents": unpaid + month_cents if known and not n_finals else None,
                      "known_cents": unpaid + month_cents, "charges_waiting": n_waiting, "final_invoices_due": n_finals,
+                     "by_hand": sorted(by_hand.get(p, []), key=lambda ch: (ch["at"] or "", ch["id"]))[:500],
                      "price_change_pending": pending_price})
     return {"as_of": today.isoformat(), "currency": config.CURRENCY, "vat_percent": config.VAT_PERCENT,
             "cache_seconds": CACHE_S, "payers": rows, "refreshing": "loading" in usage.values(),

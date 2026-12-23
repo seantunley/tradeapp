@@ -29,6 +29,7 @@ import contextlib
 from pymongo.errors import DuplicateKeyError
 
 import docstore
+import governance
 from core.db import db
 from core.util import now_utc
 
@@ -38,6 +39,7 @@ CHARGES = "billing_charges"
 TABLES = (CHARGES, items.COLL, items.SETTINGS, clients.COLL, "billing_state", "dealer_groups", credits.BALANCES, credits.LEDGER)
 WAKE = {"fn": None}  # set by the sync loop: a charge was recorded, send soon
 PAID_WITH_CREDITS = "credits"  # the charge row's status when credits paid it: never sent to Lago
+BY_HAND = "by_hand"  # an admin invoiced it outside Lago (by_hand below): never sent, and out of the waiting and refused counts
 
 
 class _NotCovered(Exception):
@@ -99,6 +101,23 @@ async def record(key: str, item: str, dealership_id: str | None, actor: dict | N
 def _wake() -> None:
     if WAKE["fn"]:
         WAKE["fn"]()
+
+
+async def by_hand(payer: str, ids: set[str], reference: str, by: str) -> bool:
+    """An admin has invoiced these charges by hand: all of them leave the waiting and refused counts, or none does (False).
+    Only charges nothing will send any more: the ones the owner was told to invoice by hand (dunning.send_late). One the
+    sync or a next invoice still takes would be billed twice. In the caller's transaction, with its audit event."""
+    mine = {"_id": {"$in": sorted(ids)}, "payer": payer, "late.state": "refused"}
+    rows = await db[CHARGES].find_locked(mine, {"_id": 0, "id": 1, "status": 1})
+    if {r["id"] for r in rows} != ids:
+        return False
+    await db[CHARGES].update_many(mine, {"$set": {"late.state": BY_HAND, "by_hand": {"by": by, "at": now_utc(), "reference": reference}}})
+    # One that had reached Lago, too late for its invoice, stays `sent`.
+    await db[CHARGES].update_many({"_id": {"$in": sorted(ids)}, "status": "rejected"}, {"$set": {"status": BY_HAND}})
+    await governance.record("billing.charges_by_hand", f"{len(ids)} charge(s) of {payer} marked as invoiced by hand",
+                            entity_type=CHARGES, entity_id=payer, details={"charges": sorted(ids), "reference": reference},
+                            db=db, must_commit_with_change=True)
+    return True
 
 
 async def report(report_type: str | None, order_id: str, dealership_id: str | None, actor: dict | None) -> bool:

@@ -1,7 +1,8 @@
 /** Billing > Credits (#1479): the bundles managers may buy (name, credits, price excluding VAT, on or off), each payer's
  *  credit balance with an adjustment (credits and a reason, on the ledger and the audit trail), and credit invoices asked
  *  for but not yet issued. Credits are added when an admin records the invoice's payment, never before. Credits left with a
- *  payer that no longer pays for any dealership say so, and are moved to who pays now only from here (#1499). */
+ *  payer that no longer pays for any dealership say so, and are moved to who pays now only from here (#1499). So is a
+ *  request cancelled that nothing will invoice any more, because its client was stopped first. */
 import React, { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import HandCoins from "lucide-react-native/icons/hand-coins";
@@ -13,7 +14,7 @@ import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { newAttemptKey } from "@/src/utils/moneyAttempt";
-import { send, useBillingRead, type AdminCredits, type BillingRead, type CreditBalance, type CreditBundle } from "./api";
+import { send, useBillingRead, type AdminCredits, type BillingRead, type CreditBalance, type CreditBundle, type CreditRequest } from "./api";
 import { MAX_CENTS, centsToInput, creditsOf, day, formatCents, randsToCents } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -49,6 +50,7 @@ export function CreditsTab({ names, payers, clients }: { names: Record<string, s
   const [saving, setSaving] = useState(false);
   const [adjust, setAdjust] = useState<Adjust | null>(null);
   const [move, setMove] = useState<Move | null>(null);
+  const [cancel, setCancel] = useState<CreditRequest | null>(null);
   const kept = new Map((data?.balances ?? []).map((b) => [b.payer, b]));
   const name = (payer: string) => names[payer] || kept.get(payer)?.name || payer;
 
@@ -155,6 +157,9 @@ export function CreditsTab({ names, payers, clients }: { names: Record<string, s
                   </Text>
                 </View>
                 <Badge label={r.state === "refused" ? "Refused by Lago" : "Waiting"} tone={r.state === "refused" ? "danger" : "warn"} />
+                {r.cancellable ? (
+                  <Button testID={`billing-credit-request-cancel-${r.id}`} size="small" label="Cancel" onPress={() => setCancel(r)} />
+                ) : null}
               </View>
             ))}
           </Card>
@@ -180,6 +185,15 @@ export function CreditsTab({ names, payers, clients }: { names: Record<string, s
           </View>
         ) : null}
       </ActionDialog>
+      <ActionDialog visible={!!cancel} testPrefix="billing-credit-request-cancel" onClose={() => setCancel(null)}
+        title={`Cancel ${cancel ? `${name(cancel.payer)}'s request for ${cancel.name}` : ""}?`} confirmLabel="Cancel request"
+        message="Billing was stopped before its invoice was made, so it would wait for good. No invoice is made and no credits are added. The manager who asked isn't told."
+        run={async () => {
+          if (!cancel) return;
+          await send(`/credits/requests/${encodeURIComponent(cancel.id)}/cancel`, "POST");
+          toast.success("Request cancelled", `${name(cancel.payer)}: ${cancel.name}`);
+          await reload();
+        }} />
       <ActionDialog visible={!!move} testPrefix="billing-credits-move" onClose={() => setMove(null)}
         title={`Move ${move ? name(move.from.payer) : ""}'s credits`} confirmLabel="Move credits"
         message="They are taken from the old payer and added to the one you choose. Both changes are kept in the credit history."

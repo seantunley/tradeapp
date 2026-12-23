@@ -11,6 +11,8 @@ export type CreditBundle = { id?: string; name: string; credits: number; price_c
 export type CreditRequest = {
   id: string; payer: string; name: string; credits: number; price_cents: number; at: string;
   state: "requested" | "issuing" | "refused"; error?: string | null;
+  /** Nothing will invoice it any more: its client was stopped before that (#1499). */
+  cancellable?: boolean;
 };
 /** `move_to`: this payer no longer pays for any dealership, so its credits can't be used until they are moved to who pays
  *  now (#1499). `name` comes with it, as a deleted group is on no other list. */
@@ -63,6 +65,8 @@ export type Balance = {
   payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
   month_known: boolean; complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number;
   final_invoices_due: number; price_change_pending: boolean;
+  /** Charges Lago can't bill any more, which the owner was asked to invoice by hand (#1499). */
+  by_hand?: { id: string; name: string; at?: string | null }[];
 };
 export type BalancesSummary = {
   unpaid_cents: number; overdue_cents: number; month_known_cents: number; known_cents: number; complete: boolean;

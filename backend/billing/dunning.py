@@ -165,7 +165,8 @@ async def send_late(lago: Lago) -> None:
         if bad:
             await notices.to_owner("late-refused", sorted(bad)[0], "Charges that could not be carried to a next invoice",
                                    [f"{len(bad)} charge(s) that no invoice has could not be billed on a next one "
-                                    "(the client may no longer be billed). Invoice them by hand: " + ", ".join(sorted(bad)[:20])])
+                                    "(the client may no longer be billed). Invoice them by hand, then say so under Billing, "
+                                    "Balances: " + ", ".join(sorted(bad)[:20])])
 
 
 async def _late_done(rows: list[dict], bad: dict, at: str | None) -> None:
@@ -199,7 +200,9 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
         except LagoRefused:  # a retried create whose first answer was lost: the code is taken, by us
             if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:
                 raise
-    await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"attempted_at": now_utc()}})
+    if not (await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
+                                                  {"$set": {"attempted_at": now_utc()}})).matched_count:
+        return None  # an admin has just cancelled it (credits.cancel)
     # Once only: Lago has no idempotency key here, so a lost answer is settled by the lookup above on the next pass.
     return (await lago.ok("POST", "/invoices", {"invoice": {
         "external_customer_id": r["payer"], "currency": config.CURRENCY, "purchase_order_number": r["id"],

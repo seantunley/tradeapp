@@ -38,6 +38,8 @@ let mockPending = false;
 let mockLeftOver: unknown[] = [];
 let mockCreditBalances: unknown[] = [];
 let mockNoBalances = false;
+let mockByHand: { id: string; name: string; at: string }[] | undefined;
+let mockAsked: unknown[] = [];
 let mockNotes: string[] = [];
 let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
@@ -69,7 +71,7 @@ jest.mock("@/src/api", () => ({
     if (method === "PUT" && p === "/credits/bundles") return { bundles: body.bundles.map((b: any, n: number) => ({ id: `b-new-${n}`, ...b })) };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
-    if (p === "/credits") return { ...CREDITS(), balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
+    if (p === "/credits") return { ...CREDITS(), requests: [...CREDITS().requests, ...mockAsked], balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
     if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
@@ -85,6 +87,7 @@ jest.mock("@/src/api", () => ({
       return { as_of: "2026-12-16", currency: "ZAR", vat_percent: "15", cache_seconds: 300, payers: [
         { payer: "grp-g1", name: "North Motors", open_invoices: 1, unpaid_cents: 100000, overdue_cents: 100000, total_cents: 127025,
           known_cents: 127025, month_known: true, complete: false, charges_waiting: 2, final_invoices_due: 0, price_change_pending: true,
+          by_hand: mockByHand,
           month: { state: "ok", from: "2026-12-01", to: "2026-12-31", subtotal_cents: 23500, vat_cents: 3525, total_cents: 27025, lines: [
             { name: "TradeAPP monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
             { name: "VIN report", units: 3, amount_cents: 7500, vat_cents: null }] } },
@@ -155,6 +158,8 @@ describe("cockpit Billing", () => {
     mockStatusOff = false;
     mockPending = false;
     mockLeftOver = [];
+    mockByHand = undefined;
+    mockAsked = [];
     mockCreditBalances = [];
     mockNoBalances = false;
     mockFail = [];
@@ -494,6 +499,42 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(1));
     await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
     await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(2));
+  });
+
+  test("balances: charges to invoice by hand are listed, and marked as invoiced with a reference (#1499)", async () => {
+    mockByHand = [{ id: "report:1", name: "VIN report", at: "2026-11-30T08:00:00Z" }, { id: "trust:2", name: "Trust Report", at: "2026-12-01T08:00:00Z" }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await fireEvent.press(await screen.findByTestId("billing-balance-row-dlr-d9"));
+    expect(screen.queryByTestId("billing-by-hand")).toBeNull(); // nothing to invoice by hand
+    await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
+    expect(screen.getByTestId("billing-by-hand")).toHaveTextContent(/Lago can't bill these charges, so no invoice will have them\.VIN report2026-11-30Trust Report2026-12-01/);
+    await fireEvent.press(screen.getByTestId("billing-by-hand-open"));
+    expect(screen.getByText("Mark 2 charges of North Motors as invoiced by hand?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-by-hand-confirm"));
+    expect(calls("POST", "/by-hand")).toHaveLength(0); // not without a reference
+    await fireEvent.changeText(screen.getByTestId("billing-by-hand-reference"), " INV 77 ");
+    mockByHand = [];
+    await fireEvent.press(screen.getByTestId("billing-by-hand-confirm"));
+    await waitFor(() => expect(calls("POST", "/payers/grp-g1/charges/by-hand")).toHaveLength(1));
+    expect(calls("POST", "/by-hand")[0].body).toEqual({ ids: ["report:1", "trust:2"], reference: "INV 77" });
+    await waitFor(() => expect(screen.queryByTestId("billing-by-hand")).toBeNull());
+  });
+
+  test("credits: only a request nothing will invoice any more can be cancelled, after a confirmation (#1499)", async () => {
+    const asked = { payer: "grp-g1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-20T08:00:00Z", state: "requested" };
+    mockAsked = [{ ...asked, id: "cr-2", cancellable: true }, { ...asked, id: "cr-3", cancellable: false }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    await screen.findByTestId("billing-credit-request-cr-3");
+    expect(screen.queryByTestId("billing-credit-request-cancel-cr-3")).toBeNull();
+    expect(screen.queryByTestId("billing-credit-request-cancel-cr-1")).toBeNull(); // refused by Lago
+    await fireEvent.press(screen.getByTestId("billing-credit-request-cancel-cr-2"));
+    expect(calls("POST", "/cancel")).toHaveLength(0);
+    mockAsked = [];
+    await fireEvent.press(screen.getByTestId("billing-credit-request-cancel-confirm"));
+    await waitFor(() => expect(calls("POST", "/credits/requests/cr-2/cancel")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("billing-credit-request-cr-2")).toBeNull());
   });
 
   test("overdue: suspending a payer is confirmed first", async () => {

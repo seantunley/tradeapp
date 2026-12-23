@@ -249,7 +249,8 @@ def test_charges_paid_with_credits_and_carried_ones_are_counted_once_and_apart(m
         await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
                                     "billing_holds", "billing_charges", "notify_outbox"))
         for n, extra in enumerate(({"status": "sent"}, {"status": "credits"}, {"status": "credits"},
-                                   {"status": "rejected", "attempts": 5}, {"status": "rejected", "attempts": 5, "late": {"state": "refused"}})):
+                                   {"status": "rejected", "attempts": 5}, {"status": "rejected", "attempts": 5, "late": {"state": "refused"}},
+                                   {"status": "by_hand", "attempts": 5, "late": {"state": "by_hand"}})):  # settled outside Lago (#1499)
             await db.billing_charges.insert_one({"id": f"c{n}", "at": "2026-12-15T08:00:00+00:00", "item": "finance_history", **extra})
         now, first = datetime(2026, 12, 23, 14, tzinfo=SAST), date(2026, 12, 1)
         return summarise(await billing_wall_store.read(db, first, False, now), now.date(), first, False)

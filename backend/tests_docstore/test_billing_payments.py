@@ -14,7 +14,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from billing import api as _api, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
+import governance
+from billing import api as _api, balances, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
 from billing import client as lago_client
 from test_api_core import RECENT, URL, auth, run
 from test_billing_core import FakeLago, _pass, _seed_prices, bill
@@ -415,6 +416,61 @@ def test_a_missed_charge_of_an_ended_subscription_is_never_sent_and_the_owner_in
     row, owner = with_app(monkeypatch, scenario)
     assert fake.events == {} and row["status"] == "rejected" and row["late"]["state"] == "refused"
     assert len(owner) == 1 and "report:bad" in owner[0]["payload"]["html"] and "by hand" in owner[0]["payload"]["html"]
+
+
+def test_charges_invoiced_by_hand_leave_the_counts_and_one_still_to_be_sent_never_does(monkeypatch):
+    fake = Lago()
+    monkeypatch.setattr(balances, "Lago", lambda url, key: fake.lago())
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        await _seed_prices(db)
+        await bill(db, "dlr-DB")
+        refused = {"state": "refused", "from_invoice": "inv-1", "at": None, "reason": "the client is no longer billed"}
+        for key, extra in {
+                "report:left": {"late": refused}, "report:late": {"late": refused, "status": "sent"},
+                "report:waits": {"status": "pending"}, "report:again": {}, "report:used up": {"attempts": 5},
+                "report:next": {"late": {**refused, "state": "pending"}}, "report:other": {"late": refused, "payer": "dlr-DB"}}.items():
+            await _month_end_charge(db, key, **extra)
+
+        async def by_hand(*ids, payer="dlr-DA", reference=" INV 77 ", headers=a):
+            return (await api.post(f"/api/admin/billing/payers/{payer}/charges/by-hand", headers=headers,
+                                   json={"ids": list(ids), "reference": reference})).status_code
+
+        async def seen():
+            row = next(r for r in (await api.get("/api/admin/billing/balances?defer=true", headers=a)).json()["payers"]
+                       if r["payer"] == "dlr-DA")
+            status = (await api.get("/api/admin/billing/status", headers=a)).json()
+            return [ch["id"] for ch in row["by_hand"]], row["charges_waiting"], status["rejected_now"]
+        out = {"before": await seen()}
+        before = await charge_rows(db)
+        out["no"] = [await by_hand("report:left", k) for k in ("report:waits", "report:again", "report:used up", "report:next",
+                                                                "report:other", "report:nobody")]
+        out["no"] += [await by_hand("report:left", payer="bogus"), await by_hand("report:left", reference="   "),
+                      await by_hand("report:left", headers=auth(tokens["a"]))]
+        out["untouched"] = await charge_rows(db) == before
+        out["yes"], out["twice"] = await by_hand("report:left", "report:late"), await by_hand("report:left")
+        out["after"], out["rows"] = await seen(), await charge_rows(db)
+        async with fake.lago() as lago:  # nothing ever sends them afterwards
+            await dunning.send_late(lago)
+        await _pass(fake)
+        out["events"] = sorted(fake.events)
+        out["audit"] = await db[governance.AUDIT_COLLECTION].find({"event": "billing.charges_by_hand"}, {"_id": 0, "details": 1, "actor_id": 1}).to_list(None)
+        return out
+
+    async def charge_rows(db):
+        return {r["id"]: r for r in await db.billing_charges.find({}, {"_id": 0}).to_list(None)}
+
+    out = with_app(monkeypatch, scenario)
+    assert out["before"] == (["report:late", "report:left"], 5, 5)
+    assert out["no"] == [409] * 6 + [400, 400, 403] and out["untouched"]
+    assert (out["yes"], out["twice"]) == (200, 409)
+    assert out["after"] == ([], 4, 4)
+    left, late = out["rows"]["report:left"], out["rows"]["report:late"]
+    assert (left["status"], late["status"]) == ("by_hand", "sent")  # what had reached Lago still says so
+    assert {r["late"]["state"] for r in (left, late)} == {"by_hand"} and left["by_hand"]["reference"] == "INV 77"
+    assert not {"report:left", "report:left:late", "report:late:late"} & set(out["events"])
+    assert len(out["audit"]) == 1 and out["audit"][0]["details"] == {"charges": ["report:late", "report:left"], "reference": "INV 77"}
 
 
 def test_a_stopped_client_is_ended_only_once_its_missed_charges_went(monkeypatch):
