@@ -421,3 +421,17 @@ describe("spoken notes that have not filled the form (M24)", () => {
     await again.unmount();
   });
 });
+
+test("a recon line with only photos or an area is asked about, and an empty one is not (L2)", async () => {
+  const { result, unmount } = await open();
+  const line = { category: null, amount: "", photos: [] as string[], area: "" };
+  const with_ = (over: object) => act(async () => { result.current.setReconItems([{ category: "Tyres", amount: "900", photos: [], area: "" }, { ...line, ...over }]); });
+  const ask = "Recon line 2: please choose a category and enter an amount, or remove the line.";
+  await with_({ photos: [photo("x")] });
+  expect(result.current.validateStep(3)).toBe(ask);
+  await with_({ area: "Cracked sump" });
+  expect(result.current.validateStep(3)).toBe(ask);
+  await with_({ area: "  " });
+  expect(result.current.validateStep(3)).toBeNull();
+  await unmount();
+});

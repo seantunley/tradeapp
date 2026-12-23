@@ -265,6 +265,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       const hasAmt = !isNaN(amt) && amt > 0;
       if (r.category && !hasAmt) return `Recon line ${i + 1}: please enter an amount.`;
       if (hasAmt && !r.category) return `Recon line ${i + 1}: please choose a category.`;
+      // Photographed or described, so it is meant: it would otherwise be left out without a word (#1499).
+      if (!r.category && (r.photos?.length || r.area?.trim())) return `Recon line ${i + 1}: please choose a category and enter an amount, or remove the line.`;
     }
     return null;
   };
