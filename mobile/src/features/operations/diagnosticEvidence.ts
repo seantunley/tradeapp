@@ -5,7 +5,7 @@ export type Event = [label: string, milliseconds: number | null];
 export type Action = [label: string, run: () => void];
 export type Indicator = { name: string; value: string; warn?: boolean; open: () => void };
 export type Evidence = {
-  target?: "jobs" | "database" | "latency" | "health" | "notice" | "scan";
+  target?: "jobs" | "database" | "latency" | "health" | "notice" | "scan" | "findings";
   impact: string;
   signal: string;
   tone: "ok" | "bad" | "unknown" | "info";

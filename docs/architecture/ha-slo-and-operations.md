@@ -243,6 +243,10 @@ The remediation operator list now requests a bounded page of 50 matches. A faile
 
 A closure moves waiting submissions into the scheduled count. During an open window, overdue counts active checks whose due time has passed. Compare that count to processing volume. Average time includes overnight waits, so a longer average after a weekend can coincide with zero overdue checks. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Support queue signals (#1472, in review)
+
+New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Change |
@@ -276,7 +280,7 @@ A closure moves waiting submissions into the scheduled count. During an open win
 
 ## Private cost dashboard · #1169
 
-[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token writes run in bounded background batches. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. A free reading that failed is tried again an hour later, at most twice a day, by whichever replica claims the retry first (#1465). Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours without any check. While checks run but fail, the last good price stays for seven days and is marked as older. Token and paid supplier counts share bounded background batches (#1465). Counting happens after the supplier has answered and never delays or fails the call. Each replica adds its own batch under the owner lock, so the counts add up. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## Warning before the development copy (#1286)
 

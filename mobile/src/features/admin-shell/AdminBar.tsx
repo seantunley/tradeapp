@@ -1,7 +1,6 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { View } from "react-native";
-import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
-import { Asset } from "expo-asset";
+import { AdminText as Text, useAdminFace } from "@/src/features/admin-shell/AdminText";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Moon from "lucide-react-native/icons/moon";
@@ -18,16 +17,7 @@ export function AdminBar({ active }: { active: AdminDestination }) {
   const now = useNow();
   const group = NAV_GROUPS.find(g => g.items.some(i => i.key === active));
   const page = group?.items.find(item => item.key === active);
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const face = document.createElement("style");
-    const url = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
-    face.textContent = `@font-face{font-family:AdminSans;src:url("${url}") format("woff2");font-weight:400 900;font-display:swap}
-      #trade-admin :focus-visible { outline:2px solid ${c.info};outline-offset:-2px }
-      #trade-admin * { scrollbar-width:thin; scrollbar-color:${c.borderLight} transparent }`;
-    document.head.appendChild(face);
-    return () => face.remove();
-  }, [c.info, c.borderLight]);
+  useAdminFace(c.info, c.borderLight);
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 32, minHeight: 62,

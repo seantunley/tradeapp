@@ -21,11 +21,13 @@ def check(user):
 
 def present(book, meter):
     prefs = effective(book.get("preferences", {}))
+    history = {month: {k: v for k, v in entry.items() if k != "supplier_prices"}  # only closing a month needs them
+               for month, entry in book.get("history", {}).items()}
     return {**snapshot(book.get("readings", {}), prefs, datetime.now(timezone.utc), meter),
             "commercial": commercial(),
             "long_text_rates": {m: tokens.prices(m, "", True) for m in tokens.TEXT},
             "text_rates": tokens.TEXT, "checked": book.get("checked"), "revision": book.get("revision", 0),
-            "preferences": prefs.model_dump(), "history": book.get("history", {})}
+            "preferences": prefs.model_dump(), "history": history}
 
 
 @router.get("/running-costs")
@@ -44,7 +46,11 @@ async def change(body: Change, response: Response, current: dict = Depends(ops_o
         book = await store.read()
         if book.get("revision", 0) != body.revision:
             raise HTTPException(409, "Refresh before editing a newer revision")
-        book.update(revision=body.revision + 1, preferences=effective(body.preferences).model_dump())
+        kept = {}
+        if "supplier_prices" not in body.preferences.model_fields_set:
+            # A page opened before supplier prices existed (#1465) sends every setting but these. Don't clear them.
+            kept["supplier_prices"] = effective(book.get("preferences", {})).supplier_prices
+        book.update(revision=body.revision + 1, preferences={**effective(body.preferences).model_dump(), **kept})
         meter = await store.read("-tokens")
         record_month(book, datetime.now(timezone.utc), meter)
         await store.write(book)

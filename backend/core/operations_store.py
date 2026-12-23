@@ -343,6 +343,20 @@ class OperationsStore:
                 "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents],
                 "open_total": open_total, "outbox": outbox, "independence": self.independence}
 
+    async def open_incidents(self):
+        """What is wrong now, worst first, for the panels' status and its alerts (core/noc_status): the open incidents,
+        whether any server is still reporting, and the technical alerts given up on in the last seven days (the row stays
+        for 90, and one old failure is not news for that long). None when not configured."""
+        if not await self.connect():
+            return None
+        async with self.pool.acquire(timeout=2) as conn:
+            rows = await conn.fetch("""SELECT service, severity, left(message, 300) AS message FROM ops.incidents
+                WHERE resolved_at IS NULL ORDER BY severity, opened_at LIMIT 200""")
+            state = await conn.fetchrow(f"""SELECT
+                coalesce((SELECT max(observed_at) FROM ops.snapshots) >= now()-interval '{STALE}', false) AS reporting,
+                (SELECT count(*) FROM ops.alert_events WHERE dead_at > now()-interval '7 days') AS undelivered""")
+        return {"incidents": [dict(row) for row in rows], **dict(state)}
+
     async def acknowledge(self, incident_id, actor_id, actor_email=None, note=None):
         """An operations operator says someone is on it, and why (routes/operations: the operator flag and a note).
         It never closes or silences an incident, and a later change (worse, reopened) is still sent."""

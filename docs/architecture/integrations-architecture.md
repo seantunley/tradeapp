@@ -279,6 +279,7 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 - A later delivery's title holders added to owners on record (`_keep_known_owners`) keep the newest `MAX_OWNERS` (100) rows, so repeated deliveries can't grow the stored summary (#1094). The admin reports card passes only title-holder rows to the timeline for a record without owners, as the Car Feed VIN view does.
 - Plate recovery for an ownership order reads the licence-disc original from the photo store directly; the temporary fallback from before the store is gone (#597).
+- That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459, in review). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
 - Android notifications use the brand green `#22C78A`, the same as `mobile/app.json` (#1075).
 
 ## Supplier orders and their named event (#326)
@@ -332,6 +333,10 @@ Stored supplier answers stay where they were on the car's record: `reports`, the
 ## Ownership service hours (#1449, in review)
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Live listings read the car's own year first (#1483)
+
+A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
 
 ## Revision history
 

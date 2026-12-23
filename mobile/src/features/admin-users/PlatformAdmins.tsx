@@ -12,6 +12,7 @@ import {
   Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
 } from "@/src/features/admin-shell/ui";
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
+import { DeskStaff } from "./DeskStaff";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
 import { sastLocaleDateString } from "@/src/utils/sast";
 
@@ -32,6 +33,7 @@ export default function PlatformAdmins() {
   const { staff, loading, error, addAdmin, setOperator } = useAdminStaff();
   const [sort, setSort] = useState<Sort | null>(null);
   const [adding, setAdding] = useState(false);
+  const [desk, setDesk] = useState(false);
   const [target, setTarget] = useState<StaffRow | null>(null);
 
   const columns: Column<StaffRow>[] = [
@@ -76,6 +78,13 @@ export default function PlatformAdmins() {
             rowTestID={(r) => `staff-row-${r.id}`} />
         )}
       </Card>
+      {staff?.admins.some(a => a.me && a.security_operator && a.status === "active") &&
+        <View style={{ gap: 12 }}>
+          <View style={{ alignItems: "flex-start" }}>
+            <Button label={desk ? "Hide helpdesk staff" : "Manage helpdesk staff"} onPress={() => setDesk(!desk)} />
+          </View>
+          {desk && <DeskStaff />}
+        </View>}
       <AddAdminDialog visible={adding} onClose={() => setAdding(false)} onAdd={addAdmin} />
       <OperatorDialog target={target} onClose={() => setTarget(null)} onChange={setOperator} />
     </View>

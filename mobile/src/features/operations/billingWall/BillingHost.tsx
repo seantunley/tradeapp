@@ -23,11 +23,13 @@ function Reader({ onExit }: Props) {
   // A register is deliberately requested, held still while inspected, then discarded.
   const reading = useInsight<Snapshot>(path + (details ? "&details=true" : ""), null, undefined, paused && !details);
   const { data, failing, receivedAt, reload } = reading;
+  // A failed read keeps the last figures on screen, marked, and is tried again on the same minute. Off stays off.
+  const off = data?.enabled === false;
   useEffect(() => {
-    if (manual || paused || details || !data?.enabled || failing) return;
-    const timer = setTimeout(reload, 60000);
-    return () => clearTimeout(timer);
-  }, [data, manual, paused, details, failing, reload]);
+    if (manual || paused || details || off) return;
+    const timer = setInterval(reload, 60000);
+    return () => clearInterval(timer);
+  }, [receivedAt, manual, paused, details, off, reload]);
   return <View testID="billing-noc" style={{ flex: 1, backgroundColor: "#0b0e11" }}>
     <BillingSurface
       key={months}
@@ -38,7 +40,7 @@ function Reader({ onExit }: Props) {
         onShouldStartLoadWithRequest: ({ url }) =>
           url === "about:blank" || url.startsWith("file://") || (__DEV__ && url.includes("/_expo/@dom/")),
       }}
-      input={{ data: failing ? null : data, months, manual, details, failing, receivedAt, paused, web: Platform.OS === "web" }}
+      input={{ data, months, manual, details, failing, receivedAt, paused, web: Platform.OS === "web" }}
       onExit={async () => onExit()}
       onCheck={async () => diagnose("billing")}
       onRefresh={async () => { if (!paused || details) reload(); }}

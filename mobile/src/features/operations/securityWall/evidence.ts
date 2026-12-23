@@ -1,6 +1,6 @@
 import { type Evidence, type Event, reading } from "../diagnosticEvidence";
 import { auditSummary } from "./audit";
-import { advisory, type Dataset, eventTitle, type Reading } from "./model";
+import { advisory, type Dataset, eventTitle, type Reading, stillOpen } from "./model";
 import { response } from "./response";
 
 export function securityEvidence(d: Dataset, urgent?: Reading, edgeWarning?: string): Evidence {
@@ -19,6 +19,11 @@ export function securityEvidence(d: Dataset, urgent?: Reading, edgeWarning?: str
     return { impact: "Investigate", events, signal: eventTitle(urgent), tone: urgent.severity === "high" || urgent.severity === "critical" ? "bad" : "unknown",
       detail: advisory(urgent), next: plan.check + " " + plan.action, verify: plan.verify };
   }
+  const open = stillOpen(d);
+  if (open) return { target: "findings", impact: "Open findings", events, tone: open.critical ? "bad" : "unknown", signal: open.title,
+    detail: ("Nobody has acknowledged them yet. " + open.since).trim(),
+    next: "Open Findings, check the oldest one first and record what you found.",
+    verify: "The count drops on the next refresh once a finding is acknowledged." };
   if (scan?.notices_nobody_to_send_to || scan?.notices_failed || scan?.notices_owed)
     return { target: "notice", impact: "Notification risk", events, tone: "bad", signal: scan.notices_nobody_to_send_to ? "No eligible recipient" : "Scan notices need attention",
       detail: (scan.notices_failed ?? "Unknown") + " failed to queue · " + (scan.notices_owed ?? "Unknown") + " owed.",

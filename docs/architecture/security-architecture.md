@@ -577,6 +577,46 @@ The light copy adds no new place for personal data outside the car's own row. Se
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
 
+## Granting helpdesk access (#1472, in review)
+
+[Provisioning](../../backend/routes/helpdesk_staff.py) uses the existing password policy and a dedicated account. An operator supplies an initial password privately. The staff member enrols an authenticator on first sign-in and can change the password through their sign-in settings. Helpdesk users must supply a real second factor even in a development environment with a password-only test switch. They use the shorter privileged session window. Session checks reject a mismatched role, a password-only proof or a document grant.
+
+```mermaid
+sequenceDiagram
+    participant Operator
+    participant API as Staff routes
+    participant Auth as Operator and MFA checks
+    participant DB as PostgreSQL
+    Operator->>API: Submit access change, version and reason
+    API->>Auth: Check recent second factor
+    API->>DB: Begin transaction and lock security actions
+    Auth->>DB: Lock and recheck operator, target and session family
+    alt Current operator and matching version
+        API->>DB: Change access and increment session generation
+        API->>DB: Append access event in the same transaction
+        DB-->>API: Commit together or roll back both
+    else Stale session or edit
+        API->>DB: Roll back
+    end
+```
+
+The audit events `security.helpdesk_created` and `security.helpdesk_changed` identify the target by user ID and record the reason and role. A change includes the previous role and active state. The audit call requires a writable trail within the transaction. [Staff integration tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise rollback on audit failure and sign-out during password validation. To remove access, disable the account from staff management. A role or status change invalidates all older sessions, including pending factor challenges bound to the prior generation.
+
+## Verification recovery and monitoring (#1470)
+
+Browser reports are optional and unauthenticated. The receiver validates an allowlisted form and event under the client error rate limits. These counters never feed a block, threat score, authentication decision or automated response. Server outcomes originate only inside the existing verification path. The wall shows counts without addresses, identifiers, provider payloads, tokens or entered values.
+
+The diagnostic store uses a fixed ring of 900 one-second slots per process. Each slot contains counts keyed by a closed set of form names and outcomes. The wall filters expired slots at read time. Restarting the process clears this information. Existing audit and form submission paths remain unchanged.
+
+## NOC status and alerts (#1468)
+
+- Both routes require an administrator on the server. Running costs is read, shown and alerted for its owner alone.
+- Titles come from a fixed list. Problem titles carry counts, never names, addresses or amounts. The figures on the signed-in page do include amounts.
+- Alert emails go to active administrators who are not locked or on a security hold. The recipients are read again for every message.
+- The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
+- A failed panel read logs the class of the error only.
+- The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
+
 ## Revision history
 
 | Date | Version | Change |

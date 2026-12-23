@@ -151,6 +151,35 @@ def test_without_a_secret_sign_in_stays_open_and_the_valuation_form_stays_closed
     assert run(monkeypatch, scenario) == (200, 200, 503)
 
 
+@pytest.mark.parametrize("codes, expected", [
+    (["missing-input-secret"], "unavailable"),
+    (["invalid-input-secret", "invalid-input-response"], "unavailable"),
+    (["internal-error"], "unavailable"),
+    (["invalid-input-response"], "rejected"),
+    (["timeout-or-duplicate"], "rejected"),
+])
+def test_siteverify_failures_are_classified_and_logs_are_allowlisted(monkeypatch, caplog, codes, expected):
+    import asyncio
+    from core import turnstile
+
+    configured(monkeypatch)
+    monkeypatch.setattr(turnstile, "_buckets", {})
+    caplog.set_level("INFO", logger="turnstile")
+
+    async def refuse(self, url, data, headers):
+        return self._Reply({"success": False, "error-codes": [*codes, data["response"], {"extra": data["secret"]}]})
+
+    monkeypatch.setattr(FakeSiteverify, "post", refuse)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(turnstile.verify("private-token", "192.0.2.1", "login"))
+    assert exc.value.status_code == 403
+    row = turnstile.reading(int(turnstile.time.time()))["forms"]["login"]
+    assert row.pop("last") > 0
+    assert row == {expected: 1}
+    assert all(code in caplog.text for code in codes)
+    assert "private-token" not in caplog.text and "test-secret" not in caplog.text
+
+
 def test_a_broken_check_is_a_plain_message_not_a_stack(monkeypatch):
     configured(monkeypatch)
     from core import turnstile
@@ -218,3 +247,45 @@ def test_connection_reuse_never_shares_cookies_or_a_token_decision(monkeypatch):
         assert clients[0].is_closed
 
     asyncio.run(scenario())
+
+
+def test_verification_reports_keep_browser_signals_separate_from_server_checks(monkeypatch):
+    from core import turnstile
+    from routes import client_errors
+    from test_api_core import auth
+    configured(monkeypatch)
+    monkeypatch.setattr(turnstile, "_buckets", {})
+    monkeypatch.setattr(client_errors, "_verification_addresses", client_errors.OrderedDict())
+    monkeypatch.setattr(client_errors, "_verification_server", [0, 0])
+
+    async def scenario(api, tokens, db):
+        signal = {"kind": "verification", "surface": "onboarding", "event": "load"}
+        endpoint = "/api/client-errors"
+        for key, value in (("event", "verified"), ("surface", "secret"), ("token", "private")):
+            assert (await api.post(endpoint, json={**signal, key: value})).status_code == 422
+        for event in ("load", "retry", "recovered"):
+            assert (await api.post(endpoint, json={**signal, "event": event})).status_code == 202
+        bad = await api.post("/api/access-requests/draft", json={"action": "start"},
+                             headers={**WEB, "X-Turnstile-Token": "bad"})
+        assert bad.status_code == 403, bad.text
+        await turnstile.verify("good-public_valuation", "192.0.2.1")
+        assert (await api.post(endpoint, json={**signal, "surface": "support_request"})).status_code == 202
+        refused = await api.post("/api/helpdesk/public", headers={**WEB, "X-Turnstile-Token": "bad"},
+                                 json={"category": "account", "message": "Locked out", "email": "a@example.com"})
+        assert refused.status_code == 403
+        wall = "/api/operations/security/wall?part=local"
+        assert (await api.get(wall, headers=auth(tokens["a"]))).status_code == 403
+        res = await api.get(wall, headers=auth(tokens["admin"]))
+        assert res.status_code == 200, res.text
+        data = res.json()
+        forms = data["current"]["verification"]["forms"]
+        assert forms["public_valuation"] == {"verified": 1}
+        assert forms["support_request"]["load"] == forms["support_request"]["rejected"] == 1
+        row = forms["onboarding"]
+        assert row.pop("last") <= data["end"]
+        assert row == {"load": 1, "retry": 1, "recovered": 1, "rejected": 1}
+        assert not any(turnstile.reading(data["end"] + 900)["forms"].values())
+        monkeypatch.setattr(client_errors, "PER_ADDRESS_A_MINUTE", 0)
+        assert (await api.post(endpoint, json=signal)).status_code == 429
+
+    run(monkeypatch, scenario)

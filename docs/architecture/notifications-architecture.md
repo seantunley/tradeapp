@@ -492,6 +492,12 @@ Push registration binds the token to the current owner and session handle. Remot
 
 The push preference `ownership_ready` covers vehicle and VIN orders plus vehicles with open covers. The outbox uses one key per order and recipient. An agent who withdraws cover before delivery loses that notification. The push contains a route and generic text. Owner details stay in the signed-in view. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## NOC alerts (#1468)
+
+`noc_alerts` is an administrator's preference with separate push and email switches, both on by default. The settings route now leaves out entries meant for administrators when anyone else asks. Each message has the key `noc-alert:<panel>:<sequence>` (email adds the recipient), so the notice queue sends it once.
+
+`push_direct.SAFE_TITLES` gained one "needs attention" and one "back to normal" label for each panel, and one for the test. `push_direct.ring` sends a fixed label to given devices without storing a push event. Only the NOC alerts for Operations and Backups use it, and only when the business database can't take the notice. Security sends no email here, because each serious finding already has one. See [the module](../modules/noc-status.md).
+
 ## Revision history
 
 | Date | Change | Source |

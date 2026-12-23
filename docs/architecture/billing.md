@@ -97,6 +97,8 @@ No row is written for an admin's order, a failed order, an item that is switched
 - **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
 - **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
 
+After a restart that doesn't start a pass, the consoles show the last finished pass from that record, and the next 15:00 as the next run (#1465). They used to show an unknown worker until then.
+
 If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
 ## 5. Invoices, payments and holds
@@ -250,6 +252,10 @@ Certificates are rendered on demand, with no persisted PDF versions and no addit
 ## Owner report billing after a combined media read (#1444)
 
 Each owner edition reads its media descriptors, submitter and dealership together during preparation and again at the final check. This read never captures a charge. The existing trust_report capture runs only after the PDF has passed the current access and fingerprint checks. The first eligible edition still bills once per car. A failed build, stale fingerprint or denied request produces no new capture.
+
+## Orders whose plate comes from the disc photo (#1459, in review)
+
+Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate, or a disc with another car's VIN, is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
 
 ## Ownership service hours (#1449, in review)
 

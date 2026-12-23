@@ -1,0 +1,13 @@
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | NOC status and test alert (#1468). That section only was checked. |
+docs/architecture/background-processing.md	| 2026-12-22 | {version} | NOC alert jobs (#1468). That section only was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | Releasing the NOC status page (#1468). That section only was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-22 | {version} | NOC overview and status page (#1468). That section only was checked. |
+docs/architecture/operations-control-centre.md	| 2026-12-22 | {version} | NOC overview and alerts (#1468). That section only was checked. |
+docs/architecture/pwa-architecture.md	| 2026-12-22 | {version} | Opening the NOC status page from an alert (#1468). That section only was checked. |
+docs/architecture/security-architecture.md	| 2026-12-22 | {version} | NOC status and alerts (#1468). That section only was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-22 | {version} | NOC alerts (#1468). That section only was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | The `noc-alerts` settings row (#1468). That section only was checked. |
+docs/modules/billing-noc.md	| 2026-12-22 | {version} | Colour and alerts on the NOC overview (#1468). That section only was checked. |
+docs/modules/running-costs.md	| 2026-12-22 | {version} | Budget colour and alert (#1468). That section only was checked. |
+docs/modules/security-noc.md	| 2026-12-22 | {version} | Colour and alerts on the NOC overview (#1468). That section only was checked. |
+docs/architecture/audit-and-logging.md	| 2026-12-22 | {version} | The NOC alerts job in the schedule table (#1468). That section only was checked. |

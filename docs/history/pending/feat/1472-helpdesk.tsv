@@ -1,0 +1,11 @@
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | Helpdesk notices for the helpdesk release (#1472). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | Support issue integration for the helpdesk release (#1472). |
+docs/architecture/database-architecture.md	| 2026-12-23 | {version} | Ticket transactions for the helpdesk release (#1472). |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Helpdesk collections for the helpdesk release (#1472). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | Helpdesk release for the helpdesk release (#1472). |
+docs/architecture/disaster-recovery.md	| 2026-12-23 | {version} | Support recovery for the helpdesk release (#1472). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Support navigation for the helpdesk release (#1472). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-23 | Support queue signals for the helpdesk release (#1472). |
+docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | Support on installed clients for the helpdesk release (#1472). |
+docs/architecture/technical-reference.md	| 2026-12-23 | {version} | Index the helpdesk module (#1472). |
+docs/modules/helpdesk.md	| 2026-12-23 | Initial support queue, ticket security and reviewed issue integration (#1472). |

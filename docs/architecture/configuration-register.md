@@ -493,6 +493,12 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 [Vehicle tiles](../../backend/pdf_valuation/vehicle.py) use at most two concurrent tasks per report, capped by the existing report pool size from STORED_DOCUMENTS_MAX_BUILDS. The existing pending limit still applies. A single worker processes one tile at a time. No new setting is required.
 
+## Image hosts and the web host's https header (#1459, in review)
+
+`IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
+
+The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
+
 ## The light copy has no setting (#1459, in review)
 
 No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.
@@ -504,6 +510,14 @@ The `ownership-service-calendar` setting in `operations_settings` defaults to Mo
 ## Node version for native builds (#1453)
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
+
+## Support issue integration (#1472, in review)
+
+HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, preview an issue, correct its link or read its status. Removing a ticket link does not change the GitHub issue. Without the variable remote actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Own year first in live listings (#1483)
+
+No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
 ## Revision history
 

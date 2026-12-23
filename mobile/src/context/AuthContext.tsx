@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken, setActingDealership } from "@/src/api";
 import { authGeneration } from "./authGeneration";
+import { isHelpdesk, type DeskRole } from "@/src/navigation/helpdesk";
 import { launchRead } from "@/src/features/session/launch";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
@@ -19,7 +20,7 @@ export type User = {
   id: string;
   email: string;
   name?: string | null;
-  role: "dealer" | "admin" | "regional_manager";
+  role: "dealer" | "admin" | "regional_manager" | DeskRole;
   capabilities?: { dealer_directory_read: boolean; dealer_directory_write: boolean; hierarchy_manage: boolean; read_only: boolean };
   active?: boolean;
   is_pricing_agent?: boolean; // legacy: manager or cover agent
@@ -147,7 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // If we waited on that network call, verify the tab still owns this sign-in.
         if (await release && !(await storedToken())) return {};
         if (generation !== authGeneration()) return {};
-        if (data.user?.role === "regional_manager") setActingDealership(null);
+        if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
         else registerForPush();
         return { user: data.user };
       } catch (e: any) {
@@ -186,11 +187,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
-    if (data.user?.role === "regional_manager") setActingDealership(null);
+    if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUser(data.user);
-    if (data.user?.role !== "regional_manager") registerForPush();
+    if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
   }, [registerForPush]);
 
   const login = useCallback(async (email: string, password: string, headers?: Record<string, string>): Promise<SecondStep | null> => {

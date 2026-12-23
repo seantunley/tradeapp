@@ -9,7 +9,10 @@ import { SupportContent, SupportRedesign } from "@/src/redesign/support/SupportR
 let mockResolve: (v: unknown) => void = () => {};
 const mockApiFetch = jest.fn((_path: string, _init?: unknown) => new Promise((resolve) => { mockResolve = resolve; }));
 
-jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
+jest.mock("@/src/api", () => ({
+  apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init),
+  getActingDealership: () => null, subscribeActingDealership: () => () => {},
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "ua", role: "dealer" } }) }));
 jest.mock("@/src/redesign/fonts", () => ({
   ...jest.requireActual<object>("@/src/redesign/fonts"),
