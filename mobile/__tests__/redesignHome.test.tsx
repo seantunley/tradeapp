@@ -164,7 +164,7 @@ describe("Home model", () => {
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(["/api/submissions/my?cover_activity=1&pictures=0", "/api/submissions/my?dashboard=1&totals=1"].includes(p.path)
+    batch.forEach((p) => p.resolve(["/api/submissions/my?dashboard=1&pictures=0", "/api/submissions/my?dashboard=1&totals=1"].includes(p.path)
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
       : p.path.startsWith("/api/cover/submissions?worklist=1&window=40") ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path.startsWith("/api/cover/mine?window=40") ? { submissions: [] } : { covers: [] }));
@@ -1039,7 +1039,7 @@ describe("Home screen", () => {
     const at = (h: number) => new Date(now + h * H).toISOString();
     const batch = mockPending.splice(0);
     await act(async () => {
-      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1&pictures=0"
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?dashboard=1&pictures=0"
         ? { truncated: true, submissions: [
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
           { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
@@ -1093,7 +1093,7 @@ describe("Home screen", () => {
     await render(<HomeRedesign />);
     await answer(0, 0);
     expect(mockApiFetch.mock.calls.map(([path]) => path).sort()).toEqual([
-      "/api/submissions/my?cover_activity=1&pictures=0",
+      "/api/submissions/my?dashboard=1&pictures=0",
     ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
@@ -1123,7 +1123,7 @@ describe("Home screen", () => {
     await render(<HomeRedesign />);
     const batch = mockPending.splice(0);
     await act(async () => {
-      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1&pictures=0"
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?dashboard=1&pictures=0"
         ? { submissions: Array.from({ length: 14 }, (_, i) => car(`s${i}`, 1)), truncated: false }
         : { submissions: [], has_more: false }));
     });
@@ -1145,7 +1145,7 @@ describe("Home screen", () => {
     const requests = mockPending.splice(0);
     const history = requests.find(p => p.path.includes("all=1"))!;
     await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
-      submissions: p.path === "/api/submissions/my?cover_activity=1&pictures=0" ? [car("early", 1)] : [],
+      submissions: p.path === "/api/submissions/my?dashboard=1&pictures=0" ? [car("early", 1)] : [],
     })); });
     expect(screen.getByTestId("home-row-early")).toBeTruthy();
     expect(screen.getByText("Checking cover activity…")).toBeTruthy();
