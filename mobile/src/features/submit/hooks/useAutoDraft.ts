@@ -69,7 +69,7 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
     };
   }, [writer, step, paused, current, pristine]);
   if (blocked || !current) return "";
-  if (!writer.live()) return "Session changed · Reopen the form";
+  if (!writer.live()) return "Unsaved · Your sign-in changed";
   if (pristine) return savedAt(writer.snapshot()?.updated_at);
   if (result?.token === current.token) return result.message;
   return offline() ? "Offline · Unsaved" : "Saving…";

@@ -42,7 +42,7 @@ export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, o
         token = (await apiFetch("/api/auth/step-up", { method: "POST", generation, body: JSON.stringify(body) })).token;
       }
       if (generation !== authGeneration()) return;
-      await keepSession(token);  // none in cookie mode: the server renewed the cookie
+      await keepSession(token, { samePerson: true });  // none in cookie mode: the server renewed the cookie
       if (authGeneration() === generation + 1) onDone(); // its own renewal and nothing else: the change is retried
     } catch (e: any) {
       if (generation !== authGeneration()) return;

@@ -341,7 +341,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   const latest = useRef(collectDraftPayload);
   useEffect(() => { latest.current = collectDraftPayload; }, [collectDraftPayload]);
   const saveAsDraft = useCallback(async (wizardStep?: number) => {
-    if (!writer.live() || resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
+    if (!writer.live()) {
+      toast.warning("Draft not saved", "Your sign-in changed while this form was open, so it can’t be saved as a draft. Submit the vehicle to keep it.");
+      return false;
+    }
+    if (resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
     setSavingDraft(true);
     setResetPromptOpen(false);
     try {

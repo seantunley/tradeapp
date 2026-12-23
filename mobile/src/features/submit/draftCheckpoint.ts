@@ -1,5 +1,5 @@
 import { apiFetch } from "@/src/api";
-import { authGeneration } from "@/src/context/authGeneration";
+import { authGeneration, personGeneration } from "@/src/context/authGeneration";
 import { answerLost, newKey, saveRun } from "@/src/utils/saveRun";
 
 type Values = {
@@ -34,10 +34,11 @@ export function sameDraft(data: Values, saved?: Values) {
   return !!saved && Object.keys(a).every((k) => k === "wizard_step" || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
-/** One writer per form. Capture the session at scheduling time. A second save (including Save draft)
- * waits for the first ID/revision and sends only changes since that acknowledgement. */
+/** One writer per form, for the person who opened it: never for the next one, nor for another dealership. Their own
+ * renewed sign-in carries on (#1499); each request names the session it goes out under. A second save (including Save
+ * draft) waits for the first ID/revision and sends only changes since that acknowledgement. */
 export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: string) {
-  const generation = authGeneration();
+  const person = personGeneration();
   const createKey = newKey();
   let saved = opened;
   // The Idempotency-Key this car is submitted with (#1499): the same for each try, also when its draft is opened again
@@ -48,12 +49,12 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   let lost: Values[] = [];
   let pending = Promise.resolve();
   let closed = false, dropped = false;
-  const live = () => !closed && generation === authGeneration();
+  const live = () => !closed && person === personGeneration();
   const save = (data: Values) => {
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
       const result = await apiFetch("/api/drafts/checkpoint", {
-        method: "POST", generation, headers: run.next(), body: JSON.stringify({
+        method: "POST", generation: authGeneration(), headers: run.next(), body: JSON.stringify({
           id: saved?.id, revision: saved?.updated_at, create_key: createKey,
           data: saved ? checkpointValues(data, saved.data, ...lost) : data, // no draft known yet: every photo goes
         }),
@@ -72,10 +73,10 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   async function remove() {
     closed = true;
     await pending;
-    if (!saved && !lost.length) return;
+    if (person !== personGeneration() || (!saved && !lost.length)) return;
     // A draft whose first answer never came is known by its create key alone.
     const at = saved ? `${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}` : `${createKey}?created=true`;
-    await apiFetch(`/api/drafts/${at}`, { method: "DELETE", generation, headers: run.next() });
+    await apiFetch(`/api/drafts/${at}`, { method: "DELETE", generation: authGeneration(), headers: run.next() });
   }
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };

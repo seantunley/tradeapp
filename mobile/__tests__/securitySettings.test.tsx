@@ -13,10 +13,10 @@ const mockStore = { secureSet: jest.fn<any>(), secureGet: jest.fn<any>(), secure
 
 jest.mock("@/src/api", () => ({
   apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token",
-  keepSession: async (t?: string | null) => {
+  keepSession: async (t?: string | null, kept?: object) => {
     if (t != null && typeof t !== "string") throw new Error("Expected the credential string");
     if (t) await mockStore.secureSet("app.auth.token", t);
-    require("@/src/context/authGeneration").bumpAuthGeneration(); // as the real one does, once
+    require("@/src/context/authGeneration").bumpAuthGeneration(kept); // as the real one does, once
   },
 }));
 const mockPasskey = { create: jest.fn<any>(), get: jest.fn<any>() };
@@ -187,6 +187,25 @@ describe("sign-in security settings", () => {
     const changes = mockApi.mock.calls.filter(([, o]: any[]) => o?.method);
     expect(changes).toEqual([["/api/auth/mfa/totp", { method: "DELETE", generation: expect.any(Number) }]]);
     expect(mockToastSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test("the confirmation and the change renew this person's own sign-in: a form they left open stays theirs (#1499)", async () => {
+    const { authGeneration, personGeneration } = require("@/src/context/authGeneration");
+    let attempts = 0;
+    server({ required: false, totp: true, recovery_codes_left: 10, passkeys: 0 }, {
+      "/api/auth/mfa/totp": () => { if (++attempts === 1) throw stepUpNeeded(); return { ok: true, token: "after-removal" }; },
+      "/api/auth/step-up": () => ({ token: "confirmed" }),
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    const [before, person] = [authGeneration(), personGeneration()];
+    await fireEvent.press(await screen.findByText("Remove"));
+    await fireEvent.press(screen.getByText("Tap to confirm"));
+    await fireEvent.changeText(await screen.findByTestId("mfa-code-input"), "123456");
+    await fireEvent.press(screen.getByTestId("step-up-confirm"));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    expect(authGeneration()).toBe(before + 2);
+    expect(personGeneration()).toBe(person);
   });
 
   test("an answer that arrives after signing out keeps no session and says nothing", async () => {

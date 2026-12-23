@@ -167,8 +167,9 @@ function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Commit a returned bearer or cookie reference only for the request that obtained it. */
-export async function keepSession(token?: string | null) {
+/** Commit a returned bearer or cookie reference only for the request that obtained it. `samePerson`: the answer to a
+ *  security check or a change of their own sign-in methods, sent under the session it replaces. */
+export async function keepSession(token?: string | null, { samePerson = false } = {}) {
   if (!token || isReference(token) !== COOKIE_SESSION) throw new SessionChanged();
   const receipt = credentialReceipts.get(token);
   // Real session JWTs must originate from this API's authenticated response.
@@ -193,7 +194,7 @@ export async function keepSession(token?: string | null) {
     locallyBlockedToken = "";
     sessionFamily = null;
     // The new credential is durable before observers learn of the generation.
-    bumpAuthGeneration();
+    bumpAuthGeneration({ samePerson });
     access = receipt?.access;
     offerClock(receipt?.clock, authGeneration());
   }));

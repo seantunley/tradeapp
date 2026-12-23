@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
-import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { toast } from "@/src/components/feedback/toast";
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const mockApi = jest.fn<(url: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: unknown) => mockApi(path, init) }));
@@ -94,6 +95,38 @@ test("an outstanding create and Save draft share one ID. A switch of session can
   bumpAuthGeneration();
   await advance(2000);
   expect(posts()).toHaveLength(2);
+});
+
+test("after the person confirms it's them, the open form still saves, under the renewed sign-in (#1499)", async () => {
+  const view = await renderHook(() => useWizard(1));
+  await act(async () => { view.result.current.setManualLicenseNumber("CA123456"); });
+  await advance(1600);
+  await act(async () => { bumpAuthGeneration({ samePerson: true }); });   // a security setting confirmed in Profile
+  await act(async () => { view.result.current.setManualLicenseNumber("CA123457"); });
+  await advance(1600);
+  expect(posts()[1]).toMatchObject({ id: "car", data: { license_number: "CA123457" } });
+  expect(mockApi.mock.calls.at(-1)?.[1].generation).toBe(authGeneration());
+  expect(view.result.current.status).toContain("Saved at");
+  let kept: unknown;
+  await act(async () => { kept = await view.result.current.saveAsDraft(1); });
+  expect(kept).toBe(true);
+  expect(view.result.current.manualLicenseNumber).toBe("");
+});
+
+test("Save draft says so when the form may no longer be saved, and keeps it (#1499)", async () => {
+  const warning = jest.spyOn(toast, "warning");
+  const view = await renderHook(() => useWizard(1));
+  await act(async () => { view.result.current.setManualLicenseNumber("CA123456"); });
+  await advance(1600);
+  await act(async () => { bumpAuthGeneration(); });                       // someone may have signed in, or switched dealership
+  await act(async () => { view.result.current.setManualLicenseNumber("CA123457"); });
+  let kept: unknown;
+  await act(async () => { kept = await view.result.current.saveAsDraft(1); });
+  expect(kept).toBe(false);
+  expect(posts()).toHaveLength(1);
+  expect(warning).toHaveBeenCalledWith("Draft not saved", expect.stringContaining("Submit the vehicle to keep it"));
+  expect(view.result.current).toMatchObject({ manualLicenseNumber: "CA123457", status: "Unsaved · Your sign-in changed" });
+  warning.mockRestore();
 });
 
 test("an edit of an existing submission never checkpoints or saves a draft", async () => {
