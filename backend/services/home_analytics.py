@@ -216,8 +216,9 @@ async def dashboard_summary(db, scope, now, offset):
     return await read(db, scope, now, offset)
 
 
-async def _metric_cars(db, match, limit, *, owner=False):
-    """A bounded, scalar read. Recheck the exact scope even when SQL only narrowed it.
+async def _metric_cars(db, scope, rule, limit, *, owner=False):
+    """A bounded, scalar read of the scope's cars that `rule` allows. Recheck both even when SQL only narrowed them.
+    The scope's index names the rows and each is unpacked once, before the many fields read from it (#1444).
 
     The generic projection walks every field of every object. Home knows these
     fields up front and can extract them directly. Fall back to docstore for
@@ -232,6 +233,7 @@ async def _metric_cars(db, match, limit, *, owner=False):
     deal = {"done", "dealer_offer_zar"} if owner else {"done", "sold_at", "purchased_at", "updated_at", "auto_expired"}
     projection = {**dict.fromkeys(fields, 1), **dict.fromkeys(("deal." + k for k in deal), 1), "_id": 0}
     cars = db.submissions
+    match = {"$and": [scope, rule]}
 
     async def ordinary():
         return await cars.find(match, projection if owner else CAR_FIELDS).limit(limit).to_list(limit)
@@ -240,7 +242,7 @@ async def _metric_cars(db, match, limit, *, owner=False):
         return await ordinary()
     pool = await cars._conn_pool()
     w = cars._where()
-    where = w.filter(match)
+    mine, where = w.filter(scope), w.filter(rule)
     whole = docstore._read_whole_sql(cars._flags_tbl, w.args)
     # Only fixed source field names enter this expression. Preserve the
     # distinction between a cleared dealer offer and a missing one.
@@ -257,7 +259,8 @@ async def _metric_cars(db, match, limit, *, owner=False):
     cols.append(f"CASE WHEN doc ? 'deal' THEN json_strip_nulls(json_build_object({','.join(nested)})) END")
     sql = f"""SELECT CASE WHEN {whole} THEN NULL ELSE
                      json_build_array({','.join(cols)})::text END AS item
-                FROM {cars._light_tbl} WHERE {where or 'true'} LIMIT {w.arg(limit)}"""
+                FROM (SELECT raw{', raw_only' if cars._flags_tbl else ''}, doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl}
+                       WHERE {mine or 'true'} OFFSET 0) mine WHERE {where or 'true'} LIMIT {w.arg(limit)}"""
     async with docstore._acquire(pool) as conn:
         rows = await conn.fetch(sql, *w.args)
     exact = docstore._for_recheck(match)
@@ -280,10 +283,9 @@ async def _metric_cars(db, match, limit, *, owner=False):
 async def owner_totals(db, scope, now):
     """Count the entire scoped open set independently of Home's detail preview: the counts, the cars of the preview and
     the cover totals of every car counted."""
-    # My Valuations also lists cars with an outcome until they archive: the same read counts them.
-    match = {"$and": [scope, {"retracted": {"$ne": True}, "$or": [
-        {"deal.done": None}, {"$and": [listed_now(), {"deal.done": {"$in": [True, False]}}]}]}]}
-    candidates = await _metric_cars(db, match, CAR_LIMIT + 1, owner=True)
+    # My Valuations lists every car until it archives, with an outcome or without.
+    rule = {"$and": [listed_now(), {"retracted": {"$ne": True}, "deal.done": {"$in": [None, True, False]}}]}
+    candidates = await _metric_cars(db, scope, rule, CAR_LIMIT + 1, owner=True)
     if len(candidates) > CAR_LIMIT:
         return None
     listed = [car for car in candidates if car.get("id") and compute_bucket(car) not in ("archived", "retracted")]
@@ -399,7 +401,7 @@ async def _compute(db, scope, now, offset, *, expanded=False):
         candidates.extend({field: _window(earliest, now)} for field in DATES[:2])
 
     async def read_cars():
-        return await _metric_cars(db, {"$and": [scope, ELIGIBLE, {"$or": candidates}]}, car_limit + 1)
+        return await _metric_cars(db, scope, {**ELIGIBLE, "$or": candidates}, car_limit + 1)
 
     cars, makes = await read_pair(db, read_cars, lambda: _makes(db, today.replace(day=1), now + timedelta(microseconds=1)))
     cars = [car for car in cars if car.get("id")]
