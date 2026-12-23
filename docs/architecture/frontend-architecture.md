@@ -325,7 +325,7 @@ The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/t
 
 ### Covers received details (#1078)
 
-[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx), under Highest cover and My offer and directly above the covers received. Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411).
+[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx), under Highest cover and My offer and directly above the covers received. Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411). On desktop, [VehicleDesktop](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) shows trade and retail in their own block directly above Covers received, at every desktop width; they were under My offer (#1493, in review). Their explanations open downwards, because the block can be the first in the scroll area.
 
 Both phone pages use [VehicleDetailTabs](../../mobile/src/redesign/vehicle/VehicleDetailTabs.tsx) (#1411, #1412). The [tab bar](../../mobile/src/redesign/ui.tsx) shows Recon, Photos, Market and Reports with one panel visible. Each tab controls the same panel. The panel takes its accessible name from the selected tab, including after keyboard navigation. Recon opens first and uses the same item total as the list. Photos counts available vehicle slots and repair photos together. On Get cover, Reports keeps the existing order and view permissions and excludes the separate Trust Report. [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) starts the three marketplace summaries when Market is first selected for that car. Switching tabs keeps the search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately and retains Offer history (#1216).
 
@@ -414,8 +414,8 @@ three deal categories. The entire ticker and its controls should be visible with
 The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
 giving with blue. Each action has a text label, icon and visible keyboard focus.
 The Get Cover, Give Cover, My Valuations and My Covers tiles show a count at the bottom right:
-the dealer's cars open for covers, every car open for cover on the platform, all listed valuations,
-and the dealer's covers still open. A tile shows no figure until its own count is known. The first
+the dealer's cars open for covers, the cars in Give Cover's Waiting list, all listed valuations
+(the All count on My Valuations) and the dealer's covers still open. A tile shows no figure until its own count is known. The first
 three come from the [totals](api-architecture.md) on Home's existing list reads.
 The My Covers tile opens History on Covers given (`/history?tab=given`). History uses the
 parameter once and removes it, so a later tab choice stays. The sidebar's My Covers opens the

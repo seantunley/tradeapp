@@ -4,6 +4,9 @@ number HNL275K."""
 import asyncio
 import base64
 
+import pytest
+from fastapi import HTTPException
+
 from core import licence_disc_parser as ldp
 from services import kredo_support as ks
 
@@ -289,3 +292,110 @@ def test_the_real_decoder_keeps_a_vin_read_with_spaces_so_another_cars_disc_is_r
     saved = {r["id"]: r for r in rows if r["id"] in discs}
     assert {n: r["license_plate"] for n, r in saved.items()} == {n: "CA123456" if n in own else "HNL275K" for n in discs}
     assert not any((r.get("reports") or {}).get("kredo_cartrust") for n, r in saved.items() if n not in own)
+
+
+def test_the_barcode_text_of_another_car_gives_the_order_no_plate():
+    """#1493: with the car's VIN given, text holding another whole VIN is refused, whatever plate would come from it."""
+    import pytest
+    text = _disc("DWAGAGP", "HNL275K")
+    read = ks._extract_plate_from_license_disk
+    for sub in ({"license_disk_data": text}, {"license_disk_data": text, "license_plate": "CA123456"},
+                {"license_disk_data": text, "license_number": "HNL275K"},  # the other car's register number
+                {"license_disk_data": f"%{OTHER_VIN}%ML37YVGP%"}):         # not the standard layout
+        with pytest.raises(ks.OtherCarsDisc):
+            read(sub, "WVWZZZ1KZAW000002")
+    assert read({"license_disk_data": text}, " aavzzz awzku063361 ") == "DWAGAGP"               # the same VIN, however written
+    assert read({"license_disk_data": text, "license_number": "CA 1"}, OTHER_VIN) == "CA1"      # Registration wins
+    assert read({"license_disk_data": "%ML37YVGP%AAVZZZAW%"}, OTHER_VIN) == "ML37YVGP"          # part of a VIN: no verdict
+    assert read({"license_disk_data": text}) == "DWAGAGP"                                       # lists and pages: as before
+
+
+def test_the_order_checks_the_vin_in_the_saved_barcode_text(monkeypatch):
+    """#1493, through the order endpoint: the text's VIN is this car's, another car's, or not there. The other car's
+    text stops the order before its photo is read, anything is saved or the supplier is called."""
+    from test_api_core import auth, run
+
+    from routes import cartrust
+    sent = []
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    given = _decoder(monkeypatch, [])
+    text = _disc("DWAGAGP", "HNL275K")
+    cars = {"own": {"vin": VIN, "license_disk_data": text},
+            "other": {"vin": OTHER_VIN, "license_disk_data": text, "license_disk_photo": _photo(b"disc")},
+            "typed": {"vin": OTHER_VIN, "license_disk_data": text, "license_number": "CA123456"},
+            "no-vin": {"vin": OTHER_VIN, "license_disk_data": "%ML37YVGP%AAVZZZAW%"}}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", **car}
+                                          for name, car in cars.items()])
+        answers = {name: await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in cars}
+        return answers, await db.submissions.find_one({"id": "other"}, {"_id": 0})
+
+    answers, other = run(monkeypatch, scenario)
+    assert {name: a.status_code for name, a in answers.items()} == {"own": 200, "other": 400, "typed": 200, "no-vin": 200}
+    assert answers["other"].json()["detail"] == cartrust.OTHER_CARS_DISC
+    assert sent == [(VIN, "DWAGAGP"), (OTHER_VIN, "CA123456"), (OTHER_VIN, "ML37YVGP")] and given == []
+    assert "license_plate" not in other
+    assert not (other.get("reports") or {}).get("kredo_cartrust")  # nothing pending: it can be ordered later
+
+
+def _spaced(text: str) -> str:
+    return text.replace(VIN, f"{VIN[:6]} {VIN[6:]}")
+
+
+def test_a_registration_copied_from_another_cars_disc_or_a_spaced_vin_stops_the_order(monkeypatch):
+    """PR 1494 review. The app fills Registration in from the scan, so after only the VIN is corrected it still holds
+    the other car's plate. And the parser drops a VIN written with a space, which hid the mismatch."""
+    from test_api_core import auth, run
+
+    from routes import cartrust
+    sent = []
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    given = _decoder(monkeypatch, [])
+    text = _disc("ML37YVGP", "HNL275K")
+    dashed = _disc("CA 123-456", "HNL275K")
+    refused = {"copied": {"license_disk_data": text, "license_number": "ML37YVGP"},
+               "copied-dash": {"license_disk_data": dashed, "license_number": "CA123456"},
+               "copied-spaced": {"license_disk_data": _spaced(text), "license_number": "ml37 yv gp"},
+               "copied-other-layout": {"license_disk_data": f"%{VIN}%DWAGAGP%", "license_number": "DWAGAGP"},
+               "spaced": {"license_disk_data": _spaced(text)},
+               "spaced-saved-plate": {"license_disk_data": _spaced(text), "license_plate": "ML37YVGP"},
+               "spaced-other-layout": {"license_disk_data": _spaced(f"%{VIN}%ML37YVGP%")}}
+    refused = {name: {**car, "vin": OTHER_VIN, "license_disk_photo": _photo(b"disc")} for name, car in refused.items()}
+    placed = {"corrected": {"vin": OTHER_VIN, "license_disk_data": _spaced(text), "license_number": "CA987654"},
+              "own-copied": {"vin": VIN, "license_disk_data": text, "license_number": "ML37YVGP"},
+              "own-spaced": {"vin": VIN, "license_disk_data": _spaced(text)},
+              "part": {"vin": OTHER_VIN, "license_disk_data": text.replace(VIN, "AAVZZZ AWZKU")}}
+
+    async def before_send():
+        raise AssertionError("nothing may be dispatched")
+    for name, car in refused.items():
+        with pytest.raises(HTTPException) as refusal:
+            asyncio.run(cartrust._kredo_order({}, {"id": name, **car}, OTHER_VIN, before_send))
+        assert refusal.value.status_code == 400 and refusal.value.detail == cartrust.OTHER_CARS_DISC
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", **car}
+                                          for name, car in (refused | placed).items()])
+        codes = {name: (await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name}))
+                 .status_code for name in refused | placed}
+        return codes, {r["id"]: r for r in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+
+    codes, rows = run(monkeypatch, scenario)
+    assert codes == {**dict.fromkeys(refused, 400), **dict.fromkeys(placed, 200)}
+    assert sent == [(OTHER_VIN, "CA987654"), (VIN, "ML37YVGP"), (VIN, "ML37YVGP"), (OTHER_VIN, "ML37YVGP")]
+    assert given == []  # no photo was read
+    for name, car in refused.items():
+        assert rows[name].get("license_plate") == car.get("license_plate")
+        assert not (rows[name].get("reports") or {}).get("kredo_cartrust")

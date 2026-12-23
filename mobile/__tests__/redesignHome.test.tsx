@@ -633,7 +633,7 @@ describe("Home dashboard", () => {
       await act(async () => {
         mockPending.splice(0).forEach(p => p.resolve(p.path.includes("totals=1")
           ? { submissions: [], truncated: true, totals: p.path.includes("worklist")
-            ? { available: 14000, platform: 14500, viewed: 7000, unseen: 7000, today: 0, queueDue: 4 }
+            ? { available: 14000, viewed: 7000, unseen: 7000, today: 0, queueDue: 4 }
             : { mine: 6000, open: 5200, listed: 6400, hasCover: 1500, needsCover: 4500, mineDue: 15, calls: 99, gaps: 0, gapTotal: 0, waiting: 0 } }
           : { submissions: [] }));
       });
@@ -642,7 +642,7 @@ describe("Home dashboard", () => {
       expect(screen.getByText("50% viewed")).toBeTruthy();
       expect(screen.getByText("25% with cover")).toBeTruthy();
       // The four tiles' counts (owner, 23 Dec 2026)
-      for (const label of ["Get Cover, 5200 open", "Give Cover, 14500 open", "My Valuations, 6400 total", "My Covers, 0 open"]) {
+      for (const label of ["Get Cover, 5200 open", "Give Cover, 14000 waiting", "My Valuations, 6400 total", "My Covers, 0 open"]) {
         expect(screen.getByLabelText(label)).toBeTruthy();
       }
       await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
