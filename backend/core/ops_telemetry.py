@@ -392,6 +392,8 @@ def traffic_series(key: str, now: float, minutes: int):
 def install_outbound() -> None:
     """Count every outbound httpx.AsyncClient call by provider: rate, failures, latency. Wraps send once."""
     import httpx
+
+    from core.running_costs import suppliers
     original = httpx.AsyncClient.send
     if getattr(original, "_ops_metered", False):
         return
@@ -408,6 +410,7 @@ def install_outbound() -> None:
             return response
         finally:
             outbound.add(provider(request.url.host, request.url.path, status), status, (time.monotonic() - start) * 1000)
+            suppliers.seen(request.url.host, request.url.path, status)  # paid calls, for the private cost page (#1465)
 
     send._ops_metered = True
     httpx.AsyncClient.send = send

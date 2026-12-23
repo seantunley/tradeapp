@@ -602,6 +602,15 @@ sequenceDiagram
 
 The audit events `security.helpdesk_created` and `security.helpdesk_changed` identify the target by user ID and record the reason and role. A change includes the previous role and active state. The audit call requires a writable trail within the transaction. [Staff integration tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise rollback on audit failure and sign-out during password validation. To remove access, disable the account from staff management. A role or status change invalidates all older sessions, including pending factor challenges bound to the prior generation.
 
+## NOC status and alerts (#1468)
+
+- Both routes require an administrator on the server. Running costs is read, shown and alerted for its owner alone.
+- Titles come from a fixed list. Problem titles carry counts, never names, addresses or amounts. The figures on the signed-in page do include amounts.
+- Alert emails go to active administrators who are not locked or on a security hold. The recipients are read again for every message.
+- The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
+- A failed panel read logs the class of the error only.
+- The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
+
 ## Revision history
 
 | Date | Version | Change |

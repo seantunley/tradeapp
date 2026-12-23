@@ -8,9 +8,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from core import config
-from core.running_costs import tokens
+from core.running_costs import suppliers, tokens
 
 Provider = Literal["neon", "railway", "cloudflare", "aws", "postmark"]
+Supplier = Literal["tu_value", "ownership_report", "accident_report", "service_report", "vin_report", "bmw_options", "sms"]
 Amount = Annotated[float, Field(ge=0, le=1_000_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f\x7f]+$")]
 ORDER = ("neon", "railway", "cloudflare", "aws", "postmark")
@@ -42,6 +43,7 @@ class Preferences(Strict):
     neon_rate: Amount = NEON_RATES["Launch"]
     trial_usd: Amount | None = None
     production_model: Literal["gpt-5.2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] = "gpt-5.2"
+    supplier_prices: dict[Supplier, Amount] = Field(default_factory=dict)  # ZAR for each answered call, before VAT
     volume: float = Field(default=1, gt=0, le=10000, allow_inf_nan=False)
     subscription: Amount | None = None
 
@@ -136,11 +138,18 @@ def snapshot(readings, prefs, now, meter=None):
     ai = tokens.summary(meter or {}, now, prefs, days)
     ai["subscription"] = prefs.subscription
     return {"rows": rows, "days": days, "total": total, "trial": trial, "month": now.strftime("%Y-%m"), "ai": ai,
+            "suppliers": suppliers.summary(meter or {}, now, prefs, days),
             "missing": sum(x["usd"] is None for x in rows)}
 
 
+def _suppliers(view):
+    return {"suppliers": view["monthly"], "supplier_gaps": view["unpriced"]}
+
+
 def close_month(book, meter):
-    """Update only the AI part. Keep the archived cloud figures and exchange rate."""
+    """Update only the AI and supplier parts. Keep the archived cloud figures, and price the calls as that month did: at
+    the supplier prices and exchange rate saved with it, not today's. A month closes again for each late call, and for each
+    pass or change of settings until the next month's first call."""
     month = meter["month"]
     year, number = map(int, month.split("-"))
     days = monthrange(year, number)[1]
@@ -149,10 +158,12 @@ def close_month(book, meter):
     history = book.setdefault("history", {})
     entry = history.setdefault(month, {"missing": len(ORDER), "trial": None, "total": 0,
                                        "fx": prefs.fx, "at": end.isoformat(), "subscription": prefs.subscription})
+    prefs.fx = entry["fx"]
+    prefs.supplier_prices = entry.setdefault("supplier_prices", prefs.supplier_prices)
     prefs.production_model = entry.get("production_model", prefs.production_model)
     prefs.volume = entry.get("volume", prefs.volume)
     ai = tokens.summary(meter, end, prefs, days)
-    entry.update(ai=ai["monthly"], production=ai["production"],
+    entry.update(**_suppliers(suppliers.summary(meter, end, prefs, days)), ai=ai["monthly"], production=ai["production"],
                  partial=bool(ai["missing"] or any(row["actual"] is None or row["production"] is None
                                                   for row in ai["groups"])))
     book["history"] = dict(sorted(history.items())[-12:])
@@ -179,7 +190,8 @@ def record_month(book, now, meter):
     history = book.setdefault("history", {})
     history[view["month"]] = _cloud(view, history.get(view["month"], {}), prefs)
     ai = view["ai"]
-    history[view["month"]].update(fx=prefs.fx, at=now.isoformat(), ai=ai["monthly"], production=ai["production"],
+    history[view["month"]].update(**_suppliers(view["suppliers"]), supplier_prices=prefs.supplier_prices, fx=prefs.fx,
+                                  at=now.isoformat(), ai=ai["monthly"], production=ai["production"],
                                   production_model=prefs.production_model, volume=prefs.volume,
                                   subscription=prefs.subscription, partial=bool(ai["missing"] or any(
                                       row["actual"] is None or row["production"] is None for row in ai["groups"])))

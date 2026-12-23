@@ -34,7 +34,7 @@ import Constants from "expo-constants";
 // Route imports warm code only. Lists wait for an authenticated, scoped screen.
 if (Platform.OS === "web" && typeof window !== "undefined") {
   const path = window.location.pathname;
-  if (["/", "/submissions", "/history", "/cover", "/get-cover", "/operations", "/backups"].includes(path)) {
+  if (["/", "/submissions", "/history", "/cover", "/get-cover", "/operations", "/backups", "/status"].includes(path)) {
     warmSession();
   }
   const route = path === "/" ? import("./(app)/index")
@@ -47,6 +47,7 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
     : path === "/get-cover" ? import("./(app)/get-cover")
     : path === "/operations" ? import("./operations")
     : path === "/backups" ? import("./backups")
+    : path === "/status" ? import("./status")
     : null;
   if (path === "/operations" || path === "/backups") {
     const browser = window.navigator as Navigator & { userAgentData?: { mobile?: boolean } };
@@ -175,6 +176,7 @@ function RootNavigation() {
   const pathname = usePathname();
   const params = useGlobalSearchParams();
   const { colors } = useTheme();
+  const inApp = segments[0] === "(app)" || (["operations", "backups", "status"].includes(segments[0] ?? "") && user?.role === "admin");
   const wasSignedIn = useRef(false); // losing the session after this is a sign-out, not a link opened signed out
 
   useEffect(() => {
@@ -202,7 +204,7 @@ function RootNavigation() {
     const to = rootRedirect({
       signedIn: !!user, wasSignedIn: wasSignedIn.current,
       inAuth: segments[0] === "(auth)",
-      inApp: segments[0] === "(app)" || (["operations", "backups"].includes(segments[0] ?? "") && user?.role === "admin"),
+      inApp,
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
       canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
       pathname, params: params as Record<string, string>,
@@ -213,11 +215,12 @@ function RootNavigation() {
       void import("./(app)/index").catch(() => undefined); // silent-ok: the router owns loading and displaying any error
     }
     if (to) router.replace(to as never);
-  }, [user, loading, segments, router, pathname, params]);
+  }, [user, loading, segments, inApp, router, pathname, params]);
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && inApp, user?.id,
+    (url) => { if (url !== pathname) router.push(url as any); });
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }

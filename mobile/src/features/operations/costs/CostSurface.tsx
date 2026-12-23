@@ -73,7 +73,7 @@ export default function CostSurface({ data: b, failed, readAt, manual, web, onSa
       <header>
         <div className="wrap line">
           <button className="tiny btnBack" onClick={onExit}>
-            Back<span className="hide">to Operations</span>
+            Back
           </button>
           <img alt="TradeApp" className="logo" src={logo} />
           <span className="divider" />

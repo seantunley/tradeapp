@@ -635,6 +635,12 @@ After release, sum hits and divide by reads across completed `Cover page selecti
 
 Verify the new helpdesk tables and time indexes through the owner job and restricted check on the reviewed shape. Deploy the notification worker and API together before publishing the support client. Provision a dedicated user through a security operator and verify enrolment and receipt of a synthetic alert. Check optional engineering issue access separately. Before rollback disable support accounts and finish pending helpdesk_email rows with a compatible worker. Leave evidence and schema in place. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Releasing the NOC status page (#1468)
+
+Release the API before the web app. This adds no table, index, setting or secret, so there is no owner job. The first check after the release sends one alert for each panel that is already red. Tell the administrators to expect it. To confirm delivery, open the status page and use **Send me a test**.
+
+Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
+
 ## Revision history
 
 | Date | Version | Change |

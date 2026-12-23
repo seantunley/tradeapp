@@ -83,7 +83,7 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
         details ? "Opening the billing register…" : "Loading billing status…"}</p>
       {failing && <button className="btn" onClick={() => void onRefresh()}>Retry</button>}
       {details && <button className="btn" onClick={close}>Return to wall</button>}
-      <button className="btn" onClick={() => void onExit()}>Back to Operations</button>
+      <button className="btn" onClick={() => void onExit()}>Back</button>
     </div> : <div id="wall">
       <header>
         <div className="brand"><img alt="TradeApp" src={logo} /><i /><div><h1>Billing NOC</h1><small>Operations · ZAR</small></div></div>
@@ -103,7 +103,7 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
             <Square name="RefreshCw" label="Refresh billing" onPress={() => void onRefresh()} disabled={paused} />
             {d && !manual && <Square name={paused ? "Play" : "Pause"} label={paused ? "Resume refresh" : "Pause refresh"} onPress={() => void onPause()} />}
             {web && <Square name={wide ? "Minimize" : "Maximize"} label={wide ? "Exit full screen" : "Full screen"} onPress={() => void full()} />}
-            <Square name="X" label="Back to Operations" onPress={() => void onExit()} />
+            <Square name="X" label="Back" onPress={() => void onExit()} />
           </div>
         </div>
       </header>

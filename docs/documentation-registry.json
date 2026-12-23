@@ -267,6 +267,17 @@
       ]
     },
     {
+      "id": "noc-status",
+      "doc": "docs/modules/noc-status.md",
+      "globs": [
+        "backend/core/noc_status.py",
+        "backend/core/noc_alerts.py",
+        "backend/routes/noc_status.py",
+        "mobile/app/status.tsx",
+        "mobile/src/features/noc-status/**"
+      ]
+    },
+    {
       "id": "bot-protection",
       "doc": "docs/architecture/bot-protection.md",
       "globs": [

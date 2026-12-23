@@ -8,6 +8,7 @@ const book = {
     fx: 18,
     subscription: 20,
     production_model: "gpt-5.2",
+    volume: 1,
     extras: [],
   },
   total: 80,
@@ -37,6 +38,17 @@ it("replaces both development amounts when modelling production", () => {
 it("flags missing usage instead of treating it as measured zero", () => {
   expect(subtotal({ ...book, ai: { ...book.ai, production: null }, trial: null }, true, true).missing).toBe(2);
   expect(subtotal({ ...book, ai: { ...book.ai, monthly: 0 } }, false, false).missing).toBe(0);
+});
+it("adds paid supplier calls, scales them with production volume and flags a missing price", () => {
+  const row = { key: "tu_value", answered: 20, failed: 3, zar: 10, spent: 10, monthly: 62 };
+  const sms = { key: "sms", answered: 4, failed: 0, zar: null, spent: null, monthly: null };
+  const suppliers = { rows: [row, sms], from: "2026-12-10", spent: 10, monthly: 62, unpriced: 1 };
+  const b = { ...book, preferences: { ...book.preferences, volume: 2 }, suppliers } as unknown as CostBook;
+  expect(subtotal(b, false, false)).toMatchObject({ total: 166, missing: 1, missingSuppliers: true });
+  expect(subtotal(b, true, false).total).toBe(216);
+  expect(csv(b, false, false)).toContain('"TransUnion values","20","3","10","10","62"');
+  expect(csv(b, false, false)).toContain('"SMS messages","4","0","","",""');
+  expect(subtotal(book, false, false)).toMatchObject({ suppliers: 0, missingSuppliers: false }); // an older server
 });
 it("says there is no figure yet instead of showing zero", () => {
   const empty = {
