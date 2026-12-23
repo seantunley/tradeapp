@@ -102,6 +102,32 @@ def test_guessing_the_password_to_delete_an_account_is_limited(monkeypatch):
     assert done["deleted"] is True and gone == 0 and refusals == 4
 
 
+def test_the_last_two_people_of_a_dealership_cannot_both_delete_their_accounts_at_once(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        import trash
+        monkeypatch.setattr(governance, "_db", db)
+        a = await db.users.find_one({"id": "ua"}, {"_id": 0})
+        await db.users.insert_one({**a, "id": "ua2", "email": "a2@example.com"})
+        await db.users.insert_one({**a, "id": "ua3", "email": "a3@example.com", "active": False})  # doesn't count
+        sessions = [auth((await login(api, email)).json()["token"]) for email in ("a@example.com", "a2@example.com")]
+        real, inside = trash.move_to_trash, 0
+
+        async def slow(*args, **kwargs):  # both past the count before either is written
+            nonlocal inside
+            inside += 1
+            await asyncio.sleep(0.5)
+            return await real(*args, **kwargs)
+        monkeypatch.setattr(trash, "move_to_trash", slow)
+        answers = await asyncio.gather(*(api.request("DELETE", "/api/auth/me", headers=h, json={"password": GOOD})
+                                         for h in sessions))
+        left = await db.users.count_documents({"dealership_id": "DA", "active": True})
+        return sorted(r.status_code for r in answers), left, inside
+
+    codes, left, inside = run(monkeypatch, scenario)
+    assert codes == [200, 409] and left == 1 and inside == 1
+
+
 def test_the_public_referral_look_up_is_gone(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"referral_code": "ABC123"}})

@@ -909,6 +909,8 @@ async def delete_my_account(
       • Blocks the LAST active admin of a dealership from deleting so
         the dealership doesn't end up ownerless (the caller is asked
         to contact TradeAPP support to close the dealership instead).
+        Counted with the teammates' rows locked, so two people who
+        delete at the same moment can't both go.
       • Admins with `role == 'admin'` cannot self-delete via this
         endpoint — TradeAPP staff accounts are managed off-platform.
     """
@@ -923,36 +925,35 @@ async def delete_my_account(
             403,
             "Admin accounts cannot self-delete from the app. Please contact TradeAPP support.",
         )
-    # Last-active-user-of-dealership guard.
-    dealership_id = fresh.get("dealership_id")
-    if dealership_id:
-        # Count all OTHER active, non-deleted, non-archived users in
-        # the same dealership. If zero, we refuse — closing the
-        # dealership needs an admin's hand.
-        # NOTE: use `None` (matches both missing AND explicitly null) rather
-        # than `$exists: False` — the admin-invite endpoint sets
-        # `archived_at: None` on every fresh user, so `$exists: False` was
-        # excluding perfectly-active teammates and mis-firing the last-user
-        # guard for two-person dealerships. Same rationale for `deleted_at`.
-        remaining = await db.users.count_documents({
-            "dealership_id": dealership_id,
-            "id": {"$ne": fresh["id"]},
-            "deleted_at": None,
-            "archived_at": None,
-            "active": {"$ne": False},
-        })
-        if remaining == 0:
-            raise HTTPException(
-                409,
-                "You are the last remaining user on this dealership. "
-                "Please contact TradeAPP support to close the dealership account.",
-            )
     # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
     # tokens) and TradeAPP can restore it from Data Governance → Trash.
     import trash
     reason = (payload.reason or "").strip()
     await docstore.prepare(db, ("users", "trash"))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # Last-active-user-of-dealership guard.
+        dealership_id = fresh.get("dealership_id")
+        if dealership_id:
+            # All active, non-deleted, non-archived users in the same dealership, this one too, locked in one order:
+            # of two people deleting at once, the second waits here and then counts without the first. If nobody
+            # else is left, we refuse — closing the dealership needs an admin's hand.
+            # NOTE: use `None` (matches both missing AND explicitly null) rather
+            # than `$exists: False` — the admin-invite endpoint sets
+            # `archived_at: None` on every fresh user, so `$exists: False` was
+            # excluding perfectly-active teammates and mis-firing the last-user
+            # guard for two-person dealerships. Same rationale for `deleted_at`.
+            team = await db.users.find_locked({
+                "dealership_id": dealership_id,
+                "deleted_at": None,
+                "archived_at": None,
+                "active": {"$ne": False},
+            }, {"_id": 0, "id": 1})
+            if not any(person["id"] != fresh["id"] for person in team):
+                raise HTTPException(
+                    409,
+                    "You are the last remaining user on this dealership. "
+                    "Please contact TradeAPP support to close the dealership account.",
+                )
         await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
                                   reason="Deleted by the user" + (f": {reason}" if reason else ""))
         await business_events.emit("account.deleted", "User deleted their own account (moved to the trash)", "users",
