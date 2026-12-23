@@ -23,6 +23,7 @@ jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} })
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
 jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
 jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/StepPhotos", () => ({ StepPhotos: () => null }));
 jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
 jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
   useSubmitVehicle: () => {

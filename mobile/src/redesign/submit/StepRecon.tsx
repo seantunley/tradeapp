@@ -1,6 +1,7 @@
-/** Recon (app.js vSubmit step 4, `.recon`): recon lines (category, area, cost, photos) and the estimate. No fee (#209). */
+/** Step 3 Recon: the guided inspection, the damaged parts with their costs, other recon lines (category, area, cost,
+ * photos) and the estimate. No fee (#209). */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { panelCosts, MAX_RECON_PHOTOS, manualCategories } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -8,12 +9,15 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { heading, TYPE } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
-import { C } from "../tokens";
+import { C, useDesk } from "../tokens";
 import { Btn, Field, Label } from "../ui";
 import { Select } from "./controls";
 import { digits, grouped } from "./model";
 import { UnseenNote } from "./StepService";
 import { ReconSummary } from "./ReconSuggestions";
+import { GuidedInspection } from "./GuidedInspection";
+import { PanelMap } from "./PanelMap";
+import { DraftAudio } from "../vehicle/InspectionAudio";
 
 /** `.round`: a 44 circle (36 on desktop) with a mist stroke. */
 function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "gallery" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {
@@ -25,8 +29,24 @@ function Round({ name, onPress, label, testID, disabled, size }: { name: "camera
   );
 }
 
-export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
-  if (vm.unseen) return <UnseenNote what="a recon estimate" />;
+export function StepRecon({ vm }: { vm: SubmitVehicleVM }) {
+  const desk = useDesk();
+  const phoneWeb = Platform.OS === "web" && !desk && isTouchScreen();
+  return (
+    <View style={{ gap: 16 }}>
+      {phoneWeb && !vm.unseen ? <GuidedInspection key={String(vm.formEpoch.current)} vm={vm} /> : null}
+      <DraftAudio vm={vm} />
+      {vm.unseen ? <UnseenNote what="a recon estimate" /> : (
+        <>
+          <PanelMap vm={vm} desk={desk} />
+          <ReconCosts vm={vm} narrow={!desk} />
+        </>
+      )}
+    </View>
+  );
+}
+
+export function ReconCosts({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
   const priced = panelCosts(vm.markedPanels);
   const round = narrow ? 44 : 36;
   const touch = isTouchScreen();
@@ -34,10 +54,10 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
     <View>
       <Label>Reconditioning costs</Label>
       <ReconSummary review />
-      <Text style={[TYPE.textSm, { color: C.sand }]}>Add valet and other detailing services in Vehicle condition.</Text>
+      <Text style={[TYPE.textSm, { color: C.sand }]}>Add valet and other detailing services under Detailing above.</Text>
       <View style={{ gap: 8, marginTop: 6 }}>
         {priced.length > 0 ? <View style={{ gap: 8, marginBottom: 6 }}>
-          <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Vehicle condition. Edit those costs there.</Text>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Damage and repairs above. Edit those costs there.</Text>
           {priced.map(item => <View key={item.panel} style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
             testID={"recon-panel-" + item.panel}>
             <Text style={[TYPE.textMd, { color: C.paper, flex: 1 }]}>{item.name}</Text>

@@ -1,4 +1,4 @@
-/** Step 2 Service history & plans (app.js vSubmit step 2). */
+/** Step 4 Service history & plans. */
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 

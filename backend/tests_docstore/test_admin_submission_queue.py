@@ -152,7 +152,7 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
 
     charges = body["charges"]
     assert [(c["item"], c["payer_name"]) for c in charges] == [
-        ("Accident and claims history report", "A Motors"), ("TradeAPP Trust Report", "A Motors"),
+        ("Accident and claims history report", "A Motors"), ("Trust Report fee", "A Motors"),
         ("Ownership history report", "Group One")]
     assert all(set(c) == {"item", "at", "payer_name"} for c in charges)
 
@@ -173,7 +173,7 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
     for leak in ("SEALED-PDF-BYTES", "pdf_b64", "stored", "hash-live", "0821234567", "8001015009087", "Secret Owner",
                  "sipho@example.com", "sha256", "OTHERVIN", "sub-b"):
         assert leak not in text, leak
-    assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "TradeAPP Trust Report"
+    assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "Trust Report fee"
     assert capped["shares"][0]["created_at"] == newest
 
 

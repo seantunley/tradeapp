@@ -576,10 +576,13 @@ def test_prices_and_items_are_set_by_an_admin_and_start_off_at_nothing(monkeypat
 
     out = _admin_app_scenario(monkeypatch, scenario)
     assert out["start"]["subscription_cents"] == 0 and out["start"]["vat_percent"] == "15" and out["start"]["lago_pending"] is True
-    assert [(i["code"], i["name"], i["enabled"], i["price_cents"]) for i in out["start"]["items"]] == [
-        ("ownership_report", "Ownership history report", False, 0), ("accident_report", "Accident and claims history report", False, 0),
-        ("service_report", "Service history report", False, 0), ("vin_report", "VIN report", False, 0),
-        ("trust_report", "TradeAPP Trust Report", False, 0)]
+    # One item per report and the Trust Report fee (#1479); each starts off, at R0 and 0 credits.
+    assert [(i["code"], i["name"], i["enabled"], i["price_cents"], i["credit_price"]) for i in out["start"]["items"]] == [
+        ("ownership_report", "Ownership history report", False, 0, 0),
+        ("accident_report", "Accident and claims history report", False, 0, 0),
+        ("service_report", "Service history report", False, 0, 0), ("vin_report", "Spec data report", False, 0, 0),
+        ("finance_history", "Finance history", False, 0, 0), ("tyres_recall", "Tyres and recall analysis", False, 0, 0),
+        ("trust_report", "Trust Report fee", False, 0, 0)]
     assert out["bad"] == [400, 400, 400, 422] and out["nothing stored by those"] == 0
     assert out["read"] == {**out["saved"], **{"currency": "ZAR", "vat_percent": "15", "lago_synced_at": None, "lago_pending": True}}
     assert out["read"]["subscription_cents"] == 49900
@@ -678,7 +681,8 @@ def test_a_pass_sets_up_lago_then_sends_each_charge_once(monkeypatch):
     p = fake.plans[config.plan_code("dlr-DA")]
     assert (p["amount_cents"], p["amount_currency"], p["interval"], p["pay_in_advance"]) == (49900, "ZAR", "monthly", False)
     assert {c["billable_metric_code"]: c["properties"]["amount"] for c in p["charges"]} == {
-        "ownership_report": "60.00", "accident_report": "0.00", "service_report": "0.00", "vin_report": "25.00", "trust_report": "75.00"}
+        "ownership_report": "60.00", "accident_report": "0.00", "service_report": "0.00", "vin_report": "25.00",
+        "finance_history": "0.00", "tyres_recall": "0.00", "trust_report": "75.00"}
     assert {c["invoice_display_name"] for c in p["charges"]} == set(items.ITEMS.values())  # plain names on the invoice
     # The customer: one per payer, with what TradeAPP knows; the subscription: calendar billing, from before the first charge.
     cust = fake.customers["dlr-DA"]
@@ -757,9 +761,10 @@ def test_a_clients_own_prices_land_on_its_own_plan_without_plan_overrides(monkey
     assert mine["amount_cents"] == 20000 and other["amount_cents"] == 49900
     assert {c["billable_metric_code"]: c["properties"]["amount"] for c in mine["charges"]} == {
         "ownership_report": "60.00", "accident_report": "0.00", "service_report": "0.00",
-        "vin_report": "9.00", "trust_report": "80.00"}                  # its own vin price, the new standard trust price
+        "vin_report": "9.00", "finance_history": "0.00", "tyres_recall": "0.00",
+        "trust_report": "80.00"}                                         # its own vin price, the new standard trust price
     assert other["charges"][3]["properties"]["amount"] == "25.00" and len(rec["lago_prices"]) == 1
-    assert {c["lago_id"] for c in mine["charges"]} and len({c["lago_id"] for c in mine["charges"]}) == 5  # matched by id
+    assert {c["lago_id"] for c in mine["charges"]} and len({c["lago_id"] for c in mine["charges"]}) == len(items.ITEMS)  # by id
 
 
 def test_a_lago_that_refuses_a_clients_plan_stops_only_that_client(monkeypatch):

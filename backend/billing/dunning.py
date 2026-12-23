@@ -7,10 +7,14 @@ Each pass:
    /invoices/:id), then runs the month-end check of each new invoice (invoices.check_missed) and sends the charges it found missing as new
    events dated now (`<key>:late`; Lago keeps one event per transaction_id, so a repeat is never billed twice);
 3. tells Lago about invoices paid in TradeAPP (PUT /invoices/:id {payment_status: succeeded}, the unlicensed way);
-4. once a day, from 08:00 SAST: the reminder on the due date (the 7th), the reminder 7 days later (the 14th), the hold 14
+4. issues managers' credit requests as Lago one-off invoices (#1479): POST /invoices with one fee on the "tradeapp_credits"
+   add-on, VAT by tax code, the request id as purchase order number. Lago v1.57.0 has no licence check on either
+   (Api::V1::InvoicesController#create, Invoices::CreateOneOffService, Fees::OneOffService, AddOnsController) and no
+   idempotency key, so a retry after a lost answer first looks the request's invoice up by that number;
+5. once a day, from 08:00 SAST: the reminder on the due date (the 7th), the reminder 7 days later (the 14th), the hold 14
    days after the due date (a group payer's hold covers all its dealerships), and the owner's summary when it has
    anything in it. Each step happens once per invoice (a claim row), so a pass that runs twice, or an admin's lift, is
-   never undone by the next day's pass.
+   never undone by the next day's pass. A credit invoice has none of these: nothing was granted until it is paid.
 Lago down: the Lago steps wait for the next pass, nothing is lost, and the daily steps still run.
 
 It sleeps until 08:00 SAST (06:00 UTC, one of economy mode's shared wake-ups), or less while Lago still has to be told
@@ -29,7 +33,7 @@ import docstore
 from core.db import db
 from core.util import SAST, now_utc
 
-from billing import capture, clients, config, invoice_docs, invoices, notices, suspension, webhooks
+from billing import capture, clients, config, credits, invoice_docs, invoices, notices, suspension, webhooks
 from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
 
 logger = logging.getLogger(__name__)
@@ -156,10 +160,109 @@ async def send_late(lago: Lago) -> None:
                                     "(the client may no longer be billed). Invoice them by hand: " + ", ".join(sorted(bad)[:20])])
 
 
+async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
+    """The Lago one-off invoice for a credit request: found by its purchase order number (the request id) when an
+    earlier attempt may have created it, else created. None while Lago doesn't know the payer yet."""
+    if r.get("lago_id"):
+        return (await lago.ok("GET", f"/invoices/{r['lago_id']}")).get("invoice")
+    if r.get("attempted_at"):  # an earlier answer may have been lost: never invoice twice
+        # ponytail: the payer's 50 newest invoices; a request older than that would need paging (none expected)
+        found = await lago.ok("GET", f"/invoices?external_customer_id={r['payer']}&per_page=50")
+        hit = next((i for i in found.get("invoices") or [] if i.get("purchase_order_number") == r["id"]), None)
+        if hit:
+            return (await lago.ok("GET", f"/invoices/{hit['lago_id']}")).get("invoice")
+    if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:
+        try:
+            await lago.ok("POST", "/add_ons", {"add_on": {
+                "name": credits.ADDON_NAME, "invoice_display_name": credits.ADDON_NAME, "code": credits.ADDON,
+                "amount_cents": 0, "amount_currency": config.CURRENCY, "tax_codes": [config.TAX_CODE],
+                "description": "Prepaid credits for reports and the Trust Report fee."}})
+        except LagoRefused:  # a retried create whose first answer was lost: the code is taken, by us
+            if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:
+                raise
+    await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"attempted_at": now_utc()}})
+    # Once only: Lago has no idempotency key here, so a lost answer is settled by the lookup above on the next pass.
+    return (await lago.ok("POST", "/invoices", {"invoice": {
+        "external_customer_id": r["payer"], "currency": config.CURRENCY, "purchase_order_number": r["id"],
+        "fees": [{"add_on_code": credits.ADDON, "units": 1, "unit_amount_cents": r["price_cents"],
+                  "invoice_display_name": f"{r['name']}: {r['credits']} credits"[:120], "tax_codes": [config.TAX_CODE]}]}},
+                          attempts=1)).get("invoice")
+
+
+def _mismatch(r: dict, inv: dict) -> str | None:
+    """What of Lago's invoice isn't what the request asked for (its order number, payer, currency and the bundle's one
+    fee), or None. Checked before anything is linked: a bundle's credits are only ever added for the bundle's price."""
+    fees = inv.get("fees") or []
+    fee = fees[0] if len(fees) == 1 else {}
+    checks = {
+        "order number": inv.get("purchase_order_number") == r["id"],
+        "client": (inv.get("customer") or {}).get("external_id") == r["payer"],
+        "type": inv.get("invoice_type") == "one_off",
+        "currency": inv.get("currency") == config.CURRENCY,
+        "item": (fee.get("item") or {}).get("code") == credits.ADDON,
+        "units": float(fee.get("units") or 0) == 1,
+        "amount": fee.get("amount_cents") == inv.get("fees_amount_cents") == r["price_cents"],
+    }
+    return ", ".join(k for k, ok in checks.items() if not ok) or None
+
+
+async def _link(r: dict, inv: dict) -> None:
+    """Keep the finalised invoice and tie the request to it, in one transaction. The payment may already be there (its
+    webhook, or an admin's record, came while Lago's first answer was lost): then the credits are added here. The ledger
+    key is the invoice's, so whichever order they come in, and however often, they are added once."""
+    iid = str(inv["lago_id"])
+    if wrong := _mismatch(r, inv):
+        raise LagoRefused(f"invoice {inv.get('number') or iid} does not match the request ({wrong})")
+    await docstore.prepare(db, invoices.TABLES)
+    async with docstore.transaction(db):
+        await invoices.lock(iid)
+        await invoices.apply("invoice.one_off_created", inv)
+        kept = await db[invoices.COLL].find_one({"id": iid}, {"_id": 0, "id": 1, "payer": 1, "state": 1, "credit_request": 1,
+                                                                  "paid_by": 1})
+        if not kept or kept["payer"] != r["payer"] or kept.get("credit_request") not in (None, r["id"]):
+            raise LagoRefused("the invoice does not match the request")
+        taken = await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
+                                                      {"$set": {"state": "invoiced", "lago_id": iid, "invoice_id": iid}})
+        if not taken.matched_count:
+            return  # linked by an earlier pass
+        tie = {"credit_request": r["id"], "credits": r["credits"]}
+        await db[invoices.COLL].update_one({"id": iid}, {"$set": tie})
+        if kept["state"] == "paid":
+            await credits.purchased({**kept, **tie}, kept.get("paid_by") or "lago")
+
+
+async def issue_credit_invoices(lago: Lago) -> None:
+    """Managers' credit requests (#1479) become Lago one-off invoices, so they are numbered in the same series as every
+    other invoice. Kept, drawn, sealed and emailed like the others (invoices.apply, invoice_docs). Runs under the jobs
+    loop's lease, so one server at a time; a request whose payer Lago doesn't know yet waits for the sync. Each pass
+    takes the 20 that have waited longest since their last try, so requests that can't go ahead never hold up the rest."""
+    for r in await db[credits.REQUESTS].find({"state": {"$in": list(credits.WAITING)}}, {"_id": 0}) \
+            .sort([("tried_at", 1), ("at", 1)]).to_list(20):
+        await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"tried_at": now_utc()}})
+        if not await db[clients.COLL].find_one({"synced": r["payer"]}, {"_id": 0, "id": 1}):
+            continue
+        try:
+            inv = await _credit_invoice(lago, r)
+            final = isinstance(inv, dict) and bool(inv.get("lago_id")) and inv.get("status") == "finalized"
+            if final:
+                await _link(r, inv)
+        except LagoRefused as e:
+            await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "refused", "error": str(e)}})
+            await notices.to_owner("credit-refused", r["id"], f"A credit invoice could not be issued ({r['payer']})",
+                                   [f"The credit invoice for {r['payer']} ({r['name']}, {r['credits']} credits, "
+                                    f"{notices.rands(r['price_cents'])} excluding VAT) was refused or is wrong: {e}. No "
+                                    "credits were added. If Lago has an invoice for it, check that one first (void it if "
+                                    "it is wrong), then issue it by hand or ask the manager to request it again."])
+            continue
+        if not final and isinstance(inv, dict) and inv.get("lago_id"):  # not final yet: read again next pass
+            await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "issuing", "lago_id": str(inv["lago_id"])}})
+
+
 async def pending_lago() -> bool:
     return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}},
                                                           {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
+                or await db[credits.REQUESTS].find_one({"state": {"$in": list(credits.WAITING)}}, {"_id": 1})
                 or await db[capture.CHARGES].find_one({"late.state": "pending"}, {"_id": 1})
                 or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))
                 or (config.webhook_url() and (await db[STATE].find_one({"id": "webhook"}, {"_id": 0, "url": 1}) or {}).get("url")
@@ -184,7 +287,8 @@ async def daily(now: datetime | None = None) -> None:
     if now.astimezone(SAST).hour < DAILY_HOUR_UTC + 2:
         return
     fields = {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1, "vat_cents": 1, "paid_cents": 1}
-    for inv in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}}, fields).to_list(5000):
+    for inv in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
+                                            fields).to_list(5000):
         due = inv["due_date"]
         reminder = (datetime.fromisoformat(due) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
         if today >= invoices.hold_date(inv):
@@ -217,7 +321,7 @@ async def _summary(now: datetime) -> None:
     paid = await db[invoices.PAYMENTS].find({"at": {"$gte": since}}, {"_id": 0, "payer": 1, "amount_cents": 1}).to_list(500)
     paid_lago = await db[invoices.COLL].find({"paid_at": {"$gte": since}, "state": "paid"},
                                              {"_id": 0, "payer": 1, "number": 1}).to_list(500)
-    late = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today_sast(now)}},
+    late = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today_sast(now)}, **invoices.NOT_CREDITS},
                                         {"_id": 0, "payer": 1, "number": 1, "total_cents": 1, "paid_cents": 1}).to_list(500)
     held = await db[suspension.COLL].find({"active": True}, {"_id": 0, "id": 1, "since": 1}).to_list(500)
     if not (paid or paid_lago or late or held):
@@ -245,7 +349,7 @@ async def run_once() -> None:
             STATUS["last_error"] = f"invoice PDFs: {type(e).__name__}"
             logger.warning("billing jobs: invoice PDFs failed (%s); tried again later", type(e).__name__)
         async with Lago(config.api_url(), config.api_key()) as lago:
-            for step in (fetch_incomplete, send_late, mark_paid, register_webhook):  # each on its own: one refused doesn't stop the rest
+            for step in (issue_credit_invoices, fetch_incomplete, send_late, mark_paid, register_webhook):  # each on its own: one refused doesn't stop the rest
                 try:
                     await step(lago)
                 except LagoError as e:  # a status or a class, never a body (client.py); the next pass tries again

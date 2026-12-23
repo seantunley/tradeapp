@@ -1,6 +1,6 @@
 /**
- * Submit (app.js vSubmit, desktop.css `.wz`): five steps on the desktop (the last is Review & submit) between the step
- * rail and the live summary, with the step's title and buttons fixed on top of its ink block; four steps on the phone,
+ * Submit (app.js vSubmit, desktop.css `.wz`): six steps on the desktop (the last is Review & submit) between the step
+ * rail and the live summary, with the step's title and buttons fixed on top of its ink block; five steps on the phone,
  * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
@@ -31,8 +31,9 @@ import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
-import { draftStep, provinceFor, type Step, stepsFor } from "./model";
+import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
+import { StepPhotos } from "./StepPhotos";
 import { StepRecon } from "./StepRecon";
 import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
@@ -83,7 +84,7 @@ function DealerWizard() {
   const [vehicleAttempt, setVehicleAttempt] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const scroll = useRef<ScrollView>(null);
-  const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
+  const step = Math.min(asked, last) as Step; // the window narrowed from desktop's review to the phone's last step
   const [sent, setSent] = useState<Sent | null>(null);
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
   if (vm.loadedDraftId !== openedDraft) {
@@ -114,8 +115,8 @@ function DealerWizard() {
     if (n === 1) setVehicleAttempt((count) => count + 1);
   };
   // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
-  const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
-    ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
+  const stepError = (n: Step) => (n > FORM_STEPS.length ? null : vm.validateStep(n as FormStep))
+    ?? (n === 5 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
   const [checking, setChecking] = useState(false);
   const { feedDays: daysKept } = useFeatures();
   const pageDialog = useDialog(); // its warnings close when the page does
@@ -134,11 +135,11 @@ function DealerWizard() {
       setChecking(true);
       try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
     }
-    go(reviewing && !desk ? 4 : (step + 1) as Step);
+    go(reviewing && !desk ? last : (step + 1) as Step);
   };
   const submit = async () => {
     if (checking) return;
-    for (const n of [1, 2, 3, 4] as Step[]) {
+    for (const n of FORM_STEPS) {
       const e = stepError(n);
       if (e) { invalid(n, e); return; }
     }
@@ -178,9 +179,9 @@ function DealerWizard() {
   const preference = useReconPreference();
   const priceFor = dealership ?? acting ?? user?.dealership?.id ?? user?.dealership_id;
   // Keep the request above the step views. Existing marks can load cached prices
-  // while the dealer checks the vehicle and service details or continues to review.
+  // while the dealer checks the other steps or continues to review.
   const estimate = preference.enabled && !!priceFor && priceFor === preference.dealershipId
-    && focused && !vm.unseen && (step === 3 || step === 4 || !!vm.markedPanels?.length)
+    && focused && !vm.unseen && (step === 3 || !!vm.markedPanels?.length)
     && !vm.submittedModalOpen && !vm.resubmitLoading && !vm.submitting && !vm.savingDraft;
   const suggestions = useReconSuggestions(vm, priceFor ?? null, estimate);
   const previous = React.useCallback(() => {
@@ -219,18 +220,19 @@ function DealerWizard() {
         </Text>
       ) : <SubmitDealershipPicker onChoose={setForId} />}
       {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} scroll={scroll} attempt={vehicleAttempt} /> : null}
-      {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
+      {step === 2 ? <StepPhotos vm={vm} cols={cols} /> : null}
       <ReconContext.Provider value={estimate ? suggestions : null}>
-        {step === 3 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
-        {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
+        {step === 3 ? <StepRecon vm={vm} /> : null}
       </ReconContext.Provider>
-      {step === 4 && !desk ? (
+      {step === 4 ? <StepService vm={vm} cols={cols} /> : null}
+      {step === 5 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
+      {step === last && !desk ? (
         <>
           <PhoneReview vm={vm} edit={(n) => { go(n); setReviewing(true); }} />
           <FeedAndNext vm={vm} text={nextText} />
         </>
       ) : null}
-      {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
+      {step === 6 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>
   );

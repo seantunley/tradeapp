@@ -18,6 +18,7 @@ import { C, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
 import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
+import { coverPhase } from "./useExternalCovers";
 import { coverStatus, gaugeFigures, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -180,13 +181,14 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title" | "sub">; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title" | "sub"> & Partial<Pick<VehicleScreen, "external">>; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
   const save = () => { void o.save().then((ok) => { if (ok) onClose(); }); };
   const outside = o.chosen?.key === "outside";
   const buyer = o.selection?.buyer;
+  const externals = (x.external?.items ?? []).filter(c => c.buyer);
   const priceField = <Labelled label="Agreed price" style={{ marginTop: outside ? 0 : 12 }} hint={outside ? "Whole rand including VAT where applicable. Exclude separate fees." : "Change the price if you agreed a different amount."}>
           <Field testID="agreed-price" prefix="R" value={o.final ? group(o.final) : ""} placeholder="Enter price" keyboardType="number-pad"
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
@@ -245,8 +247,23 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
         </View> : <View role="radiogroup" aria-labelledby="buyer-label" style={{ gap: 8 }}>
           {o.options.map((b) => {
             const on = b.key === o.chosen?.key;
-            return (
-              <Pressable key={b.key} onPress={() => o.setDraft({ outcome: "done", buyer: b.key, final: null })} testID={`buyer-${b.key}`}
+            return <React.Fragment key={b.key}>
+              {/* Dealers already on the car as external covers come just before the unnamed outside dealer (#1478). */}
+              {b.key === "outside" ? externals.map(c => (
+                <Pressable key={c.id} testID={`buyer-external-${c.id}`} accessibilityRole="radio" accessibilityState={{ checked: false }} aria-checked={false}
+                  onPress={() => {
+                    o.setDraft({ outcome: "done", buyer: "outside", final: c.amount, reason: null });
+                    o.select({ buyer: c.buyer!, enabled: x.external!.enabled });
+                  }} style={[s.choice, { borderColor: C.mist }]}>
+                  <View style={s.dot} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[body(600), { fontSize: 16, lineHeight: 22, color: C.white }]}>{c.buyer!.name}</Text>
+                    <Text style={sand}>External cover · {coverPhase(c.phase)}</Text>
+                  </View>
+                  <Text style={s.fig}>{rand(c.amount)}</Text>
+                </Pressable>
+              )) : null}
+              <Pressable onPress={() => o.setDraft({ outcome: "done", buyer: b.key, final: null })} testID={`buyer-${b.key}`}
                 accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on}
                 style={[s.choice, { borderColor: on ? C.white : C.mist }]}>
                 <View style={[s.dot, on && { backgroundColor: C.white }]} />
@@ -256,7 +273,7 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
                 </View>
                 {b.price ? <Text style={s.fig}>{rand(b.price)}</Text> : <Text style={sand}>Enter the price</Text>}
               </Pressable>
-            );
+            </React.Fragment>;
           })}
         </View>}
         {!outside && priceField}

@@ -11,6 +11,10 @@ Evidence status: source-verified at the historical 9 December baseline only; cur
 
 After authentication the [Give Cover route](../../backend/routes/cover.py) issues one bounded statement for the car, the caller's offer, media manifest, up to 50 report orders and the presence of an owner report. The metadata path reads only the first two. Lossless predicate checks precede projection. Ambiguous candidates can fall back to ordinary reads. Duplicate car or offer matches fail closed. The existing bounded connection reset can overlap response work. The write transaction and its locks are unchanged.
 
+## Billing credits (#1479, in review)
+
+[Runtime table inventory](../../backend/docstore/runtime.py) adds three transactional tables: `billing_credits` (one balance row per payer), `billing_credit_ledger` (one row per movement, keyed by its idempotency key) and `billing_credit_requests` (a manager's request for a credit invoice). `billing_charges` joins TX_COLLECTIONS. A charge paid with credits and its balance decrement are written in one transaction. The decrement is a conditional update (`balance >= n`) that docstore checks again under the row lock, so a balance never goes below zero. No index is added beyond each table's standard ones. The owner job must create the three tables before a restricted server serves this build. See [billing](billing.md#12-credits-1479-in-review).
+
 ## Recon records and concurrency (#1414, in review)
 
 The transactional document store adds `recon_costs` and `recon_research` with unique application IDs. Cost indexes support dealership reads and a kind, province, body and date lookup for consenting peers. Review scans use status and submission time. Manager writes use the dealership guard. Invoice eligibility requires the current condition revision. Approving eligible prices writes a separate public price record within the review transaction. See [recon estimates](../modules/recon-estimates.md).

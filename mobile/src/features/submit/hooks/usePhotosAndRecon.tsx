@@ -275,20 +275,21 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   const reconTotal = useMemo(() => unseen ? 0 : reconItems.reduce(
     (sum, row) => sum + (parseFloat((row.amount || "").replace(/,/g, "")) || 0), panelCostTotal(markedPanels)
   ), [reconItems, markedPanels, unseen]);
-  /** The first problem in one part of the form: 1 vehicle, 2 service history, 3 condition and photos, 4 recon (the
-   * redesigned Submit's four steps, #211). */
-  const validateStep = (step: 1 | 2 | 3 | 4): string | null => {
+  /** The first problem in one part of the form: 1 vehicle, 2 photos, 3 recon, 4 service history, 5 condition (the
+   * redesigned Submit's steps, in the owner's order of 23 Dec 2026). */
+  const validateStep = (step: 1 | 2 | 3 | 4 | 5): string | null => {
     if (step === 1) return Object.values(vehicleErrors(prev)).find(Boolean) ?? null;
     // A retake leaves the previous photo in the slot until the new one is accepted.
-    if (step === 3 && standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
-    if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
+    if (step === 2) {
+      if (standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
+      for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
+      return null;
+    }
     // Inspection-derived fields — skipped entirely when the dealer
     // toggled "Vehicle Unseen" (a desktop-only valuation request).
     if (unseen) return null;
-    if (step === 2) return serviceHistory ? null : "Please choose the service history.";
-    if (step === 3) {
-      const issue = panelError(markedPanels);
-      if (issue) return issue;
+    if (step === 4) return serviceHistory ? null : "Please choose the service history.";
+    if (step === 5) {
       // Condition ratings must be explicitly chosen — all four pillars.
       if (!mechanicalRating) return "Please rate the mechanical health.";
       if (!cosmeticRating) return "Please rate the cosmetic appearance.";
@@ -298,6 +299,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       if (accidentDamage && accidentTypes.length === 0) return "Select at least one type of previous accident damage.";
       return null;
     }
+    const issue = panelError(markedPanels);
+    if (issue) return issue;
     // If a recon line has an amount but no category (or vice versa),
     // stop the dealer submitting so we don't lose or mis-label spend.
     for (let i = 0; i < reconItems.length; i++) {
@@ -309,7 +312,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     }
     return null;
   };
-  const validate = (): string | null => validateStep(1) ?? validateStep(3) ?? validateStep(2) ?? validateStep(4);
+  const validate = (): string | null => validateStep(1) ?? validateStep(2) ?? validateStep(3) ?? validateStep(4) ?? validateStep(5);
   // Reset every user-editable field back to first-mount defaults.
   // Called after a successful submission so the tab-router's cached
   // submit screen shows an empty form the next time the dealer opens
