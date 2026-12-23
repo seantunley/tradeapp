@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import {
-  type Reading, type Select, type Tone, type AlertRow, bands, count, exact, exceptions,
+  type Reading, type Select, type Tone, type AlertRow, bands, change, count, exact, exceptions,
   labels, monthLabel, pendingMarks, rand, share, units, usage,
 } from "./model";
 
@@ -45,14 +45,14 @@ export function Metrics({ d, open }: { d: Reading | null; open: Select }) {
   return <section id="kpis" aria-label="Billing indicators">
     {metrics.map(([key, name, icon], i) => {
       const points = d && i < 2 ? d.history.map(h => i ? h.collected : h.gross) : null;
-      const delta = points && points[4] ? (points[5] - points[4]) / points[4] : null;
+      const delta = d && points ? change(d, i ? "collected" : "gross") : null;
       return <button key={key} className="metric" onClick={() => open(d ? key : "off")}>
         <span className="mlabel"><Icon name={icon} />{name}</span>
         <span className="mval"><strong className={!d ? "dim" : i === 1 ? "mint" : i === 2 && d.debt.total ? "gold" : ""}>{values[i] || "—"}</strong>
           {points && <Spark points={points} tone={i ? "mint" : "sky"} />}</span>
         <span className="ksub">{!d ? "Billing off" : !points ? notes[i] : delta == null ?
-          "No prior base · incl. VAT" : <><span className={delta >= 0 ? "mint" : "gold"}>
-            {delta > 0 ? "+" : ""}{(delta * 100).toFixed(1)}%</span>vs {monthLabel(d.history[4].month).slice(0, 3)} · incl. VAT</>}</span>
+          "No prior base · incl. VAT" : <><span className={delta.by >= 0 ? "mint" : "gold"}>
+            {delta.by > 0 ? "+" : ""}{(delta.by * 100).toFixed(1)}%</span>vs {delta.label} · incl. VAT</>}</span>
       </button>;
     })}
   </section>;

@@ -241,6 +241,17 @@ Browser rows separate script loads, challenge errors, timeouts, automatic retrie
 
 The window covers at most fifteen minutes since the responding API process started. It is neither a cross-replica total nor historical evidence for the 24-hour replay. Use the same local refresh as the other controls. Do not treat an absent signal as proof a dealer did not encounter a problem.
 
+## Open findings stay on the wall (#1465)
+
+The wall lists events from the last 15 minutes, so a critical finding used to leave the screen after 15 minutes even if nobody had looked at it. The live response now carries `current.still_open`: how many critical and high security findings are open, and when the oldest was first seen. It carries no title, account, address or finding ID, and replay leaves it out.
+
+- **Serious open** in the performance strip shows the count and opens **Findings**.
+- With no newer priority event, the headline and the **Priority incident** card name the count and the oldest date. Critical findings are red. High findings alone are amber.
+- Acknowledging a finding takes it off the count at the next refresh. Medium and low findings are not counted.
+- A dash means the count could not be read. It never means that nothing is open.
+
+The count is one more read on the connection the wall already holds, with the same 1,250 ms limit. On a local PostgreSQL with synthetic data the local part went from 23 to 25 ms. A failure of this read leaves the other sources as they were.
+
 ## Revision history
 
 | Date | Version | Change |

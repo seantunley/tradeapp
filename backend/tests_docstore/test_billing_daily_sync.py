@@ -48,10 +48,32 @@ def test_a_restart_runs_a_pass_only_when_the_slot_was_missed(monkeypatch):
         month_end = await sync.first_wait(utc("2026-12-31T16:00:00"))
         return never, row, after, before, missed, month_end
 
+    monkeypatch.setattr(ops_jobs, "_readings", {})
     never, row, after, before, missed, month_end = run(monkeypatch, scenario)
     assert never == 0 and row["last_ok_at"]
     assert after == [21 * 3600, 18.5 * 3600]  # two restarts after the day's pass: both wait for tomorrow's
     assert before == 3 * 3600 and missed == 0 and month_end == 0
+
+
+def test_a_restart_shows_the_last_good_pass_instead_of_unknown(monkeypatch):
+    """The consoles read worker times from this process. The daily pass hands back its own durable record, so a restart
+    after 15:00 doesn't leave the worker "unknown" for a day (#1465). A missed slot shows nothing until its pass ran."""
+    async def scenario(api, tokens, db):
+        async def health(at):
+            monkeypatch.setattr(ops_jobs, "_readings", {})
+            await db[sync.STATE].update_one({"id": "schedule"}, {"$set": {"id": "schedule", "last_ok_at": at}}, upsert=True)
+            await sync.first_wait(utc("2026-12-16T16:00:00"))
+            row = ops_jobs.reading(sync.JOB)
+            return row.get("last_success"), ops_jobs.assess({"id": sync.JOB, "status": "running", **row})[0]
+
+        done, missed = await health("2026-12-16T13:00:04+00:00"), await health("2026-12-15T13:00:04+00:00")
+        ops_jobs.start(sync.JOB)  # a pass that already ran here is newer than the stored one
+        ops_jobs.restored(sync.JOB, "2026-12-01T13:00:00+00:00", 60)
+        return done, missed, ops_jobs.reading(sync.JOB)
+
+    done, missed, kept = run(monkeypatch, scenario)
+    assert done == ("2026-12-16T13:00:04+00:00", "healthy") and missed == (None, "unknown")
+    assert kept["in_progress"] and "last_success" not in kept
 
 
 def test_a_restart_between_a_pass_at_its_limit_and_the_rest_still_sends_the_rest(monkeypatch):

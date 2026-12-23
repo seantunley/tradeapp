@@ -617,6 +617,16 @@ Open Security NOC and select Turnstile in the status strip. The existing live lo
 
 Check browser download errors first when a dealer cannot start an application. If a request reached the server, check the refusal, mismatch and unavailable counters. A browser recovery indicates that a fresh response was obtained. It does not prove the application was submitted.
 
+## Rates from finished minutes (#1465)
+
+The wall divided the requests of the last five minute buckets by five, although the newest bucket is the minute still running. On average that bucket is half full, so the rate read about 10% low. The [rate](../../mobile/src/features/operations/noc/rate.ts) now uses the last five finished minutes. The endpoint list and the inbound sources use the same rule. After a restart the wall shows a dash until five full minutes exist.
+
+- The traffic chart stops at the last finished minute, because a half-counted minute looked like a drop. It shows 14 minutes.
+- Server errors still count the current minute, so a new failure shows at once. The two request counts can therefore differ slightly.
+- Cache hit and deadlocks are totals since PostgreSQL last reset its statistics. The wall and the database panel now say so. An old deadlock stays in the count.
+
+No server route changed, and there is no extra request or byte.
+
 ## Revision history
 
 | Date | Version | Change |

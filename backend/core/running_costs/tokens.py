@@ -247,7 +247,10 @@ def summary(book, now, prefs, days):
     if book.get("month") != month:
         return {"groups": [], "monthly": None, "production": None, "missing": 0}
     groups, missing = [], 0
-    elapsed = now.day - int(book["start"][-2:]) + 1
+    # Hours, not calendar days: counting today as a whole day made every forecast too low until the day was over.
+    # Never under one day, so the first calls of a month aren't multiplied by hundreds.
+    since = datetime.fromisoformat(book["start"]).replace(tzinfo=timezone.utc)
+    elapsed = max(1., round((now - since).total_seconds() / 3600) / 24)
     for entry in book["groups"].values():
         model = entry["model"]
         if entry["purpose"] == "inspection_live":

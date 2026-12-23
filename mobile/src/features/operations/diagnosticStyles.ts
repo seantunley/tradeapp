@@ -9,6 +9,10 @@ export const diagnosticStyles = `
 @media(min-width:1161px){
   .billing-noc #wall:has(>.noc-diag){height:auto;min-height:100dvh;grid-template-rows:calc(4.87 * var(--u)) auto minmax(calc(51 * var(--u)),1fr)}
 }
+@media(min-width:1161px) and (min-aspect-ratio:5/4){
+  .billing-noc #wall:has(>.noc-diag:not(.diag-open)){height:100dvh;grid-template-rows:calc(4.87 * var(--u)) auto minmax(0,1fr)}
+  .billing-noc #panels{grid-template-rows:repeat(2,minmax(0,1fr))}
+}
 @media(max-width:1160px){
   .billing-noc #wall:has(>.noc-diag){grid-template-rows:auto auto 1fr}
 }

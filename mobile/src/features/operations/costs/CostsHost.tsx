@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Platform, View } from "react-native";
 import { useAuth } from "@/src/context/AuthContext";
 import { apiFetch } from "@/src/api";
+import { manualMonitoring } from "../economy";
 import { useInsight } from "../noc/useInsight";
 import type { CostBook, Preferences } from "./model";
 import CostSurface from "./CostSurface";
@@ -14,7 +15,7 @@ export default function CostsHost({ onExit }: { onExit: () => void }) {
 }
 
 function Reader({ onExit }: { onExit: () => void }) {
-  const { data, failing, reload } = useInsight<CostBook>(path, 300000);
+  const { data, failing, receivedAt, reload } = useInsight<CostBook>(path, 300000);
   const [saved, setSaved] = useState<CostBook | null>(null);
   const latest = saved && data && saved.revision > data.revision ? saved : data;
   return (
@@ -31,8 +32,10 @@ function Reader({ onExit }: { onExit: () => void }) {
           onShouldStartLoadWithRequest: ({ url }) =>
             url === "about:blank" || url.startsWith("file://") || (__DEV__ && url.includes("/_expo/@dom/")),
         }}
-        data={failing ? null : latest}
+        data={latest}
         failed={failing}
+        readAt={receivedAt}
+        manual={manualMonitoring()}
         web={Platform.OS === "web"}
         onExit={async () => onExit()}
         onRefresh={async () => reload()}
