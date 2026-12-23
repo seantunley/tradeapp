@@ -567,3 +567,84 @@ def test_an_edit_waits_for_a_report_being_fetched_and_the_old_version_orders_not
         assert await report_ai.drain() == 0
         assert "409" in (await db.report_ai_jobs.find_one({"id": f"{sid}:picked"}))["last_error"]
     run(monkeypatch, scenario)
+
+
+def test_an_edited_car_meets_the_saved_searches_again_and_nobody_is_alerted_twice(monkeypatch):
+    """Question 4, decided for #1499: an edited car went through no saved search, so a corrected mileage or colour never
+    reached the dealers looking for it. Now it does, once for each dealer and car, whatever the version."""
+    from core import notify_outbox, saved_searches
+    import push_direct
+    sent: list = []
+
+    async def push(_db, users, data, **_k):
+        sent.append((users[0], data["action_url"]))
+    monkeypatch.setattr(push_direct, "send", push)
+    monkeypatch.setattr(notify_outbox, "_nudge", lambda: None)
+    monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by settle() below
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {
+            "first_name": "Ann", "last_name": "A", "phone": "0820000000"}, "company_info": {"company_name": "A Motors"}}})
+        for who in ("early", "late", "covering"):  # three dealers of another dealership
+            await db.users.insert_one({**(await db.users.find_one({"id": "ub"}, {"_id": 0})), "id": who,
+                                       "email": f"{who}@x.co.za", "is_cover_agent": True})
+            await db.saved_searches.insert_one({
+                "id": f"s-{who}", "user_id": who, "name": "Any", "channels": ["Push"], "alerts": True,
+                "filters": {} if who == "early" else {"q": "highline"}})
+
+        async def settle():
+            for _ in range(4):
+                await notify_outbox.drain()
+
+        async def edit(sid, **change):
+            token = {}
+            if await db.cover_offers.count_documents({"submission_id": sid, "status": "active"}):
+                asked = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json={**CAR, **change})
+                token = {"confirm_covers": asked.json()["detail"]["token"]}
+            r = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, params=token, json={**CAR, **change})
+            assert r.status_code == 200, r.text
+            return r.json()["id"]
+
+        first = (await api.post("/api/submissions", headers=a, json=CAR)).json()["id"]
+        await settle()
+        new = list(sent)
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": first, "status": "active", "price_zar": 100000,
+                                          "created_at": RECENT, "agent_user_id": "covering", "agent_dealership_id": "DB"})
+        second = await edit(first, derivative="1.0 TSI Highline")  # it now matches what "late" is looking for
+        await settle()
+        told = [x for x in sent[len(new):] if x[0] != "covering"]
+        # "early" adds a channel: still the same car, so still nothing.
+        await db.saved_searches.update_one({"id": "s-early"}, {"$set": {"channels": ["Push", "Email"]}})
+        third = await edit(second, derivative="1.0 TSI Highline", colour="Red")
+        before = len(sent)
+        await settle()
+        again = sent[before:]
+        alerts = await db.alerts.find({"kind": "match"}, {"_id": 0, "user_id": 1, "action_url": 1}).to_list(None)
+        mails = await db.notify_outbox.count_documents({"channel": "search_email"})
+
+        # Edited while its message was still waiting to go: that message goes out, about the car as it is now.
+        await db.users.insert_one({**(await db.users.find_one({"id": "ub"}, {"_id": 0})), "id": "slow",
+                                   "email": "slow@x.co.za", "is_cover_agent": True})
+        await db.saved_searches.insert_one({"id": "s-slow", "user_id": "slow", "name": "Any", "channels": ["Push"],
+                                            "alerts": True, "filters": {}})
+        await saved_searches.queue_alerts(third)
+        await db.submissions.update_one({"id": third}, {"$set": {"retracted": True, "resubmit_in_progress": "x"}})
+        try:  # and while the edit is being saved, it waits
+            await saved_searches._deliver("push", "slow", {"sub_id": third, "dealership_id": "DB"})
+            raise AssertionError("sent about a car being edited")
+        except notify_outbox.Retry:
+            pass
+        await db.submissions.update_one({"id": third}, {"$set": {"retracted": False}, "$unset": {"resubmit_in_progress": ""}})
+        fourth = await edit(third, derivative="1.0 TSI Highline", colour="Blue")
+        before = len(sent)
+        await settle()
+        return first, second, third, fourth, new, told, again, alerts, mails, sent[before:]
+
+    first, second, third, fourth, new, told, again, alerts, mails, waiting = run(monkeypatch, scenario)
+    assert new == [("early", f"/cover/{first}")]
+    assert told == [("late", f"/cover/{second}")]       # the new match only; "early" knows this car
+    assert again == [] and mails == 0
+    assert sorted((x["user_id"], x["action_url"]) for x in alerts) == [  # one alert each, and it opens the car as it is
+        ("early", f"/cover/{third}"), ("late", f"/cover/{third}")]
+    assert waiting == [("slow", f"/cover/{fourth}")]

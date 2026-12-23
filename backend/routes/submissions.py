@@ -419,10 +419,11 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     media = await _prepared_media(doc, current, payload.panel_photos)
     import docstore
-    from core import condition_covers, report_carry
+    from core import condition_covers, notify_outbox, report_carry
+    importlib.import_module("core.saved_searches")  # registers the alert senders
     from routes.submission_edits import cover_state_lock
     from core.car_fields import DEAL, TITLE, car_fields
-    await docstore.prepare(db, ["stock_items", trash.TRASH, *report_carry.TABLES])  # before the transaction takes its connection
+    await docstore.prepare(db, ["stock_items", trash.TRASH, notify_outbox.COLL, *report_carry.TABLES])  # before the transaction takes its connection
     if payload.inspection_recording_ids:
         await docstore.prepare(db, ["submission_drafts"])
     await photo_store.stage(media)  # new photo files stored before the transaction and its locks (#923)
@@ -462,6 +463,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
                                        version=doc.get("version"))
             await vin_match.log(doc)
+            # Matched with the saved searches again, as it is now (#1499); a dealer alerted before isn't alerted again.
+            await notify_outbox.enqueue(f"saved-search-scan:{new_id}", "saved_search_scan", new_id, {})
             if covers:
                 await _cancel_replaced_covers(now, covers, new_id, current)
 
