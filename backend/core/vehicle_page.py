@@ -175,7 +175,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
                                      nullif(doc->>'updated_at',''), doc->>'created_at') AS changed,
                             CASE WHEN jsonb_typeof(doc->'price_zar')='number' THEN (doc->>'price_zar')::numeric END AS amount
                      FROM {db.cover_offers._tbl}
-                     WHERE doc->>'submission_id' IN (SELECT id FROM eligible)) offers GROUP BY 1
+                     WHERE (doc->>'submission_id') COLLATE "C" = ANY(ARRAY(SELECT id FROM eligible))) offers GROUP BY 1
              ) stats ON sid = id"""
     live = "result='progress' AND status IS DISTINCT FROM 'declined'"
     top = "active" if r.current else "standing" if r.history else f"CASE WHEN {live} THEN active ELSE standing END"
@@ -361,3 +361,45 @@ async def deadline_ids(db, scope: dict, own, r: DeadlinePage):
         "groups": {key: g["shown"] for key, g in groups.items()},
         "changes_at": row["changes_at"] and row["changes_at"].isoformat(),
         "total": total, "offset": r.offset, "limit": r.limit, "next_offset": end if end < total else None}
+
+
+async def receiving_times(db, scope: dict, cap: int):
+    """The trading desk's Receiving: the newest `cap` cars whose deal is open and one more, each with when it was loaded
+    and when a cover on it last came in or changed price (core.desk_cover_activity). `unsure`: a cover's fields don't
+    say when, so its versions must be read."""
+    await docstore.prepare(db, ["submissions", "cover_offers"])
+    cars = db.submissions
+    w = cars._where()
+    where = _scope(w, scope)
+    if clause := w.filter(listed_now()):
+        where = f"({where}) AND ({clause})"
+
+    def clock(text):  # cover_versions.cover_time: a date without a clock is no time
+        return f"CASE WHEN length(btrim({text})) > 10 THEN {instant_sql(f'({text})')} END"
+
+    def price(value):
+        return f"CASE WHEN jsonb_typeof({value}) = 'number' AND {value} > '0'::jsonb THEN {value} END"
+    sql = f"""
+      WITH cars AS MATERIALIZED (
+        SELECT * FROM (
+          SELECT id, status, created_at, {instant_sql("coalesce(nullif(created_at,''),submitted_at)")} AS listed,
+                 {_ANCHOR} AS anchor, {_FEED_END} AS feed_end
+          FROM {cars._light_tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
+               id text, status text, retracted jsonb, deal jsonb, resubmit_in_progress text, created_at text, submitted_at text,
+               declined_at text, priced_at text, cover_relisted_at text, feed_days jsonb)
+          WHERE ({where}) AND id <> '' AND coalesce(status,'pending') IN ('pending','priced') AND deal->>'done' IS NULL
+            AND retracted IS DISTINCT FROM 'true'::jsonb AND coalesce(resubmit_in_progress,'') = '') open_cars
+        WHERE {_KEPT} ORDER BY created_at COLLATE "C" DESC NULLS LAST, id COLLATE "C" DESC LIMIT {w.arg(cap + 1)}
+      )
+      SELECT id, listed, acted, coalesce(unsure, false) AS unsure FROM cars LEFT JOIN (
+        SELECT sid, max(greatest(placed, CASE WHEN changed THEN at END)) AS acted,
+               bool_or(versions AND NOT (changed AND at = updated)) AS unsure
+        FROM (SELECT *, coalesce(placed < at AND at <= updated AND previous <> amount, false) AS changed
+              FROM (SELECT doc->>'submission_id' AS sid, {clock("doc->>'created_at'")} AS placed, {clock("doc->>'updated_at'")} AS updated,
+                           {clock("doc#>>'{last_price_change,at}'")} AS at, {price("doc#>'{last_price_change,previous}'")} AS previous,
+                           {price("doc#>'{last_price_change,amount}'")} AS amount, coalesce(doc->'history', '[]') NOT IN ('[]', 'null') AS versions
+                    FROM {db.cover_offers._tbl} WHERE (doc->>'submission_id') COLLATE "C" = ANY(ARRAY(SELECT id FROM cars)) AND doc->>'id' <> '' OFFSET 0) facts) covers
+        GROUP BY sid) acts ON sid = id
+      ORDER BY created_at COLLATE "C" DESC NULLS LAST, id COLLATE "C" DESC"""
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        return await conn.fetch(sql, *w.args)

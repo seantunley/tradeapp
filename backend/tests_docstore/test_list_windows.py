@@ -3,6 +3,7 @@ order as the app made of the whole list, whatever is searched and however it is 
 import random
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 import pytest
 from test_api_core import URL, auth, run
@@ -237,6 +238,40 @@ def test_cover_deadlines_page_as_the_whole_list_did(monkeypatch, desk):
                 assert page["groups"] == {g: sum(name == g for name, _ in want) for g in GROUPS}
                 assert (page["facets"], page["figures"]) == (first["facets"], first["figures"])  # of all of them, whatever is searched
         assert any("[hidden]" in (c["derivative_name"] or "") for _, c in rows)
+    _whole(monkeypatch, check)
+
+
+def test_receiving_pages_by_latest_activity_as_when_every_cover_was_read(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+    from core.deals import deal_open
+    from routes.trading_desk import EARLIEST, _summarize
+
+    async def check(db, read, every):
+        pick = random.Random(3).choice
+        for offer in await db.cover_offers.find({}, {"_id": 0, "id": 1}).to_list(None):
+            made, changed = _ago(pick([1, 2, 3.5])), _ago(pick([0.2, 0.7, 1]))
+            await db.cover_offers.update_one({"id": offer["id"]}, {"$set": {
+                "created_at": pick([made, made, made, NOW.date().isoformat(), "never", None]), "updated_at": pick([changed, changed, made]),
+                "history": pick([None, [], [None], [{"at": made, "price_zar": 5}], [{"at": made, "price_zar": 5}, {"at": _ago(0.9), "price_zar": 1000}]]),
+                "last_price_change": pick([None, None, {"at": changed, "previous": 5, "amount": 6}, {"at": _ago(0.8), "previous": 5, "amount": 6},
+                                           {"at": changed, "previous": 6, "amount": 6}, {"at": _ago(9), "previous": 5, "amount": 6}])}})
+        covers, want = await db.cover_offers.find({}, {"_id": 0}).to_list(None), []
+        for car in await db.submissions.find({"dealership_id": "DA"}, {"_id": 0}).to_list(None):
+            if deal_open(car):
+                facts = _summarize([c for c in covers if c["submission_id"] == car["id"]])
+                want.append(((_when((facts["latest"] or {}).get("at")) or _when(car["created_at"]) or EARLIEST, car["id"]), facts))
+        want.sort(key=lambda row: row[0], reverse=True)
+        rows, after = [], ""
+        while after is not None:
+            page = await read(f"/api/trading-desk/receiving?limit=17&pictures=0{after}")
+            rows += page["submissions"]
+            after = page["next"] and "&" + urlencode(page["next"])
+        assert len(rows) > 40 and [r["id"] for r in rows] == [sid for (_, sid), _ in want]
+        for row, (_, facts) in zip(rows, want):
+            shown = {k: row[k] and {f: v for f, v in row[k].items() if f not in ("dealer", "agent")} for k in ("top", "latest", "latest_placement", "latest_revision")}
+            assert {**shown, "open_cover_count": row["open_cover_count"], "activity_complete": row["activity_complete"]} == facts
+            assert not facts["latest"] or row["latest"]["dealer"] == "B Motors"
     _whole(monkeypatch, check)
 
 
