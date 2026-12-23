@@ -500,6 +500,12 @@ Concurrent identical reads may join an in-flight check. Completed checks are dis
 
 In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
 
+## Request size before sign-in (#1508)
+
+[SessionBodyLimit](../../backend/core/body_limit.py) decides from the headers how much of a request may be read, before anything parses it. Without a session token the limit is 64 KB. With one it is 1 MB, and `MAX_REQUEST_BYTES` on the photo and file endpoints listed in `UPLOADS`. Only the token's signature and expiry are checked here, so the check never reads the database. It grants nothing: every endpoint still validates the session family, the role and the dealership.
+
+A large upload without a session is answered 401, so an app whose session has ended asks the person to sign in. Everything else over the limit is answered 413. The endpoints in `OPEN` take a secret in the request instead of a session and stop at their own limits. A new endpoint that takes photos or files must be added to `UPLOADS`, or it refuses them over 1 MB. `test_request_size.py` fails when a listed endpoint no longer exists.
+
 ## Private vehicle filters (#1385)
 
 The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise the exact POST paths `/api/vehicle-page`, `/api/recon/estimate` and `/api/recon/status` as reads for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.

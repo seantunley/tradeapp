@@ -2,3 +2,4 @@ docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Request size by
 docs/architecture/configuration-register.md	| 2026-12-23 | {version} | What MAX_REQUEST_BYTES applies to now (#1508). |
 docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Which endpoints take a large request (#1508). |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Large requests are refused before they are read (#1508). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | What to check after releasing the request limits (#1508). |
