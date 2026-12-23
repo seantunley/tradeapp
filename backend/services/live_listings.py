@@ -941,6 +941,29 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
 
 
+def _own_year_exact(res: dict, year: int) -> bool:
+    """Whether a search() answer holds an exact advert of the car's own year (the compact tile counts them itself)."""
+    if "figures" in res:
+        return bool(res["figures"]["count"])
+    return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
+
+
+async def search_own_year_first(source: str, make: str, model: str, c: Criteria, car_year: Optional[int],
+                                **kw) -> dict:
+    """search() for the car's own year first, then its production years only when that year has no exact advert (owner,
+    23 Dec 2026, #1483). One search over every production year of a busy model was cut at MAX_ROWS: a 2023 Ranger
+    Raptor's 2023-2026 search had 615 adverts, and only 7 of AutoTrader's 63 2023 Raptors were among the 75 read. The
+    second read keeps "exact in other years" (#718) for a car whose own year has none. A car year outside the range,
+    or a range of one year, is searched as before."""
+    if not car_year or c.year_from == c.year_to or not c.year_from <= car_year <= c.year_to:
+        return await search(source, make, model, c, **kw)
+    own = await search(source, make, model, c._replace(year_from=car_year, year_to=car_year), **kw)
+    if own.get("status") != "ok" or _own_year_exact(own, car_year):
+        return own
+    # A poll of the first read starts (or joins) the second: it was never requested before (market_queue.dispatch).
+    return await search(source, make, model, c, **{**kw, "poll": False})
+
+
 def _card_figures(listings: list[dict], year: int) -> dict:
     """The opening tile, equivalent to useMarket's filters. Never use the broad search median.
     Older app builds and interactive popups can still ask for rows from the same full search."""
