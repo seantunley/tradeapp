@@ -16,8 +16,9 @@ export function useDeskFeed(pane: Pane, enabled: boolean) {
   const [loading, setLoading] = useState(false);
   const current = useRef(state);
   const flight = useRef<AbortController | null>(null);
+  const again = useRef(false); // a refresh asked for while a read was running: that read may have missed the change (#1499)
 
-  const request = useCallback(async (more: boolean) => {
+  const request = useCallback(async function request(more: boolean) {
     if (!enabled || flight.current || (more && !current.current.next)) return;
     const controller = new AbortController();
     flight.current = controller;
@@ -48,7 +49,11 @@ export function useDeskFeed(pane: Pane, enabled: boolean) {
       current.current = { ...(denied ? blank : current.current), error: !denied, denied };
       setState(current.current);
     } finally {
-      if (flight.current === controller) { flight.current = null; setLoading(false); }
+      if (flight.current === controller) {
+        flight.current = null;
+        setLoading(false);
+        if (again.current) { again.current = false; void request(false); }
+      }
     }
   }, [pane, enabled]);
 
@@ -56,10 +61,10 @@ export function useDeskFeed(pane: Pane, enabled: boolean) {
     if (!enabled) return;
     void request(false);
     const listener = manualMonitoring() ? null : AppState.addEventListener("change", state => { if (state === "active") void request(false); });
-    return () => { flight.current?.abort(); flight.current = null; listener?.remove(); };
+    return () => { flight.current?.abort(); flight.current = null; again.current = false; listener?.remove(); };
   }, [enabled, request]));
 
-  return { ...state, loading, refresh: () => void request(false), more: () => void request(true) };
+  return { ...state, loading, refresh: () => { if (flight.current) again.current = true; else void request(false); }, more: () => void request(true) };
 }
 
 export type DeskFeed = ReturnType<typeof useDeskFeed>;
