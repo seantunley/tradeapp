@@ -11,8 +11,11 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from database import require
 
 CHUNK = 1024 * 1024
-LIMIT = 2048 * CHUNK
-MAX_FILES = 20000
+# What one backup may hold. The jobs have 20 minutes, 2 GiB of memory and the task's own disk: check those before
+# raising a limit. A source over one fails with the reason limit_files or limit_size (incremental.OverLimit).
+LIMIT = 2048 * CHUNK  # media and database export together
+HALF = LIMIT // 2  # each of them
+MAX_FILES = 20000  # media files, and files of the database export
 MAGIC = b"TADEV01\n"
 
 

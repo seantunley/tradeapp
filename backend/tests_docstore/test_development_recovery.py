@@ -249,6 +249,14 @@ def test_stage_advice_is_allowlisted(reports):
     docs["copy"].update(ok=False, stage="database_snapshot")
     failure = status.report(now)
     assert "Database capture" in failure["source"] and "SELECT" in failure["recovery"]["action"]
+    # Why the copy failed, when it says (#1499): only the known reasons, each with its own advice.
+    docs["copy"].update(stage="media_snapshot", reason="limit_files")
+    limited = status.report(now)["recovery"]
+    assert limited["reason"] == "limit_files" and "MAX_FILES" in limited["action"]
+    docs["copy"]["reason"] = "media"
+    assert "quieter interval" in status.report(now)["recovery"]["action"]
+    docs["copy"]["reason"] = "private-provider-message"
+    assert status.report(now)["recovery"]["reason"] is None
     docs["copy"]["stage"] = "private-provider-message"
     assert "private-provider-message" not in json.dumps(status.report(now))
     docs.clear()

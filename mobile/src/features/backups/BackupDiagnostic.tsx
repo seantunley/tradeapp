@@ -5,6 +5,12 @@ import { type Summary, type Command, when, access } from "./model";
 import type { Nav } from "./Panels";
 import { beforeMedia } from "./routes";
 
+/** Why a run failed, as the job reports it; the advice that goes with it comes from the server. */
+const REASONS: Record<string, string> = {
+  permission: "Access denied", counters: "Counters changed", timeout: "Timeout", media: "Photos kept changing",
+  limit_files: "Too many files", limit_size: "Too much data",
+};
+
 export function BackupDiagnostic({ s, nav, check, apply, disabled, now }: {
   s: Summary; nav: Nav; check: () => Promise<void>; apply: (cmd: Command) => Promise<void>;
   disabled: boolean; now: number;
@@ -45,7 +51,7 @@ export function BackupDiagnostic({ s, nav, check, apply, disabled, now }: {
     <div aria-live="polite">
       <h2>{title}</h2>
       {failed && r?.attempted && <p className="red">{when(r.attempted)} · {stage || "Failed"}
-        {r.reason === "permission" ? " · Access denied" : r.reason === "counters" ? " · Counters changed" : r.reason === "timeout" ? " · Timeout" : ""}</p>}
+        {r.reason && REASONS[r.reason] ? " · " + REASONS[r.reason] : ""}</p>}
       {blocked && <p>Media was blocked before capture. Both routes depend on this step.</p>}
       <p>Last verified point · {r?.point ? when(r.point) : "Unconfirmed"}</p>
       <p>Last verified restore · {r?.restored ? when(r.restored) : "Unconfirmed"}</p>

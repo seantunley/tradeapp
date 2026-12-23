@@ -66,6 +66,10 @@ def transfer(point, stored):
 def failure_reason(error):
     if isinstance(error, ValueError) and str(error) == "Counters changed, retry":
         return "counters"
+    if isinstance(error, incremental.MediaChanged):
+        return "media"
+    if isinstance(error, incremental.OverLimit):
+        return "limit_" + str(error)
     if getattr(error, "sqlstate", None) == "42501":
         return "permission"
     if isinstance(error, TimeoutError):
@@ -89,7 +93,19 @@ def snapshot(params, folder):
             time.sleep(2 ** (attempt + 1))
 
 
-def copy(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
+def copy(root, folder, *args):
+    for attempt in range(3):
+        try:
+            return copy_once(root, folder, *args)
+        except incremental.MediaChanged:
+            if attempt == 2:
+                raise
+            # Start again from a new snapshot: the old one may name the file that went. Blocks already stored are reused.
+            shutil.rmtree(folder / "database.dump")
+            time.sleep(2 ** (attempt + 1))
+
+
+def copy_once(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
     stage("database_snapshot")
     before = snapshot(params, folder)
     run = POINT
