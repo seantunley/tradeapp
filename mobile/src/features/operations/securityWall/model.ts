@@ -57,6 +57,8 @@ export type Dataset = {
     mfa_exception: boolean;
     mfa_scope?: number | null;
     missing_edge?: string[];
+    /** Serious findings nobody has acknowledged, whatever their age. Null when they could not be read. */
+    still_open?: { critical: number; high: number; oldest: string | null } | null;
     scan?: {
       next_at: string | null; running: boolean; error: boolean; new: number | null;
       rules: number | null; complete: boolean | null; checks: string[];
@@ -389,6 +391,19 @@ export function replaySummary(list: Reading[]) {
   };
 }
 
+/** Serious findings that are still open. Null when there are none, or when they could not be read. */
+export function stillOpen(d: Dataset) {
+  const found = d.replay ? null : d.current?.still_open;
+  if (!found || !(found.critical || found.high)) return null;
+  const n = found.critical + found.high;
+  const kinds = [found.critical && found.critical + " critical", found.high && found.high + " high"].filter(Boolean);
+  const oldest = Date.parse(found.oldest ?? "") / 1000;
+  return {
+    critical: found.critical > 0,
+    title: kinds.join(" and ") + (n === 1 ? " finding open" : " findings open"),
+    since: Number.isFinite(oldest) ? "The oldest is from " + dateLabel(oldest) + " " + clock(oldest, false) + " SAST." : "",
+  };
+}
 export function publicView(data: Dataset): Dataset {
   return {
     ...data,

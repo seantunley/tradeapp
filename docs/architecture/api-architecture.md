@@ -949,6 +949,10 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 `routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. Standalone VIN orders keep their 30-minute duplicate guard and open on delivery. Vehicle status, cover and PDF reads distinguish first delivery from background ownership enrichment; checks for the latter can resume in a later service window.
 
+## An ownership order without a plate (#1459, in review)
+
+`POST /api/kredo/cartrust/order` keeps its request, response and errors. When the car has no plate and no readable barcode text, the order reads its stored licence disc photo after claiming the order, so two requests cannot both read it. A plate found is saved on the car and sent, unless the disc carries another whole VIN than the car's. Then the answer is 400 asking for the car's own disc, the saved plate stays as it was and the supplier is not called. The automatic re-order takes the same path and ends as failed, for staff. A disc whose VIN could not be read in full gives no verdict, so its plate is used. Without a plate the answer is still 400, asking for a new scan, and the supplier is not called. The log names the car and never the plate.
+
 ## Reading API latency (#1255)
 
 `GET /api/operations/snapshot?wall=true` adds `sign_in_timings` for security operators. Each phase carries only a fixed key, count and approximate p95 in milliseconds for this server over five minutes. A missing phase has no samples. For the last complete API minute `over_limit` estimates the affected count using the same histogram as p95. `isolated_slow` flags one or two over-limit samples among fewer than 20 calls. Older clients can ignore both fields. The sign-in request and response formats are unchanged.
@@ -1088,6 +1092,16 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
+## NOC status and test alert (#1468)
+
+`GET /api/operations/panels` returns one entry for each NOC panel the caller may open: a tone (red, amber, green, unknown or off), a headline, the problems behind it and a few display figures. It requires an administrator, answers with `Cache-Control: private, no-store` and leaves Running costs out for anyone but its owner. A panel that can't be read is an `unknown` entry in a 200 response, so one failure never hides the others. The first read took about 110 ms on a local copy. Answers are shared for 15 seconds, and 591 bytes are sent.
+
+`POST /api/operations/panels/test-alert` sends one push and queues one email to the caller only. A second call within a minute returns 429. The limit is held per API process. The existing `GET /api/operations/status`, for on-call use during an outage, is unchanged. See [the module](../modules/noc-status.md).
+
+## Own year first in live listings (#1483)
+
+GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1203,7 +1217,7 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 ## Private cost dashboard · #1169
 
-[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. Since #1465 the answer adds `suppliers`: for each paid service the answered and unanswered calls this month, the owner's price and the amounts. `preferences.supplier_prices` holds rand per answered call for a fixed list of services; an unknown service returns 422. A save that leaves the field out keeps the stored prices, so a page opened before the release can't clear them. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## External dealer confirmations (#991)
 

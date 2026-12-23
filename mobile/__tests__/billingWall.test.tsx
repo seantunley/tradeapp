@@ -2,7 +2,7 @@ import React from "react";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { followUp, oldestRefusal } from "@/src/features/operations/billingWall/followUp";
-import { conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, lineDifference, type Reading, share, stamp } from "@/src/features/operations/billingWall/model";
+import { change, conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, lineDifference, type Reading, share, stamp } from "@/src/features/operations/billingWall/model";
 
 type Props = React.ComponentProps<typeof import("@/src/features/operations/billingWall/BillingSurface").default>;
 let mockSurface: Props;
@@ -89,7 +89,46 @@ test("only the summary refreshes, registers are dropped and cycles are bounded",
   await root.unmount();
 });
 
-test("manual mode and failed readings wait for a deliberate retry", async () => {
+test("a failed read keeps the last figures, says so and recovers on its own", async () => {
+  const root = await mount();
+  const { data, receivedAt } = mockSurface.input;
+  mockFetch.mockRejectedValueOnce(new Error("503")).mockRejectedValueOnce(new Error("503"));
+  await tick(60000);
+  expect(mockSurface.input).toMatchObject({ failing: true, data, receivedAt });
+  await tick(60000);
+  expect(mockFetch).toHaveBeenCalledTimes(3);
+  expect(mockSurface.input.failing).toBe(true);
+  await tick(60000);
+  expect(mockSurface.input.failing).toBe(false);
+  expect(mockSurface.input.receivedAt).toBeGreaterThan(receivedAt!);
+  mockFetch.mockRejectedValueOnce(Object.assign(new Error("Denied"), { status: 403 }));
+  await tick(60000);
+  expect(mockSurface.input).toMatchObject({ failing: true, data: null });  // lost access never leaves figures behind
+  await root.unmount();
+});
+
+test("a failed first read is tried again, and pausing stops the retries", async () => {
+  mockFetch.mockRejectedValueOnce(new Error("503"));
+  const root = await mount();
+  expect(mockSurface.input).toMatchObject({ failing: true, data: null });
+  await tick(60000);
+  expect(mockSurface.input.data?.enabled).toBe(true);
+  await act(async () => { await mockSurface.onPause(); });
+  await tick(180000);
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  await root.unmount();
+});
+
+test("a running month is compared with the same day last month", () => {
+  const history = [0, 0, 0, 0, 1000, 400].map(collected => ({ month: "2026-11", gross: 1000, collected, count: 1 }));
+  const running = { history, base: { day: "2026-11-09", gross: 800, collected: 320 } } as unknown as Reading;
+  expect(change(running, "collected")).toEqual({ by: 0.25, label: "9 Nov" });
+  expect(change(running, "gross")).toEqual({ by: 0.25, label: "9 Nov" });
+  expect(change({ ...running, base: { day: "2026-11-09", gross: 800, collected: null } }, "collected")).toBeNull();
+  expect(change({ ...running, base: undefined }, "collected")).toEqual({ by: -0.6, label: "Nov" });
+});
+
+test("manual mode waits for a deliberate retry and keeps the last figures", async () => {
   process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "true";
   const root = await mount();
   await tick(180000);
@@ -97,7 +136,7 @@ test("manual mode and failed readings wait for a deliberate retry", async () => 
   mockFetch.mockRejectedValueOnce(new Error("503"));
   await act(async () => { await mockSurface.onRefresh(); });
   expect(mockSurface.input.failing).toBe(true);
-  expect(mockSurface.input.data).toBeNull();
+  expect(mockSurface.input.data?.enabled).toBe(true);
   await tick(180000);
   expect(mockFetch).toHaveBeenCalledTimes(2);
   await root.unmount();

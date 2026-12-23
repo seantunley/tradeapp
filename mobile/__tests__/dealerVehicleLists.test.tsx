@@ -42,6 +42,24 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 describe("Dealer vehicle lists", () => {
+  it("reserves the desktop count slots before data, including for empty filters", async () => {
+    mockDesk = true;
+    mockLoading = true;
+    const view = await render(<SubmissionsRedesign />);
+    const slots = () => ["all", "progress", "done", "nodeal"].map(key => {
+      const chip = within(screen.getByTestId("subs-f-" + key));
+      const texts = chip.getAllByText(/.*/);
+      return texts.map(t => [t.props.children, StyleSheet.flatten(t.props.style).minWidth]);
+    });
+    const before = slots();
+    expect(before.map(row => row[1])).toEqual(Array(4).fill(["", 54]));
+    mockLoading = false;
+    await view.rerender(<SubmissionsRedesign />);
+    const after = slots();
+    expect(after.map(row => row[0])).toEqual(before.map(row => row[0]));
+    expect(after.map(row => row[1])).toEqual([["· 1", 54], ["· 1", 54], ["· 0", 54], ["· 0", 54]]);
+  });
+
   it("keeps phone filter labels and the first card in place while totals arrive", async () => {
     mockDesk = false;
     mockLoading = true;

@@ -772,7 +772,7 @@ flowchart TD
 
 ## Rows first, photos after (#1459, in review)
 
-The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In Progress page to include small photos when there are only one or two cars (#1474, in review). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. On desktop, each valuation status button reserves room for a five-digit total before the response arrives. Counts remain blank until loaded. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In Progress page to include small photos when there are only one or two cars (#1474, in review). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
 
 - On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
 - The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
@@ -962,6 +962,19 @@ Vehicle, Give Cover and standalone Reports screens use the server stage. Schedul
 ## Returning to a session (#1444)
 
 On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
+
+## NOC overview and status page (#1468)
+
+[`app/status.tsx`](../../mobile/app/status.tsx) is a root route for administrators, beside `/operations` and `/backups`. Unlike them it also works on a phone. [`StatusScreen`](../../mobile/src/features/noc-status/StatusScreen.tsx) picks a board (wide screens that may open the consoles) or a list from the same cards. The board's text unit follows the shorter side of the window, so it stays readable on a wall TV. `useInsight` does the polling, so hidden tabs wait and economy mode reads on demand.
+
+- The cockpit sidebar has **NOC overview** and the administrator's phone home has **NOC status**.
+- `/operations?panel=billing` opens one panel. `OperationsScreen` remembers that it came from a link, so closing the panel returns there. A panel opened from the console still closes to the console. The panels' close buttons now say **Back**.
+- `useAdminFace` in `AdminText.tsx` holds the cockpit's typeface and focus ring, shared by the cockpit bar and this page.
+- `useDevicePush` holds the logic of the dealer's **This device** line. `DevicePush.tsx` and the alert settings both use it. The dealer's card looks and behaves as before.
+
+## Live listings send the car's year (#1483)
+
+[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
 ## Revision history
 
@@ -1159,7 +1172,7 @@ Confirmed non-vehicle feedback takes precedence over all advisory issues and use
 
 ### Voice readiness and interruption
 
-The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
+The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486, in review). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
 
 The form tracks its own lifetime and the sign-in generation. Leaving the session tears down the connection, while hiding the app stops the microphone. A stale result cannot populate a replacement form. The [inspection reference](../modules/inspection-assistance.md) describes the extraction and retry limits.
 

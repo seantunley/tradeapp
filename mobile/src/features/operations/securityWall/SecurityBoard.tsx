@@ -24,6 +24,7 @@ import {
   priority,
   replayKey,
   sourceName,
+  stillOpen,
   tone,
 } from "./model";
 import type { Actions, Destination } from "./SecuritySurface";
@@ -359,6 +360,7 @@ export function SecurityBoard(props: Props) {
   const { data: d, logo, manual, paused, stale, wide, full, onSwitch, onToggle, onExit, onRefresh } = props;
   const rows = React.useMemo(() => events(d), [d]);
   const urgent = React.useMemo(() => priority(rows), [rows]);
+  const pendingFindings = stillOpen(d);
   const sample = development(d);
   const worker = sample && readWorker(sample, d.end);
   const [detail, inspect] = useState<(Detail & { snapshot: Dataset }) | null>(null);
@@ -384,10 +386,11 @@ export function SecurityBoard(props: Props) {
               (!urgent.account && urgent.source && urgent.source === r.source),
           ),
         })
+      : pendingFindings ? void props.onInspect("findings")
       : worker?.attention ? open(investigation("Cloudflare", d)) : coverage();
   const evidence = securityEvidence(d, urgent, worker?.attention ? worker.headline : undefined);
   const inspectEvidence = () => {
-    if (evidence.target === "health") return void props.onInspect("health");
+    if (evidence.target === "health" || evidence.target === "findings") return void props.onInspect(evidence.target);
     if (evidence.target === "notice") return open(investigation("Notice failures", d));
     if (evidence.target === "scan")
       return open(investigation("Last scan", d));
@@ -395,14 +398,14 @@ export function SecurityBoard(props: Props) {
   };
   const panel = { d, rows, open };
   const partial = Object.values(d.sources).some((s) => s !== "available");
-  const colour = paused ? "blue" : stale ? "amber" : urgent ? tone(urgent) : worker?.failed || worker?.errors ? "red" : partial || worker?.attention ? "amber" : "blue";
+  const colour = paused ? "blue" : stale ? "amber" : urgent ? tone(urgent) : pendingFindings?.critical || worker?.failed || worker?.errors ? "red" : pendingFindings || partial || worker?.attention ? "amber" : "blue";
   const title = paused
     ? "Display paused"
     : stale
       ? "Reading is stale"
       : urgent
         ? text(urgent)
-        : worker?.attention ? worker.headline : partial
+        : pendingFindings ? pendingFindings.title : worker?.attention ? worker.headline : partial
           ? "Partial application data"
           : "No new priority signal";
   const tool = (label: string, ic: Glyph, run: () => Promise<void>, disabled = false) => (
@@ -424,7 +427,7 @@ export function SecurityBoard(props: Props) {
         <button className="headline" onClick={paused || stale ? coverage : investigate}>
           <span className={"emblem " + colour}>
             <Icon
-              name={paused ? "CirclePause" : stale ? "CloudOff" : urgent ? "TriangleAlert" : "ShieldCheck"}
+              name={paused ? "CirclePause" : stale ? "CloudOff" : urgent || pendingFindings ? "TriangleAlert" : "ShieldCheck"}
             />
           </span>
           <span>
@@ -451,13 +454,15 @@ export function SecurityBoard(props: Props) {
           {!manual && tool(paused ? "Resume" : "Pause", paused ? "Play" : "Pause", onToggle)}
           {tool("Refresh", "RefreshCw", onRefresh, paused)}
           {tool(wide ? "Exit full screen" : "Full screen", wide ? "Minimize" : "Maximize", full)}
-          {tool("Back to Operations", "X", onExit)}
+          {tool("Back", "X", onExit)}
         </div>
       </header>
       <Diagnostics title="Security · live checks" check={props.onCheck}
         evidence={evidence}
         blocked={paused ? "Monitoring paused" : undefined} stale={stale}
         indicators={[
+          { name: "Serious open", value: d.current?.still_open ? String(d.current.still_open.critical + d.current.still_open.high) : "—",
+            warn: !!pendingFindings, open: () => void props.onInspect("findings") },
           { name: "Scan gaps", value: d.current?.scan?.windows_pending?.toString() ?? "—",
             warn: !!d.current?.scan?.windows_pending || !!d.current?.scan?.error,
             open: () => open(investigation("Last scan", d)) },
@@ -510,14 +515,14 @@ export function SecurityBoard(props: Props) {
                 </button>
               ) : (
                 <button className="clearcase" onClick={investigate}>
-                  <Icon name="ShieldCheck" />
-                  <b>{worker?.attention ? worker.headline : partial ? "Coverage incomplete" : "No new priority signal"}</b>
-                  <p>{worker?.attention ? "Compare " + (worker.peak ? "the " + clock(worker.peak[0], false) + " traffic peak" : "the affected period") + " with application activity. Open the minute breakdown to check the timing." : "Check older open findings separately."}</p>
+                  <Icon name={pendingFindings ? "TriangleAlert" : "ShieldCheck"} />
+                  <b>{pendingFindings ? pendingFindings.title : worker?.attention ? worker.headline : partial ? "Coverage incomplete" : "No new priority signal"}</b>
+                  <p>{pendingFindings ? pendingFindings.since + " Open Findings to check and acknowledge them." : worker?.attention ? "Compare " + (worker.peak ? "the " + clock(worker.peak[0], false) + " traffic peak" : "the affected period") + " with application activity. Open the minute breakdown to check the timing." : d.current?.still_open ? "No serious finding is open." : "Open findings could not be read. Check them in Findings."}</p>
                 </button>
               )}
               <div className="btnrow">
                 <button className="primary" onClick={investigate}>
-                  {urgent || worker?.attention ? "Investigate" : "Coverage"}
+                  {urgent ? "Investigate" : pendingFindings ? "Open findings" : worker?.attention ? "Investigate" : "Coverage"}
                 </button>
                 <button className="primary quiet" onClick={() => void onSwitch(replayKey(urgent))}>
                   <Icon name="History" />

@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import { type Context, type Pane } from "./Overview";
 import {
   type CostBook,
   type Key,
   type Preferences,
   type Row,
+  type Supplier,
   names,
+  supplierNames,
   fmt,
+  sast,
   usd,
   sum,
   issues,
@@ -19,6 +22,7 @@ type Input = { pane: Pane; close: () => void; save: (revision: number, p: Prefer
 const titles = {
   ...names,
   ai: "AI token costs",
+  suppliers: "Paid supplier calls",
   settings: "Budget and exchange rate",
   missing: "Cost coverage",
   method: "How costs work",
@@ -28,9 +32,9 @@ const titles = {
   extras: "Additional services",
 };
 const guidance = {
-  neon: "Check the organisation key and selected projects. Launch pricing includes compute, storage, restore history, snapshots and outbound data over 500 GB per project. Other branches and add-ons may cost extra.",
+  neon: "Check the organisation key and selected projects. Launch and Scale pricing includes compute, storage, restore history, snapshots and outbound data over 500 GB per project. Other branches and add-ons may cost extra.",
   railway:
-    "Check workspace and project access. Hobby includes $5 of usage against its $5 monthly minimum. The estimate applies this once to the two selected projects. Other projects and temporary credits can change the workspace bill.",
+    "Check workspace and project access. Hobby includes $5 of usage against its $5 monthly minimum, and Pro $20 against $20. The estimate applies this once to the two selected projects. Other projects and temporary credits can change the workspace bill.",
   cloudflare:
     "Check Billing → Subscriptions for Workers and R2. Traffic alone cannot establish the plan. Check Class A and B operations and storage against the shared allowance, then enter TradeApp’s share.",
   postmark:
@@ -82,7 +86,14 @@ function Facts({ r }: { r: Row }) {
   return (
     <>
       <p>{guidance[r.key]}</p>
-      {r.state !== "ok" && <div className="notice">{issues[r.state]}. Automatic price excluded.</div>}
+      {r.state === "kept" ? (
+        <div className="notice">
+          The last check failed at {sast(r.problem_at)} SAST. The price uses the reading from {sast(r.at)} SAST, for up to
+          seven days.
+        </div>
+      ) : (
+        r.state !== "ok" && <div className="notice">{issues[r.state]}. Automatic price excluded.</div>
+      )}
       {d.start && <Item label="Reading period" value={d.start + " – " + d.end} />}
       {d.projects?.map((x, i) => (
         <div key={i}>
@@ -144,8 +155,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       <Item label="Calls missing usage" value={a.missing} />
       {a.groups.length ? (
         <small>
-          Measured since {a.start} UTC · {a.elapsed} calendar days, including today. Forecasts use saved
-          settings.
+          Measured since {a.start} UTC · {fmt(a.elapsed ?? 0, 1)} days so far. Forecasts use saved settings.
         </small>
       ) : (
         <div className="notice">
@@ -185,7 +195,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       )}
       <p>
         When switching models, the forecast prices all input at the standard rate and assumes no cache hits. The
-        multiplier applies to all AI calls. Other cloud usage stays unchanged. Saving changes the forecast only.
+        multiplier applies to all AI and paid supplier calls. Other cloud usage stays unchanged. Saving changes the forecast only.
       </p>
       <h3>Text API calculator</h3>
       {edit.production_model === "claude-haiku-5-5" && (
@@ -201,7 +211,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       {a.groups.map((g, i) => (
         <details key={i}>
           <summary>
-            {g.purpose === "inspection_live" ? "Guided inspection voice" : (tasks[g.purpose] ?? "Other")} · {g.model} · {usd(g.actual)}
+            {tasks[g.purpose] ?? "Other"} · {g.model} · {usd(g.actual)}
           </summary>
           <Item label={providers[g.provider] ?? "Other"} value={fmt(g.calls, 0) + " calls"} />
           {g.web_search_calls != null ? <Item label="Web searches included" value={fmt(g.web_search_calls, 0)} /> : null}
@@ -234,6 +244,49 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
     </>
   );
 }
+function Suppliers({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Preferences) => void }) {
+  const s = b.suppliers;
+  if (!s) return <p>This server does not count supplier calls yet.</p>;
+  const price = (key: Supplier, x: number | null) => {
+    const supplier_prices = { ...edit.supplier_prices };
+    if (x == null) delete supplier_prices[key];
+    else supplier_prices[key] = x;
+    set({ ...edit, supplier_prices });
+  };
+  return (
+    <>
+      <p>
+        Enter what each supplier charges for one answered call, in rand before VAT. Calls without an answer are shown
+        and not charged. Add a fixed monthly fee under Additional services.
+      </p>
+      <Item label="Spent this month" value={"R" + fmt(s.spent * b.preferences.fx) + " · " + usd(s.spent)} />
+      <Item label="Estimate per month" value={s.monthly == null ? "—" : "R" + fmt(s.monthly * b.preferences.fx) + " · " + usd(s.monthly)} />
+      <small>
+        {s.from
+          ? "Counted since " + s.from + " UTC. Earlier calls are not included."
+          : "No paid call has been recorded this month."}
+      </small>
+      {s.rows.map((r) => (
+        <Fragment key={r.key}>
+          <h3>{supplierNames[r.key]}</h3>
+          <Item
+            label={fmt(r.answered, 0) + " answered · " + fmt(r.failed, 0) + " without an answer"}
+            value={r.spent == null ? "Price needed" : "R" + fmt(r.spent * b.preferences.fx)}
+          />
+          <Field
+            label={"Rand per " + (r.key === "sms" ? "message" : "call")}
+            value={edit.supplier_prices?.[r.key]}
+            change={(v) => price(r.key, v)}
+          />
+        </Fragment>
+      ))}
+      <p>
+        A reply that says no value or record exists counts as answered, because the supplier did the lookup. Compare
+        the counts with each invoice. A long SMS can use more than one credit.
+      </p>
+    </>
+  );
+}
 export default function Inspector({ pane, close, save, b, prod, trial, money, open }: Input & Context) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [initial] = useState(b);
@@ -242,7 +295,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
     [busy, pending] = useState(false);
   const r = b.rows.find((x) => x.key === pane);
   const view = subtotal(b, prod, trial);
-  const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane);
+  const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane) || (pane === "suppliers" && !!b.suppliers);
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
@@ -287,6 +340,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
         </div>
         <fieldset className="inner" disabled={busy} style={{ border: 0, minWidth: 0, margin: 0 }}>
           {pane === "ai" && <Tokens b={b} edit={edit} set={set} />}
+          {pane === "suppliers" && <Suppliers b={b} edit={edit} set={set} />}
           {pane === "settings" && (
             <>
               <Field
@@ -313,7 +367,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
               <Facts r={r} />
               {r.key === "neon" && (
                 <Field
-                  label="USD per compute unit hour"
+                  label={"USD per compute unit hour" + (r.plan === "Scale" ? " (0.106 uses the Scale rate of 0.222)" : "")}
                   value={edit.neon_rate}
                   required
                   change={(v) => set({ ...edit, neon_rate: v ?? 0 })}
@@ -370,6 +424,14 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                   </button>
                 </>
               )}
+              {view.missingSuppliers && (
+                <>
+                  <p>Some suppliers answered calls this month and have no price. Those calls are excluded.</p>
+                  <button type="button" onClick={() => open("suppliers")}>
+                    Review supplier prices
+                  </button>
+                </>
+              )}
               {trial && b.trial == null && (
                 <button type="button" onClick={() => open("trial")}>
                   Review trial
@@ -394,13 +456,14 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
             <>
               <p>
                 Costs project the last complete provider days across {b.days} days in {b.month}. AI uses
-                month-to-date responses from the first measured day, including today. No historical tokens are
+                month-to-date responses from the first measured day, up to this hour. No historical tokens are
                 inferred.
               </p>
               <p>
-                Daily provider readings over 36 hours old are excluded. Totals exclude tax and unpriced rows. A
-                manual override persists until you clear it. Monthly history keeps the latest saved estimate per
-                month.
+                A failed check is tried again twice, an hour apart. Until it works, the last good reading is used for
+                up to seven days and marked. Totals exclude tax and unpriced rows. A manual override persists until
+                you clear it. Monthly history keeps the latest saved estimate per month, and a failed check never
+                removes a service from it.
               </p>
               <p>
                 The API forecast replaces current AI charges. It keeps infrastructure at current usage. The
@@ -435,13 +498,16 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                 .map(([m, x]) => {
                   const api = prod ? x.production : x.ai;
                   const total =
-                    x.total + (api ?? 0) + (prod ? 0 : (x.subscription ?? 0)) + (trial ? (x.trial ?? 0) : 0);
+                    x.total + (api ?? 0) + (x.suppliers ?? 0) * (prod ? (x.volume ?? 1) : 1) + (prod ? 0 : (x.subscription ?? 0)) + (trial ? (x.trial ?? 0) : 0);
                   return (
                     <div key={m}>
-                      <Item label={m} value={"R" + fmt(total * x.fx) + " · " + usd(total)} />
+                      <Item
+                        label={m}
+                        value={!total && x.missing ? "No figure" : "R" + fmt(total * x.fx) + " · " + usd(total)}
+                      />
                       <small>
-                        AI {usd(api)} · {x.at.slice(0, 10)}
-                        {x.missing || x.partial || api == null || (trial && x.trial == null)
+                        AI {usd(api)} · Suppliers {usd(x.suppliers)} · {x.at.slice(0, 10)}
+                        {x.missing || x.partial || x.supplier_gaps || api == null || (trial && x.trial == null)
                           ? " · Partial"
                           : ""}
                       </small>

@@ -62,6 +62,13 @@ describe("queued market searches", () => {
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([first, first + "&poll=1"]);
   });
 
+  test("the car's own year is sent, so it is searched first (#1483)", async () => {
+    mockApiFetch.mockResolvedValueOnce(OK);
+    await render(<LiveListingsResults site="autotrader" {...props} yearTo={2022} carYear={2021} />);
+    expect(mockApiFetch.mock.calls[0][0]).toContain("year=2019&year_to=2022");
+    expect(mockApiFetch.mock.calls[0][0]).toContain("car_year=2021");
+  });
+
   test("changing cars drops a pending timer, and closing cancels the next one", async () => {
     mockApiFetch.mockResolvedValue(queued);
     const dialog = await render(<LiveListingsResults site="autotrader" {...props} submissionId="a" />);

@@ -182,3 +182,15 @@ updates:
     labels: [dependencies]
     commit-message:
       prefix: "chore(ci)"
+
+  # The API's base image, pinned by digest in backend/Dockerfile: Python 3.11 only, the version the lock and CI use.
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+    labels: [dependencies, backend]
+    commit-message:
+      prefix: "chore(deps)"

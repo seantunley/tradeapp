@@ -26,7 +26,10 @@ import {
   relatedEvents,
   replayKey,
   replayTarget,
+  stillOpen,
 } from "@/src/features/operations/securityWall/model";
+
+import { securityEvidence } from "@/src/features/operations/securityWall/evidence";
 
 type Props = React.ComponentProps<
   typeof import("@/src/features/operations/securityWall/SecuritySurface").default
@@ -167,6 +170,20 @@ test("security controls isolate action evidence, MFA scope, scan gaps, delivery 
   const renewal = { ...finding, kind: "admin_outside_hours", affected: 3, renewals: 3 };
   expect(eventTitle(renewal)).toBe("After-hours session renewal");
   expect(eventTitle({ ...renewal, affected: 4 })).toBe("After-hours admin activity");
+});
+
+test("serious open findings stay visible after their 15 minutes, and a missing count never reads as none", () => {
+  const current = { mode: "enforce", mfa_exception: false, notice_failures: 0, scan_at: null, verified_at: null, integrity: "ok" };
+  const quiet: Dataset = { ...data, records: [], current: { ...current, still_open: { critical: 0, high: 0, oldest: null } } };
+  expect(stillOpen(quiet)).toBeNull();
+  expect(stillOpen({ ...quiet, current: { ...current, still_open: null } })).toBeNull();
+  const open: Dataset = { ...quiet, current: { ...current, still_open: { critical: 2, high: 1, oldest: "2026-12-12T22:15:00+00:00" } } };
+  expect(stillOpen(open)).toEqual({ critical: true, title: "2 critical and 1 high findings open", since: "The oldest is from 13 Dec 00:15 SAST." });
+  expect(stillOpen({ ...open, replay: true })).toBeNull();
+  expect(securityEvidence(open)).toMatchObject({ target: "findings", tone: "bad", signal: "2 critical and 1 high findings open" });
+  expect(securityEvidence(open, finding).target).toBeUndefined();  // a new event still comes first
+  const high = { ...open, current: { ...current, still_open: { critical: 0, high: 1, oldest: null } } };
+  expect(stillOpen(high)).toEqual({ critical: false, title: "1 high finding open", since: "" });
 });
 
 test("audit health keeps failed, stale, local and partial evidence distinct from a confirmed match", () => {

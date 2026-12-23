@@ -186,7 +186,7 @@ function Filters({ board, f, setF }: BoardView) {
         {desk ? <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
           <Chips>
             {FILTERS.map((o) => (
-              <Chip key={o.key} label={hasData ? `${o.label} · ${n[o.key]}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+              <Chip key={o.key} label={o.label} count={hasData ? n[o.key] : null} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
             ))}
           </Chips>
         </View> : <View style={{ width: "100%" }}>

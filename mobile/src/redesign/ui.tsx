@@ -155,7 +155,7 @@ export function Back({ label, onPress, testID, compact }: { label: string; onPre
 // ---------------------------------------------------------------- choices
 
 /** Dealer selection block: mint selected, gunmetal otherwise. */
-export function Chip({ label, on, onPress, icon, style, testID }: { label: string; on?: boolean; onPress?: () => void; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string }) {
+export function Chip({ label, count, on, onPress, icon, style, testID }: { label: string; count?: number | null; on?: boolean; onPress?: () => void; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string }) {
   const desk = useDesk();
   return (
     <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }}
@@ -163,6 +163,9 @@ export function Chip({ label, on, onPress, icon, style, testID }: { label: strin
       style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: 12 }, !on && hovered && s.chipHover, on && s.chipOn, pressed && { opacity: 0.82 }, style]}>
       {icon ? <NavIcon name={icon} size={16} color={on ? CONTROL.selectedText : CONTROL.text} /> : null}
       <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? CONTROL.selectedText : CONTROL.text, textAlign: "center", flexShrink: 1 }]}>{label}</Text>
+      {count !== undefined && <Text style={[body(600), s.chipCount, { color: on ? CONTROL.selectedText : CONTROL.text }]}>
+        {count === null ? "" : `· ${count}`}
+      </Text>}
     </Pressable>
   );
 }
@@ -532,6 +535,8 @@ const s = StyleSheet.create({
   linkText: { textDecorationLine: "underline", ...({ textUnderlineOffset: 4 } as object) },
   back: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, alignSelf: "flex-start" },
   backCompact: { paddingVertical: 1 },
+  // Reserve space through five digits while loading, without announcing a false zero.
+  chipCount: { minWidth: 54, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
   chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
   chipHover: { backgroundColor: CONTROL.hover },
   chipOn: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },

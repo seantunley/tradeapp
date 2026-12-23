@@ -99,7 +99,7 @@ async def neon(http, end):
     value = await read(http, "https://console.neon.tech/api/v2/consumption_history/v2/projects",
                        setting(os.getenv("COST_NEON_API_KEY")), params=params)
     totals = []
-    plans = set()
+    plans = set()  # each project's plan on its latest day, so an upgrade shows the next day, not a week later
     seen = set()
     for project in value["data"]:
         pid = project["project_id"]
@@ -108,22 +108,24 @@ async def neon(http, end):
         if pid in seen:
             raise ValueError()
         seen.add(pid)
-        metrics = {}
+        metrics, latest = {}, ("", None)
         for period in project["periods"]:
             for interval in period["consumption"]:
                 if not iso(start)[:10] <= interval["timeframe_start"][:10] < iso(end)[:10]:
                     continue
-                plans.add(period["period_plan"].lower())
+                latest = max(latest, (interval["timeframe_start"], period["period_plan"].lower()))
                 for metric in interval["metrics"]:
                     name = metric["metric_name"]
                     if name in NEON_METRICS:
                         metrics[name] = metrics.get(name, 0) + number(metric["value"])
         if "compute_unit_seconds" not in metrics or "root_branch_bytes_month" not in metrics:
             raise ValueError()
+        plans.add(latest[1])
         totals.append(metrics)
     if projects != seen:
         raise ValueError()
-    return {**window(start, end), "plan": "Launch" if plans == {"launch"} else "Check plan",
+    plan = {"launch": "Launch", "scale": "Scale"}.get(plans.pop()) if len(plans) == 1 else None
+    return {**window(start, end), "plan": plan or "Check plan",
             "projects": totals}
 
 
@@ -229,7 +231,8 @@ SOURCES = {"railway": railway, "neon": neon, "cloudflare": cloudflare,
            "aws": aws, "postmark": postmark}
 
 
-async def collect(end):
+async def collect(end, keys=None):
+    chosen = {k: v for k, v in SOURCES.items() if keys is None or k in keys}
     async with httpx.AsyncClient(timeout=8, follow_redirects=False, trust_env=False) as client:
         async def one(source):
             try:
@@ -242,5 +245,5 @@ async def collect(end):
             except Exception:  # silent-ok: isolate providers, expose a fixed state, never store a raw exception
                 return {"state": "failed"}
 
-        results = await asyncio.gather(*(one(source) for source in SOURCES.values()))
-    return dict(zip(SOURCES, results))
+        results = await asyncio.gather(*(one(source) for source in chosen.values()))
+    return dict(zip(chosen, results))

@@ -1,0 +1,50 @@
+/** Whether this browser or Home Screen app gets push, and turning it on (#1386). Used by the dealer's Notifications card
+ *  and the admin's NOC status page. Web only: the phone apps ask at sign-in. */
+import { useEffect, useState } from "react";
+
+import { toast } from "@/src/components/feedback/toast";
+import { reportCaught } from "@/src/utils/reportError";
+import { enableWebPush, webPushState, type WebPushState } from "./webPush";
+
+const isApple = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+
+export function deviceLine(state: WebPushState): string {
+  switch (state) {
+    case "on": return "Push notifications are on for this device.";
+    case "default": return "This device doesn't get push notifications yet.";
+    case "denied": return "Notifications are blocked for TradeAPP on this device. Allow them in this browser's site settings, then come back here.";
+    default: return isApple()
+      ? "On an iPhone or iPad, add TradeAPP to your Home Screen first, then open it from there to turn on notifications."
+      : "This browser can't receive push notifications. Use Chrome, Edge or Firefox, or TradeAPP from your Home Screen.";
+  }
+}
+
+/** `state` is null until it is known. */
+export function useDevicePush() {
+  const [state, setState] = useState<WebPushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (typeof document === "undefined") return; // a phone app
+    let live = true;
+    const read = () => { webPushState().then((s) => { if (live) setState(s); }); };
+    read();
+    // Back from the browser's site settings (or another tab): read again, so an unblock or a lost subscription shows.
+    const onVisible = () => { if (document.visibilityState === "visible") read(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { live = false; document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
+
+  const turnOn = async () => {
+    setBusy(true);
+    // A failed subscribe or registration leaves Turn on to try again; it is reported, and the user is told.
+    const next = await enableWebPush().catch(reportCaught<WebPushState | null>("turn on web push", null));
+    setBusy(false);
+    if (!next) {
+      toast.error("Couldn't turn on notifications", undefined, "Please try again in a moment.");
+      return;
+    }
+    setState(next);
+    if (next === "on") toast.success("Notifications are on for this device");
+  };
+  return { state, busy, turnOn };
+}

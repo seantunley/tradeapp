@@ -281,7 +281,7 @@ Every repeating job runs through `core/job_loop.py`, which records each pass and
 | Schedule | Jobs | In economy mode |
 | --- | --- | --- |
 | shared | retention sweeps, the hourly seal pass, daily verification, weekly summaries | The shared wake-up every six hours |
-| activity | sealing, the log scans | Sleep while nothing is written; run within a minute of a write, while the database is still awake from it |
+| activity | sealing, the log scans, the NOC alerts for Security, Billing and Running costs (#1468) | Sleep while nothing is written; run within a minute of a write, while the database is still awake from it |
 | own deadline | the notice outbox, cover expiry | The next retry or the next cover falling due; a new notice wakes it at once |
 
 So an alert is not held back for six hours: a write wakes the scan, which runs within a minute of it. Neon autosuspends according to the configured private timeout, so following a write costs about a minute of extra awake time, not five more. A pass that leaves work unfinished brings the scan back without waiting for a write: within a minute for open transactions, rules behind, or e-mails that could not be queued; within fifteen for e-mails still being delivered. With nothing left it sleeps. Outside economy mode the scan runs every five minutes.
