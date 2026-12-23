@@ -9,6 +9,7 @@ import {
   Platform,
 } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -43,6 +44,66 @@ type CataloguePayload = {
   enabled_makes: number;
 };
 
+/** One switch: a whole make, or one model of it. */
+type Change = { make: string; model?: string; enabled: boolean };
+
+function applied(data: CataloguePayload, changes: Change[]): CataloguePayload {
+  const makes = data.makes.map((mk) => {
+    const mine = changes.filter((c) => c.make === mk.name);
+    if (!mine.length) return mk;
+    const models = new Map(mine.filter((c) => c.model !== undefined).map((c) => [c.model, c.enabled]));
+    return {
+      ...mk,
+      enabled: mine.find((c) => c.model === undefined)?.enabled ?? mk.enabled,
+      models: mk.models.map((md) => (models.has(md.name) ? { ...md, enabled: models.get(md.name)! } : md)),
+    };
+  });
+  return { ...data, makes, enabled_makes: makes.filter((m) => m.enabled).length };
+}
+
+/** What "Hide these" and "Offer these" change: exactly what the list shows. A search that matched a make's models, not
+ * its name, switches those models only (#1499). `makes` and `models` name what changes, for the question. */
+function bulkChanges(listed: CatalogueMake[], q: string, enabled: boolean) {
+  const changes: Change[] = [], makes: string[] = [], models: string[] = [];
+  for (const mk of listed) {
+    const wrong = mk.models.filter((md) => md.enabled !== enabled);
+    const matched = (md: CatalogueModel) => md.name.toLowerCase().includes(q);
+    if (!q || mk.name.toLowerCase().includes(q)) {
+      if (mk.enabled !== enabled) {
+        changes.push({ make: mk.name, enabled });
+        makes.push(mk.name);
+      }
+      if (enabled) changes.push(...wrong.map((md) => ({ make: mk.name, model: md.name, enabled })));
+      if (enabled && mk.enabled) models.push(...wrong.map((md) => `${mk.name} ${md.name}`));
+    } else if (mk.enabled) {
+      changes.push(...wrong.filter(matched).map((md) => ({ make: mk.name, model: md.name, enabled })));
+      models.push(...wrong.filter(matched).map((md) => `${mk.name} ${md.name}`));
+    } else if (enabled) {
+      // The whole make is hidden, its models with it. Offering some of them switches the make on with only those.
+      changes.push({ make: mk.name, enabled }, ...mk.models.filter((md) => md.enabled !== matched(md))
+        .map((md) => ({ make: mk.name, model: md.name, enabled: matched(md) })));
+      models.push(...mk.models.filter(matched).map((md) => `${mk.name} ${md.name}`));
+    }
+  }
+  return { changes, makes, models };
+}
+
+/** The question before a bulk change: how many makes and models, and the first few by name. */
+function bulkQuestion({ makes, models }: ReturnType<typeof bulkChanges>, enabled: boolean, everything: boolean) {
+  const names = [...makes, ...models];
+  const count = [makes.length && `${makes.length} make${makes.length === 1 ? "" : "s"}`,
+    models.length && `${models.length} model${models.length === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+  const verb = enabled ? "Offer" : "Hide";
+  return {
+    title: everything ? `${verb} every make?` : `${verb} ${count}?`,
+    message: (everything ? "" : names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "") + ". ")
+      + (enabled ? "Every dealer can pick them when submitting a car."
+        : "Dealers can no longer pick them when submitting a car. Cars already submitted stay as they are."),
+    confirmLabel: verb,
+    destructive: !enabled,
+  };
+}
+
 // -----------------------------------------------------------------------------
 // Batch C3b — Web admin cockpit charcoal palette.
 //
@@ -65,7 +126,7 @@ type CataloguePayload = {
  * UX rules:
  *  - Search filter narrows makes AND their models
  *  - Expanding a make row loads the inline model checklist
- *  - Bulk actions: Select all / Deselect all (respects current search)
+ *  - Bulk actions: Offer or hide what the list shows, asked first
  *  - Debounced auto-save on every toggle (patch is idempotent)
  *  - Warning icon on makes with live submissions
  */
@@ -76,6 +137,7 @@ export default function AdminCatalogueScreen() {
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const dlg = useDialog();
   const [refreshing, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,36 +194,15 @@ export default function AdminCatalogueScreen() {
     }
   }, [load]);
 
-  const toggleMake = (name: string) => {
+  const change = (changes: Change[]) => {
     if (!data) return;
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) =>
-        mk.name === name ? { ...mk, enabled: !mk.enabled } : mk
-      ),
-    };
-    next.enabled_makes = next.makes.filter((m) => m.enabled).length;
+    const next = applied(data, changes);
     setData(next);
     persist(next);
   };
-
-  const toggleModel = (makeName: string, modelName: string) => {
-    if (!data) return;
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) => {
-        if (mk.name !== makeName) return mk;
-        return {
-          ...mk,
-          models: mk.models.map((md) =>
-            md.name === modelName ? { ...md, enabled: !md.enabled } : md
-          ),
-        };
-      }),
-    };
-    setData(next);
-    persist(next);
-  };
+  const toggleMake = (mk: CatalogueMake) => change([{ make: mk.name, enabled: !mk.enabled }]);
+  const toggleModel = (makeName: string, md: CatalogueModel) =>
+    change([{ make: makeName, model: md.name, enabled: !md.enabled }]);
 
   const toggleExpanded = (name: string) => {
     setExpanded((prev) => {
@@ -187,18 +228,13 @@ export default function AdminCatalogueScreen() {
     });
   }, [data, search, show]);
 
-  const setAllInFilter = (enabled: boolean) => {
-    if (!data) return;
-    const filterSet = new Set(filteredMakes.map((m) => m.name));
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) =>
-        filterSet.has(mk.name) ? { ...mk, enabled } : mk
-      ),
-    };
-    next.enabled_makes = next.makes.filter((m) => m.enabled).length;
-    setData(next);
-    persist(next);
+  const setAllInFilter = async (enabled: boolean) => {
+    const bulk = bulkChanges(filteredMakes, search.trim().toLowerCase(), enabled);
+    if (!bulk.changes.length) {
+      toast.info("Nothing to change", enabled ? "Dealers can already pick everything listed here." : "Everything listed here is already hidden.");
+      return;
+    }
+    if (await dlg.confirm(bulkQuestion(bulk, enabled, !search.trim() && show === "all"))) change(bulk.changes);
   };
 
   if (loading) {
@@ -295,7 +331,7 @@ export default function AdminCatalogueScreen() {
                 <View style={styles.makeRow}>
                   <TouchableOpacity
                     testID={`catalogue-make-toggle-${mk.name}`}
-                    onPress={() => toggleMake(mk.name)}
+                    onPress={() => toggleMake(mk)}
                     style={styles.checkboxTap}
                     hitSlop={8}
                   >
@@ -351,7 +387,7 @@ export default function AdminCatalogueScreen() {
                         <TouchableOpacity
                           key={md.name}
                           testID={`catalogue-model-toggle-${mk.name}-${md.name}`}
-                          onPress={() => toggleModel(mk.name, md.name)}
+                          onPress={() => toggleModel(mk.name, md)}
                           style={styles.modelRow}
                           hitSlop={4}
                         >
