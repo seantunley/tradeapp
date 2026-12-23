@@ -177,6 +177,9 @@ class _Pool:
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
                                                  connect=_connect, connection_class=_MeasuredConnection,
                                                  reset=_clean_session,
+                                                 # The driver never keeps a statement over 15 KB by default, and the
+                                                 # long lists are: prepared again, one more trip, on every call (#1444).
+                                                 max_cacheable_statement_size=0,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
