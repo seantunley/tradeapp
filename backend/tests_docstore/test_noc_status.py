@@ -43,7 +43,7 @@ def test_operations_counts_a_fault_once_and_leaves_backups_to_their_own_panel():
     assert got["problems"][0]["detail"] == "No answer"
     assert [f["value"] for f in got["figures"]] == ["3", "40", "212 ms"]
     quiet = status.operations({"reporting": True, "undelivered": 2, "incidents": []}, {"requests": None, "p95_ms": None})
-    assert quiet["tone"] == "amber" and quiet["headline"] == "2 technical alerts never arrived"
+    assert quiet["tone"] == "amber" and quiet["headline"] == "2 technical alerts never arrived in the last 7 days"
 
 
 def test_silence_is_unknown_never_green():
@@ -93,8 +93,9 @@ def test_billing_green_and_off():
     assert status.billing({"enabled": False})["tone"] == "off"
 
 
-def cost(total, budget=None, state="ok"):
-    view = {"total": total, "ai": {"monthly": None}, "suppliers": {"monthly": 10.}, "rows": [{"state": state}]}
+def cost(total, budget=None, state="ok", unpriced=0):
+    view = {"total": total, "ai": {"monthly": None}, "suppliers": {"monthly": 10., "unpriced": unpriced},
+            "rows": [{"state": state}]}
     return status.costs(view, Preferences(fx=20, budget=budget))
 
 
@@ -102,6 +103,12 @@ def test_costs_compare_the_whole_estimate_with_the_budget_in_rand():
     assert cost(20, budget=1000)["tone"] == "green"  # (20 + 10) x 20 = R600
     assert cost(35, budget=1000)["tone"] == "amber"  # R900
     assert cost(41, budget=1000)["tone"] == "red"    # R1 020
+
+
+def test_costs_say_how_many_suppliers_the_estimate_leaves_out():
+    assert [f["label"] for f in cost(20, budget=1000)["figures"]] == ["This month's estimate", "Budget"]
+    for got in (cost(20, budget=1000, unpriced=2), cost(20, unpriced=2)):
+        assert {"label": "Suppliers with no price", "value": "2"} in got["figures"]
 
 
 def test_costs_without_a_budget_or_a_reading():
@@ -212,6 +219,54 @@ def test_a_red_panel_is_queued_once_and_remembered_after_a_restart(monkeypatch):
 
 
 @database
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("panel, first, less", [
+    ("security", [("critical", 2)], [("critical", 1)]),                    # one acknowledged, then a new finding
+    ("billing", [("held", 1), ("checks", 1)], [("checks", 1)])])           # one of two gone, then back
+def test_a_problem_that_returns_while_the_panel_stays_red_is_told_again(monkeypatch, panel, first, less, restart):
+    async def scenario(api, tokens, db):
+        await admins(db)
+        sent = []
+        for problems in (first, less, less, first, first):
+            answers(monkeypatch, **{panel: red(*problems, panel=panel)})
+            if restart:
+                monkeypatch.setattr(noc_alerts, "_loaded", False)
+                noc_alerts._told.clear()
+            await noc_alerts.check([panel])
+            sent.append(len(await queued(db, "push")))
+        assert sent == [1, 1, 1, 2, 2]
+        row = await db.operations_settings.find_one({"id": noc_alerts.ROW}, {"_id": 0})
+        assert row["panels"][panel] == {"open": dict(first), "seq": 2}
+    with_governance(monkeypatch, scenario)
+
+
+@database
+def test_a_panel_switched_off_and_on_again_tells_what_is_red(monkeypatch):
+    async def scenario(api, tokens, db):
+        await admins(db)
+        bill = red(("held", 1), panel="billing")
+        for reading, pushes in ((bill, 1), (status.panel("billing", [], tone="off"), 1), (bill, 2)):
+            answers(monkeypatch, billing=reading)
+            await noc_alerts.check(["billing"])
+            assert len(await queued(db, "push")) == pushes
+    with_governance(monkeypatch, scenario)
+
+
+@database
+def test_the_row_is_written_only_when_what_is_open_changes(monkeypatch):
+    async def scenario(api, tokens, db):
+        await admins(db)
+        told = AsyncMock(wraps=noc_alerts._tell)
+        monkeypatch.setattr(noc_alerts, "_tell", told)
+        for problems, writes in (([], 0), ([("held", 2)], 1), ([("held", 2)], 1), ([("held", 1)], 2), ([("held", 1)], 2),
+                                 ([], 3), ([], 3)):
+            answers(monkeypatch, billing=red(*problems, panel="billing"))
+            await noc_alerts.check(["billing"])
+            assert told.await_count == writes
+    with_governance(monkeypatch, scenario)
+
+
+@database
 def test_another_server_that_already_told_it_stops_a_second_message(monkeypatch):
     async def scenario(api, tokens, db):
         await admins(db)
@@ -299,11 +354,15 @@ def test_open_incidents_come_from_the_operations_store(monkeypatch):
         try:
             silent = await store.open_incidents()
             await store.publish(_snap(ops, [("P2", "api"), ("P1", "database")]))
+            async with store.pool.acquire() as conn:  # one technical alert given up on yesterday, one last week
+                await conn.execute("""UPDATE ops.alert_events SET dead_at=now()-CASE WHEN id=(SELECT min(id)
+                    FROM ops.alert_events) THEN interval '1 day' ELSE interval '8 days' END""")
             return silent, await store.open_incidents()
         finally:
             await store.close()
     silent, found = asyncio.run(go())
     assert silent == {"incidents": [], "reporting": False, "undelivered": 0}
+    assert found["undelivered"] == 1
     assert found["reporting"] and [i["service"] for i in found["incidents"]] == ["database", "api"]
     assert found["incidents"][0] == {"service": "database", "severity": "P1", "message": "m"}
 

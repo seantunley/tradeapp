@@ -6,9 +6,10 @@ red problem is gone. A panel that can't be read keeps what was said: unknown is 
 
 - **Operations and Backups** are looked at every 30 seconds, from the operations store. Security, Billing and Running
   costs are looked at after something is written to the business database (at most every five minutes). So in economy
-  mode nothing here wakes a sleeping database until there is something to send.
+  mode nothing here wakes a sleeping database until a red problem starts, grows, shrinks or ends.
 - **What was told** is one row, written in the same transaction as the queued messages. A restart or a second server
-  doesn't tell it twice.
+  doesn't tell it twice. It is also written when a problem shrinks or goes while others stay red. Without that, the
+  same problem coming back looks as if it was told already.
 - **Delivery** is the notice queue's (core/notify_outbox): kept, retried, and recorded in the alert centre.
 - **When the business database itself is down** nothing can be queued. The devices read earlier are rung directly with
   the fixed label alone, and the full message follows once the database answers. GitHub's uptime check covers a server
@@ -118,16 +119,18 @@ async def _queue(key: str, panel: str, title: str, message: str, fresh: list[dic
 
 
 async def _tell(panel: str, reading: dict, now: float) -> dict:
-    """Decide again from the shared row, under its lock, and queue what is still untold in the same transaction."""
+    """Decide again from the shared row, under its lock. Queue what is still untold and save what is open now, in the same
+    transaction."""
     async with docstore.transaction(db, lock=ROW):
         row = await db.operations_settings.find_one({"id": ROW}, {"_id": 0, "panels": 1}) or {}
         saved = {**(row.get("panels") or {}).get(panel, {}), "gone": _told.get(panel, {}).get("gone", {})}
         told, kind, fresh = step(saved, reading, now, HOLD_S.get(panel, 0))
+        told["seq"] = saved.get("seq", 0) + bool(kind)
         if kind:
-            told["seq"] = saved.get("seq", 0) + 1
             title = titles(noc_status.PANELS[panel])[kind]
             await _queue(f"noc-alert:{panel}:{told['seq']}", panel, title, words(reading, kind, fresh), fresh,
                          await _people(panel))
+        if kind or told["open"] != saved.get("open", {}):
             await db.operations_settings.update_one({"id": ROW}, {"$set": {
                 "id": ROW, f"panels.{panel}": {"open": told["open"], "seq": told["seq"]}}}, upsert=True)
     return told
@@ -152,7 +155,7 @@ async def _remember_devices() -> None:
 
 
 async def check(panels) -> None:
-    """Compare each panel with what was last told. The database is written only when there is something to tell."""
+    """Compare each panel with what was last told. The database is written only when the open red problems changed."""
     global _loaded
     async with _lock:
         if not _loaded:
@@ -162,13 +165,14 @@ async def check(panels) -> None:
             _loaded = True
         now = time.time()
         for panel, reading in (await noc_status.read(panels)).items():
-            told, kind, fresh = step(_told.get(panel, {}), reading, now, HOLD_S.get(panel, 0))
-            if kind:
+            before = _told.get(panel, {})
+            told, kind, fresh = step(before, reading, now, HOLD_S.get(panel, 0))
+            if kind or told.get("open", {}) != before.get("open", {}):
                 try:
                     async with asyncio.timeout(SEND_S):
                         told = await _tell(panel, reading, now)
                 except Exception as exc:
-                    # Nothing was told or remembered, so the next pass tries again.
+                    # Nothing was told, saved or remembered, so the next pass tries again.
                     noc_status.warn(f"alert for {panel}", exc)
                     if kind == "red":
                         await _ring(panel, fresh)

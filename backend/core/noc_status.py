@@ -94,7 +94,8 @@ def operations(found: dict, minute: dict) -> dict:
                                                incident_title(row["service"]), detail=row["message"])
     out = list(problems.values())
     if found["undelivered"]:
-        out.append(problem("undelivered", "amber", many(found["undelivered"], "technical alert") + " never arrived"))
+        out.append(problem("undelivered", "amber", many(found["undelivered"], "technical alert")
+                           + " never arrived in the last 7 days"))
     figures = [("Open incidents", str(len(problems)))]
     if minute.get("requests") is not None:
         figures.append(("Requests last minute", str(minute["requests"])))
@@ -159,6 +160,8 @@ def costs(view: dict, prefs) -> dict:
     if unread:
         out.append(problem("unread", "amber", many(unread, "service") + " can't be read"))
     figures = [("This month's estimate", _rand(rand * 100))]
+    if view["suppliers"]["unpriced"]:  # they answered calls the estimate can't count
+        figures.append(("Suppliers with no price", str(view["suppliers"]["unpriced"])))
     if prefs.budget:
         figures.append(("Budget", _rand(prefs.budget * 100)))
         if rand > prefs.budget:

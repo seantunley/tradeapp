@@ -345,7 +345,8 @@ class OperationsStore:
 
     async def open_incidents(self):
         """What is wrong now, worst first, for the panels' status and its alerts (core/noc_status): the open incidents,
-        whether any server is still reporting, and the technical alerts given up on. None when not configured."""
+        whether any server is still reporting, and the technical alerts given up on in the last seven days (the row stays
+        for 90, and one old failure is not news for that long). None when not configured."""
         if not await self.connect():
             return None
         async with self.pool.acquire(timeout=2) as conn:
@@ -353,7 +354,7 @@ class OperationsStore:
                 WHERE resolved_at IS NULL ORDER BY severity, opened_at LIMIT 200""")
             state = await conn.fetchrow(f"""SELECT
                 coalesce((SELECT max(observed_at) FROM ops.snapshots) >= now()-interval '{STALE}', false) AS reporting,
-                (SELECT count(*) FROM ops.alert_events WHERE dead_at IS NOT NULL) AS undelivered""")
+                (SELECT count(*) FROM ops.alert_events WHERE dead_at > now()-interval '7 days') AS undelivered""")
         return {"incidents": [dict(row) for row in rows], **dict(state)}
 
     async def acknowledge(self, incident_id, actor_id, actor_email=None, note=None):
