@@ -249,7 +249,7 @@ New and open tickets are overdue 24 elapsed hours after their latest visible upd
 
 ## Fewer database round trips (#1444)
 
-When a cover is placed, the owner's alert and push are made after the answer. If the server stops in that moment they are lost, as they were when it stopped just before answering. The cover, its audit entry and the queued email are already committed. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
+When a cover is placed or its price changes, the owner's alert, push and email are committed with the cover and its audit entry. If the server stops right after its answer, the next worker still sends them. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
 
 ## Revision history
 

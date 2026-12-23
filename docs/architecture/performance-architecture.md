@@ -248,7 +248,8 @@ Measured on one machine on 23 December 2026, before and after this work. "Trips"
 | My Valuations, one page | 5 to 3 | 88 to 58 |
 | Previous and Next in Give cover | 6 to 3 | 234 to 50 |
 | Unread alerts | 5 to 2 | 60 to 28 |
-| Giving a cover | 21 to 13 | 245 to 174 |
+| Changing a cover's price, with the owner's alert | 31 to 17 | 365 to 205 |
+| Declining a car in Give cover | 13 to 7 | 156 to 87 |
 | Saving a draft without new photos | 13 to 6 | 148 to 94 |
 | Trading desk, receiving | 9 to 3 | 236 to 110 |
 | Trading desk, giving | 12 to 6 | 777 to 448 |

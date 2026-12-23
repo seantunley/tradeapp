@@ -1,7 +1,7 @@
 docs/architecture/database-architecture.md	| 2026-12-23 | {version} | One statement per write with its audit entries, linked and paged combined reads, and long statements kept prepared (#1444). |
 docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Which collections are read together, and the VIN match in PostgreSQL (#1444). |
 docs/architecture/data-governance.md	| 2026-12-23 | {version} | Audit entries stored in the same statement as the change; a bulk change stays one summary (#1444). |
-docs/architecture/background-processing.md	| 2026-12-23 | {version} | The outbox row joins its savepoint; the owner's push about a cover follows the answer (#1444). |
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | The outbox row and its alert share one savepoint; every cover push is queued with the cover (#1444). |
 docs/architecture/billing.md	| 2026-12-23 | {version} | Billing clients, item prices and status read in fewer statements (#1444). |
 docs/architecture/bot-protection.md	| 2026-12-23 | {version} | Sign-in keeps every step and limit and sends fewer statements (#1444). |
 docs/architecture/configuration-register.md	| 2026-12-23 | {version} | No new setting; prepared statements of any length (#1444). |
@@ -10,7 +10,7 @@ docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Trading de
 docs/architecture/ha-slo-and-operations.md	| 2026-12-23 | {version} | A cover's push no longer counts in the endpoint's time (#1444). |
 docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Home's figures take fewer statements and call no supplier (#1444). |
 docs/architecture/media-architecture.md	| 2026-12-23 | {version} | A car's recordings and pictures are read with its covers (#1444). |
-docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | Alerts are one insert; the owner's push about a cover follows the answer (#1444). |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | Alerts are one insert; every cover push is queued with the cover (#1444). |
 docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | The Trust Report pick list takes two round trips (#1444). |
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Combined checks, still read fresh on every request (#1444). |
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Group reach read in one statement, still on every request (#1444). |
