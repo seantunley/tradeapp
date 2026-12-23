@@ -210,10 +210,11 @@ async def partner_vin_lookup(
     # -----------------------------------------------------------------
     # Rate limit — sliding 60-second window keyed by client. Default 30
     # req/min (matches the published docs); configurable per client via
-    # `rate_limit_per_min`. Rejected requests return 429 and are NOT
+    # `rate_limit_per_min`, where 0 is no limit (#1499). Rejected requests return 429 and are NOT
     # billed. Bots hitting the limit hard don't burn Outvin credits.
     # -----------------------------------------------------------------
-    limit_per_min = int(client.get("rate_limit_per_min") or 30)
+    limit = client.get("rate_limit_per_min")
+    limit_per_min = 30 if limit is None else int(limit)
     if limit_per_min > 0:
         # Reserve a slot first, then count (RTE-17): counting before recording let a burst of simultaneous
         # requests all see room under the limit. A rejected request gives its slot back, so throttled calls

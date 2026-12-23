@@ -192,3 +192,18 @@ def test_a_cancelled_owner_is_not_charged_and_hands_its_claim_on(monkeypatch):
     (dropped, claims, after, rows, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
     assert dropped and claims == 0 and after.status_code == 200 and len(calls) == 2
     assert [(r["status_code"], r["cost_billed_zar"]) for r in rows] == [(499, 0), (200, 10)]
+
+
+def test_a_limit_of_zero_is_unlimited_and_no_limit_saved_is_thirty_a_minute(monkeypatch):
+    """#1499: 0 is what the cockpit saves for "Unlimited"; it was read as 30."""
+    async def scenario(look, db):
+        await db.outvin_vin_cache.insert_one({"vin": VIN, "payload": {"model": "Touareg III"}})
+        await db.partner_api_clients.update_one({"name": "Valuer Co"}, {"$set": {"rate_limit_per_min": 0}})
+        unlimited = [(await look()).status_code for _ in range(32)]
+        await db.partner_api_rate.delete_many({})
+        await db.partner_api_clients.update_one({"name": "Valuer Co"}, {"$unset": {"rate_limit_per_min": ""}})
+        default = [(await look()).status_code for _ in range(31)]
+        return unlimited, default
+
+    (unlimited, default), calls = with_partner(monkeypatch, [SPEC], scenario)
+    assert unlimited == [200] * 32 and default == [200] * 30 + [429] and calls == []

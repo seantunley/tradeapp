@@ -272,9 +272,7 @@ export default function AdminPartnerApiScreen() {
               <View style={styles.kv}>
                 <Text style={styles.kvLabel}>Rate limit</Text>
                 <Text style={styles.kvValue}>
-                  {c.rate_limit_per_min && c.rate_limit_per_min > 0
-                    ? `${c.rate_limit_per_min} req/min`
-                    : "Unlimited"}
+                  {c.rate_limit_per_min === 0 ? "Unlimited" : `${c.rate_limit_per_min ?? 30} req/min`}
                 </Text>
               </View>
               {c.contact_email ? (
