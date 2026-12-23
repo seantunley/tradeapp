@@ -5,6 +5,7 @@ Run: `npm run test:backend` (starts a local Postgres and points DATABASE_URL at 
 Each expected value below is MongoDB's documented behaviour, not whatever docstore happens to do.
 """
 import asyncio
+import contextvars
 import docstore
 import os
 import uuid
@@ -163,6 +164,132 @@ def test_small_pages_bound_transfer_and_refill_after_recheck(monkeypatch):
                 counts.clear()
                 assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (205, 206)]
                 assert counts == ([3, 3, 3, 200, 37] if ordered else [3, 200, 37])
+    run(t)
+
+
+def test_a_write_and_its_audit_entry_are_one_statement(sent, monkeypatch):
+    """An insert took four round trips (BEGIN, the row, its audit entry, COMMIT) and an update six (#1444)."""
+    def hook(name, op, pairs):
+        docstore.after_commit(lambda: told.append(op))
+        if any((after or {}).get("refuse") for _, after in pairs):
+            raise RuntimeError("no entry, no change")
+        return [{"collection": name, "op": op, "before": b and b.get("n"), "after": a and a.get("n")} for b, a in pairs]
+
+    async def trips(n, write):
+        sent.clear()
+        answer = await write
+        assert len(sent) == n, sent
+        return answer
+
+    async def trail(db):
+        rows = [(d["op"], d["before"], d["after"]) for d in await db.audit_events.find({}).to_list(None)]
+        assert told == [op for i, (op, *_) in enumerate(rows) if not i or rows[i - 1][0] != op]
+        await db.audit_events.delete_many({})
+        told.clear()
+        return rows
+    told = []
+
+    async def t(db):
+        await docstore.prepare(db, ["w", "audit_events"])
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", hook)
+        await db.w.create_index("id", unique=True)
+        await trips(1, db.w.insert_one({"id": "a", "n": 1, "k": 1}))
+        assert (await trips(2, db.w.update_one({"id": "a"}, {"$inc": {"n": 1}}))).modified_count == 1
+        assert (await trips(1, db.w.update_one({"id": "a"}, {"$set": {"n": 2}}))).matched_count == 1  # nothing to change
+        assert (await trips(1, db.w.update_one({"id": "z"}, {"$set": {"n": 2}}))).matched_count == 0
+        assert await trail(db) == [("insert", None, 1), ("update", 1, 2)]
+        await db.w.insert_one({"id": "b", "n": 5, "k": 1})
+        assert (await trips(2, db.w.update_many({"k": 1}, {"$inc": {"n": 1}}))).modified_count == 2
+        assert (await trips(2, db.w.delete_many({"k": 1}))).deleted_count == 2
+        assert await trail(db) == [("insert", None, 5), ("update", 2, 3), ("update", 5, 6), ("delete", 3, None), ("delete", 6, None)]
+        # Neither half without the other, and nothing announced: a duplicate, and an entry that can't be made.
+        await db.w.insert_many([{"id": "a", "n": 1}, {"id": "b", "n": 1}])
+        assert await trail(db) == [("insert", None, 1)] * 2
+        with pytest.raises(DuplicateKeyError):
+            await db.w.insert_one({"id": "a", "n": 9})
+        with pytest.raises(DuplicateKeyError):
+            await db.w.update_one({"id": "a"}, {"$set": {"id": "b"}})
+        with pytest.raises(RuntimeError, match="no entry"):
+            await db.w.update_one({"id": "a"}, {"$set": {"refuse": True}})
+        assert await trail(db) == [] and [d["id"] for d in await db.w.find({}).to_list(None)] == ["a", "b"]
+        # More records than one statement takes: one transaction, still all of them.
+        await db.w.insert_many([{"id": str(i), "n": i, "k": 2} for i in range(docstore.SWAP_ROWS + 5)])
+        assert (await db.w.update_many({"k": 2}, {"$inc": {"n": 1}})).modified_count == docstore.SWAP_ROWS + 5
+        assert (await db.w.delete_many({"k": 2})).deleted_count == docstore.SWAP_ROWS + 5
+        assert len(await db.audit_events.find({}).to_list(None)) == 3 * (docstore.SWAP_ROWS + 5)
+    run(t)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_write_never_lands_on_a_version_it_did_not_read(monkeypatch, nested):
+    """The read takes no lock: another writer may commit, or still be holding the row, before the change (#1444)."""
+    async def t(db):
+        await db.w.insert_many([{"id": i, "n": 0, "log": []} for i in range(3)])
+        read = docstore.Collection._targets
+        between = []
+
+        async def slow(self, *args, **kwargs):
+            rows = await read(self, *args, **kwargs)
+            if between:
+                await between.pop()()
+            return rows
+
+        async def scoped(write):
+            if not nested:
+                return await write()
+            async with docstore.transaction(db):
+                return await write()
+
+        def as_another(write):  # another request: its own connection
+            return lambda: asyncio.create_task(write(), context=contextvars.Context())
+        monkeypatch.setattr(docstore.Collection, "_targets", slow)
+        between.append(as_another(lambda: db.w.update_one({"id": 1}, {"$push": {"log": "other"}})))
+        await scoped(lambda: db.w.update_many({}, {"$push": {"log": "mine"}, "$inc": {"n": 1}}))
+        assert [d["log"] for d in await db.w.find({}).to_list(None)] == [["mine"], ["other", "mine"], ["mine"]]
+        # It no longer matches, or is gone.
+        between.append(as_another(lambda: db.w.update_one({"id": 1}, {"$set": {"n": 7}})))
+        assert not (await scoped(lambda: db.w.update_one({"id": 1, "n": 1}, {"$set": {"n": 2}}))).matched_count
+        between.append(as_another(lambda: db.w.delete_one({"id": 2})))
+        assert not (await scoped(lambda: db.w.update_one({"id": 2}, {"$set": {"n": 2}}))).matched_count
+        between.append(as_another(lambda: db.w.update_one({"id": 0}, {"$set": {"n": 7}})))
+        assert not (await scoped(lambda: db.w.delete_one({"id": 0, "n": 1}))).deleted_count
+        # A writer still in its transaction: this one waits for it, then changes what it left.
+        locked, tasks = asyncio.Event(), []
+
+        async def holder():
+            async with docstore.transaction(db):
+                await db.w.update_one({"id": 1}, {"$inc": {"n": 10}})
+                locked.set()
+                await asyncio.sleep(0.2)
+
+        async def start():
+            tasks.append(as_another(holder)())
+            await locked.wait()
+        between.append(start)
+        await scoped(lambda: db.w.update_one({"id": 1}, {"$inc": {"n": 1}}))
+        await tasks[0]
+        assert [d["n"] for d in await db.w.find({}).to_list(None)] == [7, 18]
+    run(t)
+
+
+def test_a_transaction_holds_a_record_an_update_left_as_it_was():
+    async def t(db):
+        await db.w.insert_one({"id": 1, "n": 0})
+        order, held = [], asyncio.Event()
+
+        async def first():
+            async with docstore.transaction(db):
+                assert (await db.w.update_one({"id": 1}, {"$set": {"n": 0}})).matched_count == 1
+                held.set()
+                await asyncio.sleep(0.2)
+                order.append("first")
+
+        async def second():
+            await held.wait()
+            await db.w.update_one({"id": 1}, {"$set": {"n": 1}})
+            order.append("second")
+        await asyncio.gather(first(), second())
+        assert order == ["first", "second"]
     run(t)
 
 

@@ -1049,6 +1049,9 @@ def _required_ids(flt):
     return None
 
 
+SWAP_ROWS = 50  # records one statement updates (_swap): a car's is about 84 KB, twice over
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -1073,7 +1076,7 @@ class Collection:
         one of them reads the table."""
         if not self._light:
             return self._tbl
-        return f"(SELECT seq, _id, raw, raw_only, light AS doc, doc AS whole FROM {self._tbl})"
+        return f"(SELECT seq, _id, raw, raw_only, xmin, light AS doc, doc AS whole FROM {self._tbl})"
 
     def _source(self, flt=None, sort=None) -> tuple[str, tuple]:
         """(what to read FROM, the fields its `doc` leaves out) for a read with this filter and sort: the light copy
@@ -1186,7 +1189,8 @@ class Collection:
                     )
         return pool
 
-    async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
+    async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None, *, versions=False) -> list[tuple]:
+        """(key, document) of every match; with `versions`, (key, document, the version read) for _swap."""
         w = self._where()
         where = self._filter_sql(w, flt)
         source, left_out = self._source(flt, sort)
@@ -1194,7 +1198,8 @@ class Collection:
             where = where and f"seq IN (SELECT seq FROM {source} WHERE {where})"
             source, left_out = self._tbl, ()
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl, left_out=left_out)
-        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        sql = (f"SELECT _id, {col}{', xmin::text AS version' if versions else ''} FROM {source}"
+               + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else ""))
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1208,7 +1213,7 @@ class Collection:
         for r in rows:
             d = _load(r["raw"])
             if _match(d, flt):
-                out.append((r["_id"], d))
+                out.append((r["_id"], d, r["version"]) if versions else (r["_id"], d))
         return out
 
     async def _first_matches(self, flt, need: int, proj=None, *, conn=None) -> list[dict]:
@@ -1601,31 +1606,79 @@ class Collection:
 
     # ---- writes
 
-    async def _insert(self, conn, doc: dict):
-        raw = _dump(doc)
-        try:
-            await conn.execute(
-                f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
-                _key(doc["_id"]), raw, _jsonb_text(raw),
-            )
-        except asyncpg.exceptions.UniqueViolationError as e:
-            raise _to_raise(e) from None
-
-    async def _record(self, conn, op: str, pairs: list) -> None:
-        """Store the audit entries for a write, on the write's own connection and transaction. With no hook installed
-        the write is refused here, inside its transaction, so it rolls back (#324)."""
+    def _audit_rows(self, op: str, pairs: list) -> list[tuple]:
+        """The audit entries for a change, as rows. With no hook installed the change is refused here, before it is
+        made (#324)."""
         if pairs:
             _refuse_unaudited(self.name, op)
         if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
-            return
-        audit = self.database[AUDIT_COLLECTION]
+            return []
+        rows = []
         for entry in AUDIT_HOOK(self.name, op, pairs):
             entry.setdefault("_id", ObjectId())
-            await audit._insert(conn, entry)
+            raw = _dump(entry)
+            rows.append((_key(entry["_id"]), raw, _jsonb_text(raw)))
+        return rows
+
+    def _audit_insert(self, rows: list, args: list) -> str:
+        n = len(args)
+        args += map(list, zip(*rows))
+        return (f"INSERT INTO {self.database[AUDIT_COLLECTION]._tbl} (_id, raw, doc) SELECT id, raw, doc::jsonb "
+                f"FROM unnest(${n + 1}::text[], ${n + 2}::text[], ${n + 3}::text[]) AS a(id, raw, doc)")
+
+    async def _record(self, conn, op: str, pairs: list) -> None:
+        """Store the audit entries for a write, on the write's own connection and transaction."""
+        if rows := self._audit_rows(op, pairs):
+            args: list = []
+            await conn.execute(self._audit_insert(rows, args), *args)
+
+    async def _change(self, conn, op: str, pairs: list, sql: str, args: list) -> int:
+        """Make one change and store its audit entries in a single statement, which Postgres commits whole or not at
+        all: the usual write is one round trip, where BEGIN, the change, each entry and COMMIT took one each (#1444).
+        `sql` defines the CTE `written`, a row for every record changed. None changed: no entries, and nothing the
+        audit hook left for after the commit. Returns how many changed."""
+        waiting = _AFTER_COMMIT.get()
+        kept, changed = len(waiting or ()), 0
+        try:
+            if rows := self._audit_rows(op, pairs):
+                sql += f", noted AS ({self._audit_insert(rows, args)} WHERE EXISTS (SELECT 1 FROM written))"
+            changed = await conn.fetchval(f"WITH {sql} SELECT count(*) FROM written", *args)
+        except asyncpg.exceptions.UniqueViolationError as e:
+            raise _to_raise(e) from None
+        finally:
+            if waiting and not changed:
+                del waiting[kept:]
+        return changed
+
+    async def _insert(self, conn, doc: dict, audited: bool = True) -> None:
+        raw = _dump(doc)
+        await self._change(conn, "insert", [(None, doc)] if audited else [], f"written AS (INSERT INTO {self._tbl} (_id, raw, doc) "
+                           "VALUES ($1, $2, $3::jsonb) RETURNING 1)", [_key(doc["_id"]), raw, _jsonb_text(raw)])
+
+    async def _swap(self, conn, op: str, rows: list[tuple], audited: Optional[list] = None) -> bool:
+        """Update or delete exactly the versions read, `rows` of (key, before, version, after), in one statement. False,
+        and nothing changed, when any of them has been changed or deleted since. Postgres gives every version of a row
+        the id of the transaction that wrote it (xmin). The rows are locked, and their versions compared again after
+        any wait for another writer, before the first is written. `audited`: the rows its audit entries cover, when this
+        is one part of a longer change."""
+        args = [[r[0] for r in rows], [r[2] for r in rows]]
+        held = (f"held AS MATERIALIZED (SELECT 1 FROM {self._tbl} t JOIN unnest($1::text[], $2::text[]) AS v(id, version) "
+                "ON t._id = v.id WHERE t._id = ANY($1::text[]) AND t.xmin::text = v.version ORDER BY t.seq FOR UPDATE OF t)")
+        only = "t._id = ANY($1::text[]) AND (SELECT count(*) FROM held) = cardinality($1::text[])"
+        if op == "delete":
+            write = f"DELETE FROM {self._tbl} t WHERE {only}"
+        else:
+            raws = [_dump(r[3]) for r in rows]
+            args += [raws, [_jsonb_text(raw) for raw in raws]]
+            write = (f"UPDATE {self._tbl} t SET raw = n.raw, doc = n.doc::jsonb FROM unnest($1::text[], $3::text[], $4::text[]) "
+                     f"AS n(id, raw, doc) WHERE t._id = n.id AND {only}")
+        return bool(await self._change(conn, op, [(r[1], r[3]) for r in (rows if audited is None else audited)],
+                                       f"{held}, written AS ({write} RETURNING 1)", args))
 
     @contextlib.asynccontextmanager
     async def _write_scope(self, join_transaction: bool, *, single_statement: bool = False):
-        """By default each write gets its own rollback boundary. Only opt in to joining when
+        """By default each write gets its own rollback boundary: a savepoint inside a transaction, and outside one its
+        own transaction, or none for a write that is one statement (Postgres commits that alone). Only opt in to joining when
         the caller lets all errors escape its transaction, including audit hook failures."""
         if join_transaction and (_TX_CONN.get() is None or not _TX_CONN.get().is_in_transaction()):
             raise RuntimeError("join_transaction requires docstore.transaction()")
@@ -1640,10 +1693,8 @@ class Collection:
         if "_id" not in document:
             document["_id"] = ObjectId()
         stored = _derived(self.name, document)
-        # An audit event never audits itself. Its standalone INSERT is already atomic in Postgres.
-        async with self._write_scope(join_transaction, single_statement=self.name == AUDIT_COLLECTION) as conn:
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
             await self._insert(conn, stored)
-            await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
@@ -1671,7 +1722,7 @@ class Collection:
                     for d in documents:
                         try:
                             async with conn.transaction():
-                                await self._insert(conn, d)
+                                await self._insert(conn, d, audited=False)  # they are one act: recorded together below
                             inserted.append(d)
                         except DuplicateKeyError as e:
                             first_err = first_err or e
@@ -1682,74 +1733,84 @@ class Collection:
             raise first_err
         return InsertManyResult([d["_id"] for d in documents], True)
 
-    async def _write(self, conn, key: str, doc: dict):
-        raw = _dump(doc)
-        try:
-            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1", key, raw, _jsonb_text(raw))
-        except asyncpg.exceptions.UniqueViolationError as e:
-            raise _to_raise(e) from None
+    async def _targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict, str]]:
+        """The rows a write will touch, found WITHOUT locking: (key, document, version)."""
+        rows = await self._select(filter, conn=conn, versions=True)
+        if sort and rows:
+            order = _sorted([r[1] for r in rows], _norm_sort(sort))
+            by_id = {id(r[1]): r for r in rows}
+            rows = [by_id[id(d)] for d in order]
+        return rows if many else rows[:1]
 
-    async def _lock_targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict]]:
-        """Find the rows a write will touch WITHOUT locking, then lock only those rows and re-check them.
+    async def _lock_targets(self, conn, filter, many: bool, sort=None, targets=None) -> list[tuple[str, dict, str]]:
+        """Find the rows a write will touch WITHOUT locking (`targets`, when just read), then lock only those rows and
+        re-check them.
 
         Locking every candidate row (SELECT ... FOR UPDATE over whatever the SQL push-down can't exclude)
         would lock whole tables for filters that aren't pushed down. Re-checking under the lock keeps
         the write correct if a row changed between the read and the lock.
         """
         for _ in range(5):
-            rows = await self._select(filter, conn=conn)
-            if sort and rows:
-                order = _sorted([d for _, d in rows], _norm_sort(sort))
-                by_id = {id(d): (k, d) for k, d in rows}
-                rows = [by_id[id(d)] for d in order]
-            targets = rows if many else rows[:1]
+            targets = targets or await self._targets(conn, filter, many, sort)
             if not targets:
                 return []
-            keys = [k for k, _ in targets]
-            locked = await conn.fetch(f"SELECT _id, raw FROM {self._tbl} WHERE _id = ANY($1::text[]) ORDER BY seq FOR UPDATE", keys)
-            fresh = {r["_id"]: _load(r["raw"]) for r in locked}
-            still = [(k, fresh[k]) for k in keys if k in fresh and _match(fresh[k], filter)]
+            keys = [r[0] for r in targets]
+            locked = await conn.fetch(f"SELECT _id, raw, xmin::text AS version FROM {self._tbl} WHERE _id = ANY($1::text[]) "
+                                      "ORDER BY seq FOR UPDATE", keys)
+            fresh = {r["_id"]: (r["_id"], _load(r["raw"]), r["version"]) for r in locked}
+            still = [fresh[k] for k in keys if k in fresh and _match(fresh[k][1], filter)]
             if many or still:
                 return still
-            # The single target changed or vanished between read and lock: look again.
+            targets = None  # the single target changed or vanished between read and lock: look again
         return []
 
-    async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
-        """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
-        pool = await self._conn_pool()
-        async with _write_connection(pool) as conn:
-            async with conn.transaction():
-                rows = await self._lock_targets(conn, filter, many, sort)
+    async def _apply(self, conn, rows: list[tuple], update, *, locked=False):
+        """Apply `update` to the rows read. None, and nothing changed, when they must be locked first."""
+        changed = []
+        before = after = None
+        for key, doc, version in rows:
+            new = _derived(self.name, _apply_update(doc, update, is_insert=False))
+            if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
+                raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
+            if _dump(new) != _dump(doc):
+                changed.append((key, doc, version, new))
+            before, after = doc, new
+        if not locked and (len(rows) > SWAP_ROWS or (len(changed) < len(rows) and conn.is_in_transaction())):
+            return None  # more than one statement; or a row that stays as it is, which a transaction still holds to its end
+        for i in range(0, len(changed), SWAP_ROWS):
+            # The whole change is one act in the audit trail (#285), so its first part stores every entry.
+            if not await self._swap(conn, "update", changed[i:i + SWAP_ROWS], [] if i else changed):
+                return None
+        return UpdateResult({"n": len(rows), "nModified": len(changed)}, True), before, after
+
+    async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, join_transaction=False):
+        """Shared engine for update_one / update_many / find_one_and_update. Usually two round trips: read the target
+        rows without a lock, then change them if they are still the versions read. When another writer got there first,
+        for an upsert that finds nothing and for a long list, the target rows are locked in a transaction."""
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
+            rows = await self._targets(conn, filter, many, sort)
+            if not rows and not upsert:
+                return UpdateResult({"n": 0, "nModified": 0}, True), None, None
+            if rows and (done := await self._apply(conn, rows, update)):
+                return done
+            async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):
+                rows = rows and await self._lock_targets(conn, filter, many, sort, rows)
                 if not rows and upsert:
                     # Serialise concurrent upserts on this collection, then re-check.
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl + ":upsert")
                     rows = await self._lock_targets(conn, filter, many, sort)
-                if not rows:
-                    if not upsert:
-                        return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-                    new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
-                    if "_id" not in new:
-                        new = {"_id": ObjectId(), **new}
-                    await self._insert(conn, new)
-                    await self._record(conn, "insert", [(None, new)])
-                    return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
-                modified = 0
-                before = after = None
-                changed = []
-                for key, doc in (rows if many else rows[:1]):
-                    new = _derived(self.name, _apply_update(doc, update, is_insert=False))
-                    if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
-                        raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
-                    if _dump(new) != _dump(doc):
-                        await self._write(conn, key, new)
-                        modified += 1
-                        changed.append((doc, new))
-                    before, after = doc, new
-                await self._record(conn, "update", changed)
-                return UpdateResult({"n": len(rows) if many else 1, "nModified": modified}, True), before, after
+                if rows or not upsert:
+                    if done := await self._apply(conn, rows, update, locked=True):
+                        return done
+                    raise RuntimeError(f"docstore: a locked row of {self.name} changed")  # can't happen; never half done
+                new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
+                if "_id" not in new:
+                    new = {"_id": ObjectId(), **new}
+                await self._insert(conn, new)
+                return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
 
-    async def update_one(self, filter, update, upsert=False, **_ignored):
-        return (await self._update(filter, update, many=False, upsert=upsert))[0]
+    async def update_one(self, filter, update, upsert=False, *, join_transaction=False, **_ignored):
+        return (await self._update(filter, update, many=False, upsert=upsert, join_transaction=join_transaction))[0]
 
     async def update_many(self, filter, update, upsert=False, **_ignored):
         return (await self._update(filter, update, many=True, upsert=upsert))[0]
@@ -1768,12 +1829,16 @@ class Collection:
         return await self.find_one_and_update(filter, replacement, projection, sort, upsert, return_document)
 
     async def _delete(self, filter, many: bool, sort=None, *, join_transaction=False):
-        async with self._write_scope(join_transaction) as conn:
-            rows = await self._lock_targets(conn, filter, many, sort)
-            if rows:
-                await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
-                await self._record(conn, "delete", [(d, None) for _, d in rows])
-            return rows
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
+            rows = await self._targets(conn, filter, many, sort)
+            if not rows or (len(rows) <= SWAP_ROWS and await self._swap(conn, "delete", [(*r, None) for r in rows])):
+                return rows
+            async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):
+                rows = await self._lock_targets(conn, filter, many, sort, rows)
+                if rows:
+                    await self._change(conn, "delete", [(r[1], None) for r in rows], f"written AS (DELETE FROM {self._tbl} "
+                                       "WHERE _id = ANY($1::text[]) RETURNING 1)", [[r[0] for r in rows]])
+                return rows
 
     async def delete_one(self, filter, **_ignored):
         return DeleteResult({"n": len(await self._delete(filter, False))}, True)
