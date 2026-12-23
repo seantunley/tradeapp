@@ -81,8 +81,20 @@ export const daysLeft = (iso: string | null | undefined, now = Date.now()) => {
   return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - now) / (24 * HOUR)));
 };
 
-/** Digits typed into a money field, as a number (null when empty). */
+/** Cents at the end of an amount: up to two digits after a point or comma. Three are a thousands group ("250,000"). */
+const CENTS = /[.,]\d{0,2}\s*$/;
+
+/** Digits typed into a money field, as whole rand (null when empty). Cents are dropped, never read as rands (#1499). */
 export const parseRand = (s: string) => {
-  const digits = s.replace(/\D/g, "");
+  const digits = s.replace(CENTS, "").replace(/\D/g, "");
   return digits ? parseInt(digits, 10) : null;
 };
+
+/** The amount regrouped while it is typed. Its cents stay in view, so the next digit isn't added to the rands. */
+export const typedRand = (s: string) => {
+  const n = parseRand(s);
+  return n == null ? "" : group(n) + (CENTS.exec(s)?.[0].trim() ?? "");
+};
+
+/** An amount as a money field shows it: grouped, without the R (empty for none). */
+export const rands = (n: number | null | undefined) => (n ? group(n) : "");

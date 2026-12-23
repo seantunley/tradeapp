@@ -10,19 +10,18 @@ import { DirectoryList } from "../ExternalDealers";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
-import { ago, dayMonthYear, parseRand, rand } from "../format";
+import { ago, dayMonthYear, rand, typedRand } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { WhatsAppLogo } from "../WhatsAppLogo";
 import { C, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
+import { Btn, Callout, Chip, Chips, Field, Labelled, RandField, Row, Rows, Tag } from "../ui";
 import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverPhase } from "./useExternalCovers";
 import { coverStatus, gaugeFigures, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
-const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
 /** `.timeline`: four steps on a 3px rule, white once reached. */
 export function Timeline({ track }: { track: { label: string; sub: string; on: boolean }[] }) {
@@ -126,7 +125,7 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const save = <Btn small label={offer.flash ? "Saved" : "Save"} onPress={async () => { if (await offer.save()) setEditing(false); }} disabled={!x.canEdit || x.outcome.saving || !offer.dirty}
     testID="save-my-offer" accessibilityLabel="Save My Offer" />;
   const field = (
-    <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
+    <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(typedRand(t))}
       placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer"
       style={inline ? { fontSize: 14, minWidth: 0 } : null} />
   );
@@ -190,8 +189,8 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
   const buyer = o.selection?.buyer;
   const externals = (x.external?.items ?? []).filter(c => c.buyer);
   const priceField = <Labelled label="Agreed price" style={{ marginTop: outside ? 0 : 12 }} hint={outside ? "Whole rand including VAT where applicable. Exclude separate fees." : "Change the price if you agreed a different amount."}>
-          <Field testID="agreed-price" prefix="R" value={o.final ? group(o.final) : ""} placeholder="Enter price" keyboardType="number-pad"
-            onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
+          <RandField testID="agreed-price" value={o.final} placeholder="Enter price"
+            onValue={(n) => o.setDraft({ outcome: "done", final: n ?? 0 })} />
         </Labelled>;
   const submit = (send: boolean) => { void o.saveOutside(send).then(ok => { if (ok) onClose(); }); };
   const btn = desk ? { minWidth: 140 } : null;

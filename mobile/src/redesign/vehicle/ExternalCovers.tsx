@@ -7,15 +7,14 @@ import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, blank, BuyerFields, DirectoryList, formReady, type Buyer } from "../ExternalDealers";
 import { body, TYPE } from "../fonts";
-import { dayMonthTime, parseRand, rand } from "../format";
+import { dayMonthTime, rand } from "../format";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
-import { Btn, Chip, Chips, Field, Labelled } from "../ui";
+import { Btn, Chip, Chips, Labelled, RandField } from "../ui";
 import { coverPhase, type ExternalCover } from "./useExternalCovers";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 const sand = [TYPE.textSm, { color: C.sand }];
-const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 const PENDING = ["queued", "retrying", "sent", "opened", "verified", "failed"];
 
 const REPLIES: Record<string, string> = {
@@ -41,8 +40,7 @@ function note(c: ExternalCover) {
 
 function Amount({ value, onChange }: { value: number | null; onChange: (n: number | null) => void }) {
   return <Labelled label="Cover amount" hint="Whole rand, as agreed with the dealer.">
-    <Field testID="external-amount" prefix="R" value={value ? group(value) : ""} placeholder="Enter amount" keyboardType="number-pad"
-      maxLength={15} onChangeText={v => onChange(parseRand(v))} />
+    <RandField testID="external-amount" value={value} onValue={onChange} placeholder="Enter amount" maxLength={15} />
   </Labelled>;
 }
 

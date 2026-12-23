@@ -314,6 +314,14 @@ describe("Give cover on the desktop: give, decline, reprice (#508 review)", () =
     expect(mockPending.at(-1)?.path).toBe("/api/cover/submissions/b"); // b opens next
   });
 
+  it("an amount pasted with cents is confirmed and sent as that many rands (#1499)", async () => {
+    await render(<GiveRedesign />);
+    await openRow("a");
+    await typeAndConfirm("R 250 000,00");
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(JSON.parse(posts()[0].body!)).toMatchObject({ price_zar: 250000 });
+  });
+
   it("decline (#464): the car is declined for this dealer and the next one opens", async () => {
     await render(<GiveRedesign />);
     await openRow("b");
