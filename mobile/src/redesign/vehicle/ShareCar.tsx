@@ -6,7 +6,7 @@
  */
 import * as Clipboard from "expo-clipboard";
 import React, { useRef, useState } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
@@ -55,12 +55,21 @@ export function shareMessage(sub: any, sharer: string, url: string, expiresAt?: 
 }
 
 const enc = encodeURIComponent;
+const LABEL = { whatsapp: "WhatsApp", email: "Email", copy: "Copy link" };
+
+/** Opens WhatsApp. A browser (an iPhone's) may refuse a tab opened after the wait for the link: false then (#1499). */
+async function openChat(url: string): Promise<boolean> {
+  if (Platform.OS !== "web") { await Linking.openURL(url); return true; }
+  const tab = window.open(url, "_blank");
+  if (tab) tab.opener = null;
+  return !!tab;
+}
 
 export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: string; open: boolean; onClose: () => void }) {
   const desk = useDesk();
   const link = useRef<Link | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "amber"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "ok" | "amber"; text: string; url?: string } | null>(null);
 
   const get = async (): Promise<Link | null> => {
     if (link.current) return link.current;
@@ -77,17 +86,27 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
   };
 
   const act = async (how: "whatsapp" | "email" | "copy") => {
+    const waited = !link.current;
     const got = await get();
     if (!got) return;
-    if (how === "whatsapp") {
-      await Linking.openURL(`https://wa.me/?text=${enc(whatsAppInvite(sub, sharer, got.url, got.expires_at))}`);
-    } else if (how === "email") {
-      const m = shareMessage(sub, sharer, got.url, got.expires_at);
-      await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
-    } else {
-      await Clipboard.setStringAsync(got.url);
-      setNote({ tone: "ok", text: "Link copied." });
+    let done = true;
+    try {
+      if (how === "whatsapp") {
+        done = await openChat(`https://wa.me/?text=${enc(whatsAppInvite(sub, sharer, got.url, got.expires_at))}`);
+      } else if (how === "email") {
+        const m = shareMessage(sub, sharer, got.url, got.expires_at);
+        await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
+      } else {
+        done = await Clipboard.setStringAsync(got.url);
+      }
+    } catch {
+      done = false;
     }
+    // The link is made now, so a second press runs straight from the tap, which every browser allows.
+    if (!done) setNote({ tone: "amber", text: `The link is ready. Tap ${LABEL[how]} again, or copy it from here:`, url: got.url });
+    else if (how === "copy") setNote({ tone: "ok", text: "Link copied." });
+    // Nothing tells this page whether the browser let the email open.
+    else setNote(how === "email" && waited && Platform.OS === "web" ? { tone: "ok", text: "If your email didn't open, tap Email again." } : null);
   };
 
   const close = () => { link.current = null; setNote(null); onClose(); };
@@ -114,7 +133,10 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
           <Btn label="Copy link" kind="ghost" icon="link" onPress={() => act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
         </View>
       </View>
-      {note ? <Callout tone={note.tone} style={{ marginTop: 12 }} testID="share-note">{note.text}</Callout> : null}
+      {note ? <Callout tone={note.tone} style={{ marginTop: 12 }} testID="share-note">
+        <Text style={s.meta}>{note.text}</Text>
+        {note.url ? <Text selectable style={s.liText} testID="share-link">{note.url}</Text> : null}
+      </Callout> : null}
       <View style={[s.cols, desk && { flexDirection: "row" }]}>
         <View style={[s.col, desk && s.colDesk]}>
           <Text style={s.h}>They can read</Text>
