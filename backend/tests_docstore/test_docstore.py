@@ -155,13 +155,42 @@ def test_small_pages_bound_transfer_and_refill_after_recheck(monkeypatch):
 
             counts.clear()
             assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (1, 2)]
-            assert counts == [3]
+            # A page sorted by text comes with its check in one statement; numbers show in it and take one more.
+            assert counts == ([3, 3] if ordered else [3])
             # Simulate SQL candidates that fail the lossless Python recheck.
             with monkeypatch.context() as patch:
                 patch.setattr(docstore, "_match", lambda doc, _: int(doc["id"]) >= 204)
                 counts.clear()
                 assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (205, 206)]
-                assert counts == [3, 200, 37]
+                assert counts == ([3, 3, 3, 200, 37] if ordered else [3, 200, 37])
+    run(t)
+
+
+def test_sorted_pages_and_range_counts_are_one_trip(sent):
+    """The page, the check that its order can be Mongo's, and the count each took BEGIN, two reads and COMMIT (#1444)."""
+    async def t(db):
+        await db.s.insert_many([{"id": f"{i:03}", "at": f"2026-01-{1 + i % 9:02}", "who": "me", **({"to": "x"} if i % 2 else {})}
+                                for i in range(60)])
+
+        async def one(query):
+            sent.clear()
+            answer = await query
+            assert len(sent) == 1, sent
+            return answer
+        rows = [d for d in await db.s.find({"who": "me"}).to_list(None)]
+        newest = sorted(rows, key=lambda d: d["id"], reverse=True)
+        newest.sort(key=lambda d: d["at"], reverse=True)
+        page = await one(db.s.find({"who": "me"}).sort([("at", -1), ("id", -1)]).skip(5).limit(20).to_list(None))
+        assert page == newest[5:25]
+        assert await one(db.s.find_one({"who": "me"}, sort=[("at", -1), ("id", -1)])) == newest[0]
+        absent = await one(db.s.find({}).sort("to", 1).limit(31).to_list(None))  # missing first, ties as inserted
+        assert absent == [d for d in rows if "to" not in d] + [rows[1]]
+        assert await one(db.s.count_documents({"at": {"$gte": "2026-01-05"}})) == sum(d["at"] >= "2026-01-05" for d in rows)
+        assert await one(db.s.count_documents({"at": {"$gte": "2027"}})) == 0
+        # A row only Python can judge (a list, a NUL) still counts, and still sends a sorted read to the typed order.
+        await db.s.insert_many([{"id": "l", "at": ["2025", "2026-01-08"], "who": "me"}, {"id": "n", "at": "2026-01-08\x00", "who": "me"}])
+        assert await one(db.s.count_documents({"at": {"$gte": "2026-01-05"}})) == 2 + sum(d["at"] >= "2026-01-05" for d in rows)
+        assert len(await db.s.find({"who": "me"}).sort("at", -1).limit(3).to_list(None)) == 3
     run(t)
 
 

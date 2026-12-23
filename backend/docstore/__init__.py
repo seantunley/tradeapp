@@ -40,7 +40,7 @@ import ssl
 import zlib
 from typing import Optional
 from collections import deque
-from functools import wraps
+from functools import partial, wraps
 
 import asyncpg
 from bson import ObjectId
@@ -1259,13 +1259,6 @@ class Collection:
         source, left_out = self._source(flt, spec)
         base = f"FROM {source} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
-        fast = None
-        if len(spec) == 1 and plain_field(spec[0][0]):
-            # Usual case: a date or name that is a string (or missing) on every candidate. Then Mongo's order is
-            # one plain key, which a query_indexes.py index serves directly (missing/null first when ascending).
-            f, direction = spec[0]
-            fast = (f"({not_string(f)} OR {NUL_ROWS})",
-                    f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST"))
         odd, order = [NUL_ROWS], []
         for path, direction in spec:
             parts = path.split(".")
@@ -1277,21 +1270,34 @@ class Collection:
             order += [f"CASE {typ} WHEN 'number' THEN 2 WHEN 'string' THEN 3 ELSE 1 END {d}",
                       f"CASE WHEN {typ} = 'number' THEN (doc #>> {p})::numeric END {d}",
                       f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
-        pool = await self._conn_pool()
-        async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                  else c.transaction(isolation="repeatable_read", readonly=True)):
-            if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
-                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec,
-                                             self._flags_tbl, left_out)
-            if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
-                return None
-            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec, self._flags_tbl,
-                                           left_out)
+        ways = [(odd, order, w.args)]
+        if all(plain_field(f) for f, _ in spec):
+            # Usual case: dates or names that are strings (or missing) on every candidate. Then Mongo's order is
+            # one plain key each, which a query_indexes.py index serves directly (missing/null first when ascending).
+            ways.insert(0, ([*(not_string(f) for f, _ in spec), NUL_ROWS],
+                            [f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST")
+                             for f, direction in spec], w.args[:n_filter]))
+        pool, nested = await self._conn_pool(), _TX_CONN.get() is not None
+        async with _acquire(pool) as c:
+            for odd, order, args in ways:
+                read = partial(self._read_sorted, c, flt, base, args, ", ".join(order), need, proj, spec,
+                                         self._flags_tbl, left_out, check=" OR ".join(odd))
+                # The check and the page are one statement: one snapshot, one trip. Only a page the re-check left short
+                # is read again, with its refills, in a transaction that holds one snapshot for all of them.
+                docs = await read(refill=nested)
+                if docs is False:
+                    async with c.transaction(isolation="repeatable_read", readonly=True):
+                        docs = await read()
+                if docs is not None:
+                    return docs
+        return None
 
     @staticmethod
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
-                           tbl: Optional[str] = None, left_out: tuple = ()) -> list[dict]:
-        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
+                           tbl: Optional[str] = None, left_out: tuple = (), *, check: Optional[str] = None,
+                           refill: bool = True) -> list[dict] | None | bool:
+        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked. None when
+        `check` finds a row that `order` can't place; False when the re-check left the page short and `refill` is off."""
         # Fetch one page first. Keep the existing larger refill for sparse
         # matches, and the smaller media refill to bound thumbnail transfer.
         media = isinstance(proj, dict) and proj.get("thumbnail") == 1
@@ -1299,11 +1305,14 @@ class Collection:
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl, left_out=left_out)
         flt = _for_recheck(flt)
+        first = f"EXISTS (SELECT 1 {base} AND ({check})) AS odd, " if check else ""
         out: list[dict] = []
         offset = 0
         while len(out) < need:
-            sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
+            sql = f"SELECT {first}{col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
             rows = await c.fetch(sql, *args, offset)
+            if first and rows and rows[0]["odd"]:
+                return None
             for row in rows:
                 d = _load(row["raw"])
                 if _match(d, flt):
@@ -1312,6 +1321,9 @@ class Collection:
                         return out
             if len(rows) < batch:
                 break
+            if not refill:
+                return False
+            first = ""
             offset += batch
             if media:
                 # Refill a shortfall without fetching another whole page. If many candidates
@@ -1491,16 +1503,15 @@ class Collection:
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
             base = f"FROM {self._source(filter)[0]} WHERE " + (f"({where})" if where else "true")
-            if not w.odd:  # one statement is one snapshot: no transaction around it, which is two more trips
-                async with _acquire(pool) as c:
-                    n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
-            else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
-                async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                 else c.transaction(isolation="repeatable_read", readonly=True)):
-                    odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
-                    n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
-                    n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
-                             if _match(_load(r["raw"]), filter or {}))
+            # One statement is one snapshot: no transaction around it, which is two more trips. Postgres counts the rows
+            # it can judge; the rare odd ones (arrays, NUL strings) come back and are checked here.
+            counted = "count(*) AS n, NULL AS odd"
+            if w.odd:
+                odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
+                counted = f"count(*) FILTER (WHERE NOT {odd}) AS n, array_agg(raw) FILTER (WHERE {odd}) AS odd"
+            async with _acquire(pool) as c:
+                r = await c.fetchrow(f"SELECT {counted} {base}", *w.args)
+            n = r["n"] + sum(1 for raw in r["odd"] or () if _match(_load(raw), filter or {}))
         else:  # a count needs no order, and only the fields its filter reads (#1459)
             n = len(await self._select(filter or {}, ordered=False, proj=dict.fromkeys(_filter_paths(filter), 1)))
         n = max(0, n - (skip or 0))
