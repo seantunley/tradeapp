@@ -3,7 +3,7 @@
 // slots. Admin picks a slot, uploads an image, selects a registered dealership
 // from a dropdown, sets duration in months, and saves. Slots aren't charged.
 // -----------------------------------------------------------------------------
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
@@ -177,18 +177,25 @@ export default function AdminAdvertisingScreen() {
       label: "",
       width: 126,
       align: "right",
-      render: (s) => <Button size="small" accessibilityLabel={`${s.dealership_id ? "Edit" : "Book"} slot ${s.slot_number}`} label={s.dealership_id ? "Edit" : "Book slot"} onPress={() => openEditor(s.slot_number)} />,
+      render: (s) => <Button size="small" accessibilityLabel={`${s.dealership_id ? "Edit" : "Book"} slot ${s.slot_number}`} label={s.dealership_id ? "Edit" : "Book slot"}
+        loading={openingSlot === s.slot_number} onPress={() => { void openEditor(s.slot_number); }} />,
     },
   ];
 
   // -------- open editor -------------------------------------------------------
+  const lastPressed = useRef(0);
+  const [openingSlot, setOpeningSlot] = useState<number | null>(null);
   const openEditor = async (slotNumber: number) => {
-    // Fetch full slot detail (including image) before opening the modal.
+    // Fetch full slot detail (including image) before opening the modal. Only the last slot pressed opens (#1499).
+    const mine = ++lastPressed.current;
+    setOpeningSlot(slotNumber);
     try {
       const r = await apiFetch(`/api/admin/ads/${slotNumber}`);
-      setEditing(r.slot);
+      if (mine === lastPressed.current) setEditing(r.slot);
     } catch (e: any) {
-      setError(e?.message || "Failed to open slot");
+      if (mine === lastPressed.current) setError(e?.message || "Failed to open slot");
+    } finally {
+      if (mine === lastPressed.current) setOpeningSlot(null);
     }
   };
 
@@ -281,6 +288,7 @@ export default function AdminAdvertisingScreen() {
 
       {editing ? (
         <SlotEditorModal
+          key={editing.slot_number}
           slot={editing}
           dealerships={dealerships}
           spec={spec}
@@ -408,7 +416,7 @@ function SlotEditorModal({
 
   // -------- image picker (web + native) --------------------------------------
   const pickImage = useCallback(async () => {
-    setError(null); setPickingImage(true);
+    setError(null);
     try {
       if (Platform.OS === "web") {
         // Web: use a hidden <input type="file"> so we can hard-limit accepted formats.
@@ -417,9 +425,11 @@ function SlotEditorModal({
         input.accept = "image/jpeg,image/png,image/webp";
         const file: File | null = await new Promise((resolve) => {
           input.onchange = () => resolve(input.files?.[0] || null);
+          input.oncancel = () => resolve(null);
           input.click();
         });
         if (!file) return;
+        setPickingImage(true); // only once a file is chosen: an older browser says nothing when the window is closed
         if (spec && file.size > spec.max_bytes) {
           setError(`File is ${bytesToMB(file.size)} MB — max is ${bytesToMB(spec.max_bytes)} MB.`);
           return;
@@ -434,6 +444,7 @@ function SlotEditorModal({
         setImageBytes(file.size);
       } else {
         // Native: use expo-image-picker.
+        setPickingImage(true);
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
           setError("Photo library permission is required to upload an ad image.");
@@ -559,7 +570,7 @@ function SlotEditorModal({
                     </View>
                   )}
                 </View>
-                <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={pickingImage}>
+                <TouchableOpacity style={styles.uploadBtn} onPress={() => { void pickImage(); }} disabled={pickingImage}>
                   {pickingImage ? (
                     <TradeAppLoading size="small" color={colors.text} />
                   ) : (
