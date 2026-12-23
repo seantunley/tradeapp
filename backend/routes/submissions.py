@@ -583,12 +583,12 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     query = await my_submissions_scope(current)
     # Only Home's complete, unfiltered request can use the smaller contract.
     compact = dashboard and not (worklist or cover_activity or offset) and limit is None and outcome == "all"
-    summary = None
+    summary = amounts = None
     if compact and totals:
         from services.home_analytics import owner_totals
         summary = await owner_totals(db, query, datetime.now(SAST))
         if summary is not None:
-            counts, ids = summary
+            counts, ids, amounts = summary
             # Reauthorise preview keys. Never expose a car that changed scope during a read.
             query = {"$and": [query, {"id": {"$in": ids}, "deal.done": None}]}
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
@@ -634,7 +634,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     subs = subs[:page_size]
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
-    visible = await _my_rows(subs, current, compact, cover_activity, accept)
+    visible = await _my_rows(subs, current, compact, cover_activity, accept, amounts)
     if summary is not None:
         stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)
         return {"submissions": visible, "change_version": version, "truncated": not stable or counts["mine"] > len(ids),
@@ -645,7 +645,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
-async def _my_rows(subs, current, compact, cover_activity, accept):
+async def _my_rows(subs, current, compact, cover_activity, accept, amounts=None):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Hide archived + retracted submissions from the dealer's active My
@@ -700,7 +700,7 @@ async def _my_rows(subs, current, compact, cover_activity, accept):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     if compact:
-        await _enrich_submissions_with_covers(visible, dashboard=True)
+        await _enrich_submissions_with_covers(visible, dashboard=True, found=amounts)
     else:
         await _enrich_submissions_with_covers(visible, activity=cover_activity)
         reuse_thumbnails(visible, "front_photo", accept, current["id"])

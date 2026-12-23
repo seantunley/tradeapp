@@ -400,9 +400,9 @@ def cover_reads(ids: list, *, activity: bool = False, dashboard: bool = False, a
 
 
 async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False, dashboard: bool = False,
-                                          found: Optional[list] = None) -> None:
-    """Attach `highest_cover_zar` + `cover_count` to each submission in place. `found`: what cover_reads' reads gave,
-    for a caller that has made them.
+                                          found: Optional[list | dict] = None) -> None:
+    """Attach `highest_cover_zar` + `cover_count` to each submission in place. `found`: what cover_reads' reads gave
+    (for the dashboard, the cover totals), for a caller that has made them.
 
     Runs a single aggregation over the `cover_offers` collection so listing
     N submissions costs O(1) extra queries instead of O(N). Used by
@@ -416,7 +416,7 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False,
     if not ids:
         return
     if dashboard:
-        totals = await _dashboard_cover_totals(ids)
+        totals = found if found is not None else await _dashboard_cover_totals(ids)
         if totals is not None:
             for s in subs:
                 s["cover_count"], s["open_cover_count"], s["top_cover_zar"] = totals.get(s.get("id"), (0, 0, None))

@@ -13,7 +13,7 @@ from core.read_pair import loop_lock, read_pair
 from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
-from core.deals import _dashboard_cover_totals, compute_bucket, feed_days, listed_now
+from core.deals import LIST_UNTIL, _dashboard_cover_totals, compute_bucket, feed_days, listed_now
 from core.sast import in_sast
 from core.util import month_bounds
 
@@ -226,7 +226,7 @@ async def _metric_cars(db, match, limit, *, owner=False):
     fields = {"id", "dealer_id", "dealership_id", "status", "retracted", "created_at",
               "submitted_at", "cover_relisted_at", "feed_days"}
     if owner:
-        fields.update(("priced_at", "declined_at", "dealer_offer_zar", "resubmit_in_progress"))
+        fields.update(("priced_at", "declined_at", "dealer_offer_zar", "resubmit_in_progress", LIST_UNTIL))
     else:
         fields.update(IDENTITY)
     deal = {"done", "dealer_offer_zar"} if owner else {"done", "sold_at", "purchased_at", "updated_at", "auto_expired"}
@@ -277,26 +277,21 @@ async def _metric_cars(db, match, limit, *, owner=False):
     return out
 
 
-LISTED_FIELDS = {"_id": 0, **dict.fromkeys(
-    ("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at", "feed_days"), 1)}
-
-
 async def owner_totals(db, scope, now):
-    """Count the entire scoped open set independently of Home's detail preview."""
-    match = {"$and": [scope, {"retracted": {"$ne": True}, "deal.done": None}]}
+    """Count the entire scoped open set independently of Home's detail preview: the counts, the cars of the preview and
+    the cover totals of every car counted."""
+    # My Valuations also lists cars with an outcome until they archive: the same read counts them.
+    match = {"$and": [scope, {"retracted": {"$ne": True}, "$or": [
+        {"deal.done": None}, {"$and": [listed_now(), {"deal.done": {"$in": [True, False]}}]}]}]}
     candidates = await _metric_cars(db, match, CAR_LIMIT + 1, owner=True)
     if len(candidates) > CAR_LIMIT:
         return None
-    cars = [car for car in candidates if car.get("id") and compute_bucket(car) not in ("archived", "retracted")]
+    listed = [car for car in candidates if car.get("id") and compute_bucket(car) not in ("archived", "retracted")]
+    cars = [car for car in listed if (car.get("deal") or {}).get("done") is None]
     amounts = await _dashboard_cover_totals([car["id"] for car in cars]) if cars else {}
     if amounts is None:
         return None
-    # My Valuations also lists cars with an outcome until they archive. Only their dates are read here.
-    closed = await db.submissions.find(
-        {"$and": [scope, listed_now(), {"retracted": {"$ne": True}, "deal.done": {"$in": [True, False]}}]},
-        LISTED_FIELDS).limit(CAR_LIMIT).to_list(CAR_LIMIT)
-    listed = len(cars) + sum(bool(car.get("id")) and compute_bucket(car) not in ("archived", "retracted") for car in closed)
-    result = dict(mine=len(cars), listed=listed, open=0, calls=0, hasCover=0, mineDue=0, waiting=0, gaps=0, gapTotal=0, oldest=0)
+    result = dict(mine=len(cars), listed=len(listed), open=0, calls=0, hasCover=0, mineDue=0, waiting=0, gaps=0, gapTotal=0, oldest=0)
     picks = {"gaps": [], "waiting": [], "mineDue": []}
     day = timedelta(days=1)
     for i, car in enumerate(cars):
@@ -329,7 +324,7 @@ async def owner_totals(db, scope, now):
     for key, items in picks.items():
         result[key] = len(items)
         ids.extend(sid for _, sid in sorted(items)[:25])
-    return result, list(dict.fromkeys(ids))
+    return result, list(dict.fromkeys(ids)), amounts
 
 
 async def _scope_offers(db, ids, remaining, *, updated=None):
@@ -421,40 +416,50 @@ async def _compute(db, scope, now, offset, *, expanded=False):
     by_id = {car["id"]: car for car in cars}
     ids = [car["id"] for car, at, _ in dated if at and (prior[0] <= at < prior[1] or selected[0] <= at < selected[1])]
     placements = defaultdict(list)
-    remaining = offer_limit
-    # Bound the size of each IN predicate and keep the guard across the entire scope.
-    for pos in range(0, len(ids), 5000):
-        rows = await _scope_offers(db, ids[pos:pos + 5000], remaining)
-        remaining -= len(rows)
-        if remaining < 0:
-            return {**result, "partial": True}
-        for i, row in enumerate(rows):
-            if i and i % 512 == 0:
-                await asyncio.sleep(0)
-            if at := cover_time(row.get("created_at")):
-                placements[row["submission_id"]].append(at)
+
+    async def read_placements():
+        remaining = offer_limit
+        # Bound the size of each IN predicate and keep the guard across the entire scope.
+        for pos in range(0, len(ids), 5000):
+            rows = await _scope_offers(db, ids[pos:pos + 5000], remaining)
+            remaining -= len(rows)
+            if remaining < 0:
+                return False
+            for i, row in enumerate(rows):
+                if i and i % 512 == 0:
+                    await asyncio.sleep(0)
+                if at := cover_time(row.get("created_at")):
+                    placements[row["submission_id"]].append(at)
+        return True
 
     revisions, incomplete = [], False
     recent = [car["id"] for car, listed, _ in dated if (at := _fed(car, listed))
               and today - timedelta(days=feed_days(car)) <= at <= now]
-    remaining = COVER_LIMIT
-    for pos in range(0, len(recent), 5000):
-        rows = await _scope_offers(db, recent[pos:pos + 5000], remaining, updated=_window(today, now))
-        for i, row in enumerate(rows[:remaining]):
-            if i and i % 128 == 0:
-                await asyncio.sleep(0)  # each revision can contain up to 50 versions
-            updated = cover_time(row.get("updated_at"))
-            if not updated or not today <= updated <= now:
-                continue
-            events, uncertain = _changes(row, today, now)
-            incomplete |= uncertain
-            for at, (before, after) in events.items():
-                revisions.append({**_identity(by_id[row["submission_id"]]), "at": at.isoformat(),
-                                  "before": before, "after": after})
-        remaining -= len(rows)
-        if remaining < 0:
-            incomplete = True
-            break
+
+    async def read_revisions():
+        nonlocal incomplete
+        remaining = COVER_LIMIT
+        for pos in range(0, len(recent), 5000):
+            rows = await _scope_offers(db, recent[pos:pos + 5000], remaining, updated=_window(today, now))
+            for i, row in enumerate(rows[:remaining]):
+                if i and i % 128 == 0:
+                    await asyncio.sleep(0)  # each revision can contain up to 50 versions
+                updated = cover_time(row.get("updated_at"))
+                if not updated or not today <= updated <= now:
+                    continue
+                events, uncertain = _changes(row, today, now)
+                incomplete |= uncertain
+                for at, (before, after) in events.items():
+                    revisions.append({**_identity(by_id[row["submission_id"]]), "at": at.isoformat(),
+                                      "before": before, "after": after})
+            remaining -= len(rows)
+            if remaining < 0:
+                incomplete = True
+                break
+
+    complete, _ = await read_pair(db, read_placements, read_revisions)
+    if not complete:
+        return {**result, "partial": True}
     return {**result, "partial": False, "revisions_partial": incomplete,
             "revisions": sorted(revisions, key=lambda r: r["at"], reverse=True),
             "current": _performance(dated, placements, *selected, True, rolling_start),
