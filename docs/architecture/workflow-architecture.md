@@ -727,7 +727,11 @@ Vehicle reports can arrive before their ownership section. The initial delivery 
 
 The owning dealer ticks the reports to include, or uses Run all, and generates the PDF. Reports the car already has are reused; the others are ordered. The PDF waits while one is on its way, and prints only the bought report sections. A later pick adds to them.
 
-A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". The car's page still offers the ownership report. Ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". In the first case the car's page still offers the ownership report, and ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+
+## Ordering an ownership report without a plate (#1459, in review)
+
+An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
 
 ## Revision history
 

@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 from services.cartrust_ownership import derive_bounded, lists_owners, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
-from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
+from services.kredo_support import OtherCarsDisc, _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from billing import capture as billing_capture
 from core import business_events
@@ -48,6 +48,8 @@ CARTRUST_COST_ZAR = float(os.environ.get("CARTRUST_COST_ZAR", "0"))
 CARTRUST_VIN_FEE_ZAR = 100  # standalone CarTrust VIN report, flat fee (vin_reports catalogue)
 # Shown to dealers when the vendor reports a failure; the vendor's own text goes to the log only (#386).
 OWNERSHIP_FAILED = "The ownership report couldn't be completed. Try ordering it again later."
+OTHER_CARS_DISC = ("The licence disc photo on this car shows a different VIN, so the ownership report wasn't ordered. "
+                   "Edit the car, scan its own licence disc, then order again.")
 
 
 # Kredo/Whozhoo callback signature header — captured from a real callback
@@ -357,7 +359,10 @@ async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> 
     disc_photo = None if licence_no else await _disc_photo(sub["id"])
     if disc_photo:
         try:
-            recovered = await _ocr_plate_from_disk_photo(disc_photo)
+            recovered = await _ocr_plate_from_disk_photo(disc_photo, vin)
+        except OtherCarsDisc:  # its plate belongs to that car: nothing is saved and no order is sent
+            logger.warning("cartrust_order: the disc photo of %s is another car's; not ordered", sub["id"])
+            raise HTTPException(400, OTHER_CARS_DISC) from None
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
@@ -372,8 +377,8 @@ async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> 
                 {"$set": {"license_plate": recovered}},
             )
             logger.info(
-                "cartrust_order: recovered plate %r for %s via photo re-OCR",
-                recovered, sub["id"],
+                "cartrust_order: recovered the plate for %s from the disc photo",
+                sub["id"],
             )
 
     if not licence_no:
