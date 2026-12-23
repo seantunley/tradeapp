@@ -562,7 +562,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     ip = governance.request_limit_ip(request)
     attempt_key = "reset:" + ip
     attempt = await login_guard.reserve(attempt_key, ip)
-    new_password = (payload.new_password or "").strip()
+    new_password = payload.new_password or ""  # stored exactly as typed: sign-in compares exactly what is typed
     try:
         decoded = jwt_keys.decode(payload.token)
     except pyjwt.ExpiredSignatureError:
@@ -1010,8 +1010,8 @@ async def change_password(payload: ChangePasswordRequest, request: Request, sess
         raise HTTPException(409, "This change was made for another account, so nothing was changed.")
     held = await _confirm_password(user, payload.current_password, request, "auth.password_change_failed",
                                    "Wrong current password when changing it")
-    new_password = (payload.new_password or "").strip()
-    if new_password == payload.current_password:
+    new_password = payload.new_password or ""  # stored exactly as typed: sign-in compares exactly what is typed
+    if new_password.strip() == payload.current_password.strip():
         raise HTTPException(400, "Choose a new password, different from your current one.")
     await validate_new_password(new_password)
     async with login_guard.hashing():

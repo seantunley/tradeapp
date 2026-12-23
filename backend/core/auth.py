@@ -63,13 +63,15 @@ async def _breached(pw: str) -> bool:
 
 
 async def validate_new_password(pw: str) -> None:
-    """Every place a password is set (SEC-08): at least 12 characters, within bcrypt's limit, not breached."""
-    if len(pw) < MIN_PASSWORD:
-        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD} characters.")
+    """Every place a password is set (SEC-08): at least 12 characters, within bcrypt's limit, not breached. Spaces at
+    the start or end are part of the password, but don't count towards its length or hide a breached one."""
+    if len(pw.strip()) < MIN_PASSWORD:
+        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD} characters"
+                                 + (", not counting spaces at the start or end." if len(pw) >= MIN_PASSWORD else "."))
     if len(pw.encode()) > MAX_PASSWORD_BYTES:
         raise HTTPException(400, "Password is too long (72 bytes at most).")
     from core.config import APP_ENV
-    if APP_ENV != "test" and await _breached(pw):
+    if APP_ENV != "test" and await _breached(pw.strip()):
         raise HTTPException(400, "This password has appeared in a data breach. Please choose a different one.")
 
 

@@ -49,6 +49,66 @@ def test_change_password_needs_the_current_one_and_ends_every_session(monkeypatc
     assert set(r["guesses"]) <= {400, 429} and r["guesses"][-1] == 429
 
 
+def test_a_space_at_the_end_is_part_of_the_password(monkeypatch):
+    """Sign-in compares exactly what is typed, so a change and a reset store exactly what was typed. A password stored
+    before, with or without a space, still signs in. Spaces don't count towards the length or hide a breached one."""
+    checked = []
+
+    async def scenario(api, tokens, db):
+        import governance
+        from core import auth as core_auth
+        import core.config
+        from fastapi import HTTPException
+        monkeypatch.setattr(governance, "_db", db)
+        here = (await login(api, "a@example.com")).json()["token"]
+        r = {"changed": (await _change(api, here, new="Ends-With-A-Space ")).status_code,
+             "as_typed": (await login(api, "a@example.com", "Ends-With-A-Space ")).status_code,
+             "without": (await login(api, "a@example.com", "Ends-With-A-Space")).status_code}
+        link = await _reset_link(db, "ua", "a@example.com")
+        r["reset"] = (await api.post("/api/auth/reset-password", json={"token": link, "new_password": " Both-Ends-Now 1 "})).status_code
+        r["as_reset"] = (await login(api, "a@example.com", " Both-Ends-Now 1 ")).status_code
+        again = (await login(api, "a@example.com", " Both-Ends-Now 1 ")).json()["token"]
+        r["same"] = (await _change(api, again, current=" Both-Ends-Now 1 ", new=" Both-Ends-Now 1 ")).status_code
+        for stored in ("Stored-Before-1", "Stored-Before-1 "):  # what a reset stored, and what an admin could store
+            await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": core_auth.hash_password(stored)}})
+            r[stored] = (await login(api, "a@example.com", stored)).status_code
+        try:
+            await core_auth.validate_new_password("Eleven-chrs" + " " * 6)
+        except HTTPException as e:
+            r["padded"] = e.detail
+
+        async def breached(pw):
+            checked.append(pw)
+            return True
+        monkeypatch.setattr(core_auth, "_breached", breached)
+        monkeypatch.setattr(core.config, "APP_ENV", "development")
+        try:
+            await core_auth.validate_new_password("Known-Breached-1 ")
+        except HTTPException as e:
+            r["breached"] = e.status_code
+        monkeypatch.setattr(core.config, "APP_ENV", "test")
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["changed"] == 200 and r["as_typed"] == 200 and r["without"] == 401
+    assert r["reset"] == 200 and r["as_reset"] == 200 and r["same"] == 400
+    assert r["Stored-Before-1"] == 200 and r["Stored-Before-1 "] == 200
+    assert r["padded"] == "Password must be at least 12 characters, not counting spaces at the start or end."
+    assert r["breached"] == 400 and checked == ["Known-Breached-1"]
+
+
+async def _reset_link(db, user_id, email, jti="reset-1"):
+    """A live reset link's token, as the reset email carries it."""
+    from datetime import datetime, timedelta, timezone
+    from core import jwt_keys
+    from routes.auth import PASSWORD_RESET_TOKEN_TYPE
+    until = datetime.now(timezone.utc) + timedelta(minutes=30)
+    await db.password_resets.insert_one({"jti": jti, "user_id": user_id, "email": email, "consumed_at": None,
+                                         "expires_at": until.isoformat()})
+    return jwt_keys.encode({"sub": user_id, "email": email, "type": PASSWORD_RESET_TOKEN_TYPE, "jti": jti,
+                            "exp": int(until.timestamp())})
+
+
 def test_a_sign_out_or_reset_during_the_change_wins(monkeypatch):
     """Between the password check and the write, a sign-out everywhere (or a reset) must win: the change is refused
     and the password stays."""
