@@ -154,6 +154,62 @@ def test_apply_is_bounded_resumable_and_does_not_overwrite_a_concurrent_edit(mon
     run_audited(monkeypatch, scenario)
 
 
+def test_rotation_covers_every_store_the_app_seals(monkeypatch):
+    """S10 of #1499: applications, external buyers, the cockpit's notification keys and the cost book were never
+    looked at, so the check said nothing was left on a key they still needed."""
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    monkeypatch.setenv("COST_OWNER_USER_ID", "adm")
+    from test_api_core import run
+    from core import field_crypto as fc, key_rotation as rotation, onboarding, outside_sales as sales
+    from core.running_costs import store as costs
+    from notifications import settings as ns
+
+    async def scenario(api, tokens, db):
+        old, new = b"o" * 32, b"n" * 32
+        person = {"name": "B", "person": "P", "email": "b@example.test", "mobile": "+27821234567"}
+        monkeypatch.setattr(fc, "KEYS", [old])
+        application = {"id": "app1", "status": "new", "draft_payload_enc": onboarding.seal_data({"a": 1}, "app1", "draft"),
+                       "contact_email_enc": onboarding.seal_text("b@example.test", "app1", "contact"),
+                       "onboarding_details_enc": onboarding.seal_data({"company": "X"}, "app1", "submitted"),
+                       "info_requests": [{"id": "q", "message_enc": onboarding.seal_text("Which?", "app1", "info:q"),
+                                          "reply_enc": onboarding.seal_text("This.", "app1", "reply:q")}]}
+        await db.access_requests.insert_one(dict(application))
+        await db.trash.insert_one({"id": "t", "bundle": [{"collection": "access_requests", "documents": [application]}]})
+        await db.outside_contacts.insert_one({"id": "c1", "tenant": "DA", "contact_enc": sales.seal(person, "contact_enc/c1"),
+                                              "fingerprint": sales.contact_fingerprint("DA", person, old)})
+        await db.outside_sales.insert_many([{"id": "s1", "tenant": "DA", "buyer_enc": sales.seal(person, "buyer_enc/s1")},
+                                            {"id": "s2", "tenant": "DA", "buyer_enc": None}])
+        await db.outside_blocks.insert_one({"_id": sales.suppression_key("b@example.test", old), "since": "2026-12-01"})
+        await db[ns.COLL].insert_one({**ns.default(), "providers": {
+            "postmark": {"source": "cockpit", "generation": 2, "from_address": "a@b.c",
+                         "server_token_enc": ns.seal("postmark", 2, "made-up")}, "bulksms": {"source": "removed"}}})
+        await costs.write({"revision": 1})
+        await db.operations_settings.insert_one({"id": "thresholds", "payload": "not sealed"})
+        monkeypatch.setattr(fc, "KEYS", [new, old])
+        first = await rotation.scan(db, apply=True)
+        # five in the application, five in its trashed copy, a contact, a buyer, a provider's key and the cost book
+        assert first["field_key_2"] == 14 and first["updated"] == 6 and not first["invalid"], dict(first)
+        after = await rotation.scan(db)
+        assert after["field_key_1"] == 14 and not after["field_key_2"] and not after["needs_update"]
+        # what is only a one-way code can't be moved: the run says so while an earlier key is listed
+        assert any("1 outside buyers' requests" in text for text in await rotation.unchecked(db, "field"))
+        monkeypatch.setattr(fc, "KEYS", [new])
+        for row in (await db.access_requests.find_one({"id": "app1"}),
+                    (await db.trash.find_one({"id": "t"}))["bundle"][0]["documents"][0]):
+            assert onboarding.open_data(row["onboarding_details_enc"], "app1", "submitted") == {"company": "X"}
+            assert onboarding.open_text(row["info_requests"][0]["reply_enc"], "app1", "reply:q") == "This."
+        contact = await db.outside_contacts.find_one({"id": "c1"})
+        assert sales.read(contact, "contact_enc") == person
+        assert contact["fingerprint"] == sales.contact_fingerprint("DA", person, new)
+        assert sales.read(await db.outside_sales.find_one({"id": "s1"}), "buyer_enc") == person
+        sender, state = ns.active("postmark", await ns.load())
+        assert state == "ok" and sender.server_token == "made-up"
+        assert await costs.read() == {"revision": 1}
+        assert (await db.operations_settings.find_one({"id": "thresholds"}))["payload"] == "not sealed"
+
+    run(monkeypatch, scenario)
+
+
 def test_rotation_covers_pending_factors_credentials_and_the_revocation_queue(monkeypatch):
     monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     from test_governance import run as run_audited

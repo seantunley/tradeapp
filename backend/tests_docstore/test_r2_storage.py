@@ -80,8 +80,10 @@ class FakeS3(BaseHTTPRequestHandler):
                 with FakeS3.lock:
                     FakeS3.inflight -= 1
         if not name and self.command == "GET":  # ListObjectsV2
-            prefix = parse_qs(url.query).get("prefix", [""])[0]
-            keys = sorted(k for k in self.objects if k.startswith(prefix))
+            asked = parse_qs(url.query)
+            prefix, after = asked.get("prefix", [""])[0], asked.get("start-after", [""])[0]
+            keys = sorted(k for k in self.objects if k.startswith(prefix) and k > after)
+            keys = keys[:int(asked.get("max-keys", ["1000"])[0])]
             xml = "".join(f"<Contents><Key>{k}</Key><Size>{len(self.objects[k][0])}</Size></Contents>" for k in keys)
             return self._send(200, (f'<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>{BUCKET}</Name>'
                                     f"<Prefix>{prefix}</Prefix><KeyCount>{len(keys)}</KeyCount><MaxKeys>1000</MaxKeys>"
@@ -99,6 +101,10 @@ class FakeS3(BaseHTTPRequestHandler):
         if name not in self.objects:
             return self._error(404, "NoSuchKey")
         data, typ = self.objects[name]
+        if wanted := (self.headers.get("Range") or "").removeprefix("bytes=0-"):
+            if not data:
+                return self._error(416, "InvalidRange")
+            return self._send(206, data[:int(wanted) + 1], {"Content-Type": typ, "ETag": _etag(data)})
         return self._send(200, data, {"Content-Type": typ, "ETag": _etag(data)})
 
     do_GET = do_PUT = do_HEAD = do_DELETE = _handle
@@ -852,6 +858,54 @@ def test_the_one_sweep_and_the_cutover_work_through_both_stores(fake, monkeypatc
     assert fake.objects["photos/" + front][0].startswith(b"fe1:")  # ...into R2, every photo sealed:
     assert fake.objects["photos/" + disc_key][0].startswith(b"fe1:")  # the car photo and the disc photo
     assert back_code == 0 and back == {"photos": photos, "license_disk_photo": disc}  # and back, exactly, from R2
+
+
+@needs_db
+def test_the_key_check_counts_every_file_and_goes_on_where_it_stopped(fake, monkeypatch):
+    """S10 of #1499: files in private storage are counted by the key each one names, from its first bytes only, an
+    ownership report by its inner seal too, and an interrupted count goes on from its last step."""
+    import pytest
+    from test_api_core import run
+    from core import field_crypto as fc, key_rotation as rotation, r2, storage
+    from services import cartrust_files
+
+    async def scenario(api, tokens, db):
+        photos, documents = storage.r2_store("photos"), storage.documents()
+        old, new = b"o" * 32, b"n" * 32
+        monkeypatch.setattr(r2, "LABEL_PAGE", 2)
+        monkeypatch.setattr(fc, "KEYS", [old])
+        await photos.put("display/aaa", b"x" * 5000, "image/jpeg")
+        inner_old = cartrust_files._sealed_file(b"%PDF-old", "pdf_b64")[1]
+        monkeypatch.setattr(fc, "KEYS", [new, old])
+        await photos.put("display/bbb", b"y" * 5000, "image/jpeg")
+        await photos.put("cartrust/pdf/ccc", inner_old, "application/pdf")  # copied since: new outside, old inside
+        await documents.put("pdf/ddd", b"%PDF", "application/pdf")
+        fake.objects["other/empty"], fake.objects["other/plain"] = (b"", "text/plain"), (b"not sealed", "text/plain")
+        await storage.PostgresBlobs().put("cartrust/pdf/eee", inner_old, "application/pdf")
+        await storage.PostgresBlobs().put("display/fff", b"plain photo", "image/jpeg")
+        fake.requests.clear()
+        fake.fail["display/bbb"] = 99  # storage stops answering part of the way through
+        with pytest.raises(Exception, match="InternalError"):
+            await rotation.scan_files(db)
+        fake.fail.clear()
+        read = [f for f in fake.requests if f["path"].count("/") > 2]
+        whole = [f["path"] for f in read if "Range" not in f["headers"]]
+        assert whole == [f"/{BUCKET}/photos/cartrust/pdf/ccc"], whole  # every other file: its first bytes only
+        fake.requests.clear()
+        counts = await rotation.scan_files(db)
+        assert dict(counts) == {"files_key_1": 2, "files_key_2": 3, "files_not_sealed": 2}
+        again = {f["path"].split("/")[-1] for f in fake.requests if f["path"].count("/") > 2}
+        assert again == {"aaa", "bbb"}  # what was counted before it stopped isn't read again
+        assert rotation.verdict(counts, [rotation.ALWAYS_UNCHECKED])[0] == 1
+        # a finished count starts again; with the old key gone, what needs it is named, not lost
+        monkeypatch.setattr(fc, "KEYS", [new])
+        counts = await rotation.scan_files(db)
+        assert counts["files_unknown_key"] == 3 and rotation.verdict(counts, [])[0] == 2
+        assert await rotation.unchecked(db, "all") == [rotation.ALWAYS_UNCHECKED]
+        monkeypatch.delenv("R2_BUCKET")
+        assert any("no access" in text for text in await rotation.unchecked(db, "all"))
+
+    run(monkeypatch, scenario)
 
 
 def _jpeg_data_url(colour: str) -> str:

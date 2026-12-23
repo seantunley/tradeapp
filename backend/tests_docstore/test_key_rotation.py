@@ -1,15 +1,83 @@
 """Synthetic offline checks for overlap, authenticated context, legacy bundles and key separation."""
+import ast
 import asyncio
 import base64
 import copy
 import os
+import re
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
 from core import config, field_crypto as fc, key_rotation, keyrings
+
+
+# Every module that seals with the record key, and the tables it seals in (none: files, which `scan_files` counts). A new
+# one goes here with its tables: a key removed too early makes what the check misses unreadable for good (S10, #1499).
+SEALERS = {
+    "core/field_crypto.py": ("users", "dealerships"),
+    "core/helpdesk.py": ("helpdesk_tickets", "helpdesk_events", "helpdesk_images"),
+    "core/onboarding.py": ("access_requests",),
+    "core/outside_sales.py": ("outside_contacts", "outside_sales"),
+    "core/running_costs/store.py": ("operations_settings",),
+    "notifications/settings.py": ("notification_settings",),
+    "routes/admin_dealers.py": ("users",),
+    "services/cartrust_store.py": ("submissions", "vin_report_orders", "cartrust_unmatched_callbacks"),
+    "services/cartrust_files.py": ("submissions", "vin_report_orders"),  # and files (REPORT_FILES)
+    "core/r2.py": (),
+    "core/key_rotation.py": (),
+}
+SEALED_NAMES = {
+    "sa_id_number_enc", "id_number_enc", "bank_account_no_enc", "content_enc",             # people, dealerships, tickets
+    "draft_payload_enc", "contact_email_enc", "onboarding_details_enc", "message_enc", "reply_enc",  # applications
+    "contact_enc", "buyer_enc",                                                          # external buyers
+    "api_key_enc", "token_enc", "login_token_enc", "revoke_backlog_enc",                  # AI settings (their own key)
+    "field_enc",                                                                         # a word in a comment
+}
+
+
+def _server_sources():
+    root = Path(key_rotation.__file__).resolve().parents[1]
+    for path in root.rglob("*.py"):
+        name = path.relative_to(root).as_posix()
+        if not name.startswith(("tests_docstore/", ".venv/")):
+            yield name, path.read_text(encoding="utf-8")
+
+
+class CoverageTests(unittest.TestCase):
+    def test_every_store_sealed_with_the_record_key_is_in_the_check(self):
+        sealers, names = set(), set()
+        for name, text in _server_sources():
+            names |= set(re.findall(r"\b[a-z][a-z0-9_]*_enc\b", text))
+            if "field_crypto" not in text:
+                continue
+            calls = {node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+                     for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+                     and (name == "core/field_crypto.py" or not isinstance(node.func, ast.Attribute)
+                          or getattr(node.func.value, "id", "") in ("field_crypto", "fields", "fc"))}
+            if calls & {"seal", "seal_record", "seal_bytes", "_seal"}:
+                sealers.add(name)
+        self.assertEqual(sealers - set(SEALERS), set(), "seals with the record key, but core.key_rotation doesn't "
+                         "look there. Add its store to TARGETS (and _whole), then list it in SEALERS.")
+        self.assertEqual({table for tables in SEALERS.values() for table in tables} - set(key_rotation.TARGETS), set())
+        self.assertEqual(names - SEALED_NAMES, set(), "a new sealed field: check that core.key_rotation's TARGETS "
+                         "covers it, then list it in SEALED_NAMES.")
+
+    def test_the_answer_never_clears_a_key_that_something_may_still_need(self):
+        backups = [key_rotation.ALWAYS_UNCHECKED]
+        code, text = key_rotation.verdict(Counter(field_key_1=5, files_key_1=9), backups)
+        self.assertEqual(code, 0)
+        self.assertIn("backups", text)
+        for name in ("field_key_2", "files_key_2", "mfa_key_3", "credentials_key_10"):
+            code, text = key_rotation.verdict(Counter({"field_key_1": 5, name: 1}), backups)
+            self.assertEqual((code, "Keep every key" in text), (1, True), name)
+        for name in ("invalid", "conflict", "files_unknown_key"):
+            self.assertEqual(key_rotation.verdict(Counter({name: 1}), backups)[0], 2, name)
+        code, text = key_rotation.verdict(Counter(field_key_1=5), [*backups, "Files in private storage: no access."])
+        self.assertEqual((code, "not everything was checked" in text), (1, True))
 
 
 class RotationTests(unittest.TestCase):

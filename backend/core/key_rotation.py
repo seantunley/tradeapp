@@ -1,15 +1,23 @@
-"""Verify and rewrap protected database values. Run with python -m core.key_rotation from backend.
+"""Verify and rewrap protected values. Run with python -m core.key_rotation from backend.
+
+It covers every database value sealed with the record, authenticator and AI keys, and every file sealed with the record
+key (S10 of #1499). tests_docstore/test_key_rotation.py fails when code seals somewhere this job doesn't look.
 
 Verification is the default. An apply pass only replaces a row if all its selected fields still match.
 There is no cursor to lose: a subsequent pass verifies completed rows without writing them again.
-Object storage, backups and exports have separate lifetimes. No key is removed here.
+Files are counted by the key each one names, never rewritten: that would send the whole bucket through this server and
+its independent copy again. Only an ownership report is opened, because it holds a second seal. The place reached is
+kept in `migrations`, so an interrupted count goes on from there.
+What it can't check it says each time (`not_checked`). No key is removed here.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import copy
 import json
+import re
 from collections import Counter
 
 from cryptography.fernet import InvalidToken
@@ -31,8 +39,18 @@ TARGETS = {
     "submissions": ("field", ("reports.kredo_cartrust",)),
     "vin_report_orders": ("field", ("result_data",)),
     "cartrust_unmatched_callbacks": ("field", ("payload",)),
+    "access_requests": ("field", ("draft_payload_enc", "contact_email_enc", "onboarding_details_enc", "info_requests")),
+    "outside_contacts": ("field", ("contact_enc", "fingerprint")),
+    "outside_sales": ("field", ("buyer_enc",)),
+    "notification_settings": ("field", ("providers",)),
+    "operations_settings": ("field", ("payload",)),  # the cost book's rows only (`_rows`)
     "trash": ("all", ("bundle",)),
 }
+SMALL = ("users", "dealerships", "user_mfa", "ai_settings", "access_requests", "outside_contacts", "outside_sales")
+FILES = "key-rotation-files"  # db.migrations: how far the count of files has come, and what it found
+REPORT_FILES = "cartrust/"    # an ownership report file is sealed before it is stored (services/cartrust_files)
+ALWAYS_UNCHECKED = ("Backups, exports and the independent copies of files. Each needs the key it was made with until it "
+                    "expires.")
 
 
 def _key_index(sealed: str) -> int:
@@ -116,6 +134,42 @@ def _credentials(doc: dict, counts: Counter) -> None:
             raise Unreadable()
 
 
+def _whole(coll: str, doc: dict):
+    """(node, field, context) of each value these stores seal whole, under the context their own module gives it."""
+    if coll == "access_requests":  # core.onboarding
+        about = lambda kind: f"onboarding:{kind}:{doc['id']}"  # noqa: E731
+        for name, kind in (("draft_payload_enc", "draft"), ("contact_email_enc", "contact"),
+                           ("onboarding_details_enc", "submitted")):
+            yield doc, name, about(kind)
+        for item in doc.get("info_requests") or []:
+            yield item, "message_enc", about("info:" + item["id"])
+            yield item, "reply_enc", about("reply:" + item["id"])
+    elif coll == "notification_settings":
+        from notifications import settings
+        for provider, node in (doc.get("providers") or {}).items():
+            yield (node, settings.SECRET[provider] + "_enc",
+                   settings._field(provider, int(node.get("generation") or 0)))
+    elif coll == "operations_settings":  # core.running_costs.store
+        yield doc, "payload", doc["id"]
+    else:  # core.outside_sales
+        yield doc, TARGETS[coll][1][0], f"{TARGETS[coll][1][0]}/{doc['id']}"
+
+
+def _resealed(coll: str, doc: dict, counts: Counter) -> None:
+    for node, name, context in _whole(coll, doc):
+        sealed = node.get(name)
+        if sealed is None:
+            continue
+        value = fields._open(sealed, context.encode(), fields.PREFIX)
+        index = _key_index(sealed)
+        counts[f"field_key_{index + 1}"] += 1
+        if index:
+            node[name] = fields.seal(value, context)
+            if coll == "outside_contacts":  # what stops the same buyer being added twice is keyed too
+                from core.outside_sales import contact_fingerprint
+                doc["fingerprint"] = contact_fingerprint(doc["tenant"], json.loads(value), fields.KEYS[0])
+
+
 def _report(coll: str, doc: dict, counts: Counter) -> None:
     """Reuse the report ingestion rules and size checks, including for documents inside a trash bundle."""
     from services import cartrust_store as reports
@@ -179,14 +233,16 @@ def upgrade(coll: str, doc: dict, counts: Counter, kind: str = "all") -> None:
             _factors(doc, counts)
         elif coll == "ai_settings":
             _credentials(doc, counts)
-        else:
+        elif coll in ("submissions", "vin_report_orders", "cartrust_unmatched_callbacks"):
             _report(coll, doc, counts)
+        else:
+            _resealed(coll, doc, counts)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, StopIteration, RecursionError):
         raise Unreadable() from None
 
 
 def _projection(coll: str) -> dict:
-    return {k: 1 for k in ("_id", "id", "dealership_id", "user_id", "report_type", *TARGETS[coll][1])}
+    return {k: 1 for k in ("_id", "id", "dealership_id", "user_id", "report_type", "tenant", *TARGETS[coll][1])}
 
 
 async def _rows(db, coll: str):
@@ -200,10 +256,11 @@ async def _rows(db, coll: str):
     projection = _projection(coll)
     args = []
     col = docstore._read_col(projection, {}, None, args)
-    batch = 64 if coll in ("users", "dealerships", "user_mfa", "ai_settings") else 1
+    batch = 64 if coll in SMALL else 1
     # A large report or bundle is read one at a time. Skip the vehicles with no matching report in SQL.
     where = {"submissions": "AND doc #> '{reports,kredo_cartrust}' IS NOT NULL ",
-             "vin_report_orders": "AND doc->>'report_type' = 'kredo_cartrust' "}.get(coll, "")
+             "vin_report_orders": "AND doc->>'report_type' = 'kredo_cartrust' ",
+             "operations_settings": "AND doc->>'id' LIKE 'costs-%' "}.get(coll, "")
     query = (f"SELECT seq, {col} FROM {table} WHERE seq > ${len(args) + 1} AND seq <= ${len(args) + 2} {where}"
              f"ORDER BY seq LIMIT {batch}")
     after = 0
@@ -275,19 +332,114 @@ async def scan(db, *, apply: bool = False, kind: str = "all", limit: int = 250) 
     return totals
 
 
+def _file_count(kids: list, *found) -> str:
+    """The counter for one file from the key ids its seals name (None: not a seal): the earliest key among them, so a
+    file counts for the new key only when nothing of it needs an older one."""
+    found = [kid for kid in found if kid is not None]
+    if any(kid not in kids for kid in found):
+        return "files_unknown_key"
+    return f"files_key_{max(kids.index(kid) for kid in found) + 1}" if found else "files_not_sealed"
+
+
+async def _inner(blobs, name: str):
+    """The key id of the seal inside an ownership report file in the bucket: None when it has none or is gone, "" when
+    the file won't open."""
+    try:
+        got = await blobs.read(name.removeprefix(blobs.name("")))
+    except ValueError:
+        return ""
+    return fields.label_kid(got[0]) if got else None
+
+
+async def scan_files(db) -> Counter:
+    """Files sealed with the record key, by the key each names: the whole private bucket, then the ownership reports
+    still in the database's own file table. A finished count starts again; an interrupted one goes on, as long as the
+    list of keys is the same."""
+    from core import storage
+    kids = [fields._kid(key) for key in fields.KEYS]
+    blobs = storage.r2_store("photos")
+    row = await db.migrations.find_one({"id": FILES}) or {}
+    if row.get("done") or row.get("keys") != kids:
+        row = {}
+    counts, after = Counter(row.get("counts") or {}), row.get("after") or ""
+    while blobs and (page := await blobs.labels(after)):
+        for name, label in page.items():
+            if label is None:
+                continue
+            found = [fields.label_kid(label)]
+            if name.startswith(blobs.name(REPORT_FILES)) and found[0] in kids:
+                found.append(await _inner(blobs, name))
+            counts[_file_count(kids, *found)] += 1
+        after = max(page)
+        await db.migrations.update_one({"id": FILES}, {"$set": {"keys": kids, "after": after, "counts": dict(counts),
+                                                                "done": False}}, upsert=True)
+    if blobs:
+        await db.migrations.update_one({"id": FILES}, {"$set": {"keys": kids, "counts": dict(counts), "done": True}},
+                                       upsert=True)
+    table = db[storage.PostgresBlobs.COLL]._tbl
+    pool = await db.client._pool.get()
+    if await pool.fetchval("SELECT to_regclass($1)", table):
+        for head, count in await pool.fetch(  # 16 base64 characters are the 12 bytes "fe1:" + key id
+                f"SELECT left(doc->>'data', 16), count(*) FROM {table} WHERE doc->>'id' LIKE $1 GROUP BY 1",
+                REPORT_FILES + "%"):
+            counts[_file_count(kids, fields.label_kid(base64.b64decode(head) + b":"))] += count
+    return counts
+
+
+async def unchecked(db, kind: str) -> list:
+    """What this run could not check, in plain words. Empty only for keys that nothing outside the database uses."""
+    from core import storage
+    if kind not in ("all", "field", "files"):
+        return []
+    out = [ALWAYS_UNCHECKED]
+    if kind == "files":
+        out.append("Values in the database: this run only counted files.")
+    if kind == "field":
+        out.append("Files in private storage: this run only read the database.")
+    elif why := storage.r2_problem():
+        out.append(f"Files in private storage: this server has no access to them ({why}).")
+    if len(fields.KEYS) > 1 and kind != "files":
+        old = await db.outside_blocks.count_documents({"key": {"$ne": fields._kid(fields.KEYS[0])}})
+        if old:
+            out.append(f"{old} outside buyers' requests to receive nothing more. Each is kept only as a code made with "
+                       "the key in use at the time, so removing that key forgets it.")
+    return out
+
+
+def verdict(totals: Counter, not_checked: list) -> tuple[int, str]:
+    """(exit code, the answer for the person who wants to remove a key). 0 only when everything this run can reach was
+    checked and is on the first key; it never suggests that a key can go when something was not looked at."""
+    if any(totals[name] for name in ("invalid", "conflict", "files_unknown_key")):
+        return 2, "Some values could not be verified. Keep every key listed."
+    if totals["updated"]:
+        return 1, "Records were re-encrypted. Run this again without --apply to check them. Keep every key listed."
+    if any(n and re.fullmatch(r"(field|mfa|credentials|files)_key_([2-9]|\d\d+)", name) for name, n in totals.items()):
+        return 1, "An earlier key is still needed. Keep every key listed."
+    if not_checked not in ([], [ALWAYS_UNCHECKED]):
+        return 1, "Nothing that was checked needs an earlier key, but not everything was checked. Keep every key listed."
+    return int(bool(totals["needs_update"])), "Nothing that was checked needs an earlier key." + (
+        " Keep it until the backups and copies made with it have expired." if not_checked else "")
+
+
 async def main() -> int:
     import governance
     from core.db import db
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--kind", choices=["all", "field", "mfa", "credentials"], default="all")
+    parser.add_argument("--kind", choices=["all", "field", "mfa", "credentials", "files"], default="all")
     parser.add_argument("--limit", type=int, default=250, help="maximum committed rows per apply pass")
     args = parser.parse_args()
     governance.use_database(db)
-    totals = await scan(db, **vars(args))
-    print(json.dumps({"scope": "database only", "apply": args.apply, "kind": args.kind,
-                      "counts_before_write": totals}, sort_keys=True))
-    return 2 if totals["invalid"] or totals["conflict"] else int(bool(totals["needs_update"]))
+    totals = Counter()
+    if args.kind != "files":
+        totals += await scan(db, **vars(args))
+    if args.kind in ("all", "files"):
+        totals += await scan_files(db)
+    not_checked = await unchecked(db, args.kind)
+    code, result = verdict(totals, not_checked)
+    print(json.dumps({"scope": args.kind, "apply": args.apply, "counts_before_write": totals,
+                      "not_checked": not_checked, "result": result}, sort_keys=True))
+    return code
 
 
 if __name__ == "__main__":

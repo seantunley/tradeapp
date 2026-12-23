@@ -207,6 +207,11 @@ async def purge_limits():
     await db.outside_limits.delete_many({"times": {"$not": {"$gt": cutoff}}})
 
 
+def contact_fingerprint(owner, person, secret):
+    """What tells that a buyer is already in this dealership's list. Keyed, so the row never shows the contact."""
+    return hmac.new(secret, (owner + "/" + person["email"] + "/" + person["mobile"]).encode(), hashlib.sha256).hexdigest()
+
+
 def suppression_key(address, secret):
     return hmac.new(secret, ("outside-stop:" + address).encode(), hashlib.sha256).hexdigest()
 
