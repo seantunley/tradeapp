@@ -1,10 +1,14 @@
-import { beforeEach, expect, jest, test } from "@jest/globals";
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import { adminVehicleRequests, mergeAdminVehicle } from "@/src/features/admin-dashboard/hooks/adminVehicleRequests";
 
+import { useAdminSubmissionActions } from "@/src/features/admin-dashboard/hooks/useAdminSubmissionActions";
+
 const mockFetch = jest.fn<any>();
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockFetch(path, ...(init?.method ? [init.method] : [])) }));
+jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: async () => true }) }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
 beforeEach(() => { mockFetch.mockReset(); });
 
 test("the Overview reads counts only; the queue pages inside a state and exports the complete search (#1126)", async () => {
@@ -85,13 +89,14 @@ test("switching A to B to A ignores late reads and actions, and never opens VIN 
   };
   await select("A");
   const oldA = reads.splice(0);
-  const lateAction = hook.result.current.setSelected;
+  const lateAction = hook.result.current.patchSelected;
   await select("B");
   await select("A");
   expect(hook.result.current.selectionLoading).toBe(true);
   await act(() => {
     for (const r of oldA) r.resolve({ submission: { id: "obsolete" } });
-    lateAction({ id: "obsolete" } as any);
+    lateAction("obsolete", { reference: "TA-OLD" });
+    lateAction("A", { reference: "TA-OLD" });
   });
   expect(hook.result.current.selected).toBeNull();
   await finish("A");
@@ -107,4 +112,53 @@ test("switching A to B to A ignores late reads and actions, and never opens VIN 
   await finish("A");
   expect(hook.result.current.vinCompareOpen).toBe(false);
   await hook.unmount();
+});
+
+describe("a slow action on a car (#1499)", () => {
+  const slow: Record<string, (value: unknown) => void> = {};
+  beforeEach(() => {
+    mockFetch.mockImplementation((path: string, method?: string) => {
+      if (method) return new Promise((resolve) => { slow[`${method} ${path}`] = resolve; });
+      const car = /^\/api\/submissions\/(\w+)\?light=1/.exec(path)?.[1];
+      if (car) return Promise.resolve({ submission: { id: car, reference: `TA-${car}` } });
+      return Promise.resolve({});
+    });
+  });
+  const open = async () => {
+    const hook = await renderHook(() => {
+      const data = useAdminDashboardData();
+      return { ...data, ...useAdminSubmissionActions(data) };
+    });
+    await act(async () => { hook.result.current.setSelectedId("A"); });
+    expect(hook.result.current.selected?.id).toBe("A");
+    return hook;
+  };
+
+  test("two paid answers that overlap both stay on the page", async () => {
+    const { result } = await open();
+    await act(async () => { void result.current.handleAnalyse(); void result.current.handleTyreEstimate(); });
+    await act(async () => { slow["POST /api/submissions/A/tyre-estimate"]({ total: 8000 }); });
+    await act(async () => { slow["POST /api/submissions/A/market-analysis"]({ summary: "steady" }); });
+    expect(result.current.selected).toMatchObject({ tyre_estimate: { total: 8000 }, market_analysis: { summary: "steady" } });
+  });
+
+  test("its answer is not put on another car", async () => {
+    const { result } = await open();
+    await act(async () => { void result.current.handleAnalyse(); });
+    await act(async () => { result.current.setSelectedId("B"); });
+    await act(async () => { slow["POST /api/submissions/A/market-analysis"]({ summary: "steady" }); });
+    expect(result.current.selected).toEqual({ id: "B", reference: "TA-B" });
+  });
+
+  test("a delete closes the deleted car only, not one opened since", async () => {
+    const { result } = await open();
+    await act(async () => { void result.current.handleDelete(); });
+    await act(async () => { result.current.setSelectedId("B"); });
+    await act(async () => { slow["DELETE /api/admin/submissions/A"]({}); });
+    expect(result.current.selectedId).toBe("B");
+    expect(result.current.selected?.id).toBe("B");
+    await act(async () => { void result.current.handleDelete(); });
+    await act(async () => { slow["DELETE /api/admin/submissions/B"]({}); });
+    expect(result.current.selectedId).toBeNull();
+  });
 });
