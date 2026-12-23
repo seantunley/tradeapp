@@ -227,6 +227,10 @@ Each event loop retains at most 128 [live page ranges](../../backend/core/cover_
 
 Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
+## Photos for the rows on screen (#1444)
+
+A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

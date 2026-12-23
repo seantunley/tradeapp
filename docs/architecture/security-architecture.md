@@ -627,6 +627,15 @@ Checks were combined, not removed or remembered. Each request still reads the se
 
 An update is written only while the record is still the version that was read. If it changed, the record is locked and matched against the filter again.
 
+## Photos for the rows on screen (#1444)
+
+Each photo read checks access itself and never relies on the list that named the car.
+
+- `GET /api/cover/given/photos` answers only for cars the signed-in agent gave a cover on. The cover and the car are matched in one statement.
+- `GET /api/admin/dealer-directory/car-photos` is for regional managers and answers only for dealerships assigned to them, leaving out drafts and deleted cars. It is on the fixed list of requests a regional manager may make.
+- Both take 12 IDs at most and answer with the ID and the small photo only. An ID out of reach is left out, so the answer does not say whether such a car exists.
+- A covering dealer or regional manager gets a keyed code in place of the time a car last changed. The key is derived from the server's signing secret under its own label, so every server process gives the same code.
+
 ## Revision history
 
 | Date | Version | Change |

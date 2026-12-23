@@ -1,0 +1,11 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Lists can send rows without photos; two photo reads for covered and regional cars (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-23 | {version} | The new photo read counts as a photo request (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Every car list asks for the photos of the rows on screen (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Access checks of the two photo reads, and the keyed code (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Scope of the photo reads (#1444). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Rows appear before their photos on the remaining lists (#1444). |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | List photos are read apart from their rows (#1444). |
+docs/modules/cover-picks.md	| 2026-12-23 | {version} | Where the photos of Giving, covers given and deadlines come from (#1444). |
+docs/modules/capacity.md	| 2026-12-23 | {version} | A list's size no longer grows with its photos (#1444). |
+docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | List screens before and after (#1444). |
+docs/architecture/regional-dealer-management-v1.md	| 2026-12-23 | {version} | The photo read for a regional manager's car list (#1444). |

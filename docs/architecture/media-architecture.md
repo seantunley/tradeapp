@@ -239,6 +239,10 @@ A light detail request from a home dealer can bundle the display links. The [gal
 
 Opening a car reads its recordings and the list of its recon photos in the same statement as its covers. The covers on a car come with the [pictures](../../backend/core/user_photos.py) of the people who gave them. The access check on the car still comes before any of them is used. A draft save that adds no photo bytes skips the sweep lock in [photo_store](../../backend/core/photo_store.py). Photo URLs, signatures and cache rules are unchanged.
 
+## Photos for the rows on screen (#1444)
+
+The small list photo is made, checked and stored as before. The lists named in the [API document](api-architecture.md#photos-for-the-rows-on-screen-1444) no longer read it from the database with their rows. It is read for 12 cars at most, when their rows come on screen, and passes the same [card checks](../../backend/core/cover_view.py) as before.
+
 ## Revision history
 
 | Date | Version | Change |

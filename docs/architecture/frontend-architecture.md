@@ -995,6 +995,14 @@ The widget script is shared across mounts. A failed load releases the shared pro
 
 The app needs no change. The [trading desk](../../backend/routes/trading_desk.py), the [Deal Log](../../backend/core/deal_log.py) and [Home's figures](../../backend/services/home_analytics.py) answer the same fields in the same order, read in fewer statements. The covers a dealer gave are ordered from the few fields that decide the order, and only the cars on the page are then read in full.
 
+## Photos for the rows on screen (#1444)
+
+Valuation History, covers given, the trading desk, Get cover, Home's activity, cover deadlines, a regional manager's cars and the admin queue now work like My Valuations: rows first, then the photos of the rows on screen. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does it for all of them. A row can name the address its photo comes from (`photo_path`), because another dealership's car, a covered car and a regional manager's car each have their own access check.
+
+- The app draws an https photo link only for the dealership's own cars. For another dealership's car it draws image data only, as before.
+- A row that arrives with its photo is drawn as it is, so the app works with an older server.
+- A photo is asked for once per visit and kept while `thumbnail_rev` stays the same.
+
 ## Revision history
 
 | Date | Version | Change |

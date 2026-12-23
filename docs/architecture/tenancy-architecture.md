@@ -331,6 +331,10 @@ Support accounts have no home dealership. [Ticket checks](../../backend/core/hel
 
 [attach_group](../../backend/core/tenancy.py) reads the group and its live dealerships in one statement and still does so on every request; [test_dealer_groups.py](../../backend/tests_docstore/test_dealer_groups.py) checks that a change applies to the next one. A [regional manager's car](../../backend/routes/regional_cars.py) is checked against their scope before its covers, people or photos are read, and opening one is still recorded. The admin lists of dealers, dealerships, groups and staff keep their limits, order and fields.
 
+## Photos for the rows on screen (#1444)
+
+The photo reads take car IDs from the request, so each applies its own scope in the same statement as the IDs: the agent's own covers for `GET /api/cover/given/photos`, and the assigned dealerships for `GET /api/admin/dealer-directory/car-photos`. Another agent's cover, another region's car and a car that does not exist all give the same answer: nothing. See the [scope tests](../../backend/tests_docstore/test_list_photos_later.py).
+
 ## Revision history
 
 | Date | Version | Change |

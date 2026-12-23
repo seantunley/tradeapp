@@ -747,9 +747,10 @@ The server remains authoritative for `POST /api/operations/incidents/acknowledge
 | Read | Answer |
 | --- | --- |
 | `GET /api/admin/dealer-directory/cars` | `dealership_id`, `days` (30, 60 or 90), `outcome` (`all`, `deal`, `none`, `open`) and `offset`. Returns `cars` (50 at most, newest first) and `next_offset`, which is null on the last page. |
+| `GET /api/admin/dealer-directory/car-photos` | 1 to 12 repeated `ids`. Returns `submissions`, each with `id` and `thumbnail` (#1444). |
 | `GET /api/admin/dealer-directory/car` | `id`. Returns `car` (allowlisted fields, signed photo links and the outcome) and `covers` (100 at most: dealership, amount, status, time and which one bought the car). |
 
-Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list decides which cars are in the period with the regional report's own rules and date expression ([regional.py](../../backend/core/regional.py): not a draft, replaced or deleted; `created_at`, else `submitted_at`, read as an instant with its offset; from the start of the period up to now), so the numbers on the two screens agree for legacy, offset and future-dated records too. Only then are the fifty cars of the page read, and only the fields it shows; photos are links, and no supplier is called. Each cover's dealership is the one recorded with the offer (`agent_dealership_id`); only an older offer without one falls back to where its agent is now. The [tenancy reference](tenancy-architecture.md) has the access rules.
+All are for regional managers only. The list and the car answer 404 outside their assigned dealerships, and the photo read leaves such a car out. All are sent with `Cache-Control: private, no-store`. The list decides which cars are in the period with the regional report's own rules and date expression ([regional.py](../../backend/core/regional.py): not a draft, replaced or deleted; `created_at`, else `submitted_at`, read as an instant with its offset; from the start of the period up to now), so the numbers on the two screens agree for legacy, offset and future-dated records too. Only then are the fifty cars of the page read, and only the fields it shows; photos are links, and no supplier is called. Each cover's dealership is the one recorded with the offer (`agent_dealership_id`); only an older offer without one falls back to where its agent is now. The [tenancy reference](tenancy-architecture.md) has the access rules.
 ## Operations wall read contracts (#1050)
 
 Both options below are opt-in on existing admin GET routes. Keep the normal session and private, no-store response policy. Other consumers retain their existing response shape.
@@ -1146,6 +1147,22 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 ## Fewer database round trips (#1444)
 
 Routes answer the same fields, order, limits and status codes. What changed is how many statements an answer needs. `POST /api/submissions/{id}/covers` answers with the cover as it was committed, without reading it again. [bench_routes](../../backend/scripts/bench_routes.py) calls every screen's routes through the real app and reports, per route, the round trips, the longest chain of them, the bytes read and sent, and the time at 9 ms per trip. It creates and drops its own local database and refuses any other. The figures are in [performance](performance-architecture.md#database-round-trips-per-screen-1444).
+
+## Photos for the rows on screen (#1444)
+
+Every list of cars can now send its rows first. With `pictures=0` a row has no photo. It says `thumbnail_pending` and carries `thumbnail_rev`, and the app asks for the photos of the rows on screen, 1 to 12 repeated `ids` to a request. Without `pictures=0` the answers are as before, so older app builds are unaffected.
+
+| List | Photos come from |
+| --- | --- |
+| `GET /api/submissions/my` | `GET /api/submissions/photos` |
+| `GET /api/cover/mine?all=1` | `GET /api/cover/given/photos` (new) |
+| `GET /api/trading-desk/receiving` | `GET /api/submissions/photos` |
+| `GET /api/trading-desk/giving` | `GET /api/cover/thumbnails` |
+| `GET /api/trading-desk/deadlines` | `GET /api/cover/given/photos` |
+| `GET /api/admin/dealer-directory/cars` | `GET /api/admin/dealer-directory/car-photos` (new, regional managers only) |
+| `GET /api/admin/submissions?limit=...&omit_images=1` | `GET /api/admin/submissions/photos` (as before; the queue now asks for it) |
+
+Both new reads answer `submissions`, each with `id` and `thumbnail`. A car outside the caller's reach is left out of the answer, with no error. For another dealership's car `thumbnail_rev` is a keyed code, not the time the record changed.
 
 ## Revision history
 

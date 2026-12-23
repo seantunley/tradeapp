@@ -195,6 +195,10 @@ The detail and lightweight status routes apply existing cover access checks befo
 
 The [waiting list](../../backend/routes/cover.py) without pictures, the queue behind Previous and Next, and the covers a dealer gave take fewer statements. The preferences row is still read on each personalised request, and the choice and order of cars are the same.
 
+## Photos for the rows on screen (#1444)
+
+The trading desk's Giving side asks for its rows without photos and reads them from `GET /api/cover/thumbnails`, which applies the Waiting rules again. Covers given and cover deadlines read theirs from `GET /api/cover/given/photos`, for cars the agent gave a cover on. Selection, order and page contents are unchanged.
+
 ## Revision history
 
 | Date | Change |
