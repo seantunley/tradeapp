@@ -489,6 +489,12 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 [Vehicle tiles](../../backend/pdf_valuation/vehicle.py) use at most two concurrent tasks per report, capped by the existing report pool size from STORED_DOCUMENTS_MAX_BUILDS. The existing pending limit still applies. A single worker processes one tile at a time. No new setting is required.
 
+## Image hosts and the web host's https header (#1459, in review)
+
+`IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
+
+The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
+
 ## The light copy has no setting (#1459, in review)
 
 No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.

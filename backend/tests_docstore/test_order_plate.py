@@ -2,6 +2,7 @@
 register number printed beside it on the disc. The owner's Polo: plate DWAGAGP (personalised, no digits), register
 number HNL275K."""
 import asyncio
+import base64
 
 from core import licence_disc_parser as ldp
 from services import kredo_support as ks
@@ -40,36 +41,104 @@ def test_a_read_plate_is_plate_shaped_and_not_the_register_number():
     assert ks._read_plate("REGISTRATION") is None             # a misread word
 
 
-def test_the_photo_reread_takes_the_plate_not_the_legacy_registration_alias(monkeypatch):
-    import httpx
+def _photo(text: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(text).decode()
 
+
+def _decoder(monkeypatch, answers):
+    """The scanner's decoder, answering `answers` in turn (an exception is raised). Returns what it was given."""
     from routes import licence_disc
-
-    class Reply:
-        status_code, content = 200, b"jpeg"
-
-    class Client:
-        def __init__(self, *a, **k):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-        async def get(self, url):
-            return Reply()
-
-    monkeypatch.setattr(httpx, "AsyncClient", Client)
-    answers = iter([{"parsed": {"licenseNumber": None, "registerNumber": "HNL275K", "registration": "HNL275K"}},
-                    {"parsed": {"licenseNumber": "DWAGAGP", "registerNumber": "HNL275K", "registration": "HNL275K"}}])
+    given, left = [], iter(answers)
 
     async def decode(req, current):
-        return next(answers)
+        given.append(req.image_base64)
+        answer = next(left)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
     monkeypatch.setattr(licence_disc, "decode_license_disk", decode)
-    got = [asyncio.run(ks._ocr_plate_from_disk_photo("https://photos.example/disc.jpg")) for _ in range(2)]
-    assert got == [None, "DWAGAGP"]  # only the register number read: nothing is sent
+    monkeypatch.setattr(ks, "_NO_PLATE", {})
+    return given
+
+
+def _no_fetch(monkeypatch):
+    import httpx
+
+    async def send(self, request, **k):
+        raise AssertionError("nothing may be fetched")
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+
+
+def _reread(photo, vin=VIN):
+    return asyncio.run(ks._ocr_plate_from_disk_photo(photo, vin))
+
+
+PLATE = {"parsed": {"licenseNumber": "DWAGAGP", "registerNumber": "HNL275K", "registration": "HNL275K"}}
+REGISTER_ONLY = {"parsed": {"licenseNumber": None, "registerNumber": "HNL275K", "registration": "HNL275K"}}
+
+
+def test_the_stored_photo_itself_is_read_and_gives_the_plate_not_the_register_number(monkeypatch):
+    """#1459 (B1): the stored photo is image data. It was treated as an address to download, so it was never read."""
+    _no_fetch(monkeypatch)
+    given = _decoder(monkeypatch, [REGISTER_ONLY, PLATE, PLATE])
+    first, second, bare = _photo(b"one"), _photo(b"two"), base64.b64encode(b"three").decode()
+    assert [_reread(p) for p in (first, second, bare)] == [None, "DWAGAGP", "DWAGAGP"]
+    assert given == [first, second, bare]  # as stored: the decoder takes both forms
+
+
+def test_a_real_disc_barcode_in_the_stored_photo_is_read_by_the_real_decoder(monkeypatch):
+    import io
+
+    import zxingcpp
+    from PIL import Image
+    _no_fetch(monkeypatch)
+    monkeypatch.setattr(ks, "_NO_PLATE", {})
+    from routes import licence_disc
+
+    async def no_top_up(*a, **k):
+        return None
+    monkeypatch.setattr(licence_disc, "_register_number", no_top_up)
+    text = _disc("DWAGAGP", "HNL275K")
+    code = Image.fromarray(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.PDF417).to_image(scale=3)).convert("RGB")
+    page = Image.new("RGB", (code.width + 200, code.height + 200), "white")
+    page.paste(code, (100, 100))
+    out = io.BytesIO()
+    page.save(out, "JPEG", quality=95)
+    assert _reread(_photo(out.getvalue())) == "DWAGAGP"
+
+
+def test_a_photo_without_a_plate_is_paid_for_once_and_a_failed_reader_is_tried_again(monkeypatch):
+    from fastapi import HTTPException
+
+    from routes import licence_disc
+    _no_fetch(monkeypatch)
+    unreadable = HTTPException(422, "Could not read the license disc.")
+    down, slow = HTTPException(422, licence_disc.TEXT_READER_FAILED), HTTPException(503, licence_disc.TEXT_READER_SLOW)
+    given = _decoder(monkeypatch, [REGISTER_ONLY, unreadable, down, slow, RuntimeError("x"), PLATE])
+    a, b, c = _photo(b"a"), _photo(b"b"), _photo(b"c")
+    assert [_reread(p) for p in (a, a, b, b)] == [None] * 4
+    assert given == [a, b]
+    assert [_reread(c) for _ in range(4)] == [None, None, None, "DWAGAGP"]
+    monkeypatch.setattr(ks, "_NO_PLATE_MAX", 2)
+    for n in range(4):
+        ks._no_plate(str(n))
+    assert list(ks._NO_PLATE) == ["2", "3"]  # bounded, oldest first out
+
+
+def test_a_stored_link_is_fetched_only_from_our_own_image_host(monkeypatch):
+    import httpx
+    given, asked = _decoder(monkeypatch, [PLATE]), []
+
+    async def send(self, request, **k):
+        asked.append(str(request.url))
+        return httpx.Response(200, content=b"jpeg", request=request)
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    monkeypatch.setenv("IMAGE_URL_HOSTS", "photos.example")
+    for link in ("http://photos.example/d.jpg", "https://other.example/d.jpg", "https://169.254.169.254/latest", "file:///etc/passwd"):
+        assert _reread(link) is None
+    assert asked == [] and given == []
+    assert _reread("https://photos.example/d.jpg") == "DWAGAGP"
+    assert asked == ["https://photos.example/d.jpg"] and given == [base64.b64encode(b"jpeg").decode()]
 
 
 def test_a_wrong_plate_saved_before_never_beats_the_barcode_and_is_never_sent_alone():
@@ -97,7 +166,7 @@ def test_the_order_sends_the_plate_and_refuses_without_one(monkeypatch):
             sent.append(kw["registration_number"])
             return {"client_guid": f"g-{len(sent)}"}
 
-    async def no_plate(_photo):
+    async def no_plate(_photo, _vin):
         return None
     monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
     monkeypatch.setattr(cartrust, "_ocr_plate_from_disk_photo", no_plate)
@@ -115,3 +184,108 @@ def test_the_order_sends_the_plate_and_refuses_without_one(monkeypatch):
     codes = run(monkeypatch, scenario)
     assert codes == [200, 200, 400]
     assert sent == ["DWAGAGP", "DWAGAGP"]  # the register-only car never reached the supplier
+
+
+OTHER_VIN = "WVWZZZ1KZAW000001"
+
+
+def test_a_disc_of_another_car_gives_no_plate_and_is_paid_for_once(monkeypatch):
+    """PR 1464 review: the VIN the decoder read beside the plate was thrown away."""
+    import pytest
+    _no_fetch(monkeypatch)
+    other = {"parsed": {**PLATE["parsed"], "vin": OTHER_VIN}}
+    given = _decoder(monkeypatch, [other, other, {"parsed": {**PLATE["parsed"], "vin": " aavzzz awzku063361 "}},
+                                   {"parsed": {**PLATE["parsed"], "vin": "AAVZZZAW"}}])
+    for _ in range(2):
+        with pytest.raises(ks.OtherCarsDisc):
+            _reread(_photo(b"other"))
+    assert len(given) == 1
+    assert _reread(_photo(b"other"), OTHER_VIN) == "DWAGAGP"  # the car's VIN was corrected to the disc's
+    assert _reread(_photo(b"own")) == "DWAGAGP"               # the same VIN, however it is written
+    assert _reread(_photo(b"part of a VIN")) == "DWAGAGP"     # no verdict
+
+
+def test_the_order_checks_the_discs_vin_before_it_saves_a_plate_or_calls_the_supplier(monkeypatch):
+    """PR 1464 review, through the order endpoint: the disc's VIN is this car's, another car's, or not read."""
+    from test_api_core import auth, run
+
+    from routes import cartrust
+    sent = []
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    discs = {"own": VIN, "other": OTHER_VIN, "unread": None}
+    given = _decoder(monkeypatch, [{"parsed": {"licenseNumber": f"CA{n}", "vin": v}} for n, v in enumerate(discs.values())])
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([
+            {"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", "vin": VIN, "license_plate": "HNL275K",
+             "license_disk_photo": _photo(name.encode())} for name in discs])
+        answers = [await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in (*discs, "other")]
+        rows = {r["id"]: r for r in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+        return answers, rows
+
+    answers, rows = run(monkeypatch, scenario)
+    assert [a.status_code for a in answers] == [200, 400, 200, 400] and len(given) == 3  # the second try costs nothing
+    assert answers[1].json()["detail"] == answers[3].json()["detail"] == cartrust.OTHER_CARS_DISC
+    assert sent == [(VIN, "CA0"), (VIN, "CA2")]
+    assert {name: rows[name]["license_plate"] for name in discs} == {"own": "CA0", "other": "HNL275K", "unread": "CA2"}
+    assert not (rows["other"].get("reports") or {}).get("kredo_cartrust")  # nothing pending: it can be ordered later
+
+
+def test_the_real_decoder_keeps_a_vin_read_with_spaces_so_another_cars_disc_is_refused(monkeypatch):
+    """PR 1464 second review: the text reader wrote the VIN with a space, the decoder dropped it as malformed, and with
+    an engine number read the disc then passed as one without a VIN. Only the text reader itself is stubbed here."""
+    import io
+    import json
+
+    from PIL import Image
+    from test_api_core import auth, run
+
+    from routes import cartrust, licence_disc
+    monkeypatch.setattr(ks, "_NO_PLATE", {})
+    monkeypatch.setattr(licence_disc, "GEMINI_ENABLED", True)
+
+    def spaced(vin):
+        return f"{vin[:8]} {vin[8:]}"
+    discs = {"own": VIN, "own-spaced": spaced(VIN), "own-lower": f" {spaced(VIN.lower())}\n",
+             "other": OTHER_VIN, "other-spaced": spaced(OTHER_VIN), "other-groups": " ".join(OTHER_VIN)}
+    sent, reads, left = [], [], iter(discs.values())
+
+    async def read_text(*a, **k):
+        reads.append(next(left))
+        return json.dumps({"vin": reads[-1], "engineNo": "CAX123456", "licenseNumber": "CA123456", "registerNumber": None})
+    monkeypatch.setattr(licence_disc, "_read_text", read_text)
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+
+    def photo(n):
+        out = io.BytesIO()
+        Image.new("RGB", (300, 300), (200, 200, 200 + n)).save(out, "JPEG")
+        return _photo(out.getvalue())
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([
+            {"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", "vin": VIN, "license_plate": "HNL275K",
+             "license_disk_photo": photo(n)} for n, name in enumerate(discs)])
+        answers = {name: await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in discs}
+        return answers, await db.submissions.find({}, {"_id": 0}).to_list(None)
+
+    answers, rows = run(monkeypatch, scenario)
+    assert reads == list(discs.values())  # the real decoder ran for every photo
+    own = [name for name in discs if name.startswith("own")]
+    assert {name: a.status_code for name, a in answers.items()} == {n: 200 if n in own else 400 for n in discs}
+    assert all(answers[n].json()["detail"] == cartrust.OTHER_CARS_DISC for n in discs if n not in own)
+    assert sent == [(VIN, "CA123456")] * len(own)  # nothing sent on a mismatch, and nothing written
+    saved = {r["id"]: r for r in rows if r["id"] in discs}
+    assert {n: r["license_plate"] for n, r in saved.items()} == {n: "CA123456" if n in own else "HNL275K" for n in discs}
+    assert not any((r.get("reports") or {}).get("kredo_cartrust") for n, r in saved.items() if n not in own)

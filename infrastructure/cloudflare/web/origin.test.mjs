@@ -208,6 +208,19 @@ test("development inspection allows only first-party microphone permission and p
   assert.equal(response.headers.get("Permissions-Policy"), value);
 });
 
+test("the browser is told to use https for this host only, on pages, files and errors (#1459)", async () => {
+  // Never includeSubDomains or preload: this host can't speak for the domain's other hosts.
+  assert.equal(policy.headers["Strict-Transport-Security"], "max-age=31536000");
+  assert.ok(assets._headers.includes("Strict-Transport-Security: max-age=31536000\n"));
+  for (const [path, found, status] of [["/login", 200, 200], ["/sw.js", 200, 200], ["/missing.js", 404, 404], ["/api/x", 200, 404]]) {
+    const response = await origin.fetch(new Request("https://test.invalid" + path), {
+      ASSETS: { fetch: async () => new Response("x", { status: found }) },
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("Strict-Transport-Security"), "max-age=31536000");
+  }
+});
+
 test("only current route scripts are hinted on a successful shell navigation", async () => {
   const route = name => "/_expo/static/js/web/" + name + "-" + "a".repeat(32) + ".js";
   const manifest = { [route("login")]: {size: 2000}, [route("cover")]: {size: 3000},
