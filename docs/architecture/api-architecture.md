@@ -1148,6 +1148,8 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 
 Routes answer the same fields, order, limits and status codes. What changed is how many statements an answer needs. `POST /api/submissions/{id}/covers` answers with the cover as it was committed, without reading it again. [bench_routes](../../backend/scripts/bench_routes.py) calls every screen's routes through the real app and reports, per route, the round trips, the longest chain of them, the bytes read and sent, and the time at 9 ms per trip. It creates and drops its own local database and refuses any other. The figures are in [performance](performance-architecture.md#database-round-trips-per-screen-1444).
 
+The admin's Home figures, the security overview, the ownership panel, the billing wall and the rewards list are worked out in PostgreSQL. Only the answer's rows and totals leave the database, not the records behind them. On `GET /api/operations/security` a `cursor` that can't name a finding (a null character, or a time out of range) answers 422, like any other bad cursor.
+
 ## Photos for the rows on screen (#1444)
 
 Every list of cars can now send its rows first. With `pictures=0` a row has no photo. It says `thumbnail_pending` and carries `thumbnail_rev`, and the app asks for the photos of the rows on screen, 1 to 12 repeated `ids` to a request. Without `pictures=0` the answers are as before, so older app builds are unaffected.

@@ -333,6 +333,8 @@ Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same poin
 
 A draft save that brings no new photo bytes no longer waits for the photo store's sweep lock ([photo_store](../../backend/core/photo_store.py)). The photos it keeps are named by the row it replaces, and the save only succeeds while that row is unchanged, so a sweep sees them named before and after. New bytes are still stored under the lock with the row that names them. An outbox row still commits with the change it announces, so a restore returns both or neither.
 
+The admin's Home totals, the outcome counts and the [reward balances](../../backend/routes/rewards.py) are added up from the records on every read. No total is stored, so a restored database needs no summary rebuilt and can't show a total that disagrees with its records. They do rely on the indexes the owner job builds. Without them the answers are the same but slower.
+
 ## Revision history
 
 | Date | Version | Change |

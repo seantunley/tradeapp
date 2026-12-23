@@ -751,6 +751,7 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 - **Covers given and the trading desk** ([trading desk](../../backend/routes/trading_desk.py)): waiting cars come from the statement Give cover opens with, so there is one set of rules for what is open.
 - **Drafts** ([drafts](../../backend/routes/drafts.py)): the revision check and the save share one transaction without a savepoint.
 - **Earlier valuations** ([admin](../../backend/routes/admin_submissions.py)): PostgreSQL finds the cars with the same VIN, whatever its case. Before, every car's listed fields were read to find them.
+- **Outcome counts and the admin's Home** ([stats](../../backend/routes/stats.py)): PostgreSQL counts the outcomes and adds up the covers. The same statement names the priced cars that have waited past the archive period with no outcome, and only those are looked at for closing. A car closed in that read counts as no deal in the same answer.
 
 Statuses, the days in the feed, who may accept a cover and what each person may see are unchanged.
 
