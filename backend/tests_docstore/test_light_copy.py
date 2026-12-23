@@ -216,6 +216,7 @@ def test_a_column_of_that_name_built_another_way_is_never_read(built):
 
 def test_the_owner_job_adds_the_copy_and_the_server_will_not_start_without_it(monkeypatch):
     from scripts import database_roles
+    from tests_docstore.test_database_roles import drop_roles
 
     async def scenario(db):
         role = "rt_" + uuid.uuid4().hex
@@ -247,8 +248,8 @@ def test_the_owner_job_adds_the_copy_and_the_server_will_not_start_without_it(mo
                 await database_roles.prepare(db)
             assert await db.migrations.find_one({"_id": "owner_job"}) == before
         finally:
-            await _run(db, f'DROP OWNED BY "{role}"')
-            await _run(db, f'DROP ROLE "{role}"')
+            async with (await db.client._pool.get()).acquire() as conn:
+                await drop_roles(conn, role)
 
     async def _old_table_in_place(db):
         """The rest of the schema is ready; only the cars' table is the older one."""
