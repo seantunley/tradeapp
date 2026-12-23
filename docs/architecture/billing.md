@@ -36,7 +36,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 | Invoices in the app | Dealership and group managers only. |
 | Invoice PDF | Built by TradeAPP from Lago's figures, in TradeAPP's design, digitally sealed. |
 | Emails | The client's billing email and the dealership's managers; the owner gets payments, overdue accounts and a daily summary. Sent now through the current email sender, and moved onto the communication layer (#866) when it is built. |
-| Late charges | A charge Lago could not put on its month's invoice goes on the next invoice. |
+| Late charges | A charge Lago could not put on its month's invoice, also one it refused, goes on the next invoice. |
 | Part payments | Tracked in TradeAPP; Lago is marked paid once the invoice is settled. |
 | Lago hosting | Railway, development and testing only for now. Backups and failover come with production. |
 | Later | Xero bank-feed matching, payment gateways. |
@@ -86,7 +86,9 @@ No row is written for an admin's order, a failed order, an item that is switched
 2. Each started client's payers: a Lago customer, its own plan (`tradeapp_monthly__<payer id>`, holding that payer's prices) and a subscription (`sub-<payer id>`, calendar months, in arrears). Payers have their own plans because Lago's plan overrides need a paid Lago licence. Each customer is set to SAST, but Lago honours a customer's time zone only with a licence: without one, as on development (checked 16 December 2026, #1206), Lago bills UTC calendar months, so a month ends at 02:00 SAST on the 1st and the pro-rata days are UTC days. Usage between 00:00 and 02:00 SAST on the 1st therefore lands on the previous month's invoice; the owner accepted this on 16 December 2026 (no licence, no shifting of dates). TradeAPP reads the zone off each period Lago sends (a calendar period ends on the last second of a day in Lago's zone), so it follows Lago either way.
 3. Once a day, reconciliation: refused charges are tried again (up to 5 times), and the last 2 days' sent charges are sent again; Lago ignores repeats.
 4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key. Charges paid with credits are never pending, so they are never sent, reconciled or counted by the month-end check.
-5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used. Before asking Lago to end one, the client adds an ending to `ended.<payer id>`, a list kept for good, so the Balances tab (section 11) can wait for that subscription's final invoice. Each ending is `{asked, at}`: `asked` is written before Lago is asked, so a failed request never loses it, and `at` is Lago's own termination time from its answer once the request works. It adds one ending per lifecycle: a lifecycle starts when the payer is set up in Lago again (`started.<payer id>`), so a retried ending adds nothing and a stop after a restart adds a second one.
+5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending, refused with retries left or on its way to the next invoice (section 5); until then their charges keep being sent. Lago invoices the days used. Before asking Lago to end one, the client adds an ending to `ended.<payer id>`, a list kept for good, so the Balances tab (section 11) can wait for that subscription's final invoice. Each ending is `{asked, at}`: `asked` is written before Lago is asked, so a failed request never loses it, and `at` is Lago's own termination time from its answer once the request works. It adds one ending per lifecycle: a lifecycle starts when the payer is set up in Lago again (`started.<payer id>`), so a retried ending adds nothing and a stop after a restart adds a second one.
+
+A payer that another started client bills through now (a dealership joined or left a group whose dealerships each pay) is never ended: its one subscription is left to that client. A client that an admin stops, starts or edits while a pass is running stays marked for the next pass, so the change is not lost (#1499).
 
 **When it runs (#1253, owner, 16 Dec 2026):**
 - **Once a day at 15:00 SAST** (`SYNC_HOUR_UTC`). The day's charges and admin changes (prices, clients started or stopped) stay pending until then.
@@ -102,18 +104,35 @@ No row is written for an admin's order, a failed order, an item that is switched
 - **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
 - **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
 
-After a restart that doesn't start a pass, the consoles show the last finished pass from that record, and the next 15:00 as the next run (#1465). They used to show an unknown worker until then.
+After a restart that doesn't start a pass, the consoles show the last finished pass from that record, and the next 15:00 as the next run (#1465). They used to show an unknown worker until then. The Billing page's sync card and Balances' "Last sync to Lago" start from the same record (#1499); they said "Not run yet" until the next run.
 
 If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
+
+### When a dealer group changes (#1499)
+
+`billing/groups.py`. A dealership is billed by its group's client, or by its own when it is in no group. So creating, changing, deleting or restoring a group can change who bills it. Billing now changes in the same transaction as the group, and the answer names each effect for the admin (`billing`, a list of plain sentences):
+
+| What happens | Billing |
+|---|---|
+| A dealership billed on its own joins a group that pays as one, or a group that isn't billed | Its own billing stops, with a final invoice |
+| It joins a started group whose dealerships each pay | It stays the payer. Its subscription goes on under the group's client, never ended or started again. Refused (409) when the group's prices are higher, until the admin evens them out or stops its billing |
+| A dealership that isn't billed joins a started group | It is billed with the group from then on, by the group or for itself, as the group is set |
+| It leaves a started group whose dealerships each pay | It stays the payer, billed directly at the group's prices |
+| It leaves a group that pays as one | The group goes on. Nothing is started for the dealership: only an admin starts billing |
+| A group that pays as one is deleted | Its billing stops, with a final invoice. Its client keeps the group's name and dealerships for that invoice; the owner is told to send it, as nobody can open it in the app |
+| A group whose dealerships each pay is deleted | As for each dealership leaving it: those already billed go on, billed directly |
+| A group is restored from the trash | As for a dealership joining it. A group that was billed stays stopped until an admin starts it |
+
+A started client can always be stopped. One that no longer applies (its dealership is in a group now, or its group is gone, from before this rule or while billing was off) is listed first under Clients and payers and can only be stopped. A group can't be started while one of its dealerships is still billed on its own. Tax invoices, notices and the Lago customer use the payer's own name, address, VAT number and billing email, whoever it is billed through now. Changing a group checks that a dealership is active only when it is added, so a group with a switched-off dealership can still be renamed or changed.
 
 ## 5. Invoices, payments and holds
 
 `billing/webhooks.py`, `billing/invoices.py`, `billing/dunning.py`, `billing/suspension.py`, `billing/api.py`.
 
 - **Invoices arrive** by Lago's webhook at `/api/billing/lago/webhook`, through Cloudflare. Each delivery is checked against its HMAC signature (`LAGO_WEBHOOK_HMAC_KEY`) and processed once. TradeAPP keeps one small `billing_invoices` row per invoice: number, payer, period, lines, subtotal, VAT, total, due date, state and paid amount. A webhook that leaves a field out (the payment-status one has no billing period) leaves the stored value as it was. Lago retries each delivery on its own, so a payment update can arrive before `invoice.created`: that invoice waits as "incomplete" (no month-end check, no PDF) until `invoice.created` fills in what it lacks, keeping the newer state, or the jobs loop reads the invoice from Lago once (`GET /invoices/:id`). Only Lago answering that it has no such invoice (404) lets it be checked without a period; a key or permission refusal keeps it incomplete, shows on the admin Billing page and is tried again next pass. Periods are stored as Lago's times. The tax invoice and the screens show them as the dates Lago billed, in Lago's own zone (`invoices.dated`), so a UTC December period ends on 31 December, not on 1 January (#1207). The screens read only these rows, never Lago.
-- **Month-end check.** Free Lago bills an event only into a period that is still open. After each invoice, TradeAPP counts its own charges for that payer and period against the invoice; any missing are sent again as new events, billed on the next invoice, and the owner is told.
-- **Payments.** An admin records amount, date and reference. Paid in full, the invoice is marked paid and any hold for it is lifted at once; the jobs loop then marks it paid in Lago. Part payments are kept in TradeAPP only, because Lago's payments API needs a licence. Xero matching will record payments the same way later.
-- **Daily jobs, from 08:00 SAST:** the reminder on the due date and 7 days later, the hold 14 days after the due date, and the owner's summary. Each step happens once per invoice, so a lifted hold is not put back the next day. Credit invoices (section 12) get no reminder, never cause a hold, and are left out of the admin's overdue list and the summary's overdue lines.
+- **Month-end check.** Free Lago bills an event only into a period that is still open. After each invoice, TradeAPP counts its own charges for that payer and period against the invoice, also the ones Lago refused (#1499; they used to be left out, and were lost once their month was invoiced). Any missing are sent again as new events dated now, so the next invoice carries them, and the owner is told. Each goes once: a charge marked as late is no longer retried under its own date. Lago takes an event for an ended subscription without billing it, so nothing is sent for a payer whose subscription has ended: the owner is told to invoice it by hand. A stopped client's subscription is ended only after its late charges have gone.
+- **Payments.** An admin records amount, date and reference. Paid in full, the invoice is marked paid and any hold for it is lifted at once; the jobs loop then marks it paid in Lago. An overdue invoice voided in Lago lifts the hold in the same way (#1499). Either way the hold stays while another invoice of the payer is past its hold date, and a hold an admin set is never lifted by a payment or a void. An invoice for nothing, which Lago issues already paid, sends no payment email. Part payments are kept in TradeAPP only, because Lago's payments API needs a licence. Xero matching will record payments the same way later.
+- **Daily jobs, from 08:00 SAST:** the reminder on the due date and 7 days later, the hold 14 days after the due date, and the owner's summary. Each step happens once per invoice, so a lifted hold is not put back the next day. After a part payment these emails, and the owner's copies, add what has been received and what is still due (#1499). Credit invoices (section 12) get no reminder, never cause a hold, and are left out of the admin's overdue list and the summary's overdue lines.
 - **Holds** are one `billing_holds` row per payer. A group payer's hold covers all its dealerships. The check runs where every signed-in request already passes (`core/auth.py`), only for the blocked kinds of request, and reads at most once per dealership a minute.
 
 ## 6. Tax invoice PDF
@@ -124,6 +143,9 @@ If Lago can't be reached, the pass stops, nothing is raised into the app, and ev
 
 - **Dealer** (`mobile/src/redesign/billing/`): Billing in Profile for managers, with each invoice, its lines and payments, what is still due, how to pay, and "Download invoice". A held account sees a hold notice on Home and in Profile saying why and how to pay. A Credits panel (#1479) shows the balance, the bundles on offer with "Request invoice" (confirmed first), requests still being prepared, the credit invoices (each opens like any invoice, with Download), and the last 8 movements. It is hidden when the payer isn't billed or nothing is on offer.
 - **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices (now with a credit price per item), Clients and payers, Balances (what each client owes now, section 11), Invoices (filters, one invoice with its PDF, recording payments), Overdue and holds (suspend and reinstate), and Credits (#1479: the bundle editor, each payer's balance with an adjustment and its reason, and credit invoices not yet issued or refused by Lago), plus the Lago sync status and "Sync now".
+  - Start billing waits until the client's changes are saved, so it never starts with the old payer or prices. Stopping keeps what is typed.
+  - Saved prices and bundles are shown from the save's own answer, without a second read.
+  - A read that fails says so and offers Try again. Figures kept from the last good read are marked as possibly out of date. One filter's invoices are never listed under another, and a client list that failed is never shown as "No payers yet" (#1499).
 
 ## 8. Settings
 
@@ -144,7 +166,7 @@ All in the host's variables (`backend/.env.example` lists them):
 - **No Lago call on a dealer's request.** Capture is one indexed lookup and one insert inside the request's own transaction; everything else runs in the background.
 - **Idle costs nothing extra.**
   - The sync runs once a day at 15:00 SAST, or when an admin presses Sync now. On a month's last day it also runs on each charge (#1253).
-  - The jobs loop runs once a day, sooner only while Lago still has to be told something. A webhook or an admin's payment wakes it.
+  - The jobs loop runs once a day, sooner only while Lago still has to be told something. A webhook or an admin's payment wakes it. A credit request whose payer Lago doesn't know yet doesn't count: the sync wakes the loop when it has set that payer up (#1499). It used to run every 15 minutes until then.
   - In between, the database can sleep.
 - **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
 - **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
@@ -205,12 +227,18 @@ No list is capped, so no payer is dropped.
 
 **Who holds them.** Credits belong to the payer (`clients.payer_for`): the dealer group or the dealership, as set per client. They pay reports and the Trust Report fee, never the subscription, and never expire.
 
+**When who pays changes (#1499).** Credits stay with their payer and never move by themselves. When that payer no longer pays for any of its dealerships (who pays was switched, the dealership joined a group that pays as one, or the group was deleted), nothing can use them. `clients.replaced` works that out from the groups and who pays, on each read, so nothing extra is stored:
+- the answer to the change names the credits and who pays now;
+- the Credits tab marks the balance and offers **Move**, to who pays now for the same dealerships and nowhere else. The admin chooses the number, and the payer when there are several.
+
+A move takes the credits from one payer and adds them to the other in one transaction, never below zero. Sent again with the same key, it moves nothing and returns the first answer. A client that is only stopped keeps its credits for when it starts again, and a dealership that leaves a group that goes on paying leaves the group's credits there.
+
 **Records.**
 
 | Table | One row per | Holds |
 |---|---|---|
 | `billing_credits` | payer | `id` (the payer), `balance`, `updated_at` |
-| `billing_credit_ledger` | movement | `_id` is the movement's idempotency key: `use:<charge key>`, `purchase:<invoice id>` or `adjust:<key made by the admin's form>`. Also `kind` (use, purchase, adjust), `delta`, the `balance` after it, `item`, `ref`, `by`, `at`, and an adjustment's `reason` |
+| `billing_credit_ledger` | movement | `_id` is the movement's idempotency key: `use:<charge key>`, `purchase:<invoice id>`, `adjust:<key made by the admin's form>`, or `move:<key>:out` and `move:<key>:in` for the two sides of a move. Also `kind` (use, purchase, adjust; a move is an adjust, with `moved_to` or `moved_from`), `delta`, the `balance` after it, `item`, `ref`, `by`, `at`, and an adjustment's `reason` |
 | `billing_credit_requests` | manager's request | A copy of the bundle asked for (name, credits, rand price), who asked and when, and its state: requested, issuing, invoiced, paid, or refused with Lago's error |
 
 The admin's bundles (name, credits, rand price excluding VAT, on or off; at most 20) are one `billing_settings` row, `credit_bundles`. No new index: the balance and the ledger rows are read by their keys, and a payer's history by `payer` through the table's standard document index, newest 20.
@@ -218,7 +246,7 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 **Paying with credits.** In `capture.record`, when the item's credit price (cached with the item prices) is above 0 and the payer's balance covers all of it, the charge row (`status: "credits"`, `paid_with: "credits"`, `credits: <n>`) and the decrement are written in one transaction. The decrement is one conditional update (`balance >= n`). Docstore locks the row and checks the condition again under the lock, so two charges at once can never take a balance below zero; the one that loses is charged in rands instead. A delivery that fails after its charge rolls the credits back with it. The ledger row `use:<charge key>` is written in the same transaction.
 
 **Buying credits.**
-1. A manager picks a bundle in Profile, Billing. The server records a request: at most 3 waiting or unpaid credit invoices per payer.
+1. A manager picks a bundle in Profile, Billing. The server records a request: at most 3 waiting or unpaid credit invoices per payer. The app sends an `Idempotency-Key` and repeats it until it gets an answer. The request's id is made from the payer, the bundle, the user and that key, so asking again after a lost answer returns the first request, never a second invoice (#1499). An app that sends no key works as before.
 2. The billing jobs loop (under its lease, off the request path, 20 requests a pass) turns each request into a Lago one-off invoice. It uses one fee on the add-on `tradeapp_credits` with VAT (`vat_za`) and the request id as the purchase order number. So the invoice is numbered in the same series as every other invoice, and kept, drawn, sealed and emailed by the existing invoice code. A payer the sync hasn't set up in Lago yet waits. Each pass takes the requests that have waited longest since their last try, so ones that can't go ahead never hold up the rest.
 3. Lago's one-off invoice call has no idempotency key, so it is made once (no automatic retry). If the answer is lost, the next pass finds the invoice by its purchase order number among the payer's 50 newest invoices. Before a request is tied to an invoice, created or found, the invoice is checked against it: a one-off invoice for the same payer with the request's order number, in rands, with one fee on `tradeapp_credits`, one unit, at the bundle's price before VAT. The check uses the invoice already in hand, so it costs no extra call.
 4. An invoice Lago refuses is marked refused with its error, and the owner is told. So is a request whose invoice fails that check: it is never tied to the request and adds no credits, even when it is paid, and the owner's email names what differs.
@@ -238,18 +266,21 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 
 | Route | Who | Answer |
 |---|---|---|
-| `GET /api/admin/billing/credits` | admins | `{bundles, balances: [{payer, balance, updated_at}], requests}`: the waiting and refused requests |
+| `GET /api/admin/billing/credits` | admins | `{bundles, balances: [{payer, balance, updated_at}], requests}`: the waiting and refused requests. A balance its payer can no longer use also has `name` and `move_to: [{payer, name}]` |
 | `PUT /api/admin/billing/credits/bundles` | admins | `{bundles}` in, the saved list back; a new bundle gets an id |
 | `POST /api/admin/billing/credits/{payer}/adjust` | admins | `{credits, reason, key}` in, `{payer, balance}` back. 400 below zero or for 0 credits, 409 for a key already used, 404 for an unknown payer |
+| `POST /api/admin/billing/credits/{payer}/move` | admins | `{to, credits, key}` in, `{payer, balance, to, to_balance}` back. 409 when `to` isn't who pays now, 400 for more than the balance |
+| `PATCH /api/admin/billing/clients/{id}` | admins | Now answers `{ok, notes}`: the credits a change of who pays leaves behind |
 | `PUT /api/admin/billing/items` | admins | Now also takes `credit_price` (whole credits, 0 to 100 000) per item |
 | `GET /api/billing/credits` | managers | `{available, balance, bundles, history, requests}`. Only bundles that are on; `available` false when the user's payer isn't billed |
-| `POST /api/billing/credits/requests` | managers | `{bundle_id}` in, `{request}` back. 404 for a bundle that is off, 409 when not billed or 3 credit invoices are already waiting |
+| `POST /api/billing/credits/requests` | managers | `{bundle_id}` in, with an optional `Idempotency-Key` header, `{request}` back. 404 for a bundle that is off, 409 when not billed or 3 credit invoices are already waiting |
 
 **Speed and cost.**
 - Capture adds one cached price lookup, and, only when the item has a credit price, one small balance read; a credit-paid charge adds one row update and one ledger insert in the same transaction.
 - No Lago call is made on a request: a manager's request is one insert, and Lago is called by the jobs loop, once per request.
 - A manager's credits read is the balance row, the bundles row, the last 20 ledger rows and the waiting requests, all projected; it is read when Billing opens and after a request, never polled.
 - Credit-paid charges send nothing to Lago.
+- The admin's Credits read adds a few small reads (groups, who pays, dealership ids and names) only while a payer has a balance, to find credits left behind.
 
 ## Source ownership for billing capture (#909)
 

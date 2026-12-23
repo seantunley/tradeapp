@@ -519,7 +519,15 @@ To check a release, export web and open `/login` with a cold browser cache. Coun
 
 ## Changes to dealer groups
 
-[Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview.
+[Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview. After the change the window lists what it did to billing, in the server's words, until the next change (#1499).
+
+## Failed reads in the cockpit's Billing (#1499)
+
+[useBillingRead](../../mobile/src/features/admin-billing/api.ts) keeps the last answer when a read fails and says which address it was for (`from`). A tab with figures on screen shows [ReadFailed](../../mobile/src/features/admin-billing/ReadFailed.tsx) with Try again. The invoice list drops rows that belong to another filter, while it loads and after a failure; Show more keeps them. A save calls `show` with the server's answer, so the saved values stay on screen without a second read. Tests: [adminBilling.test.tsx](../../mobile/__tests__/adminBilling.test.tsx).
+
+## One key per attempt (#1499)
+
+A credit request ([useCredits](../../mobile/src/redesign/billing/useBilling.ts)) and a new support ticket ([Tickets](../../mobile/src/redesign/support/Tickets.tsx)) send an Idempotency-Key and send the same one again until the server has answered. A changed draft is a new attempt.
 
 ## Dealer management centre
 

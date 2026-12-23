@@ -324,7 +324,7 @@ replaces is still there. A sign-out the server has not confirmed is kept and sen
 | X-Session-Transport | cookie | Only optional web session flow |
 | X-Session-Reference | Session and rotation selector | Requires the matching HttpOnly cookie and transport header |
 | X-Dealership-Id | Acting dealer scope | Validated by server |
-| Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
+| Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it: submissions, voucher requests, credit requests and helpdesk tickets (#1499) |
 | Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
 | X-Request-Id | Correlation where returned | No authorization or deduplication effect |
 | If-None-Match / ETag | Private media validation | Access rechecked before 304 |
@@ -646,6 +646,8 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 [Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
 
 GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
+
+Creating, changing or deleting a group, and restoring one from the trash, also answer `billing`: plain sentences on what changed for billing, empty (left out on a restore) when nothing did or billing is off. A change that would put a payer on higher prices is refused with 409. Only a dealership being added has to be active. See [billing](billing.md#when-a-dealer-group-changes-1499) (#1499).
 
 ## Dealer management centre
 
