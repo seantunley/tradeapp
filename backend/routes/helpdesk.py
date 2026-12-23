@@ -109,8 +109,9 @@ def create(category, info, user=None):
 async def public_access(body: Access, request: Request):
     # Never look up a user by the supplied address or attach this conversation to their account.
     if turnstile.IS_PRODUCTION and not turnstile.TURNSTILE_SECRET:
+        turnstile.record(turnstile.ACTION_SUPPORT_REQUEST, "unavailable")
         raise HTTPException(503, "The access form is temporarily unavailable.")
-    await turnstile.require_for_web(request, "support_request")
+    await turnstile.require_for_web(request, turnstile.ACTION_SUPPORT_REQUEST)
     email = body.email.lower()
     t = create(body.category, {"email": email, "subject": "Sign-in assistance",
                               "requester": "Unverified requester", "dealer": "Not verified"})

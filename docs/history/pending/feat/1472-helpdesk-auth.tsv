@@ -3,3 +3,5 @@ docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Add suppor
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Define the boundaries of dedicated helpdesk accounts (#1472). |
 docs/architecture/bot-protection.md	| 2026-12-23 | Explain sign-in and provisioning admission for support staff (#1472). |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Exclude helpdesk staff from trading activity updates (#1472). |
+docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Distinguish helpdesk access failures from sign-in failures (#1472). |
+docs/modules/security-noc.md	| 2026-12-23 | {version} | Document the Sign-in assistance verification row (#1472). |

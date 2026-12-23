@@ -602,6 +602,12 @@ sequenceDiagram
 
 The audit events `security.helpdesk_created` and `security.helpdesk_changed` identify the target by user ID and record the reason and role. A change includes the previous role and active state. The audit call requires a writable trail within the transaction. [Staff integration tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise rollback on audit failure and sign-out during password validation. To remove access, disable the account from staff management. A role or status change invalidates all older sessions, including pending factor challenges bound to the prior generation.
 
+## Verification recovery and monitoring (#1470)
+
+Browser reports are optional and unauthenticated. The receiver validates an allowlisted form and event under the client error rate limits. These counters never feed a block, threat score, authentication decision or automated response. Server outcomes originate only inside the existing verification path. The wall shows counts without addresses, identifiers, provider payloads, tokens or entered values.
+
+The diagnostic store uses a fixed ring of 900 one-second slots per process. Each slot contains counts keyed by a closed set of form names and outcomes. The wall filters expired slots at read time. Restarting the process clears this information. Existing audit and form submission paths remain unchanged.
+
 ## NOC status and alerts (#1468)
 
 - Both routes require an administrator on the server. Running costs is read, shown and alerted for its owner alone.

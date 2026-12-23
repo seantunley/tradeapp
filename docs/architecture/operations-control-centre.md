@@ -611,6 +611,14 @@ Blocking an IPv6 address blocks its whole /64 network, which is one home, phone 
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Verification recovery and monitoring (#1470)
+
+The Turnstile panel includes Sign-in assistance for the signed-out helpdesk form. If this row alone shows repeated failures, first check that the form and API both use the support_request action. Check the login row separately before reporting a sign-in outage. A ticket receipt does not run a new check.
+
+Open Security NOC and select Turnstile in the status strip. The existing live local read supplies the last fifteen minutes of activity on the responding API process. This adds no browser polling interval, database query or call to the verification provider. Pausing the board or losing refreshes changes the status to Paused or Stale. An older API without this reading shows Unavailable.
+
+Check browser download errors first when a dealer cannot start an application. If a request reached the server, check the refusal, mismatch and unavailable counters. A browser recovery indicates that a fresh response was obtained. It does not prove the application was submitted.
+
 ## Rates from finished minutes (#1465)
 
 The wall divided the requests of the last five minute buckets by five, although the newest bucket is the minute still running. On average that bucket is half full, so the rate read about 10% low. The [rate](../../mobile/src/features/operations/noc/rate.ts) now uses the last five finished minutes. The endpoint list and the inbound sources use the same rule. After a restart the wall shows a dash until five full minutes exist.
