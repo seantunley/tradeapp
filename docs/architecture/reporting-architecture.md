@@ -330,6 +330,12 @@ Charges follow the billing rule. Each is recorded only for what the dealer recei
 
 Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
 
+## Odd text in a PDF, and repeated VIN reports (#1510)
+
+- [SafeParagraph](../../backend/pdf_safety.py) prints text as plain characters when ReportLab can't read it as markup. It now also covers markup that ends in an `IndexError`, such as `<para></para>`, so a typed note can't stop a report from being built.
+- `GET /api/reports/catalog` is removed. No screen used it. The reports a car can have come from the Trust Report's own pick list.
+- The same VIN report ordered again within a day opens the stored one ([billing](billing.md)).
+
 ## Revision history
 
 | Date | Version | Change |
