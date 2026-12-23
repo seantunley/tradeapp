@@ -231,6 +231,45 @@ Declined, Saved and Given share the bounded page index. Standing covers can outl
 
 A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). A phone build asks for those within half a screen of what is showing, however long the list is. This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
 
+## Thousands of cars and hundreds of dealers (#1444)
+
+Measured on 24 December 2026, on one PC that ran the API, PostgreSQL 18 and the load together. The data was made up: 10,000 cars of about 76 KB, 300 dealerships, and one dealership with 971 cars. Every trip to the database had 9 ms added, as between Amsterdam and Frankfurt. The times leave out the network between a dealer and the server, about 0.2 seconds a call from South Africa. They compare builds and don't predict hosted times.
+
+**Many dealers at once.** One API process with ten database connections. Each dealer opens a screen, waits two to six seconds and opens another.
+
+| Dealers | Measure | Before | After |
+| --- | --- | --- | --- |
+| 100 | Half the answers within | 135 ms | 75 ms |
+| 100 | 95% within | 565 ms | 239 ms |
+| 200 | Half the answers within | 3,071 ms | 757 ms |
+| 200 | 95% within | not recorded | 2,636 ms |
+
+At 200 dealers the single API process looks like the limit on this PC: it keeps one and a half processor cores busy. More dealers than that need a second worker or instance, not more indexes. See [Startup and process layout](#startup-and-process-layout).
+
+**Everyone on Give cover while a car changes each second.** With 100 dealers, over four runs, half the reloads took 208 to 233 ms or less and 95% took 347 to 803 ms or less. Half the lists were up to date about half a second after the change.
+
+**Single reads, at 10,000 cars.** Milliseconds, before and after:
+
+| Read | Before | After | Grows with |
+| --- | --- | --- | --- |
+| Ownership panel | 2,465 | 48 | Reports waiting or completed today; a small check for each completed report |
+| Security overview | 310 | 45 | Findings in the period |
+| Covers in 30 days | 252 | 59 | The dealership's cars |
+| Deal outcomes, figures | 153 | 40 | The dealership's cars |
+| Valuations for a dealer group | 336 | 127 | The group's cars |
+| Trading desk, receiving | 348 | 121 | The dealership's cars; cards read a page at a time |
+| Trading desk, giving | 582 | 250 | Open cars |
+| Admin month totals | 232 | 97 | This month's records |
+| Admin queue | 352 | 246 | All cars, slowly |
+| Admin queue counts | 244 | 199 | All cars, slowly |
+| Start-up check for ownership reports | 15,400 | 1 | Completed ownership reports |
+
+Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 seconds. Giving a cover went from 176 to 217 ms, because the owner's alert is now stored together with the cover and can't be lost.
+
+**Not solved here.** The admin queue and its counts still pass over a small copy of every car. The admin lists of dealers and users send everyone at once: 683 KB unpacked and 35 KB sent for 600 users. The lists that still stop at a fixed number are in issue #1524.
+
+**To repeat it.** From `backend`, against a local database: `python scripts/bench_routes.py --cars 10000 --dealerships 300 --keep big --out after.json --compare before.json`.
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.
