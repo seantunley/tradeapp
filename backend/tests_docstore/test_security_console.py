@@ -151,6 +151,40 @@ def test_an_approval_is_for_one_actor_one_approver_session_and_expires(monkeypat
     assert still_good == 200
 
 
+def test_an_approval_ends_when_the_approver_signs_out(monkeypatch):
+    """Signing out ends that one sign-in, not every session, so the approval is checked against the sign-in it was
+    given in. A new approval, given after signing in again, works while the old one is still listed."""
+    async def scenario(api, tokens, db):
+        import secrets
+        import docstore
+        from core import session_family
+        from core.auth import sign_token
+        for uid in ("adm2", "adm3"):
+            await add_admin(db, uid)
+
+        async def signed_in():
+            fid, sid = session_family.new_id(), secrets.token_urlsafe(8)
+            await docstore.prepare(db, ["session_families"])
+            async with docstore.transaction(db):
+                await session_family.begin(fid, "adm3", sid, 1800, ("pwd", "otp"), time.time())
+            return {"Authorization": "Bearer " + sign_token("adm3", "adm3@example.com", "admin", amr=("pwd", "otp"),
+                                                            fid=fid, sid=sid)}
+
+        def lock():
+            return api.post(f"{USERS}/adm2/lock", headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})
+        first = await signed_in()
+        approved = (await api.post(APPROVE, headers=first, json=approval("lock"))).status_code
+        assert (await api.post("/api/auth/logout", headers=first)).status_code == 200
+        signed_out = await lock()
+        again = (await api.post(APPROVE, headers=await signed_in(), json=approval("lock"))).status_code
+        return approved, signed_out, again, (await lock()).status_code, (await lock()).status_code
+
+    approved, signed_out, again, locked, reused = with_governance(monkeypatch, scenario)
+    assert approved == again == 200
+    assert signed_out.status_code == 409 and "end if the approver signs out" in signed_out.json()["detail"]
+    assert locked == 200 and reused == 409
+
+
 def test_the_actor_is_checked_again_under_the_lock(monkeypatch):
     """Anything that changes between the pre-checks (session, step-up) and the lock refuses: the sign-in going
     stale, a hold, a lock, a sign-out or a password change committed by someone else in that gap."""
