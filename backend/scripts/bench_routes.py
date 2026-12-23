@@ -383,6 +383,7 @@ def routes(ids: dict) -> list:
         ("VIN reports", m, "/api/vin-reports/vin1"),
         ("Trading desk", m, "/api/trading-desk/receiving?limit=50&pictures=0"), ("Trading desk", m, "/api/trading-desk/giving?limit=50&pictures=0"),
         ("Trading desk", m, "/api/trading-desk/deadlines?pictures=0"), ("Trading desk", m, "/api/trading-desk/deadlines", {}),
+        ("Give cover", m, "/api/cover/deadlines", {}), ("Give cover", m, "/api/cover/deadlines", {"q": "toyota"}),
         ("Stock", m, "/api/stock"), ("Suppliers", m, "/api/suppliers"), ("External dealers", m, "/api/external-dealers"),
         ("Recon", m, "/api/recon/rates"), ("Recon", m, "/api/recon/summary"), ("Rewards", m, "/api/rewards/me"),
         ("Submit", m, "/api/vehicles/options"), ("Submit", m, "/api/vehicles/options?make=Toyota"),
