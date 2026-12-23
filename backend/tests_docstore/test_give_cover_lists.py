@@ -168,6 +168,7 @@ def test_standalone_queue_preserves_waiting_order_without_enrichment_or_visit(mo
 def test_waiting_rejects_history_before_projection(monkeypatch):
     """Exercise the exact subquery used for first page, filters and Load more."""
     from core.cover_browse import _waiting_stock
+    from query_indexes import ensure_query_indexes
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
@@ -193,8 +194,8 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
             w = db.submissions._where()
             sql = f"SELECT seq, doc FROM {_waiting_stock(table, w)}"
             plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql, *w.args))[0]["Plan"]
-            # The scan feeding the fenced projection must reject every historical row itself, by date alone, and
-            # so leave the 7 cars above. An outer WHERE alone still returns the right final IDs.
+            # The scan feeding the fenced projection must reject every historical row and answered car itself, and so
+            # leave 6 of the cars above. An outer WHERE alone still returns the right final IDs.
             def scans(node):
                 if "Relation Name" in node:
                     yield node
@@ -202,10 +203,17 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
                     yield from scans(child)
 
             scan, = scans(plan)
-            assert scan["Actual Rows"] * scan["Actual Loops"] == 7, plan
+            assert scan["Actual Rows"] * scan["Actual Loops"] == 6, plan
             assert {r["id"] for r in await conn.fetch(f"SELECT doc->>'id' AS id FROM ({sql}) s", *w.args)} == {
                 "live", "relisted", "legacy", "expired"}
             print("Waiting stock", scan["Node Type"], "rows", scan["Actual Rows"], "ms", plan["Actual Total Time"])
+        await ensure_query_indexes(db, {"submissions"})
+        async with pool.acquire() as conn:
+            await conn.execute(f"ANALYZE {table}")
+            w = db.submissions._where()
+            sql = f"SELECT seq, doc FROM {_waiting_stock(db.submissions._light_tbl, w)}"
+            scan, = scans(json.loads(await conn.fetchval("EXPLAIN (FORMAT JSON) " + sql, *w.args))[0]["Plan"])
+            assert scan.get("Index Name") == "submissions__l_open", scan  # sold cars aren't read to be left out
         response = await api.get("/api/cover/submissions?window=40", headers=auth(tokens["a"]))
         response.raise_for_status()
         assert {r["id"] for r in response.json()["submissions"]} == {"live", "legacy", "relisted"}

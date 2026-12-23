@@ -15,6 +15,7 @@ import docstore
 from core import cover_pages, cover_picks, cover_view
 from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.stored_documents import TRUST_REPORT_KINDS
+from query_indexes import OPEN_CARS
 
 
 class Filters(BaseModel):
@@ -241,8 +242,8 @@ def _facts(db, w, key, request, user_id, reach):
 
 
 def _waiting_stock(table, w):
-    # Start from the cars listed or listed again in the longest feed (#1444): each is one index range, so this
-    # grows with the feed and not with every car ever loaded (a car keeps its status when it leaves the feed).
+    # Start from the open cars, by their own index (#1444): an answered car is never opened, so this grows with the
+    # feed and not with every car ever loaded. An unanswered one closes by itself after the archive period.
     # Include an extra calendar day for ISO offsets and legacy naive times. The exact feed deadline below
     # still decides membership, including short feeds and newly relisted cars.
     # Postgres unpacks a compressed document again for every field read from it, so each is unpacked once here,
@@ -253,10 +254,10 @@ def _waiting_stock(table, w):
                 'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] END"""
     return f"""(SELECT seq, doc FROM (
                     SELECT seq, {projected} AS doc FROM {table}
-                    WHERE coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C" >= {day}
-                       OR (doc->>'cover_relisted_at') COLLATE "C" >= {day} OFFSET 0) recent
-                WHERE doc->>'status' IN ('pending','priced') AND doc #>> '{{deal,done}}' IS NULL
-                  AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
+                    WHERE {OPEN_CARS}
+                      AND (coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C" >= {day}
+                           OR (doc->>'cover_relisted_at') COLLATE "C" >= {day}) OFFSET 0) recent
+                WHERE (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
                   AND coalesce(doc->>'resubmit_in_progress','') = '') stock"""
 
 
