@@ -337,7 +337,7 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 
 - The pick list and the car page's order can add a section to an existing order (`add_sections`), with no supplier call. That write is fenced on the order's status. A section added to a delivered order is charged there.
 - A pending order placed again after 24 hours without an answer keeps the sections it was for.
-- The callback re-reads `sections` after its completion has locked the row, and charges each section once. Orders from before this change have no `sections` and are charged as the ownership report.
+- The callback re-reads `sections` after its completion has locked the row, and charges each section once, finance history only when a bank or finance house is on record. Orders from before this change have no `sections` and are charged as the ownership report.
 - The callback no longer enqueues the tyre estimate and recall job. That job runs only when it is picked ([processing](ai-processing-architecture.md)).
 - New valuations start with an empty `trust_report_sections` list ([submission builder](../../backend/services/submission_builder.py)). It is a few short codes, so it is small enough for the light copy.
 - No new supplier, credential or call.

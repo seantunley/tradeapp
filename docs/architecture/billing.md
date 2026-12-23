@@ -261,7 +261,7 @@ The Trust Report's pick list ([routes](reporting-architecture.md#the-trust-repor
 
 | Item | Key | Recorded when |
 | --- | --- | --- |
-| `finance_history` | `finance:<car>` | The ownership callback delivers an order whose `sections` include finance, or finance is added to an ownership order already delivered. Nothing is recorded when no ownership record was found. |
+| `finance_history` | `finance:<car>` | A bank or finance house is on record for a car whose ownership order includes finance: at the callback, when a later delivery or derivation brings the first one, or when finance is added to a delivered order. Nothing is recorded while none is on record, as for a clean accident report (owner, 23 December 2026). |
 | `tyres_recall` | `tyres:<car>` | The picked tyres and recall job is marked done, in the same transaction, or the pick reuses both existing results. |
 
 Both items are recorded through `capture.record`, only while billing is on and never for an admin, which is the same guard as `capture.report`.

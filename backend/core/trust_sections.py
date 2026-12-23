@@ -97,10 +97,10 @@ def has(code: str, sub: dict, orders: Any) -> bool:
     return code in _delivered(orders) or (code == "spec" and _spec_copy(sub))
 
 
-def ownership_charges(kct: dict) -> set:
-    """What a delivered ownership report is charged as: its order's sections, with any the pick list added while it
-    was on its way. An order from before #1479 was for the ownership report alone, as it was charged then."""
-    return set(kct["sections"]) & set(OWNERSHIP) if isinstance(kct.get("sections"), list) else {"ownership"}
+def charges_ownership(kct: dict) -> bool:
+    """A delivered order is charged as the ownership report: it was ordered for it, or the pick list added it while it
+    was on its way. An order from before #1479 always was."""
+    return not ownership_withheld(kct)
 
 
 def _make(sub: dict) -> str:
@@ -160,6 +160,28 @@ def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
                      **({"reason": reason} if reason else {})})
     return {"sections": rows, "arriving": tyres_job == "pending" or submission_report_arriving(
         kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"), hold=kct.get("hold"))}
+
+
+async def charge_finance(sub_id: str, actor: Optional[dict] = None) -> bool:
+    """Charge the car's finance history if it was bought and a bank or finance house is on record. Nothing found is
+    not charged, as for a clean accident report (owner, 23 Dec 2026). Called in the write of every ownership delivery
+    and derivation, since a title holder may arrive in a later one; the charge's key keeps it to once per car.
+    `actor`: who picked it; without one, who ordered the report."""
+    from billing import config
+    from core.db import db
+    from services.cartrust_store import open_summary
+    if not config.enabled():
+        return False
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, **{
+        f"reports.kredo_cartrust.{k}": 1 for k in ("status", "sections", "ownership_summary", "ordered_by_id",
+                                                   "ordered_by_role")}})
+    kct = _kct(sub or {})
+    if kct.get("status") != "completed" or "finance" not in (kct.get("sections") or ()):
+        return False
+    timeline = (open_summary(kct.get("ownership_summary")) or {}).get("timeline")
+    if not any(isinstance(e, dict) and e.get("role") == "title_holder" for e in timeline or []):
+        return False
+    return await charge("finance", sub, actor or {"id": kct.get("ordered_by_id"), "role": kct.get("ordered_by_role")})
 
 
 async def charge(code: str, sub: dict, actor: Optional[dict]) -> bool:

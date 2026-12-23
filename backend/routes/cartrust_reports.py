@@ -16,7 +16,8 @@ from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bo
                                          history_arriving, submission_report_arriving, needs_ownership, ownership_progress,
                                          ownership_fields, source_fingerprint)
 
-from core import field_crypto
+from billing import capture as billing_capture
+from core import field_crypto, trust_sections
 import docstore
 from services import cartrust_files, ownership_notifications
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, open_summary, payload_content
@@ -161,12 +162,16 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     vehicle = prefix == "reports.kredo_cartrust."
     # A derivation migration must never notify the entire historical order book.
     active = (report.get("hold") or {}).get("deadline_at") if vehicle else doc.get("ownership_starts_at")
-    if active and status == "populated" and report.get("ownership_status") != "populated":
+    received = active and status == "populated" and report.get("ownership_status") != "populated"
+    finance = vehicle and fields.get("ownership_summary")  # may bring the first title holder: charged with it (#1479)
+    if received or finance:
         table = "submissions" if vehicle else "vin_report_orders"
-        await docstore.prepare(db, (table, *ownership_notifications.TABLES))
+        await docstore.prepare(db, (table, *ownership_notifications.TABLES, *billing_capture.tables()))
         async with docstore.transaction(db):
             done = await coll.update_one({"id": doc["id"], **match}, update)
-            if done.matched_count:
+            if done.matched_count and finance:
+                await trust_sections.charge_finance(doc["id"])
+            if done.matched_count and received:
                 key = "sub_id" if vehicle else "vin_order_id"
                 await ownership_notifications.mark_received(db, **{key: doc["id"]})
     else:

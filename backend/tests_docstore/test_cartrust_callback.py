@@ -248,13 +248,25 @@ def test_a_refresh_not_derived_inline_unstamps_the_report_and_asks_the_worker_af
 def test_a_cars_report_arriving_starts_no_tyre_job_and_is_charged_as_it_was_ordered(monkeypatch):
     """#1479: the tyres and recall analysis is made only when the dealer picks it, never after the report (it was
     #633's job). The report is charged once, at its first delivery, as what it was ordered for: the ownership report,
-    finance history (the title holders) or both; an order from before #1479 as the ownership report alone. Nothing
-    is charged for a failed delivery or a later one."""
+    finance history (the title holders) or both; an order from before #1479 as the ownership report alone. Finance
+    history with no bank or finance house on record isn't charged, until a later delivery brings one. Nothing is
+    charged for a failed delivery."""
     from billing import capture, config
-    charged = []
+    from routes import cartrust
+    owner = {"name": "SMITH", "kind": "current", "role": "owner", "date_iso": "2024-01-02"}
+    bank = {"name": "EXAMPLE BANK", "kind": "current", "role": "title_holder", "date_iso": "2024-01-02"}
+    found = {"callback:S2": [[owner], [owner], [owner, bank]], "callback:S3": [[owner, bank], [owner, bank]]}
+
+    async def derived(key, load, known_source=None):
+        rows = found.get(key) or [[owner]]
+        return "populated", {"count": 1, "timeline": rows.pop(0)}, f"source-{key}-{len(rows)}"
+    monkeypatch.setattr(cartrust, "derive_bounded", derived)
+    charged, before = [], []
 
     async def record(key, item, dealership_id, actor):
-        charged.append((key, item, dealership_id, (actor or {}).get("id")))
+        row = (key, item, dealership_id, (actor or {}).get("id"))
+        if row not in charged:  # as the charge's own key refuses a second one
+            charged.append(row)
         return True
     monkeypatch.setattr(config, "enabled", lambda: True)
     monkeypatch.setattr(capture, "record", record)
@@ -268,13 +280,16 @@ def test_a_cars_report_arriving_starts_no_tyre_job_and_is_charged_as_it_was_orde
         await db.submissions.insert_many([car("S1", "g1"), car("S2", "g2", sections=["finance"]),
                                           car("S3", "g3", sections=["ownership", "finance"]),
                                           car("S4", "g4", sections=["ownership"])])
-        for guid in ("g1", "g2", "g3"):
+        for guid in ("g1", "g2", "g3", "g2"):
             await callback(client_guid=guid, download_url="https://k/ok.pdf", status="completed")
+        before.extend(charged)  # S2: delivered twice, no bank or finance house on record yet
+        await callback(client_guid="g2", download_url="https://k/ok3.pdf", status="completed")
         await callback(client_guid="g3", download_url="https://k/ok2.pdf", status="completed", **OWNERS)
         await callback(client_guid="g4", status="failed")
         return await db.report_ai_jobs.count_documents({})
 
     assert run(monkeypatch, scenario) == 0
+    assert "finance:S2" not in [key for key, *_ in before]
     assert sorted(charged) == [("finance:S2", "finance_history", "D1", "u1"),
                                ("finance:S3", "finance_history", "D1", "u1"),
                                ("report:g1", "ownership_report", "D1", "u1"),

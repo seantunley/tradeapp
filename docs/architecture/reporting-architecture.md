@@ -300,7 +300,8 @@ How each pick is met:
 - **Ownership and finance history.** These come from one supplier call. Finance history is the ownership data's title holders (#1087).
   - An existing order, on its way or delivered, gets the pick added to its `sections` (`add_sections` in [cartrust.py](../../backend/routes/cartrust.py)). A delivered one is charged there, in the same write.
   - Otherwise the existing ownership order flow and claim run, marked with `sections`.
-  - The ownership callback charges `ownership_report`, `finance_history` or both, as the order's `sections` say. It re-reads them after its completion has locked the row.
+  - The ownership callback charges `ownership_report` when the order's `sections` include ownership. It re-reads them after its completion has locked the row.
+  - `finance_history` is charged only when a bank or finance house is on record (`trust_sections.charge_finance`), in the write that brings the first one. When none is found, the dealer isn't charged.
 - **Tyres and recall analysis.** This is now made only when picked, never after the ownership callback. One job per car (`<car>:picked` in `report_ai_jobs`; the row ID is the claim) runs in the background. The job is marked done, the section is added to the car and `tyres_recall` is charged in one transaction.
 
 What the PDF prints:

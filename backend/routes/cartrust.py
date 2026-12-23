@@ -87,7 +87,7 @@ async def kredo_cartrust_order(
 async def add_sections(sub_id: str, codes: tuple, actor: dict) -> bool:
     """Add what the dealer wants (ownership, finance history) to the car's existing ownership order: no supplier call.
     On its way: its callback charges each. Delivered already: each one added is charged here, in the same write (never
-    when no record was found). False when there is no such order, or it is only being placed (storing it writes its
+    when nothing was found). False when there is no such order, or it is only being placed (storing it writes its
     own sections, so one added now would be lost). An order from before #1479 (no sections) holds both."""
     await docstore.prepare(db, ("submissions", *billing_capture.tables()))
     fields = {"_id": 0, "id": 1, "dealership_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in (
@@ -107,12 +107,12 @@ async def add_sections(sub_id: str, codes: tuple, actor: dict) -> bool:
         # charged here; one that comes after reads them itself. The charge keys refuse a second charge either way.
         sub = await db.submissions.find_one({"id": sub_id}, fields)
         kct = sub["reports"]["kredo_cartrust"]
-        if kct["status"] == "completed" and kct.get("ownership_status") != "no_record":
-            if "ownership" in set(codes) - held:
-                await billing_capture.report("kredo_cartrust", (kct.get("ack") or {}).get("client_guid") or sub_id,
-                                             sub.get("dealership_id"), actor)
-            if "finance" in set(codes) - held:
-                await trust_sections.charge("finance", sub, actor)
+        if (kct["status"] == "completed" and kct.get("ownership_status") != "no_record"
+                and "ownership" in set(codes) - held):
+            await billing_capture.report("kredo_cartrust", (kct.get("ack") or {}).get("client_guid") or sub_id,
+                                         sub.get("dealership_id"), actor)
+        if "finance" in set(codes) - held:
+            await trust_sections.charge_finance(sub_id, actor)
     return True
 
 
@@ -1159,17 +1159,14 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             delivered = bool(first.matched_count and fetched)
             if first.matched_count and fetched and ownership_status != "no_record":
                 # The report reached the dealer for the first time: charged now, with the completion (billing, #863),
-                # as what it was ordered for: the ownership report, finance history (the title holders) or both (#1479).
+                # if the ownership report is what it was ordered for (#1479; finance history is charged below).
                 # Read after the completion locked the row: a pick added while it was on its way is either seen here
                 # or, arriving after, finds the report completed and is charged by the pick itself.
                 ordered = (sub.get("reports") or {}).get("kredo_cartrust") or {}
                 actor = {"id": ordered.get("ordered_by_id"), "role": ordered.get("ordered_by_role")}
                 now_kct = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.sections": 1})
-                charges = trust_sections.ownership_charges(((now_kct or {}).get("reports") or {}).get("kredo_cartrust") or {})
-                if "ownership" in charges:
+                if trust_sections.charges_ownership(((now_kct or {}).get("reports") or {}).get("kredo_cartrust") or {}):
                     await billing_capture.report("kredo_cartrust", client_guid, sub.get("dealership_id"), actor)
-                if "finance" in charges:
-                    await trust_sections.charge("finance", sub, actor)
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
@@ -1180,6 +1177,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 if fetched and ownership_status == "populated":
                     await ownership_notifications.mark_received(db, sub_id=sub_id)
                 files |= sub_files
+                await trust_sections.charge_finance(sub_id)  # this delivery, or a later one, may bring a title holder
                 # No tyre estimate and recall check follows the report any more: it is made only when the dealer picks
                 # it for the Trust Report (#1479, routes/report_ai.request).
 

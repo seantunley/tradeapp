@@ -130,13 +130,19 @@ def test_a_report_the_car_already_has_is_reused_and_charged_once(monkeypatch):
 
     async def scenario(api, tokens, db):
         kct = {"status": "completed", "ownership_status": "populated", "sections": ["ownership"],
-               "ack": {"client_guid": "g1"}}
+               "ack": {"client_guid": "g1"}, "ownership_summary": {"count": 1, "timeline": [
+                   {"name": "SA BANK", "kind": "current", "role": "title_holder"}]}}
+        nobody = {**kct, "ownership_summary": {"count": 1, "timeline": [{"name": "J SMITH", "role": "owner"}]}}
         await db.submissions.insert_many([
             {**BMW, "reports": {"kredo_cartrust": kct}},
+            {**BMW, "id": "sub-z", "reports": {"kredo_cartrust": nobody}},
             {**BMW, "id": "sub-y", "reports": {"kredo_cartrust": {**kct, "status": "pending"}}}])
         a, finance = auth(tokens["a"]), {"sections": ["finance"]}
         done = (await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=finance)).json()
         await api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json=finance)
+        # No bank or finance house on record: included, and not charged (owner, 23 Dec 2026).
+        empty = (await api.post("/api/submissions/sub-z/trust-report/sections", headers=a, json=finance)).json()
+        assert _states(empty)["finance"] == "included" and empty["errors"] == {}
         riding = (await api.post("/api/submissions/sub-y/trust-report/sections", headers=a, json=finance)).json()
         cars = {c["id"]: c async for c in db.submissions.find({"id": {"$in": ["sub-x", "sub-y"]}}, {"_id": 0})}
         return done, riding, cars
@@ -190,6 +196,36 @@ def test_finance_history_alone_never_opens_the_ownership_report(monkeypatch):
     assert "SENTINEL" not in car
     assert calls == [] and charged == [("report:g1", "ownership_report")]
     assert opened["status"] == "completed" and "J SENTINEL" in json.dumps(opened)
+
+
+def test_a_title_holder_found_later_is_charged_then(monkeypatch):
+    """Finance history delivered before its data could be read: charged by the derivation that finds the title
+    holder, as the dealer who ordered it."""
+    charged: list = []
+    _suppliers(monkeypatch, [])
+
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item, dealership_id, (actor or {}).get("id")))
+        return True
+
+    async def derived(key, load, known_source=None):
+        return "populated", {"count": 1, "timeline": [
+            {"name": "J SMITH", "kind": "current", "role": "owner", "date_iso": "2024-09-18"},
+            {"name": "SA BANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"}]}, "s1"
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        from routes import cartrust_reports
+        monkeypatch.setattr(cartrust_reports, "derive_bounded", derived)
+        await db.submissions.insert_one({**BMW, "reports": {"kredo_cartrust": {
+            "status": "completed", "sections": ["ownership", "finance"], "ordered_at": RECENT, "completed_at": RECENT,
+            "ordered_by_id": "ua", "ordered_by_role": "dealer", "ack": {"client_guid": "g1"}}}})
+        for _ in range(2):
+            await api.get("/api/kredo/cartrust/status/sub-x", headers=auth(tokens["a"]))
+
+    run(monkeypatch, scenario)
+    assert charged == [("finance:sub-x", "finance_history", "DA", "ua")]
 
 
 def test_two_accident_orders_at_once_pay_once(monkeypatch):
