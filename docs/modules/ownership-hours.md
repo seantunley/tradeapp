@@ -35,7 +35,7 @@ In economy mode the closed service sleeps until the earlier of opening and the s
 
 [Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read five seconds after opening. If the same opening remains scheduled, it retries once after 30 seconds. A dealer can reopen a saved report after the ownership update arrives.
 
-[Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`.
+[Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`. The orderer's alert names what was bought (#1479, in review): "Finance history ready" when the car's order is for finance history alone, otherwise "Ownership history ready". The time of first receipt is recorded for both, so scheduling and holds don't change.
 
 ## Operations and recovery
 

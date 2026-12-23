@@ -9,3 +9,4 @@ docs/modules/cover-certificates.md	| 2026-12-23 | The covering dealer's copy pri
 docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Listed test_trust_report_picks.py (#1479, in review). Only the test list was checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Picking the Trust Report's reports (#1479, in review). Only the new section was checked. |
 docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | The arrival alert names the report that was bought (#1479, in review). Only this change was checked. |
+docs/modules/ownership-hours.md	| 2026-12-23 | The arrival alert names the report that was bought (#1479, in review). |
