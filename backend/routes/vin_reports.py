@@ -233,6 +233,11 @@ def _summary(current: dict, row: dict) -> dict:
                                  "ownership_resumes_at", "ownership_next_check_at") if k in item}
 
 
+def _by_request(user_id: str, request_id: str) -> dict:
+    """The caller's order for one press: the order made for it, or the recent one it was answered with."""
+    return {"user_id": user_id, "$or": [{"request_id": request_id}, {"repeat_request_ids": request_id}]}
+
+
 @router.post("/vin-reports/order")
 async def order_vin_report(
     payload: VinReportOrderRequest,
@@ -291,11 +296,11 @@ async def order_vin_report(
         await docstore.prepare(db, ("operations_settings",))
     # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
     # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
-    replay = None
+    replay = repeat = None
     async with write_guard(dealer_id if current.get("role") == "dealer" else None, current):
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
-            replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, projection)
+            replay = await db.vin_report_orders.find_one(_by_request(current["id"], payload.request_id), projection)
         if ownership and not replay:
             # Different presses (including from a second device) must not buy another report during the same wait.
             await docstore.lock(f"vin-ownership:{current['id']}:{vin}")
@@ -313,15 +318,20 @@ async def order_vin_report(
             # Asked for again within a day, under any key: the stored answer, "no records" included. The supplier is
             # paid once (#1510). An order a supplier couldn't answer is tried again.
             await docstore.lock(f"vin-repeat:{current['id']}:{entry['id']}:{vin}")
-            replay = await db.vin_report_orders.find_one(
+            replay = repeat = await db.vin_report_orders.find_one(
                 {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
                  "ordered_at": {"$gte": (parse_iso(now) - timedelta(days=1)).isoformat()},
                  "$or": [{"status": {"$in": ["pending", "completed"]}}, {"failure": "no_records"}]},
                 projection, sort=[("ordered_at", -1)])
-            if replay and replay.get("failure") == "no_records":
-                raise HTTPException(404, failed_message(replay))
+            if repeat and payload.request_id:
+                # This press is that order from now on. If its answer is lost, the app asks again with the same key,
+                # perhaps after the day is over, and must get this order, never a second one (#1513 review).
+                await db.vin_report_orders.update_one(
+                    {"id": repeat["id"]}, {"$addToSet": {"repeat_request_ids": payload.request_id}})
         if not replay:
             await db.vin_report_orders.insert_one(base_row)
+    if repeat and repeat.get("failure") == "no_records":  # after the key is stored, not inside its transaction
+        raise HTTPException(404, failed_message(repeat))
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
             raise HTTPException(409, "This request was already used for a different report.")
@@ -565,7 +575,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
     fields = _SUMMARY_FIELDS if compact else {**_SUMMARY_FIELDS, "request_id": 1, "completed_at": 1}
     if not compact and current.get("role") == "admin":
         fields = {"_id": 0, "result_data": 0}
-    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
+    row = await db.vin_report_orders.find_one(_by_request(current["id"], request_id), fields)
     if not row:
         raise HTTPException(404, "No order for this request")
     order = _summary(current, row) if compact else _for(current, row)
