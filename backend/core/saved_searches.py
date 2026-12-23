@@ -156,10 +156,13 @@ async def queue_alerts(sub_id: str) -> int:
     from core.deals import open_for_cover
     from core.notifications import filter_recipients_by_pref
     from core.stored_documents import submissions_with_trust_report
+    from core.tenancy import LIVE_FIELDS, live
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub or not open_for_cover(sub):
         return 0
-    dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
+    dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1, **LIVE_FIELDS}) or {}
+    if not live(dship):  # switched off since: its cars take no covers
+        return 0
     queued = 0
     with_report = None
     async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
@@ -206,10 +209,11 @@ async def _still_wanted(user_id: str, sub: dict, channel: str) -> Optional[str]:
 async def _deliver(channel: str, user_id, payload: dict) -> bool:
     import html
     from core.deals import open_for_cover
+    from core.tenancy import off_dealerships
     sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
     user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     # Checked again at every attempt: the car still open for cover, the dealer still allowed, and still asking.
-    if not sub or not open_for_cover(sub) or not await may_receive(user, sub):
+    if not sub or not open_for_cover(sub) or await off_dealerships([sub.get("dealership_id")]) or not await may_receive(user, sub):
         return True  # no longer theirs to hear about: nothing to send, nothing to retry
     name = await _still_wanted(user["id"], sub, channel)
     if not name:

@@ -55,8 +55,8 @@ from core import business_events, cover_activity, cover_browse, cover_pages, cov
 import docstore
 from docstore.query import NUL_ROWS, string_key
 import notifications
-from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
-from core.dealerships import ALL_REFUSED, live_names, name_cars
+from core.tenancy import LIVE_FIELDS, OFF_SQL, dealership_scope, in_scope, live, off_dealerships, owns, visible_dealerships, write_guard
+from core.dealerships import ALL_REFUSED, live_names
 from core.notifications import send_push_gated
 from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
@@ -222,7 +222,7 @@ async def _list_cards(subs: list, *, viewer=None) -> dict:
     reads = [("dealerships", {"id": {"$in": ids}}),
              ("stored_documents", {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)},
                                    "audience": "owner"})]
-    projections = [{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}]
+    projections = [_SELLER_FIELDS, {"_id": 0, "submission_id": 1}]
     if viewer:
         # Only a single dealership can use the primary-key read. Group requests
         # keep the bounded, user-scoped query in _viewed.
@@ -246,12 +246,13 @@ async def _render_cards(subs, dealers, reports, opened, viewer):
 
     ids = {s["dealership_id"] for s in subs if s.get("dealership_id")}
     province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
+    off = {d["id"] for d in dealers if not live(d)}
     with_report = {row["submission_id"] for row in reports}
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
     cards = await cover_view.list_cards(card_inputs)
     return {s["id"]: {**card, **({"viewed_before": s["id"] in opened} if viewer else {}),
-                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s),
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s) and s.get("dealership_id") not in off,
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 
@@ -348,26 +349,27 @@ async def _window_data(current, ids, tab, scope, *, pictures=False, first_pictur
     seller_ids = {s["dealership_id"] for s in visible if s.get("dealership_id")}
     dealers = [d for d in dealer_rows if isinstance(d.get("id"), str) and d["id"] in seller_ids]
     if detailed and any("\x00" in sid for sid in seller_ids):
-        dealers = await db.dealerships.find({"id": {"$in": list(seller_ids)}}, _PROVINCE_FIELDS).to_list(len(seller_ids))
+        dealers = await db.dealerships.find({"id": {"$in": list(seller_ids)}}, _SELLER_FIELDS).to_list(len(seller_ids))
     if None in standing:
         standing = await _standing_counts([s["id"] for s in visible]) if visible else {}
     opened = {r["submission_id"] for r in results.get("cover_vehicle_views", ())}
     return visible, extras, standing, opened, dealers, results.get("stored_documents", [])
 
 
-_PROVINCE_FIELDS = {"_id": 0, "id": 1, "province": 1}
+_SELLER_FIELDS = {"_id": 0, "id": 1, "name": 1, "province": 1, **LIVE_FIELDS}
 
 
 async def _read_window(ids, fields, preview, reads, detailed, counts, read=None):
-    tables = ["submissions", *(name for name, _, _ in reads)]
-    if detailed:
-        tables.append("dealerships")
+    tables = ["submissions", "dealerships", *(name for name, _, _ in reads)]
     await docstore.prepare(db, tables)
     w = docstore._Where()
     w.arg(ids)
     stock = _car_sql(fields, preview, w.args)
     prefix = f"WITH stock AS MATERIALIZED ({stock}) "
-    parts = ["SELECT 0 AS part, seq, raw FROM stock"]
+    # -4: a car whose dealership is switched off.
+    off = (f"EXISTS (SELECT 1 FROM {db.dealerships._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' "
+           f"AND doc #>> '{{id}}' = seller AND {OFF_SQL})")
+    parts = [f"SELECT CASE WHEN {off} THEN -4 ELSE 0 END AS part, seq, raw FROM stock"]
     active_args = active_sql = None
     for part, (name, match, projection) in enumerate(reads, 1):
         if read and name == "stored_documents":
@@ -386,7 +388,7 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
         active_args = w.args.copy()
     if detailed:
         dealer = db.dealerships
-        col = docstore._read_col(_PROVINCE_FIELDS, {"id": None}, None, w.args, dealer._flags_tbl)
+        col = docstore._read_col(_SELLER_FIELDS, {"id": None}, None, w.args, dealer._flags_tbl)
         parts.append(f"SELECT -1 AS part, seq, {col} FROM {dealer._tbl} "
                      "WHERE jsonb_typeof(doc #> '{id}') = 'string' AND doc #>> '{id}' IN (SELECT seller FROM stock)")
     if counts:
@@ -406,12 +408,14 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
     # reapply every projection before an agent-specific value leaves this read.
     results = {name: [] for name, _, _ in reads}
     filters = [docstore._for_recheck(match) for _, match, _ in reads]
-    standing, dealer_rows, car_rows = {}, [], []
+    standing, dealer_rows, car_rows, off_cars = {}, [], [], set()
     same_snapshot = False
     for row in rows:
         part = row["part"]
-        if part == 0:
+        if part in (0, -4):
             car_rows.append(row)
+            if part == -4:
+                off_cars.add(docstore._load(row["raw"]).get("id"))
         elif part == -1:
             dealer_rows.append(docstore._load(row["raw"]))
         elif part == -2:
@@ -427,7 +431,8 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
                 results[name].append(raw)
     for name, _, projection in reads:
         results[name] = docstore._project_many(results[name], projection)
-    dealers = docstore._project_many(dealer_rows, _PROVINCE_FIELDS)
+    results["off"] = off_cars
+    dealers = docstore._project_many(dealer_rows, _SELLER_FIELDS)
     if hit:
         dealers, standing, reports = facts
         results["stored_documents"] = reports
@@ -461,7 +466,7 @@ def _visible_members(ids, cars, results, scope, tab):
         offer = offers.get(sid)
         if offer and offer.get("status") in (None, "active"):
             group, extra = "given", {"my_cover": offer}
-        elif not open_for_cover(car) or car.get("status") not in ("pending", "priced"):
+        elif not open_for_cover(car) or car.get("status") not in ("pending", "priced") or sid in results["off"]:
             continue
         elif offer and offer.get("status") not in ("declined", "cancelled"):
             continue
@@ -636,7 +641,8 @@ async def list_declined_cover_submissions(
                              probe=read.probe if read else None)
         page["change_version"] = version
         return _page_response(page) if request else page
-    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    # A group never covers its own cars, and a switched-off dealership can't answer a cover.
+    left_out = [*(await dealership_scope(current) or []), *await off_dealerships()]
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
@@ -650,7 +656,7 @@ async def list_declined_cover_submissions(
     declined_at_by_id = {d["submission_id"]: d.get("declined_at") for d in declines}
 
     subs = await db.submissions.find(
-        {"id": {"$in": sub_ids}, **_open_for_cover_query(my_dealerships)},
+        {"id": {"$in": sub_ids}, **_open_for_cover_query(left_out)},
         _LIST_FIELDS,
     ).to_list(2000)
     subs = [s for s in subs if open_for_cover(s)]
@@ -871,16 +877,17 @@ async def add_pictures(rows: list[dict]) -> None:
 async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                       picks: Optional[dict] = None, learned: Optional[dict] = None, mark_redo: bool = False,
                       version: str | None = None, queue_only: bool = False):
-    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    # A group never covers its own cars, and a switched-off dealership can't answer a cover.
+    left_out = [*(await dealership_scope(current) or []), *await off_dealerships()]
     order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
-    query = _open_for_cover_query(my_dealerships)
+    query = _open_for_cover_query(left_out)
     # Previous / Next needs just the key and the fields for the final open_for_cover check.
     fields = {"_id": 0, "id": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "status": 1,
               "retracted": 1, "resubmit_in_progress": 1, "deal.done": 1, "cover_relisted_at": 1,
               "feed_days": 1} if queue_only else _WINDOW_FIELDS
     if picks is not None:
         subs = await cover_picks.ranked_window(db, query, fields, picks, learned, WAITING_CAP + 1, current["id"],
-                                               scope=my_dealerships, version=version)
+                                               scope=left_out, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort(order)
         subs = await cursor.limit(WAITING_CAP + 1).to_text_page()
@@ -894,7 +901,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
-            {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(my_dealerships)},
+            {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(left_out)},
             fields).to_list(len(redo_ids))
     subs = [s for s in subs if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
@@ -1028,7 +1035,8 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):
         raise HTTPException(403, "You cannot cover your own stock.")
-    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+    open_ = open_for_cover(sub) and not await off_dealerships([sub.get("dealership_id")])
+    if not open_ and not await db.cover_offers.find_one(
             {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
@@ -1065,8 +1073,14 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
         source, left_out = table._source(match)
         col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False, left_out=left_out)
         parts.append(f"ARRAY(SELECT {col} FROM {source} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
-    async with docstore.read_connection(db, [r[0] for r in reads], overlap_reset=True) as conn:
-        row = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
+        if name == "submissions":  # whose car it is: the dealership's present name, and whether it is switched off
+            seller = f"SELECT doc->>'dealership_id' FROM {table._light_tbl} WHERE {predicate}"
+    dealers = db.dealerships
+    col = docstore._read_col(_SELLER_FIELDS, {"id": None}, None, where.args, dealers._flags_tbl)
+    parts.append(f"ARRAY(SELECT {col} FROM {dealers._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' "
+                 f"AND doc #>> '{{id}}' IN ({seller}) LIMIT 1)")
+    async with docstore.read_connection(db, [*(r[0] for r in reads), "dealerships"], overlap_reset=True) as conn:
+        *row, sellers = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
 
     # Recheck the lossless filter inputs before projection. If a SQL candidate
     # consumed a slot in error, the normal cursors can refill it correctly.
@@ -1077,7 +1091,7 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
         if any(not docstore._match(d, check) for d in docs):
             return None
         result.append(docstore._project_many(docs, projection))
-    return result
+    return [*result, docstore._project_many([docstore._load(d) for d in sellers], _SELLER_FIELDS)]
 
 
 @router.get("/cover/submissions/{sub_id}")
@@ -1100,7 +1114,10 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Valuation not found")
     my_cover = offers[0] if offers else None
     # Out of the live feed (#454): only a dealer who covered it still opens it, to see their cover; no one else does.
-    can_place = open_for_cover(sub)
+    sellers = snapshot[-1] if snapshot is not None else await db.dealerships.find(
+        {"id": sub.get("dealership_id")}, _SELLER_FIELDS).to_list(1)
+    seller = sellers[0] if sellers and sellers[0].get("id") == sub.get("dealership_id") else {}
+    can_place = open_for_cover(sub) and live(seller)  # a switched-off dealership can't answer a cover
     if not can_place and not my_cover:
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     can_download_certificate = eligible_cover(current, sub, my_cover)
@@ -1115,7 +1132,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core.auth import sign_photo_grant
     sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
     if snapshot is not None:
-        manifests, reports, markers = snapshot[2:]
+        manifests, reports, markers = snapshot[2:-1]
         has_report = any(row.get("submission_id") == sub_id for row in markers)
     else:
         manifests = None
@@ -1131,7 +1148,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core.deals import feed_until
     from services.cartrust_ownership import submission_report_arriving, ownership_progress
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    await name_cars([sub])
+    sub["company_name"] = seller.get("name") or sub.get("company_name")  # as it is called now
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
@@ -1159,7 +1176,7 @@ async def coverable_car(current: dict, sub_id: str, *, projection: Optional[dict
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK if projection is None else projection)
     if not sub or await in_scope(current, sub):
         return None
-    if open_for_cover(sub):
+    if open_for_cover(sub) and not await off_dealerships([sub.get("dealership_id")]):
         return sub
     mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
     return sub if mine else None
@@ -1254,7 +1271,8 @@ async def place_cover_offer(
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
             car = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
-            if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
+            # Gone, decided, withdrawn or out of the live feed (#454), or its dealership is switched off (#1499).
+            if not open_for_cover(car) or await off_dealerships([car.get("dealership_id")]):
                 raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")

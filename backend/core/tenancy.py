@@ -25,6 +25,23 @@ def live(d: Optional[dict]) -> bool:
     return d is not None and d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")
 
 
+# live() for a dealership's row in SQL, the other way round: switched off, archived or deleted.
+OFF_SQL = ("(doc->'active' = 'false'::jsonb OR coalesce(doc->>'archived_at','') NOT IN ('','false')"
+           " OR coalesce(doc->>'deleted_at','') NOT IN ('','false'))")
+LIVE_FIELDS = {"active": 1, "archived_at": 1, "deleted_at": 1}  # what live() reads
+
+
+async def off_dealerships(ids: Optional[list] = None) -> set[str]:
+    """The dealerships that are switched off, archived or deleted: all of them, or those among `ids`. Nobody there can
+    sign in to sell, decline or record an outcome, so their cars leave Give Cover, take no covers and have no shared
+    page until the dealership is switched on again (#1499). A dealership without a row is not one of them."""
+    from core.db import db
+    query = {"id": {"$in": ids}} if ids is not None else {
+        "$or": [{"active": False}, {"archived_at": {"$ne": None}}, {"deleted_at": {"$ne": None}}]}
+    rows = await db.dealerships.find(query, {"_id": 0, "id": 1, **LIVE_FIELDS}).to_list(None)
+    return {d["id"] for d in rows if d.get("id") and not live(d)}
+
+
 REGIONAL_ROLE = "regional_manager"
 REGIONAL_SCOPE_LIMIT = 10000
 

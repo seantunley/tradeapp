@@ -15,6 +15,7 @@ import docstore
 from core import cover_pages, cover_picks, cover_view
 from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.stored_documents import TRUST_REPORT_KINDS
+from core.tenancy import OFF_SQL
 
 
 class Filters(BaseModel):
@@ -282,11 +283,14 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     # closed deal is never eligible. Standing covers survive the feed deadline.
     waiting = "(hidden IS NULL AND NOT coalesce(placed,false))"
     declined = "(hidden IS NOT NULL AND NOT coalesce(placed,false))"
+    # A switched-off dealership can't answer a cover, so its cars are out of the feed. A cover that already stands
+    # stays under Given, as after the feed days.
+    answering = "coalesce(doc->>'dealership_id','') NOT IN (SELECT dealer FROM sellers WHERE off AND dealer IS NOT NULL)"
     saved_filter = ""
     if tab == "saved":
         saved_filter = f"AND doc #>> '{{id}}' = ANY({w.arg(saved)}::text[])"
     eligible = {"waiting": waiting, "declined": declined, "given": "standing",
-                "saved": f"(standing OR {waiting} OR {declined})"}[tab]
+                "saved": f"(standing OR (({waiting} OR {declined}) AND {answering}))"}[tab]
     live = "(doc->>'status' IN ('pending','priced') AND deadline > now())"
     if tab in ("given", "saved"):
         live = f"(standing OR {live})"
@@ -324,7 +328,8 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     if tab == "waiting":
         # NULL legacy IDs could poison NOT IN, but could never join a car.
         eligible = """doc->>'id' NOT IN (SELECT hidden FROM skipped WHERE hidden IS NOT NULL)
-                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)"""
+                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)
+                  AND """ + answering
         decision_joins = ""
         # Only cancelled/declined offers can survive Waiting. Retain the prior
         # redo order and, only for Status sort, the agent's declined price.
@@ -348,7 +353,8 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     elif tab == "declined":
         decision_joins = ""
         eligible = """doc #>> '{id}' = ANY(ARRAY(SELECT hidden FROM skipped))
-                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)"""
+                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)
+                  AND """ + answering
         decisions = """NULL::text AS offered, doc->>'id' AS hidden, false AS standing, false AS declined_offer,
                        NULL::numeric AS offered_price, NULL::text AS given_at,
                        (SELECT jsonb_object_agg(hidden, skipped_at) FROM skipped WHERE hidden IS NOT NULL)
@@ -373,8 +379,9 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                   FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1) swipes
               LEFT JOIN mine ON offered = hidden WHERE covered_at IS NULL OR skipped_at > covered_at
         ), sellers AS (
-            SELECT doc->>'id' AS dealer, max(doc->>'province') AS province FROM {db.dealerships._tbl}
-            WHERE doc->>'province' = ANY({w.arg(list(cover_view.PROVINCES))}::text[]) GROUP BY 1
+            SELECT doc->>'id' AS dealer, bool_or({OFF_SQL}) AS off,
+                   max(doc->>'province') FILTER (WHERE doc->>'province' = ANY({w.arg(list(cover_view.PROVINCES))}::text[])) AS province
+              FROM {db.dealerships._tbl} GROUP BY 1
         ), candidates AS (
             SELECT doc, seq, doc->>'id' AS sid, {province} AS province, {decisions},
                    {_date("doc->>'created_at'")} AS created,

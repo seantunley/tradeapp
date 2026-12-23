@@ -17,7 +17,7 @@ from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
 from core import business_events
-from core import field_crypto, login_guard
+from core import field_crypto, live_changes, login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.tenancy import recheck_admin
 from core.config import logger
@@ -243,6 +243,8 @@ async def admin_update_dealership(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
                 end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),
             )
+        if "active" in updates:  # its cars leave Give Cover, or come back: open lists hear of it (#1499)
+            docstore.after_commit(lambda: live_changes.bump({"queue"}))
         fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
         # in the transaction: the change and its named event are recorded together, or neither is (#282)
         await business_events.emit("dealership.changed", f"Dealership {(fresh or {}).get('name') or dealership_id} changed",

@@ -6,7 +6,8 @@ still needs a TradeAPP account: the page sends the visitor to sign in (then stra
 to request access.
 
 Rules:
-- Only the car's own dealership shares it, and only while it is in the live feed (core.deals.open_for_cover).
+- Only the car's own dealership shares it, and only while it is in the live feed (core.deals.open_for_cover). While
+  that dealership is switched off, its links show nothing (core.tenancy.off_dealerships).
 - A link belongs to one stay of the car in the feed and to the dealership that shared it. It lasts LINK_HOURS from
   sharing, or until that stay ends, whichever comes first. Every read checks again: a car sold, withdrawn, moved to
   another dealership or out of the feed stops showing at once, and a car relisted later (a new stay, a new feed end)
@@ -38,7 +39,7 @@ from core.car_fields import DEAL, car_fields
 from core.db import db
 from core.dealerships import live_names, name_cars
 from core.deals import feed_until, open_for_cover
-from core.tenancy import owns
+from core.tenancy import off_dealerships, owns
 from routes.scan_links import base_url
 
 router = APIRouter()
@@ -108,7 +109,8 @@ async def _live(token: Optional[str], projection: dict) -> tuple[dict, dict]:
     link = await db.share_links.find_one({"id": _key(token), "expires_at": {"$gt": now.isoformat()}}, {"_id": 0})
     sub = link and await db.submissions.find_one({"id": link["submission_id"]}, projection)
     if (not link or not sub or not open_for_cover(sub) or feed_until(sub) != link.get("feed_end")
-            or sub.get("dealership_id") != link.get("dealership_id")):
+            or sub.get("dealership_id") != link.get("dealership_id")
+            or await off_dealerships([sub.get("dealership_id")])):  # nobody there can answer until it's on again
         raise HTTPException(410, GONE)
     return link, sub
 

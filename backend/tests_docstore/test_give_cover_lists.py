@@ -924,3 +924,70 @@ def test_the_whole_queue_sends_photos_for_its_first_cars_only(monkeypatch):
         assert sorted(read) == sorted(r["id"] for r in desk["submissions"])
 
     run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_a_switched_off_dealerships_cars_leave_give_cover_until_it_is_on_again(monkeypatch, archived):
+    """#1499: nobody at a switched-off dealership can sell, decline or record an outcome. Its cars went on collecting
+    covers. A cover given before stays under Given, unchangeable, and everything returns when it is switched on."""
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.delete_many({})
+        car = {"dealer_id": "ub", "status": "priced", "make_name": "VW", "model_name": "Polo", "mileage": 1000,
+               "created_at": datetime.now(timezone.utc).isoformat()}
+        await db.submissions.insert_many([{**car, "id": sid, "dealership_id": dealer} for sid, dealer in (
+            ("open", "DB"), ("skipped", "DB"), ("covered", "DB"), ("no-row", "GONE"))])
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        link = (await api.post("/api/submissions/open/share", headers=auth(tokens["b"]))).json()["url"].split("#", 1)[1]
+        assert (await api.post("/api/cover/submissions/skipped/decline", headers=a)).status_code == 200
+        price = lambda sid, zar: api.post(f"/api/submissions/{sid}/covers", headers=a, json={"price_zar": zar})  # noqa: E731
+        assert (await price("covered", 90000)).status_code == 200
+
+        async def seen():
+            out = {}
+            for name, path in (("waiting", "submissions?worklist=1&window=40"), ("all", "submissions"),
+                               ("personal", "submissions?worklist=1&personal=1&window=40"),
+                               ("home", "submissions?worklist=1&dashboard=1&totals=1&window=8"),
+                               ("declined", "declined-submissions?window=40"), ("old declined", "declined-submissions"),
+                               ("given", "mine?window=40")):
+                got = await api.get(f"/api/cover/{path}", headers=a)
+                assert got.status_code == 200, (path, got.text)
+                rows = got.json()["submissions"]
+                out[name] = sorted(r["id"] for r in rows)
+                if name == "given":
+                    out["can change"] = [r["can_place_cover"] for r in rows]
+            out["desk"] = sorted(r["id"] for r in (await api.get("/api/trading-desk/giving", headers=a)).json()["submissions"])
+            out["detail"] = [(await api.get(f"/api/cover/submissions/{s}", headers=a)).status_code for s in ("open", "covered")]
+            out["may change"] = (await api.get("/api/cover/submissions/covered", headers=a)).json()["can_place_cover"]
+            out["share"] = (await api.get(f"/api/share/status?token={link}")).status_code
+            return out
+
+        async def switch(on):
+            if archived:  # set on the record; the admin screens only switch a dealership on and off
+                await db.dealerships.update_one({"id": "DB"}, {"$set": {"archived_at": None if on else RECENT}})
+            else:
+                assert (await api.patch("/api/admin/dealerships/DB", headers=admin, json={"active": on})).status_code == 200
+
+        before = await seen()
+        await switch(False)
+        during = await seen()
+        refused = [(await price(s, 95000)).status_code for s in ("open", "covered")]
+        others = (await price("no-row", 95000)).status_code
+        await db.cover_offers.delete_many({"submission_id": "no-row"})
+        await switch(True)
+        return before, during, refused, others, await seen()
+
+    before, during, refused, others, after = run(monkeypatch, scenario)
+    assert before == {"waiting": ["no-row", "open"], "all": ["no-row", "open"], "personal": ["no-row", "open"],
+                      "home": ["no-row", "open"], "declined": ["skipped"], "old declined": ["skipped"], "given": ["covered"],
+                      "can change": [True], "desk": before["desk"], "detail": [200, 200],
+                      "may change": True, "share": 200}
+    assert "open" in before["desk"] and "open" not in during.pop("desk")
+    assert during == {"waiting": ["no-row"], "all": ["no-row"], "personal": ["no-row"], "home": ["no-row"], "declined": [],
+                      "old declined": [], "given": ["covered"], "can change": [False], "detail": [404, 200],
+                      "may change": False, "share": 410}
+    assert refused == [409, 409] and others == 200  # a car whose dealership has no row is as before
+    assert after == before
