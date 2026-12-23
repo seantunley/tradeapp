@@ -5,6 +5,7 @@ import { clock, type Dataset } from "./model";
 const names: Record<string, string> = {
   login: "Sign in", forgot_password: "Password reset", onboarding: "Start application",
   access_request: "Access requests and application submissions", public_valuation: "Public valuation",
+  support_request: "Sign-in assistance",
 };
 
 export function VerificationPanel({ d, paused, stale }: { d: Dataset; paused: boolean; stale: boolean }) {

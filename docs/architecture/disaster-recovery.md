@@ -325,6 +325,10 @@ After restoring media, check a standard display photo with its submission and ma
 
 Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Reconcile the original attempt before any further action. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Support recovery (#1472, in review)
+
+Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |

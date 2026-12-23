@@ -29,6 +29,7 @@ HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROW
 DATE_SECOND = """(left(doc->'at'->>'$date', 19) COLLATE "C")"""
 
 QUERY_INDEXES = {
+    "helpdesk_tickets": ["created_at", "updated_at", "visible_at", "due_at"],
     "recon_costs": ["as_of"],
     "recon_research": ["submitted_at"],
     "submissions": ["created_at", "priced_at", "dealer_id", "dealership_id"],

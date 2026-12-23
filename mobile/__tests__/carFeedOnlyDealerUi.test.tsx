@@ -12,7 +12,7 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: true, loaded: true }) }));
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
-  return { Redirect: ({ href }: { href: string }) => <Text>{`redirect ${href}`}</Text> };
+  return { useLocalSearchParams: () => ({}), Redirect: ({ href }: { href: string }) => <Text>{`redirect ${href}`}</Text> };
 });
 
 // Each Car Feed screen stands in as its name, so the test reads which one a route chose.
