@@ -1111,6 +1111,10 @@ Both routes are for the car's own dealership and are checked with `owns`.
 - **`POST /api/submissions/{id}/tyre-estimate`** and **`/vehicle-insights`** answer a dealer 403 while billing is on. They charge nothing, and the app calls them from the admin page only.
 - **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 
+## Own year first in live listings (#1483)
+
+GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
 ## Revision history
 
 | Date | Version | Change |
