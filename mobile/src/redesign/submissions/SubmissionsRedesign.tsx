@@ -52,6 +52,30 @@ function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void })
   </Empty>;
 }
 
+/** Reserve the first phone card, without showing a stale car or announcing an empty result. */
+function PendingValuation() {
+  return <View testID="subs-pending" accessible accessibilityRole="progressbar" accessibilityState={{ busy: true }}
+    accessibilityLabel="Loading your valuations" style={row.card}>
+    <View style={[row.identity, row.tight]}>
+      <View style={[row.photo, row.small]} />
+      <View style={[row.name, { gap: 9 }]}>
+        <View style={[s.line, { width: "75%" }]} />
+        <View style={[s.line, { width: "45%" }]} />
+        <View style={[s.line, { width: "60%" }]} />
+      </View>
+    </View>
+    <View style={[row.between, row.metrics, { minHeight: 51 }]}>
+      <View style={[s.line, { width: "22%", height: 24 }]} />
+      <View style={[s.line, { width: "23%" }]} />
+      <View style={[s.line, { width: "20%" }]} />
+    </View>
+    <View style={[row.between, { minHeight: 36 }]}>
+      <View style={[s.line, { width: "32%" }]} />
+      <View style={[s.line, { width: "20%", height: 28 }]} />
+    </View>
+  </View>;
+}
+
 function FeedStatus({ car, now, showFeedLabel }: { car: Card; now: number; showFeedLabel?: boolean }) {
   if (car.feedAt != null) return <CoverDeadline showFeedLabel={showFeedLabel} until={car.feedAt} now={now} />;
   const { label, date } = feedStatus(car, now);
@@ -167,7 +191,8 @@ function Filters({ board, f, setF }: BoardView) {
           </Chips>
         </View> : <View style={{ width: "100%" }}>
           <PhoneFilters label="Valuation status" choices={FILTERS.map(o => ({
-            label: o.label, count: hasData ? `${n[o.key]}` : undefined, selected: f === o.key,
+            // An absent count centres the label. Keep the count slot from the first paint.
+            label: o.label, count: hasData ? `${n[o.key]}` : "", selected: f === o.key,
             onPress: () => setF(o.key), testID: `subs-f-${o.key}`,
           }))} />
         </View>}
@@ -207,7 +232,7 @@ function Phone({ board, f, setF }: BoardView) {
           {c.needsCheck ? <SubmissionAttention /> : null}
         </VehicleListCard>
       )}
-      empty={<SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />}
+      empty={board.loading ? <PendingValuation /> : <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />}
       footer={board.previous || board.more ? <VehiclePager page={board} id="subs" /> : null} />
   );
 }
@@ -228,6 +253,7 @@ function Screen() {
 }
 
 const s = StyleSheet.create({
+  line: { height: 10, borderRadius: 4, backgroundColor: C.mist },
   sand: { ...TYPE.textSm, color: C.sand },
   feedStatus: { minWidth: 0, flexShrink: 1, gap: 2 },
   filters: { flexShrink: 1, minWidth: 0 },

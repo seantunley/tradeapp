@@ -10,6 +10,7 @@ import { card } from "@/src/redesign/submissions/board";
 const mockPush = jest.fn();
 const mockNext = jest.fn();
 let mockDesk = false;
+let mockLoading = false;
 const mockCards = [
   card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
     derivative_name: "Ranger 2.0 Auto", mileage: 0, created_at: "2026-12-12T07:14:00Z", feed_until: "2026-12-12T09:48:00Z",
@@ -24,6 +25,7 @@ jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () 
 jest.mock("@/src/redesign/useScopeKey", () => ({ useScopeKey: () => "u" }));
 jest.mock("@/src/redesign/submissions/useBoard", () => ({
   useBoard: (filter: string, sort?: { key: string; dir: number }) => {
+    if (mockLoading) return { cards: [], hasData: false, loading: true, q: "" };
     const cards = mockCards.filter(c => filter === "all" || c.status === filter);
     if (sort?.key === "top") cards.sort((a, b) => ((a.topValue ?? 0) - (b.topValue ?? 0)) * sort.dir);
     if (sort?.key === "covers") cards.sort((a, b) => (a.covers - b.covers) * sort.dir);
@@ -35,10 +37,29 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date("2026-12-12T08:00:00Z"));
   mockPush.mockClear();
+  mockLoading = false;
 });
 afterEach(() => { jest.useRealTimers(); });
 
 describe("Dealer vehicle lists", () => {
+  it("keeps phone filter labels and the first card in place while totals arrive", async () => {
+    mockDesk = false;
+    mockLoading = true;
+    const view = await render(<SubmissionsRedesign />);
+    const alignment = () => ["all", "progress", "done", "nodeal"].map(key =>
+      StyleSheet.flatten(screen.getByTestId("subs-f-" + key).props.style).justifyContent);
+    expect(alignment()).toEqual(Array(4).fill("space-between"));
+    expect(screen.getByTestId("subs-pending")).toBeTruthy();
+    expect(screen.queryByText("Loading your valuations…")).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
+    mockLoading = false;
+    await view.rerender(<SubmissionsRedesign />);
+    expect(alignment()).toEqual(Array(4).fill("space-between"));
+    expect(screen.queryByTestId("subs-pending")).toBeNull();
+    expect(within(screen.getByTestId("subs-f-progress")).getByText("1")).toBeTruthy();
+    expect(screen.getByTestId("subs-row-open")).toBeTruthy();
+  });
+
   it.each([true, false])("shows page controls on either layout (desktop: %s)", async desk => {
     mockDesk = desk;
     mockNext.mockClear();

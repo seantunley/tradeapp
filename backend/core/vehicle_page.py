@@ -23,6 +23,7 @@ class VehiclePage(BaseModel):
     direction: Literal[1, -1] = -1
     export: bool = False
     pictures: bool = True  # False: rows say `thumbnail_pending`; the app asks for the photos on screen (#1459)
+    inline_small_page: bool = False  # Allow up to two small thumbnails on opening My Valuations.
 
     @field_validator("q")
     @classmethod

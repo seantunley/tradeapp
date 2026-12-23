@@ -719,6 +719,10 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
     version = await live_changes.read_version(current, dealer_only=payload.history)
     query = await my_submissions_scope(current)
     ids, page = await vehicle_ids(db, query, payload, _LIST_VALUE_FIELDS)
+    # Avoid a second round trip for a short opening list. Decide before projection so a full
+    # page never reads forty photos just to discard them. The scoped row query still runs below.
+    inline = (payload.inline_small_page and not payload.pictures and not payload.history and not payload.export
+              and not payload.offset and not payload.q and payload.outcome == "progress" and len(ids) <= 2)
     if payload.history and payload.export:
         fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",
                                 "make_name", "model_name", "derivative_name", "status", "price", "deal.done"), 1)
@@ -726,13 +730,20 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
         if not payload.history:
             fields.update(_LIST_VALUE_FIELDS)
-        if not payload.pictures:
+        if not (payload.pictures or inline):
             fields.pop("thumbnail")
     # Check membership again. Sorting the returned page in memory avoids a second database sort.
     flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
     rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
     by_id = {row["id"]: row for row in rows}
     selected = [by_id[sid] for sid in ids if sid in by_id]
+    if inline:
+        for row in selected:
+            photo = listed_photo(row.get("thumbnail"))
+            if photo and len(photo) > 64 * 1024:
+                photo = None
+                row["thumbnail_pending"] = True
+            row["thumbnail"] = photo
     if not payload.history:
         selected = await _my_rows(selected, current, False, True, accept)
     else:
@@ -750,7 +761,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                         for row in selected]
         else:
             reuse_thumbnails(selected, "front_photo", accept, current["id"])
-    if not (payload.pictures or payload.export):
+    if not (payload.pictures or payload.export or inline):
         for row in selected:
             row["thumbnail_pending"] = True
     return {"submissions": selected, "change_version": version, **page}

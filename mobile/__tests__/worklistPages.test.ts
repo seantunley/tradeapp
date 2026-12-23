@@ -18,9 +18,11 @@ afterEach(() => { jest.useRealTimers(); });
 it("replaces a page, goes back, and keeps a debounced private search out of the URL", async () => {
   const { result } = await renderHook(() => useListPages({ outcome: "progress" }));
   await act(async () => {});
+  expect(JSON.parse(String(mockFetch.mock.calls[0][1].body))).toMatchObject({ pictures: false, inline_small_page: true });
   mockFetch.mockResolvedValueOnce({ ...page, submissions: [{ id: "two" }], next_offset: null });
   await act(async () => { result.current.more?.(); result.current.more?.(); });
   expect(mockFetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(mockFetch.mock.calls[1][1].body))).not.toHaveProperty("inline_small_page");
   expect(result.current.data?.rows).toEqual([{ id: "two" }]);
   await act(async () => { result.current.previous?.(); });
   expect(result.current.data?.rows).toEqual(page.submissions);
@@ -32,6 +34,7 @@ it("replaces a page, goes back, and keeps a debounced private search out of the 
   const [path, init] = mockFetch.mock.calls[3];
   expect(path).toBe("/api/vehicle-page");
   expect(init.method).toBe("POST");
+  expect(JSON.parse(String(init.body))).not.toHaveProperty("inline_small_page");
   expect(JSON.parse(String(init.body))).toMatchObject({ offset: 0, q: "TA018000", outcome: "progress", pictures: false });
 });
 

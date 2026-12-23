@@ -148,6 +148,41 @@ def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
     with_group(monkeypatch, scenario)
 
 
+def test_short_valuation_opening_keeps_scope_and_bounded_photos(monkeypatch):
+    from test_dealer_groups import acting, with_group
+
+    async def scenario(api, tokens, db, group):
+        photo = "data:image/jpeg;base64," + "QUJD" * 5000
+        await db.submissions.update_many({}, {"$set": {"thumbnail": photo, "status": "priced", "price": 5,
+                                                       "priced_at": RECENT, "created_at": RECENT}})
+        path = "/api/vehicle-page"
+        opening = {"outcome": "progress", "pictures": False, "inline_small_page": True}
+
+        async def read(scope="DA", **options):
+            r = await api.post(path, headers=acting(tokens["a"], scope), json={**opening, **options})
+            assert r.status_code == 200
+            return r.json()["submissions"]
+
+        first, = await read()
+        assert first["id"] == "sub-a" and first["front_photo"] == photo and "thumbnail_pending" not in first
+        assert {r["id"]: r["front_photo"] for r in await read("all")} == {"sub-a": photo, "sub-b": photo}
+        assert (await api.post(path, headers=acting(tokens["a"], "DC"), json=opening)).status_code == 403
+        for args in ({"inline_small_page": False}, {"history": True}, {"q": "TA-1"}, {"outcome": "all"}):
+            row, = await read(**args)
+            assert row["front_photo"] is None and row["thumbnail_pending"]
+        await db.submissions.update_one({"id": "sub-a"}, {"$set": {"thumbnail": "http://invalid.example/car"}})
+        assert (await read())[0]["front_photo"] is None
+        await db.submissions.update_one({"id": "sub-a"}, {"$set": {"thumbnail": photo + "QUJD" * 20000}})
+        large, = await read()
+        assert large["front_photo"] is None and large["thumbnail_pending"]
+        await db.submissions.insert_one({"id": "more", "dealership_id": "DA", "dealer_id": "ua",
+                                         "status": "pending", "created_at": RECENT, "thumbnail": photo})
+        rows = await read("all")
+        assert len(rows) == 3 and all(r["front_photo"] is None and r["thumbnail_pending"] for r in rows)
+
+    with_group(monkeypatch, scenario)
+
+
 def test_an_imported_cars_photo_link_reaches_its_own_dealership(monkeypatch):
     """PR 1463 review: only a link to an allowed image host, as in the admin queue."""
     monkeypatch.setenv("IMAGE_URL_HOSTS", "photos.example")
