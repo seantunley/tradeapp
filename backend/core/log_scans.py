@@ -69,6 +69,8 @@ from zoneinfo import ZoneInfo
 
 import docstore
 import governance
+from core.helpdesk_access import HELPDESK_ROLES
+from core.tenancy import REGIONAL_ROLE
 
 logger = logging.getLogger("audit.scans")
 FINDINGS, KNOWN_ERRORS, STATE = "audit_findings", "log_scan_known_errors", "log_scan_state"
@@ -100,9 +102,15 @@ _STARTED = time.monotonic()
 _BASELINE: dict = {}  # this process's previous counter readings (see the module docstring)
 _SAID: set = set()
 OWNED = ("submissions", "stock_items", "suppliers", "submission_drafts", "saved_searches")  # records a dealership owns
+# Admins and everyone who works in the cockpit or helpdesk rather than for one dealership: whose sign-ins and changes
+# these rules and the "Admin actions" report watch.
+STAFF_ROLES = ("admin", *sorted(HELPDESK_ROLES), REGIONAL_ROLE)
 PRIVILEGE_EVENTS = {
     "security.admin_created": ("high", "An admin or staff account was created"),
+    "security.helpdesk_created": ("medium", "A helpdesk account was created"),
+    "security.helpdesk_changed": ("low", "A helpdesk account's access changed"),
     "security.operator_granted": ("medium", "Security operator rights were granted"),
+    "security.operator_removed": ("medium", "Security operator rights were removed"),
     "auth.mfa_reset": ("high", "A user's second sign-in factor was reset by an admin"),
     "user.permissions_changed": ("low", "A user's permissions changed"),
     "admin.dealer_password_reset": ("medium", "An admin reset a dealer's password"),
@@ -447,7 +455,7 @@ async def failed_signins(p: Pass) -> list[dict]:
 
 async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
     out = []
-    for e in await p.audit({"event": "auth.login", "actor_role": {"$in": ["admin", "staff"]}}, p.since):
+    for e in await p.audit({"event": "auth.login", "actor_role": {"$in": list(STAFF_ROLES)}}, p.since):
         user_id, ip = e.get("actor_id") or e.get("entity_id"), e.get("ip")
         if not user_id or not ip:
             continue
@@ -460,7 +468,7 @@ async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
         # keyed by the day too: acknowledging this never hides the same address turning up again once it has aged out
         _, who_full = await _actor_words(p.names, e)
         out.append(_finding("staff_new_address", "security", "medium", f"{user_id}:{ip}:{str(e.get('at'))[:10]}",
-                            f"{e.get('actor_name') or 'An admin'} signed in from an address not seen before",
+                            f"{e.get('actor_name') or 'Someone on the staff'} signed in from an address not seen before",
                             f"{who_full} signed in on {_local(e.get('at'))} SAST from {ip}, an address this account has not "
                             "used in the last 90 days. If it wasn't them, end their sessions and reset their password.",
                             technical=_tech(f"user {user_id}", f"ip {ip}", e.get("user_agent"), f"audit entry {e.get('id')}"),
@@ -510,9 +518,22 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
         title = f"{actor} created an admin or staff account" + (f" for {target}" if target else "")
         detail = (f"{actor_full} created an admin or staff account" + (f" for {target_full}" if target else "") +
                   f"{on}. These accounts can see and change every dealership's data, so check it was expected.")
+    elif event == "security.helpdesk_created":
+        title = f"{actor} created a helpdesk account" + (f" for {target}" if target else "")
+        detail = (f"{actor_full} created a helpdesk account" + (f" for {target_full}" if target else "") +
+                  f"{on}. These accounts read and answer support tickets, so check it was expected.")
+    elif event == "security.helpdesk_changed":
+        title = f"{actor} changed {them}'s helpdesk access"
+        detail = f"{actor_full} changed the helpdesk access of {them_full}{on} and ended their sessions. It is now {_desk(details)}."
+        if details.get("previous_role"):
+            before = {"role": details["previous_role"], "active": details.get("previous_active")}
+            detail += f" Before: {_desk(before)}."
     elif event == "security.operator_granted":
         title = f"{actor} gave {them} security operator rights"
         detail = f"{actor_full} gave {them_full} security operator rights{on}. Operators can run the security console."
+    elif event == "security.operator_removed":
+        title = f"{actor} removed {them}'s security operator rights"
+        detail = f"{actor_full} removed the security operator rights of {them_full}{on}. They can no longer run the security console."
     elif event == "auth.mfa_reset":
         title = f"{actor} reset {them}'s second sign-in step{at_place}"
         detail = (f"{actor_full} reset the second sign-in step (authenticator or passkey) of {them_full}{on}. "
@@ -534,6 +555,11 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
                       summary and f"recorded as \"{summary}\"", e.get("request_id") and f"request {e['request_id']}",
                       f"audit entry {e.get('id')}")
     return title, " ".join(detail.split()), technical
+
+
+def _desk(access: dict) -> str:
+    """'helpdesk manager, switched off'"""
+    return str(access.get("role") or "helpdesk").replace("_", " ") + (", switched off" if access.get("active") is False else ", active")
 
 
 async def privilege_changes(p: Pass) -> list[dict]:
@@ -575,7 +601,7 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
     out = [_finding("scan_setting_invalid", "system", "medium", f"work_hours:{_bucket(p.now)}",
                     "A log scan setting can't be read", " ".join(problems), settings=problems)] if problems else []
     by_admin: dict[tuple, list] = {}
-    flt = {"event": "api.request", "actor_role": {"$in": ["admin", "staff"]}, "method": {"$in": ["POST", "PUT", "PATCH", "DELETE"]}}
+    flt = {"event": "api.request", "actor_role": {"$in": list(STAFF_ROLES)}, "method": {"$in": ["POST", "PUT", "PATCH", "DELETE"]}}
     for e in await p.audit(flt, p.since):
         try:
             local = datetime.fromisoformat(e.get("at") or "").astimezone(zone)

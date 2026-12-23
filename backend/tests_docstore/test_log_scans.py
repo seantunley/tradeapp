@@ -83,6 +83,46 @@ def test_security_rules_find_what_is_planted(monkeypatch):
     assert all(f["status"] == "open" and f["category"] == "security" for f in findings) and result["rules_failed"] == []
 
 
+def test_helpdesk_and_regional_staff_are_watched_like_admins(monkeypatch):
+    from core.helpdesk_access import HELPDESK_ROLES
+    roles = sorted(HELPDESK_ROLES) + ["regional_manager"]
+
+    async def scenario(db, governance):
+        from core import audit_reports
+        scans = setup(monkeypatch, db)
+        night = datetime(2026, 12, 2, 0, 30, tzinfo=timezone.utc)  # 02:30 in Johannesburg
+        await db.users.insert_one({"id": "desk", "role": "helpdesk_agent", "email": "desk@example.com",
+                                   "dealer_info": {"first_name": "Dina", "last_name": "Desk"}})
+        await scans.scan(db, night - timedelta(minutes=5))  # the first pass only learns
+        for who in [*roles, "dealer"]:
+            person = dict(actor_role=who, actor_id=who, entity_id=who, actor_name=who)
+            await plant(db, event="auth.login", ip="192.0.2.1", at=(night - timedelta(days=3)).isoformat(), **person)
+            await plant(db, event="auth.login", ip="192.0.2.77", at=night.isoformat(), **person)
+            await plant(db, event="api.request", method="POST", path="/api/helpdesk/tickets/1", details={"status": 200},
+                        at=night.isoformat(), **person)
+        by = dict(actor_id="adm", actor_name="Ann Admin", actor_role="admin", collection="users", entity_id="desk", at=night.isoformat())
+        await plant(db, event="security.helpdesk_created", details={"role": "helpdesk_agent"}, **by)
+        await plant(db, event="security.helpdesk_changed", details={"previous_role": "helpdesk_agent", "previous_active": True,
+                                                                    "role": "helpdesk_manager", "active": False}, **by)
+        await plant(db, event="security.operator_removed", **by)
+        await scans.scan(db, night + timedelta(minutes=1))
+        found = await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+        report = await audit_reports.run(db, "admin_actions", "2026-12-01", "2026-12-03")
+        return found, {s["title"]: s["rows"] for s in report["sections"]}
+
+    found, report = run(monkeypatch, scenario)
+    for rule, field in (("staff_new_address", "user_id"), ("admin_outside_hours", "actor_id")):
+        assert sorted(f["evidence"][field] for f in found if f["rule"] == rule) == sorted(roles)
+    changes = {f["evidence"]["event"]: (f["severity"], f["title"], f["detail"]) for f in found if f["rule"] == "privilege_change"}
+    assert {k: v[:2] for k, v in changes.items()} == {
+        "security.helpdesk_created": ("medium", "Ann Admin created a helpdesk account for Dina Desk"),
+        "security.helpdesk_changed": ("low", "Ann Admin changed Dina Desk's helpdesk access"),
+        "security.operator_removed": ("medium", "Ann Admin removed Dina Desk's security operator rights")}
+    assert "It is now helpdesk manager, switched off. Before: helpdesk agent, active." in changes["security.helpdesk_changed"][2]
+    assert sorted(r[0] for r in report["Requests to change something, by admin and staff accounts"]) == sorted(roles)
+    assert sorted({r[0] for r in report["Admin and staff sign-ins, by address"]}) == sorted(roles)
+
+
 def test_system_rules_find_new_repeated_and_rising_errors(monkeypatch):
     async def scenario(db, governance):
         scans = setup(monkeypatch, db)

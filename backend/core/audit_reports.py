@@ -179,7 +179,8 @@ async def _data_handling(db, s, u) -> list[dict]:
 
 
 async def _admin_actions(db, s, u) -> list[dict]:
-    staff = "doc->>'actor_role' IN ('admin','staff')"
+    from core.log_scans import STAFF_ROLES
+    staff = "doc->>'actor_role' IN (" + ",".join(f"'{role}'" for role in STAFF_ROLES) + ")"  # constants, no input
     return [
         _section("Requests to change something, by admin and staff accounts", ["Person", "Method", "Path", "Carried out", "Refused or failed"],
                  await _group(db, A, ["actor_name", "method", "path"], s, u,
