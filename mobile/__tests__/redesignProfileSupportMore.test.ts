@@ -43,6 +43,11 @@ describe("Support FAQ", () => {
     expect(faq("passkey")).toEqual(["Can I sign in with Face ID or a fingerprint?"]);
     expect(faq("mfa reset")).toEqual(["I still can't sign in. Who can help?"]);
     expect(faq("subject to view")).toEqual(["What if I haven't inspected the vehicle?"]);
+    // Home's dashboard and its worklist count different things under similar names (#1498 review).
+    expect(faq("new to cover today")).toEqual(["What do the numbers on Home mean?"]);
+    expect(faq("numbers on home")[0]).toBe("What do the numbers on Home mean?");
+    expect(FAQ.find(([, q]) => q === "What do the numbers on Home mean?")![2]).toMatch(/added today.*last 30 days.*Worklist.*received today/);
+    expect(FAQ.find(([, q]) => q === "Does my phone stay awake while Ava listens?")![2]).toMatch(/asks your phone.*Battery saver.*start again/);
     expect(faq("live listings")).toEqual(["Which adverts do Live listings show?"]);
   });
   it("keeps help wording dealer-safe (#823)", () => {

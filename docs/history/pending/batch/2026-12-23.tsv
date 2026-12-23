@@ -1,1 +1,2 @@
 docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Help centre guides and answers brought up to date with December's changes (#1497). |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | With billing on, billing's bookkeeping rows are audited, except the job locks and cached estimates (#1498). |
