@@ -798,6 +798,8 @@ Vehicle reports can arrive before their ownership section. The initial delivery 
 
 The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
 
+The same request can run before the outcome (#1478). A manager adds an external cover while the deal is open, and the outside dealer confirms the car and the amount. The reply updates only that cover: it settles nothing and closes no TradeAPP cover. A material vehicle change, a new amount or a recorded outcome ends an open request. Recording the outcome is still a separate step in which the manager may choose that dealer.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 ## Finishing an inspection with Ava (#1450)

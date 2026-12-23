@@ -35,6 +35,13 @@ export const GUIDES: readonly Guide[] = [
     "If nothing came of it, choose No Deal Done and give the reason.",
     "Made a mistake? Select Change outcome to open it again.",
   ] },
+  { topic: "Covers", title: "Add an external cover", icon: "user", summary: "Managers: record what a dealer outside TradeAPP will pay, before the deal is done.", steps: [
+    "Open your vehicle and go to Covers received, then select Add external cover.",
+    "Choose a saved dealer, or enter the dealership, contact person, work email and mobile.",
+    "Enter the amount they agreed to, and choose whether to ask them to confirm it by email.",
+    "They open the link, enter a code sent to their mobile, and confirm the vehicle and the amount. Their answer shows next to the cover.",
+    "When the deal is done, choose Deal Done and pick that dealer as the buyer.",
+  ] },
   { topic: "Covers", title: "Record a sale outside TradeAPP", icon: "user", summary: "Managers: record the price, the reason and the buyer.", steps: [
     "Open the vehicle and choose Deal Done, then A dealer outside TradeAPP.",
     "Enter the agreed price in whole rand, including VAT where it applies, and choose why it sold outside TradeAPP.",
@@ -90,6 +97,7 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership. On a computer, select Contact on the cover to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover. A dealer with no phone number on file shows no contact buttons."],
   ["Covers", "How do I record a sale to a dealer outside TradeAPP?", "Choose Deal Done, then A dealer outside TradeAPP. Enter the agreed price and the reason, and select the buyer from your External dealers if you like. Your dealership's managers record outcomes."],
   ["Covers", "What if the customer sold the vehicle elsewhere?", "Choose No Deal Done, then Customer sold elsewhere. If your dealership bought the vehicle, choose Deal Done instead, to record it for your stock or as a sale outside TradeAPP."],
+  ["Covers", "Can I add a cover from a dealer outside TradeAPP?", "Yes, if you manage the dealership. Open the vehicle, go to Covers received and select Add external cover. External covers are listed on their own and don't change your covers received or highest cover."],
   ["Covers", "What are External dealers?", "A private list of the dealers your dealership sells to outside TradeAPP, for managers. Only your dealership sees it, and saving a dealer sends them nothing. Find it under Settings on a computer, or More on a phone."],
   ["Covers", "How do I share a vehicle with another dealer?", "Open your vehicle while it is open for covers and select Share. Send the link by WhatsApp or email, or copy it. It shows the valuation details, read only, for 24 hours or until the vehicle closes for covers."],
   ["Covers", "How does Give cover order the vehicles?", "The first time you open Waiting, you can pick the vehicles you like to trade. Favourites come first, then vehicles you like, and passing moves vehicles down the list. Select My picks to change them."],

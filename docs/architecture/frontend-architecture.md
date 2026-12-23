@@ -1112,6 +1112,8 @@ Dealer managers reach External dealers through Settings on desktop and More on p
 
 Under All dealerships the vehicle passes its own dealership to the buyer status card and sale sheet. The directory discards results from a previous dealership on a switch. The standalone directory and report still require a single dealership. [Vehicle scope tests](../../mobile/__tests__/outsideDealership.test.tsx) cover the two reads, sale actions and switching.
 
+Covers received on the vehicle page, desktop and phone, holds the external covers section (#1478). [useExternalCovers](../../mobile/src/redesign/vehicle/useExternalCovers.ts) reads them once after the car's covers load, for managers only, and again after a change or a live signal. It never polls. The add and edit sheet reuses the buyer fields of ExternalDealers.tsx, and Deal Done's buyer list offers the same covers.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 

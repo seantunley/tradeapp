@@ -32,11 +32,38 @@ flowchart TD
   Match --> Apply[Optional dealer application]
 ```
 
+## External covers before the deal is done (#1478)
+
+A manager can record what an outside dealer agreed to pay while the deal is still open. **Covers received** on the vehicle page has **Add external cover**: choose a saved dealer or enter a new one (dealership, contact person, work email, mobile), enter the amount in whole rand and choose whether to ask the dealer to confirm now. A new dealer is saved in External dealers.
+
+```mermaid
+flowchart TD
+  Add[Add external cover] --> Row[Cover saved on the open car]
+  Row -->|Ask now or later| Email[Email link, then SMS code]
+  Email --> Page[Page names who recorded it, the car and the amount]
+  Page -->|Yes, I will cover it| Confirmed[Cover confirmed]
+  Page -->|Something is wrong| Problem[Reason shown to the manager]
+  Confirmed --> Apply[Optional dealer application]
+  Confirmed --> Pick[Offered under Deal Done, Who bought it?]
+  Problem --> Pick
+  Row --> Pick
+```
+
+- [The cover routes](../../backend/routes/external_covers.py) are GET and POST /api/submissions/{id}/external-covers, and POST /api/submissions/{id}/external-covers/{cover_id} with the action `amount`, `send` or `remove` and the cover's current revision. They need a manager of the car's own dealership. A car holds at most 20, one per dealer. A stale revision, a second cover from the same dealer or a car whose deal is no longer open returns 409. Asking for a confirmation while sending is unavailable returns 503 and saves nothing.
+- A cover is a row in `outside_sales` with `kind: "cover"`, its own id and the car in `submission_id`. A sale's row keeps the car's id and has neither field. No table or index was added.
+- The email, link, SMS code, limits, opt-out and single reply are those of an outside sale. One thing differs: after the SMS code the page shows the recorded amount, because the dealer is confirming the manager's figure. For a sale the buyer still types the price unseen. The email itself never shows the car or the amount.
+- The request stops working when the amount changes, the cover is removed, the dealer's details change, the deal is recorded, the car is withdrawn or re-submitted, or a condition change cancels the car's covers (`cover_revision`). The cover then stays on the page as **Vehicle changed** where the car itself changed, and can be sent again.
+- External covers are listed apart from TradeAPP covers. They never enter the covers received count, the highest cover, the live feed, ratings, the monthly outside sales report or billing.
+- When the outcome is recorded, each external cover is offered under **Deal Done**, with the dealer and amount filled in for the manager to check. The price stays editable and nothing is chosen in advance. The sale then follows the outside sale steps above, with its own optional request.
+- The deal log shows a cover added, changed, sent, answered and removed. [The vehicle page](../../mobile/src/redesign/vehicle/ExternalCovers.tsx) makes one small read after its covers load and never polls; a reply refreshes an open page through the existing live signal.
+
+[Server tests](../../backend/tests_docstore/test_external_covers.py) and [screen tests](../../mobile/__tests__/externalCovers.test.tsx) cover this, with simulated email and SMS providers.
+
 ## Interfaces and storage
 
 - [Directory and reporting](../../backend/routes/outside_dealers.py) require a dealer manager and one acting tenant. The server rechecks active reach and manager permission under write guard. GET /api/external-dealers accepts q, archived and offset. A page has 20 records. POST adds a contact. PUT /api/external-dealers/{contact_id} requires its current version. The server validates email and a South African mobile and deduplicates the normalised email/mobile pair within the tenant. The trading name is searchable. Representative, email and mobile are inside authenticated field encryption.
 - [Outcome update](../../backend/routes/submission_edits.py) accepts an optional `outside` object on PATCH /api/submissions/{id}/deal. The new form sends a fixed reason, send flag, expected_version of the deal and expected_revision of any current evidence. Selecting a dealer adds contact_id and contact_version. A recipient is required to send. Older unlinked sales remain readable. Changing financial details or reopening an outcome with evidence requires expected_outside_revision when using the generic PATCH. A stale write returns 409. Reopen or correction retains the earlier decision, amount, reason, dealer reference, manager and timestamps in private history.
-- [Sale evidence](../../backend/core/outside_sales.py) stores one current outside_sales record per submission. Its snapshot is sealed separately. The binding covers vehicle identity, dealership, agreed amount, original sale and purchase timestamps and outside outcome. The best eligible cover is captured before closing the covers. GET and POST /api/submissions/{id}/outside-confirmation support inspection and explicit send or withdrawal with revision and request_id. No guest secret appears in a manager response.
+- [Sale evidence](../../backend/core/outside_sales.py) stores one current outside_sales sale record per submission, beside any external covers. Its snapshot is sealed separately. The binding covers vehicle identity, dealership, agreed amount, original sale and purchase timestamps and outside outcome. The best eligible cover is captured before closing the covers. GET and POST /api/submissions/{id}/outside-confirmation support inspection and explicit send or withdrawal with revision and request_id. No guest secret appears in a manager response.
 - [Guest endpoints](../../backend/routes/outside_guest.py) accept JSON under /api/outside-guest/ with the exact configured Origin. GET renders an inert [guest page](../../backend/routes/outside_guest.html). The page strips the URL fragment before POST exchange. A provider retry regenerates the same signature from the secret, revision and random 256-bit request ID. No usable link goes into the generic outbox.
 - [Shared dealer controls](../../mobile/src/redesign/ExternalDealers.tsx) read GET /api/outside-sales for one selected SAST month. The drill-down combines the seller’s current sales with confirmations and shows the difference to the best open cover where known. Sales without a matching current snapshot are unconfirmed. Neither confirmation date nor delivery attempts add a sale. Corrections and reopens supersede old evidence. The report reads one dealership-month on demand. It never polls.
 

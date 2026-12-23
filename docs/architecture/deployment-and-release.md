@@ -718,6 +718,8 @@ The API container includes routes/outside_guest.html alongside its Python router
 
 In development that host is its own Cloudflare Worker, [`tradeapp-outside-dev`](../../infrastructure/cloudflare/outside-guest/wrangler.toml). It serves only the guest page, its two fonts and its five steps, adds the shared origin secret (set with `wrangler secret put`, never committed), and caches nothing. It is deployed by hand with Wrangler; no CI job publishes it. CI runs its tests with the other Worker tests. Sending needs both email and SMS ready in Cockpit > Notifications, so it stays off until BulkSMS is set up.
 
+External covers (#1478) use the same switches, secrets and guest host, and need no table, index or owner job. While OUTSIDE_CONFIRMATION_ENABLED is off or email or SMS can't send, a manager can record a cover but not ask for its confirmation. The offer to apply for an account also needs OUTSIDE_REGISTRATION_ENABLED. Release the API before the app, because the vehicle page reads the new route.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 ## Releasing the audit's security changes (#1459, in review)
