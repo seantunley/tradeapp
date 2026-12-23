@@ -38,6 +38,8 @@ it.each([["phone", false], ["desktop", true]])("Retry reads the details again af
   mockDesk = desk;
   await render(<ProfileRedesign />);
   if (desk) await fireEvent.press(screen.getByText("Dealership"));
+  expect(screen.getByText("Loading dealership details…")).toBeTruthy();
+  expect(screen.queryByTestId("profile-invoice")).toBeNull(); // nor "Not set" for what is still on its way
   await act(async () => { mockPending[0].reject(new Error("offline")); });
   expect(screen.getByText(/Couldn’t load dealership details/)).toBeTruthy();
   expect(screen.queryByTestId("profile-invoice")).toBeNull(); // never "Not set" for what wasn't read

@@ -82,7 +82,9 @@ function Desktop({ v, embedded, reporting }: { v: ProfileView; embedded: boolean
       <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       {tab === "personal" ? <View style={s.grid}><View style={s.cell}>{contact}</View><View style={s.cell}>{referral}</View></View> : null}
-      {tab === "dealership" && v.loadFailed ? (
+      {tab === "dealership" && v.invoiceLoading ? (
+        <Text role="status" style={[TYPE.textMd, { color: C.sand }]}>Loading dealership details…</Text>
+      ) : tab === "dealership" && v.loadFailed ? (
         <Callout lead="Couldn’t load dealership details" style={{ alignSelf: "flex-start" }}>
           <Btn small label="Retry" onPress={v.retryDetails} style={{ marginTop: 8, alignSelf: "flex-start" }} testID="profile-details-retry" />
         </Callout>
