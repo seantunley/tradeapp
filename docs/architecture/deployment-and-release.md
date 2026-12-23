@@ -340,7 +340,7 @@ The development counter rollout is independent of the app PR. See the [Worker re
 
 ## Vehicle page pill wording (#1097)
 
-The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
+The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. It also checks that trade and retail sit directly above Covers received (#1493, in review). Nothing changes in the release steps.
 
 ## Shared links release (#1092)
 

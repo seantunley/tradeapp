@@ -4,3 +4,5 @@ docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Ordering a
 docs/architecture/billing.md	| 2026-12-23 | #1493 | An order refused for another car's disc text costs nothing (#1493). |
 docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | The order test covers the VIN in saved disc text (#1493). |
 docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The disc text check before an ownership order has no setting (#1493). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Desktop trade and retail sit above Covers received (#1493). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The vehicle page browser check covers where trade and retail sit (#1493). |

@@ -405,6 +405,12 @@ it("shows service history, identifiers and the timeline open, and mileage for it
   expect(screen.getByTestId("cover-mileage-band")).toBeTruthy();
   expect(within(screen.getByTestId("vehicle-header")).queryByTestId("deal-log-open")).toBeNull();
   expect(within(screen.getByTestId("valuation-source-logo")).getByLabelText("TransUnion")).toBeTruthy();
+  // Trade and retail in their own block directly above Covers received, no longer under My offer (owner, 23 Dec 2026)
+  expect(within(screen.getByTestId("vehicle-facts")).queryByTestId("desktop-valuation")).toBeNull();
+  expect(within(screen.getByTestId("vehicle-valuation")).getByTestId("valuation-retail")).toBeTruthy();
+  const page = JSON.stringify(screen.toJSON());
+  expect(page).toContain('"covers"');
+  expect(page.indexOf('"vehicle-valuation"')).toBeLessThan(page.indexOf('"covers"'));
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
 });
 

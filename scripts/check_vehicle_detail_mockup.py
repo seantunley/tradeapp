@@ -135,7 +135,11 @@ def main():
         gallery_box, details_box = page.get_by_test_id("vehicle-gallery").bounding_box(), details.bounding_box()
         covers_box = page.get_by_test_id("covers").bounding_box()
         assert gallery_box["x"] + gallery_box["width"] < details_box["x"] < details_box["x"] + details_box["width"] < covers_box["x"]
-        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - covers_box["y"]) <= 1
+        # Trade and retail sit in their own block directly above Covers received (owner, 23 Dec 2026).
+        value_box = page.get_by_test_id("vehicle-valuation").bounding_box()
+        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - value_box["y"]) <= 1
+        assert abs(value_box["x"] - covers_box["x"]) <= 1 and 0 < covers_box["y"] - value_box["y"] - value_box["height"] <= 20
+        expect(facts.get_by_test_id("desktop-valuation")).to_have_count(0)
         assert covers_box["width"] > details_box["width"], (covers_box, details_box)
         expect(page.get_by_test_id("cover-mileage")).to_be_visible()
         expect(page.get_by_test_id("cover-mileage-band")).to_be_visible()
@@ -174,6 +178,7 @@ def main():
         assert abs(covers_box["y"] + covers_box["height"] - details_box["y"] - details_box["height"]) <= 1
         equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
+        page.wait_for_timeout(500)  # the stacked layout remounts the columns
         expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
         equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()

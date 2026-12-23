@@ -70,7 +70,6 @@ function DetailsBlock({ x, now }: { x: VehicleScreen; now: number }) {
 
 function VehicleFacts({ x }: { x: VehicleScreen }) {
   const spec = (key: string) => x.specs.find(s => s.k === key)?.v || "—";
-  const valuationNote = [!x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
   return <View style={ds.facts} testID="vehicle-facts">
     <Text accessibilityRole="header" style={ds.factsHeading}>Vehicle details</Text>
     <View style={ds.quickFacts}>
@@ -79,6 +78,13 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
       <View style={ds.spec}><Palette size={17} color={D.text} /><Text style={ds.fact}>{spec("Colour")}</Text></View>
     </View>
     <MyOffer x={x} inline />
+  </View>;
+}
+
+/** Trade and retail in their own block directly above Covers received (owner, 23 Dec 2026; was under My offer). */
+function Valuation({ x }: { x: VehicleScreen }) {
+  const valuationNote = [!x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
+  return <View style={[ds.panel, ds.valuation]} testID="vehicle-valuation">
     <View style={ds.references} testID="desktop-valuation">
       {x.tu.trade == null && x.tu.retail == null ? <Text style={ds.text}>Reference figures unavailable</Text> :
         (["trade", "retail"] as const).map(key => (
@@ -137,7 +143,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
   const live = !x.committed && !x.needsCheck && x.sub.can_place_cover !== false &&
     (x.sub.can_place_cover === true || x.sub.status === "priced") && (feedUntil(x.sub) ?? 0) > now;
   const feed = feedCountdown(x.sub?.feed_until, now).replace(" left open for covers", " left");
-  const covers = <DesktopCoverTable key={x.sub.id} x={x} now={now} />;
+  const covers = <><Valuation x={x} /><DesktopCoverTable key={x.sub.id} x={x} now={now} /></>;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader modelInTitle testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
