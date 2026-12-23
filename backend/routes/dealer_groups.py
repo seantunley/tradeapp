@@ -137,7 +137,7 @@ async def update_group(group_id: str, payload: GroupPatch, confirmation: str | N
     if payload.name is not None:
         updates["name"] = payload.name.strip()
     if payload.dealership_ids is not None:
-        updates["dealership_ids"] = await _checked_dealerships(payload.dealership_ids)
+        updates["dealership_ids"] = list(dict.fromkeys(payload.dealership_ids))
     if not updates:
         raise HTTPException(400, "Nothing to change")
     await docstore.prepare(db, ["users", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION, *group_billing.tables()])
@@ -146,7 +146,10 @@ async def update_group(group_id: str, payload: GroupPatch, confirmation: str | N
         was = {}
         if "dealership_ids" in updates:
             previous = await db.dealer_groups.find_one({"id": group_id})
-            removed = set((previous or {}).get("dealership_ids") or []) - set(updates["dealership_ids"])
+            members, wanted = set((previous or {}).get("dealership_ids") or []), updates["dealership_ids"]
+            # Only what is added must be live: a member switched off since stays, or goes, like any other.
+            await _checked_dealerships([i for i in wanted if i not in members])
+            removed = members - set(wanted)
             if removed:
                 await _confirm_removal(previous, removed, confirmation)
                 await db.users.update_many({"reporting_group_id": group_id, "role": "dealer",
@@ -157,8 +160,7 @@ async def update_group(group_id: str, payload: GroupPatch, confirmation: str | N
                 await db.users.update_many({"reporting_group_id": group_id, "managed_dealership_ids": {"$in": sorted(removed)}},
                                            {"$pull": {"managed_dealership_ids": {"$in": sorted(removed)}},
                                             "$inc": {"scope_version": 1}})
-            moved = set((previous or {}).get("dealership_ids") or []) ^ set(updates["dealership_ids"])
-            was = await group_billing.before(sorted(moved))
+            was = await group_billing.before(sorted(members ^ set(wanted)))
         r = await db.dealer_groups.update_one({"id": group_id}, {"$set": {**updates, "updated_at": now_utc()}})
         if not r.matched_count:
             raise HTTPException(404, "Group not found")
