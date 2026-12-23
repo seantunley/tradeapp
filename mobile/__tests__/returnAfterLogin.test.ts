@@ -77,6 +77,13 @@ describe("return to a scan link after signing in", () => {
     expect(rootRedirect({ ...signedIn, params: { view: "covers" } })).toBe(HOME);
   });
 
+  it("the splash keeps an admin's cockpit section, so a refresh stays on it (#1499)", () => {
+    const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/", canCover: false, isAdmin: true };
+    expect(rootRedirect({ ...splash, params: { view: "partner-api" } })).toBe(`${HOME}?view=partner-api`);
+    for (const params of [{}, { view: "billing&x=1" }, { view: "../rewards" }, { view: ["ads", "ads"] }, { next: "/admin" }])
+      expect(rootRedirect({ ...splash, params })).toBe(HOME);
+  });
+
   it("public pages are never redirected", () => {
     expect(rootRedirect({ ...base, inPublic: true, inApp: false, pathname: "/privacy", params: {} })).toBeNull();
   });

@@ -227,6 +227,7 @@ function RootNavigation() {
       inApp,
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
       canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
+      isAdmin: user?.role === "admin",
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;
