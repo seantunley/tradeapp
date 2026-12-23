@@ -154,6 +154,22 @@ async def kredo_vin_history(
     vin = typed_vin(payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
     if not VIN_RE.match(vin):
         raise HTTPException(400, VIN_RULE)
+    if not payload.submission_id:
+        return await _paid_lookup(payload, current, None, vin)
+    # One paid lookup per car at a time (#1479): the car's page and the Trust Report's pick list can both ask. The
+    # answer is read again inside the claim, so one stored a moment ago is returned, never paid for again.
+    from routes.submission_ai import _one_at_a_time
+
+    async def lookup() -> dict:
+        fresh = await db.submissions.find_one({"id": payload.submission_id}, car_fields("reports.kredo_vin_history"))
+        stored = ((fresh or {}).get("reports") or {}).get("kredo_vin_history")
+        if stored and not payload.refresh:
+            return {"result": stored.get("result"), "cached_at": stored.get("fetched_at"), "source": "cache", "vin": vin}
+        return await _paid_lookup(payload, current, sub, vin)
+    return await _one_at_a_time(payload.submission_id, "kredo_vin_history", current, lookup)
+
+
+async def _paid_lookup(payload: KredoVinHistoryRequest, current: dict, sub: Optional[dict], vin: str) -> dict:
     # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
     await business_events.prepare("submissions", "report_orders", *billing_capture.tables())
     try:

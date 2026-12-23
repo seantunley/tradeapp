@@ -1095,12 +1095,14 @@ Both routes are for the car's own dealership and are checked with `owns`.
 - **`GET /api/submissions/{id}/trust-report/sections`** is a status read. It returns `{"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}`.
   - `code` is one of `accident`, `tyres`, `ownership`, `spec`, `finance` or `service`.
   - `state` is `included`, `arriving`, `available` or `unavailable`.
+  - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends, while its row still reads `arriving`.
   - It never orders, charges or shows a price.
 - **`POST`** on the same path takes `{"sections": [codes]}`. An unknown code returns 422. It returns the same view with `"errors": {code: message}`.
   - It refuses admins with 403 and is blocked while the dealership is on hold.
   - Each code goes through its report's existing order route and claim on the server, or reuses what the car has. One request per car runs at a time; a second gets 409.
   - The messages are the dealer's words, never a supplier's text: "No records were found for this car. Nothing was charged.", "This report isn't available right now. Nothing was charged.", or the reason the report is unavailable.
-- **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call.
+- **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call. While such an order is still being placed, it returns 409.
+- **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying.
 - **`GET /api/kredo/cartrust/status/{id}`** answers a dealer `not_ordered`, and the ownership PDF returns 404, while the report is bought as finance history alone.
 - **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 

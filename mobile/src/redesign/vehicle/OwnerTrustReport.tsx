@@ -28,7 +28,7 @@ function selection(id: string, reference: string, offer: boolean, covers: boolea
 type Section = { code: string; label: string; detail: string; reason?: string;
   state: "included" | "arriving" | "available" | "unavailable" };
 type Sections = { sections: Section[]; arriving: boolean; errors?: Record<string, string> };
-const SECTION_NOTE = { included: "Included in this Trust Report", arriving: "On its way. The PDF waits for it." } as const;
+const SECTION_NOTE = { included: "Included in this Trust Report", arriving: "On its way" } as const;
 const ORDER_FAILED = "These reports couldn’t be ordered just now. Nothing was charged. Please try again.";
 
 /** The car's reports for its Trust Report: read when the builder opens (a status read, never an order), again when

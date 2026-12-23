@@ -87,7 +87,8 @@ async def kredo_cartrust_order(
 async def add_sections(sub_id: str, codes: tuple, actor: dict) -> bool:
     """Add what the dealer wants (ownership, finance history) to the car's existing ownership order: no supplier call.
     On its way: its callback charges each. Delivered already: each one added is charged here, in the same write (never
-    when no record was found). False when there is no such order. An order from before #1479 (no sections) holds both."""
+    when no record was found). False when there is no such order, or it is only being placed (storing it writes its
+    own sections, so one added now would be lost). An order from before #1479 (no sections) holds both."""
     await docstore.prepare(db, ("submissions", *billing_capture.tables()))
     fields = {"_id": 0, "id": 1, "dealership_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in (
         "status", "sections", "ownership_status", "ack.client_guid")}}
@@ -97,7 +98,7 @@ async def add_sections(sub_id: str, codes: tuple, actor: dict) -> bool:
         if set(codes) <= held:
             return True
         done = await db.submissions.update_one(
-            {"id": sub_id, "reports.kredo_cartrust.status": {"$in": ["ordering", "pending", "completed"]},
+            {"id": sub_id, "reports.kredo_cartrust.status": {"$in": ["pending", "completed"]},
              "reports.kredo_cartrust.sections": {"$exists": True}},
             {"$addToSet": {"reports.kredo_cartrust.sections": {"$each": list(codes)}}})
         if not done.matched_count:
@@ -168,8 +169,9 @@ async def order_ownership(payload: KredoCartrustOrderRequest, current: dict, sec
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
         now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
-        if set(sections) - trust_sections.ownership_sections(report or {}) \
-                and await add_sections(payload.submission_id, sections, current):
+        if set(sections) - trust_sections.ownership_sections(report or {}):
+            if not await add_sections(payload.submission_id, sections, current):
+                raise HTTPException(409, "This report is being ordered just now. Please try again in a moment.")
             # One bought for finance history alone now holds what this order is for, with no supplier call (#1479).
             report = {**(report or {}), "sections": [*((report or {}).get("sections") or ()), *sections]}
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report), **ownership_progress(report or {})}

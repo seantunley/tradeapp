@@ -754,7 +754,10 @@ async def submission_ad_blurb(
     fsh = sub.get("service_history")
     accident_free = (sub.get("accident_damage") is False) if sub.get("accident_damage") is not None else None
     from services.cartrust_store import open_summary
-    _own = open_summary(((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ownership_summary")) or {}  # sealed (#466)
+    from core.trust_sections import ownership_withheld
+    _kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    # sealed (#466); bought as finance history alone, the owners stay out of the text too (#1479)
+    _own = {} if ownership_withheld(_kct) else open_summary(_kct.get("ownership_summary")) or {}
     ownership_history = {"previous_owners": _own.get("count")} if _own.get("count") is not None else {}
     # Options — either explicit factory options captured during the flow
     # or the enriched OEM datacard if we already ordered it.

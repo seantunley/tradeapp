@@ -39,7 +39,8 @@ PROJECTION = {"_id": 0, **dict.fromkeys((
     "id", "dealership_id", "dealer_id", "vin", "make_name", "make", FIELD, "tyre_estimate.generated_at",
     "vehicle_insights.generated_at", *(f"{k}.status" for k in _SPEC_COPIES),
     *(f"reports.kredo_cartrust.{k}" for k in ("status", "sections", "ownership_status", "ack.client_guid",
-                                              "ordered_by_id", "ordered_by_role"))), 1)}
+                                              "ordered_by_id", "ordered_by_role", "ordered_at", "hold.open",
+                                              "hold.deadline_at", "hold.resumes_at"))), 1)}
 TYRES_JOB = "{}:picked"  # routes/report_ai: the car's one on-demand tyres and recall job
 
 
@@ -136,7 +137,9 @@ def unavailable(code: str, sub: dict) -> Optional[str]:
 
 def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
     """The pick list: each report, included (bought and on the car), arriving, available or unavailable (with why).
-    No prices (no fees outside billing)."""
+    No prices (no fees outside billing). `arriving`: the PDF waits, by the PDF route's own rule, so an ownership order
+    that is never answered stops holding it when its wait ends."""
+    from services.cartrust_ownership import submission_report_arriving
     have = bought(sub, orders)
     kct = _kct(sub)
     processing = {SECTION_OF[o["type"]] for o in orders or [] if isinstance(o, dict) and o.get("type") in SECTION_OF
@@ -155,7 +158,8 @@ def view(sub: dict, orders: Any, tyres_job: Optional[str]) -> dict:
             state = "available"
         rows.append({"code": code, "label": LABELS[code], "detail": DETAILS[code], "state": state,
                      **({"reason": reason} if reason else {})})
-    return {"sections": rows, "arriving": any(r["state"] == "arriving" for r in rows)}
+    return {"sections": rows, "arriving": tyres_job == "pending" or submission_report_arriving(
+        kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"), hold=kct.get("hold"))}
 
 
 async def charge(code: str, sub: dict, actor: Optional[dict]) -> bool:

@@ -2,6 +2,7 @@
 their own car's Trust Report; one the car can't have says why; one it already has is reused, never bought again; any
 other goes through its own order flow and claim, so a supplier is paid once; finance history rides on the ownership
 order (one call, its own charge); the tyres and recall analysis is one job per car. No prices, no supplier names."""
+import asyncio
 import json
 
 import pytest
@@ -30,6 +31,7 @@ def _suppliers(monkeypatch, calls):
     class Kredo:
         async def vin_history(self, vin):
             calls.append("accident")
+            await asyncio.sleep(0.2)
             return {"claim-history": {"request": {"vin": vin}, "result": {"claim": [
                 {"@id": "c1", "claim": {"accident-date": "2025-11-04"}, "vehicle": {"car-manufacturer": "BMW"}}]}}}
 
@@ -188,6 +190,52 @@ def test_finance_history_alone_never_opens_the_ownership_report(monkeypatch):
     assert "SENTINEL" not in car
     assert calls == [] and charged == [("report:g1", "ownership_report")]
     assert opened["status"] == "completed" and "J SENTINEL" in json.dumps(opened)
+
+
+def test_two_accident_orders_at_once_pay_once(monkeypatch):
+    """The pick list and the car's page asking together: one supplier call; the other is told or given the answer."""
+    calls: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(BMW))
+        a, page = auth(tokens["a"]), {"vin": VIN, "submission_id": "sub-x"}
+        both = await asyncio.gather(
+            api.post("/api/submissions/sub-x/trust-report/sections", headers=a, json={"sections": ["accident"]}),
+            api.post("/api/kredo/vin-history", headers=a, json=page))
+        after = await api.post("/api/kredo/vin-history", headers=a, json=page)
+        return [r.status_code for r in both], after.json(), await db.report_orders.count_documents({})
+
+    codes, after, orders = run(monkeypatch, scenario)
+    assert calls == ["accident"] and orders == 1
+    assert codes[0] == 200 and codes[1] in (200, 409)
+    assert after["source"] == "cache" and after["result"]["claim_count"] == 1
+
+
+def test_an_ownership_order_never_answered_does_not_hold_the_pdf_for_good(monkeypatch):
+    """Its row stays on its way (never bought twice), but the report may be made. One still being placed takes no
+    pick: the dealer is told, rather than the pick being lost when the order is stored."""
+    calls: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        from core.util import now_utc
+        old = {"status": "pending", "sections": ["ownership"], "ordered_at": "2026-01-02T08:00:00+00:00"}
+        placing = {"status": "ordering", "sections": ["ownership"], "ordered_at": now_utc()}
+        await db.submissions.insert_many([
+            {**BMW, "reports": {"kredo_cartrust": old}},
+            {**BMW, "id": "sub-y", "reports": {"kredo_cartrust": placing}}])
+        a = auth(tokens["a"])
+        late = (await api.get("/api/submissions/sub-x/trust-report/sections", headers=a)).json()
+        told = (await api.post("/api/submissions/sub-y/trust-report/sections", headers=a, json={"sections": ["finance"]})).json()
+        car = await db.submissions.find_one({"id": "sub-y"}, {"_id": 0})
+        return late, told, car
+
+    late, told, car = run(monkeypatch, scenario)
+    assert _states(late)["ownership"] == "arriving" and late["arriving"] is False
+    assert told["errors"] == {"finance": "This report is already being ordered for this car."}
+    assert told["arriving"] is True
+    assert car["reports"]["kredo_cartrust"]["sections"] == ["ownership"] and calls == []
 
 
 def test_only_the_cars_own_dealer_may_order(monkeypatch):
