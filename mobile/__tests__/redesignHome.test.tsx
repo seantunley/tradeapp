@@ -1139,6 +1139,24 @@ describe("Home screen", () => {
     expect(screen.getAllByText(/Cover amounts unavailable/).length).toBeGreaterThan(0);
   });
 
+  it("the phone draws a long worklist as it is scrolled, with every car counted (#1444)", async () => {
+    mockView = "worklist";
+    await render(<HomeRedesign />);
+    await act(async () => { mockPending.splice(0).forEach(p => p.resolve({ has_more: false,
+      submissions: p.path === "/api/submissions/my?dashboard=1&pictures=0" ? Array.from({ length: 40 }, (_, i) => car(`s${i}`, 0)) : [],
+    })); });
+    const drawn = () => screen.queryAllByTestId(/^home-row-/).map(row => row.props.testID);
+    const seen = [drawn().length];
+    expect(screen.getByTestId("home-pf-all")).toHaveTextContent(/40/);
+    for (let i = 0; i < 3; i++) {
+      await fireEvent.scroll(screen.getByTestId("home-page"), { nativeEvent: {
+        contentOffset: { y: 5000 }, layoutMeasurement: { height: 800 }, contentSize: { height: 5800 } } });
+      seen.push(drawn().length);
+    }
+    expect(seen).toEqual([18, 36, 40, 40]);
+    expect(new Set(drawn()).size).toBe(40);
+  });
+
   it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {
     mockView = "worklist";
     await render(<HomeRedesign />);

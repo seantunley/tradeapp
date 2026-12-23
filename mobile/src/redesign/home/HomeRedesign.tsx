@@ -320,8 +320,9 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
 function Phone({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
+  const [limit, setLimit] = useState(CARD_PAGE);
   return (
-    <Page testID="home-page" style={p.page}>
+    <Page testID="home-page" style={p.page} onEnd={() => setLimit(count => count < h.items.length ? count + CARD_PAGE : count)}>
       <View style={p.row}>
         <Text accessibilityRole="header" style={[p.title, p.grow]}>Worklist</Text>
         <Btn small kind="graphite" icon="back" label="Back to Home" onPress={back} testID="worklist-back" />
@@ -358,7 +359,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
         {/* The disabled card is not a dead end: ask support for access (#408). */}
         {!h.agent ? <TextLink label="Contact support" size={14} onPress={() => router.push("/support" as never)} testID="home-no-agent-support" style={{ marginTop: 8 }} /> : null}
       </View>
-      <PhoneCars h={h} />
+      <PhoneCars h={h} limit={limit} />
     </Page>
   );
 }
@@ -374,7 +375,7 @@ function CutNote({ h }: { h: Home }) {
 
 /** The phone's list (#676 review): the same filters and rows as desktop, one car per row, soonest out of the feed
  *  first; a row opens the car (yours) or Give cover (another dealer's). */
-function PhoneCars({ h }: { h: Home }) {
+function PhoneCars({ h, limit }: { h: Home; limit: number }) {
   const router = useRouter();
   const [f, setF] = useState<TodoFilter>("all");
   const now = useNow();
@@ -395,7 +396,7 @@ function PhoneCars({ h }: { h: Home }) {
       <CutNote h={h} />
       {shown.length ? (
         <View style={coverList.cards}>
-          {shown.map(t => (
+          {shown.slice(0, limit).map(t => (
             <RowPicture key={homeRowKey(t)} row={t}>{photo => <VehicleListCard target="home" car={t.s} photo={photo} plate={t.s.license_number}
               status={worklistStatus(t)} feed={<CoverDeadline showFeedLabel until={t.at} now={now} ended={feedState(t, now) === "out"} />}
               footer={sub(t)} action={homeActions[t.k].label} testID={`home-row-${t.id}`}
