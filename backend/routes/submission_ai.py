@@ -373,7 +373,12 @@ def _provenance(chat: LlmChat) -> dict:
 async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)):
     """On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in
     the last 10 minutes from the same fields is returned instead (_recent_ai_result), and the stored one is what every
-    page shows. Reads only the fields it needs (_MARKET_READ)."""
+    page shows. Two people pressing at once pay for one (#1499)."""
+    return await _one_at_a_time(sub_id, "market_analysis", current, lambda: _market_analysis(sub_id, current))
+
+
+async def _market_analysis(sub_id: str, current: dict) -> dict:
+    """Reads only the fields it needs (_MARKET_READ)."""
     sub = await db.submissions.find_one({"id": sub_id}, _MARKET_READ)
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -750,6 +755,10 @@ async def submission_ad_blurb(
     refresh: int = 0,
     current: dict = Depends(get_current_user),
 ):
+    return await _one_at_a_time(sub_id, "ad_blurb", current, lambda: _ad_blurb(sub_id, refresh, current))
+
+
+async def _ad_blurb(sub_id: str, refresh: int, current: dict) -> dict:
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Valuation not found")
