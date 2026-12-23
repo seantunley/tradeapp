@@ -194,7 +194,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   useEffect(() => offerUnfinished(() => {
     const draft = collectDraftPayload();
     if (!uid || JSON.stringify(draft) === blank) return null;
-    return { uid, data: { draft, saved: writer?.snapshot(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+    return { uid, data: { draft, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
   }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
   // Opened for another car (a draft, a re-submit, a scan link, a plate typed in, a disc just scanned, #1499): the kept
   // one waits for a visit that brings nothing, New valuation or Enter manually.
@@ -203,7 +203,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
     applyDraft(kept.draft);
-    setWriter(draftWriter(kept.saved, true));
+    setWriter(draftWriter(kept.saved, true, kept.key));
     setLoadedDraftId(kept.saved?.id ?? kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);

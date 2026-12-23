@@ -29,6 +29,7 @@ jest.mock("@/src/api", () => ({
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewRecord: () => ({}) }));
 
+import { draftWriter } from "@/src/features/submit/draftCheckpoint";
 import { useSubmitAction } from "@/src/features/submit/hooks/useSubmitAction";
 import { useSubmitDrafts } from "@/src/features/submit/hooks/useSubmitDrafts";
 import { _resetUploads, uploadInBackground, uploadStatus } from "@/src/utils/photoUploads";
@@ -52,7 +53,8 @@ beforeEach(() => {
 async function submit(reconItems: unknown[], over: Record<string, unknown> = {}) {
   const view = await renderHook(() => useSubmitAction(form({
     photos: { front: photo("front") }, reconItems, mileage: "1000", vin: "TBC", params: {}, options: {}, styles: {}, colors: {},
-    markedPanels: [], panelPhotos: {}, extrasFitted: [], extrasOther: "", manualLicenseNumber: "", accidentTypes: [], validate: () => null, ...over,
+    markedPanels: [], panelPhotos: {}, extrasFitted: [], extrasOther: "", manualLicenseNumber: "", accidentTypes: [], validate: () => null,
+    writer: draftWriter(), ...over,
   })));
   await act(async () => { await view.result.current.performSubmit(); });
 }

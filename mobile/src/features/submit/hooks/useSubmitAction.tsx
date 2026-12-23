@@ -14,6 +14,7 @@ import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFo
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
+import { toast } from "@/src/components/feedback/toast";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
@@ -90,15 +91,16 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
   const { feedDays: daysKept } = useFeatures();
-  const submitKey = useRef<string | null>(null);
+  // The photos this car was first sent with: a repeat is answered with that first try (#1499).
+  const firstTry = useRef<{ key: string; all: Record<string, string> } | null>(null);
   // Editing a car that has active covers (#1117): the server names how many, and the dealer confirms before they are
   // cancelled. Sent again with the server's token, which binds the confirmation to those exact covers.
   const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vinCheckResult: VinCheck | null } | null>(null);
   // `vinCheckResult`: how the VIN check ended (redesign/submit/vinCheck.ts, #1044), never the VIN itself, which is the
   // form's `vin` above; null for screens that don't run the check.
   const performSubmit = async (tuQuoteId: string | null = null, confirmCovers: string | null = null, vinCheckResult: VinCheck | null = null) => {
-    // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
-    // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
+    // A ref (set synchronously) stops a second tap before React re-renders; the car's key (draftCheckpoint) lets the
+    // server recognise a repeat, e.g. a retry after a timeout (APP-4), and refuse it for another car (#1499).
     if (submitInFlight.current) return;
     // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
     // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
@@ -111,7 +113,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     }
     submitInFlight.current = true;
     const generation = authGeneration(); // the session this submit belongs to, from the tap on (#570 review)
-    if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     setSubmitting(true);
     setError(null);
     try {
@@ -232,12 +233,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
       // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
-      const key = submitKey.current as string;
+      const key = prev.writer.submitKey();
       const inspectionPhotos = unseen ? {} : photosOfMarkedPanels(panelPhotos, markedPanels);
       const recon = payload.reconditioning_items;
       const reconPhotos = Object.fromEntries(recon.flatMap((r, i) => r.photos.map((p, j) => [reconSlot(i, j), p])));
-      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos, ...reconPhotos }, generation, sent => apiFetch(endpoint, {
-        method: "POST", headers: { ...forDealership, "Idempotency-Key": key },
+      const all = { ...photos, ...inspectionPhotos, ...reconPhotos };
+      const again = firstTry.current?.key === key;
+      if (!again) firstTry.current = { key, all };
+      const post = (idempotency: string) => sendWithUploads(all, generation, sent => apiFetch(endpoint, {
+        method: "POST", headers: { ...forDealership, "Idempotency-Key": idempotency },
         body: JSON.stringify({
           ...payload,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
@@ -246,6 +250,22 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         }),
         generation,
       }));
+      let resp: any;
+      try {
+        resp = await post(key);
+      } catch (e: any) {
+        const used = e?.status === 409 ? e.data?.detail : null;
+        if (used?.code !== "already_submitted" || !used.other_vehicle) throw e;
+        // The car sent before from this form was saved, though its answer was lost. This is another one: its own key.
+        resp = await post(prev.writer.renewSubmitKey());
+      }
+      const before = firstTry.current;
+      firstTry.current = null;
+      // Sent before the draft was closed and opened again, or with other photos: the car saved is the first try's.
+      if (resp?.duplicate && (!again || Object.keys(all).length !== Object.keys(before?.all ?? {}).length
+        || Object.entries(all).some(([slot, value]) => before?.all[slot] !== value))) {
+        toast.info("Already submitted the first time", "Photos you changed after that aren’t on it. Check them in My Valuations.");
+      }
       // If this submission originated from a saved draft, delete the draft now
       // that the vehicle is officially submitted to avoid clutter.
       if (!resubmitFromId && (loadedDraftId || prev.writer)) {
@@ -277,7 +297,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       //   (c) do NOT navigate here — navigation moves into the OK
       //       handler so the modal and the tab switch never race.
       Keyboard.dismiss();
-      submitKey.current = null; // the next vehicle is a new attempt
       setCoverConfirm(null);
       setSubmittedReference(submittedRef);
       const id = resp?.submission?.id ?? resp?.id ?? resp?.submission_id;
@@ -298,7 +317,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       }
       // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
       // the last step looks the car up again instead of offering the refused one.
-      if (e?.status === 409 && tuQuoteId) forgetQuotes();
+      // Not for a car that was already submitted (#1499): that would only look it up, and pay, once more.
+      if (e?.status === 409 && tuQuoteId && ask?.code !== "already_submitted") forgetQuotes();
       // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
       // array of objects. `apiFetch` passes that to `new Error(detail)`
       // which stringifies via Array.prototype.toString() -> every item
@@ -452,7 +472,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
 
   return {
     submitInFlight,
-    submitKey,
     performSubmit,
     handleSubmit,
     coverConfirm,

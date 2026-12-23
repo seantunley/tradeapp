@@ -32,12 +32,17 @@ export function sameDraft(data: Values, saved?: Values) {
   return !!saved && Object.keys(a).every((k) => k === "wizard_step" || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
 /** One writer per form. Capture the session at scheduling time. A second save (including Save draft)
  * waits for the first ID/revision and sends only changes since that acknowledgement. */
-export function draftWriter(opened?: Snapshot, interrupted = false) {
+export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: string) {
   const generation = authGeneration();
-  const createKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const createKey = newKey();
   let saved = opened;
+  // The Idempotency-Key this car is submitted with (#1499): the same for each try, also when its draft is opened again
+  // after a lost answer. The next car has its own writer, so never this key.
+  let submitKey = usedKey;
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && generation === authGeneration();
@@ -65,6 +70,8 @@ export function draftWriter(opened?: Snapshot, interrupted = false) {
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };
   return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
+    submitKey: () => (submitKey ??= saved?.id ? `draft-${saved.id}` : createKey), usedKey: () => submitKey,
+    renewSubmitKey: () => (submitKey = newKey()),
     settled: () => pending, snapshot: () => saved, opened: !!opened,
     openedStep: opened?.data?.wizard_step, interrupted };
 }

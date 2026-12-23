@@ -22,6 +22,8 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u
 // The picker (the group manager's choice for the next new car) says D1.
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewRecord: () => ({ "X-Dealership-Id": "D1" }) }));
 // eslint-disable-next-line import/first
+import { draftWriter } from "@/src/features/submit/draftCheckpoint";
+// eslint-disable-next-line import/first
 import { useSubmitAction } from "@/src/features/submit/hooks/useSubmitAction";
 // eslint-disable-next-line import/first
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
@@ -30,7 +32,7 @@ const VIN = "WVWZZZAUZEW000001";
 
 async function hookFor(over: Record<string, unknown>, linked: string | null = null) {
   const form = { feedDays: "14", photos: {}, mileage: "1000", vin: "TBC", params: {}, options: {}, markedPanels: [], reconItems: [],
-    extrasOther: "", ...over };
+    extrasOther: "", writer: draftWriter(), ...over };
   const vm = new Proxy(form as any, { get: (o, k: string) => (k in o ? o[k] : /^(set|reset)/.test(k) ? () => {} : undefined) });
   return renderHook(() => useSubmitAction(vm, false, linked));
 }

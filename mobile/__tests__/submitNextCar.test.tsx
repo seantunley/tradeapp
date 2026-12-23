@@ -16,7 +16,9 @@ jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewR
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: ({ vm }: any) => { mockForm = vm; return null; } }));
 jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({}) }));
 jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
-jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }), forgetQuotes: () => {} }));
+const mockForget = jest.fn(), mockInfo = jest.fn();
+jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }), forgetQuotes: () => mockForget() }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { info: (...a: unknown[]) => mockInfo(...a), warning: () => {}, success: () => {}, error: () => {} } }));
 jest.mock("@/src/features/submit/useReconSuggestions", () => ({ useReconSuggestions: () => null }));
 jest.mock("@/src/redesign/recon/preference", () => ({ useReconPreference: () => ({}) }));
 jest.mock("@/src/features/submit/useInspectionAudio", () => ({ useInspectionAudio: () => ({ blocked: false }) }));
@@ -68,6 +70,8 @@ const FULL = {
 beforeEach(() => {
   mockScan = null;
   mockParams = {};
+  mockForget.mockClear();
+  mockInfo.mockClear();
   mockApi.mockReset().mockImplementation(async (url) => {
     if (url.startsWith("/api/vehicles/options")) return { makes: ["Toyota", "Volkswagen"], years: [2019] };
     if (url === "/api/drafts/checkpoint") return { draft: { id: "d1", updated_at: "r1" } };
@@ -107,6 +111,115 @@ describe("the form after a car is sent, Reset or saved (S1)", () => {
     expect(posted("/api/drafts/checkpoint")).toEqual([]);
     await scanned(disc("BBB222GP", VIN_B, "Volkswagen"));
     expect(result.current).toMatchObject({ manualLicenseNumber: "BBB222GP", vin: VIN_B, make: "Volkswagen", engineNo: "E3456" });
+  });
+});
+
+describe("a submit whose answer was lost (S3)", () => {
+  const sent = () => posted("/api/submissions").map(([, i]) => ({ key: i.headers["Idempotency-Key"], body: JSON.parse(i.body) }));
+  /** The server's rule (test_submit_repeat.py): it keeps the car, but its first `lose` answers never arrive. */
+  function server(lose: number) {
+    const cars = new Map<string, any>();
+    const other = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (url, init) => {
+      if (url === "/api/drafts/checkpoint") {
+        const { id, create_key } = JSON.parse(init.body);
+        return { draft: { id: id ?? `of-${create_key}`, updated_at: "r1" } };
+      }
+      if (url !== "/api/submissions") return other(url, init);
+      const key = init.headers["Idempotency-Key"], body = JSON.parse(init.body), prior = cars.get(key);
+      if (!prior) cars.set(key, { ...body, reference: `TA-${cars.size + 1}` });
+      if (lose-- > 0) throw new Error("Network request failed");
+      const { reference } = cars.get(key);
+      if (!prior || prior.mileage === body.mileage && prior.vin === body.vin) return { submission: { id: reference, reference }, id: reference, duplicate: !!prior };
+      throw Object.assign(new Error("[object Object]"), { status: 409, data: { detail: { code: "already_submitted", reference,
+        other_vehicle: prior.vin !== body.vin, detail: `This vehicle was already submitted as ${reference}.` } } });
+    });
+    return cars;
+  }
+  const submit = (form: { current: any }) => act(async () => { form.current.handleSubmit("q1"); await new Promise((r) => setTimeout(r, 30)); });
+  const CAR_B = { ...FULL, vin: VIN_B, license_number: "BBB222GP", license_disk_info: { raw: "", vin: VIN_B } };
+
+  test("trying again sends the same key and shows that car's reference once", async () => {
+    const cars = server(1);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    expect(result.current.submittedModalOpen).toBe(false);
+    await wait(1700); // the draft is saved meanwhile: still this car's first key
+    await submit(result);
+    expect(sent()[1].key).toBe(sent()[0].key);
+    expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-1" });
+    expect(cars.size).toBe(1);
+    expect(mockInfo).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["Reset", (f: any) => f.current.resetForm()],
+    ["Save draft", (f: any) => f.current.saveAsDraft()],
+    ["another saved draft", (f: any) => f.current.openDraft("b")],
+  ])("after %s the next car has a key of its own and is saved", async (_name, replace) => {
+    const cars = server(1);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    const other = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (url, init) => (url === "/api/drafts/b" ? { draft: { id: "b", updated_at: "r7", data: CAR_B } } : other(url, init)));
+    await act(async () => { await replace(result); });
+    await act(async () => { result.current.applyDraft(CAR_B); });
+    await submit(result);
+    expect([...cars.values()].map((c) => c.vin)).toEqual([VIN_A, VIN_B]);
+    expect(result.current.submittedReference).toBe("TA-2");
+  });
+
+  test("another car's disc read into the same form is still sent, as its own car", async () => {
+    const cars = server(1);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    await act(async () => { result.current.applyDraft(CAR_B); });
+    await submit(result);
+    expect([...cars.values()].map((c) => c.vin)).toEqual([VIN_A, VIN_B]);
+    expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-2" });
+  });
+
+  test("a detail corrected after the lost answer is said, never dropped", async () => {
+    server(1);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    await act(async () => { result.current.setMileage("87,000"); });
+    await submit(result);
+    expect(result.current).toMatchObject({ submittedModalOpen: false, error: "This vehicle was already submitted as TA-1.", mileage: "87,000" });
+    expect(mockForget).not.toHaveBeenCalled(); // no second paid lookup for a car that is in
+  });
+
+  test("a photo changed after the lost answer is said", async () => {
+    server(1);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    await act(async () => { result.current.setPhotos({ ...result.current.photos, rear: photo("k") }); });
+    await submit(result);
+    expect(result.current.submittedModalOpen).toBe(true);
+    expect(mockInfo).toHaveBeenCalledWith("Already submitted the first time", expect.stringContaining("Photos you changed"));
+  });
+
+  test("the draft opened again after the app closed sends the key it was submitted with", async () => {
+    server(1);
+    const first = await open();
+    await act(async () => { first.result.current.applyDraft(FULL); });
+    await wait(1700);
+    await submit(first.result);
+    const [{ key }] = sent();
+    const id = first.result.current.writer.snapshot()!.id;
+    await first.unmount();
+    const other = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (url, init) => (url === `/api/drafts/${id}` ? { draft: { id, updated_at: "r1", data: FULL } } : other(url, init)));
+    const { result } = await open();
+    await act(async () => { await result.current.openDraft(id); });
+    await submit(result);
+    expect(sent()[1].key).toBe(key);
+    expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-1" });
   });
 });
 

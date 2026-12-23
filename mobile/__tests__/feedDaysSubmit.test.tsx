@@ -52,7 +52,7 @@ it("restores a later wizard step without saving until the next deliberate step c
     const view = await render(<SubmitRedesign />);
     mockResume = {
       loadedDraftId: "resume", loadedWizardStep: 2,
-      writer: { opened: true, live: () => true, snapshot: () => ({ updated_at: "2026-12-20T09:00:00Z" }), save },
+      writer: { opened: true, live: () => true, leaves: () => false, snapshot: () => ({ updated_at: "2026-12-20T09:00:00Z" }), save },
       collectDraftPayload: () => ({ mileage: "22000" }),
     };
     await view.rerender(<SubmitRedesign />);
