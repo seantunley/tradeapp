@@ -171,7 +171,7 @@ The [billing wall](../../mobile/src/features/operations/billingWall/BillingSurfa
 
 ## Colour and alerts on the NOC overview (#1468)
 
-The [NOC overview](noc-status.md) shows Billing as red, amber or green from the same rules as this panel's exception list. The server repeats those rules in `core/noc_status.py`, so a change to `exceptions` in `billingWall/model.ts` needs the same change there. Client conflicts, a failed sync or daily check, accounts on hold and refused payments are red and send an alert. The alert gives counts, never amounts.
+The [NOC overview](noc-status.md) shows Billing as red, amber or green from the same rules as this panel's exception list. The server repeats those rules in `core/noc_status.py`, so a change to `exceptions` in `billingWall/model.ts` needs the same change there. Client conflicts, a failed sync or daily check, accounts on hold and refused payments are red and send an alert. The alert gives counts, never amounts. After a restart, a job that has not run yet does not count as recovered.
 
 `/operations?panel=billing` opens this panel directly. The close button now says **Back** and returns to the overview or to the Operations tab, whichever it was opened from.
 

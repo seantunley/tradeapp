@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `1e277fd1d83c1d0800112498db5321d83a0bf463`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
+TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `671ca756819b386dadc4e559a25a5d2fe4afe027`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
 
 It answers one question for administrators: is anything wrong, and where? It gives Operations, Security, Billing, Running costs and Backups one colour each. The same answer feeds the wide overview board, the phone page and the alerts, so they can't disagree. Investigation stays in each panel. Cloudflare readings on the Security panel (part four of #1468) and a profit view are not part of this module.
 
@@ -18,7 +18,7 @@ flowchart TD
   R --> P["Status page, phones"]
   S --> A["core/noc_alerts.py"]
   A --> Q["Notice queue: push and email"]
-  A -->|Queue unreachable| D["Ring known devices directly"]
+  A -->|"Queue unreachable, Operations and Backups only"| D["Ring known devices directly"]
 ```
 
 ## Implementation
@@ -33,7 +33,7 @@ flowchart TD
 | Panel | Red | Amber |
 | --- | --- | --- |
 | Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived in the last seven days |
-| Security | An open critical finding, or the audit trail failed its check | An open high finding, or the security scan is failing |
+| Security | An open critical finding, or the audit trail failed its check | An open high finding, the security scan is failing, or the audit trail has no verdict: not checked yet since a restart, or not fully checked |
 | Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list |
 | Running costs | The monthly estimate is over budget | It reached 80% of budget, or a service can't be read |
 | Backups | A critical item on the Backup panel | Any other item on it |
@@ -60,8 +60,13 @@ There is no new table or index. One `operations_settings` row, `noc-alerts`, hol
 1. A red problem that was not told yet, or more of the same kind than was told, sends "*Panel*: needs attention". Several new problems share one message. A problem that shrank or went while others stayed red is told again when it grows or returns.
 2. When every red problem that was told has gone, one "*Panel*: back to normal" goes out. Operations and Backups must stay clear for ten minutes first, because a server problem can come and go.
 3. `unknown` sends nothing and clears nothing. `off` forgets what was open and sends nothing.
-4. A backup problem waits for its confirmed incident, which needs a second reading.
-5. Amber sends nothing.
+4. One problem inside a panel can also be impossible to judge. If it was told, it stays open until a reading can judge it, and other problems on that panel still send their own message:
+   - **Security:** a failed audit check stays open until a check passes. A check that has not run since a restart, or could not finish, is not a pass.
+   - **Billing:** a failed sync or daily check stays open while that job has not run since a restart.
+   - **Running costs:** an estimate over budget stays open while a service can't be read, because its cost is missing from the estimate.
+   - **Backups:** a problem stays open until its incident is resolved, which needs a confirmed recovery.
+5. A backup problem waits for its confirmed incident, which needs a second reading.
+6. Amber sends nothing.
 
 The first check after this module is released tells what is already red.
 
@@ -76,7 +81,7 @@ No new setting or secret. `OPS_DATABASE_URL` switches on the 30-second watch of 
 - Emails name the problem and never an amount. They go only to active administrators who are not locked or on a security hold.
 - Figures such as the overdue balance appear only on the signed-in page.
 - A failed read logs the class of the error only, at most once an hour for each panel, because a database message can carry an address.
-- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. They are never logged or returned.
+- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. Only Operations and Backups use them, because every administrator may see those two. A Running costs alert goes to its owner alone, through the queue. The tokens are never logged or returned.
 
 ## Performance and scale
 
@@ -94,7 +99,7 @@ An open page reads once a minute while it is visible. In economy mode it reads o
 ## Reliability and failure
 
 - **Restart or second server:** the decision is taken again under a database lock, against the stored row. The row also keeps what shrank or went without a message, so a restart in between doesn't hide its return.
-- **Business database down:** the message can't be queued. The devices read earlier are rung once for each new problem with the fixed label. The full message follows when the database answers.
+- **Business database down:** the message can't be queued. For Operations and Backups, the devices read earlier are rung once for each new problem with the fixed label, and the full message follows when the database answers. Security, Billing and Running costs are not rung. Their next check queues the message.
 - **A server that is fully down** can't tell anyone. The GitHub uptime check covers that case.
 - **Old answer on screen:** after two minutes (five in economy mode) the colours go grey, the words say "Last known" and the top line says "Status not current".
 
@@ -108,7 +113,7 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 ## Testing
 
-`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, a problem that returns while the panel stays red, restarts, the clear delay, the switches, fixed lock-screen labels and a database that is down. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
+`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, a problem that returns while the panel stays red, a problem that a reading can't judge, a failed audit check through a restart, restarts, the clear delay, the switches, fixed lock-screen labels, a database that is down and a queue that fails for each private panel. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
 
 ## Known limitations and decisions
 
@@ -123,5 +128,6 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-23 | 1.2 | After the second review: a problem that a reading can't judge stays open, the audit check with no verdict has its own amber line, and direct rings are for Operations and Backups only (#1468). |
 | 2026-12-23 | 1.1 | After review: the told row is saved on every change, a seven-day window for technical alerts, and suppliers with no price (#1468). |
 | 2026-12-22 | 1.0 | First reference, with the shared status, alerts, overview board and phone page (#1468). |
