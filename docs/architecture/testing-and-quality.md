@@ -405,11 +405,19 @@ Dependabot moves four actions to new major versions: `upload-artifact` 7.0.2, `d
 
 A pull request exercises only part of this. The [documentation workflow](../../.github/workflows/documentation.yml) runs the new `setup-python` and `upload-artifact`. The web build upload, its download by the publish and archive jobs, and the AWS sign-in run only on `main`. After merging a change to these actions, check the jobs listed in [deployment](deployment-and-release.md#actions-used-by-the-deployment-jobs-1442).
 
+Every action in every workflow is now pinned to a commit (#1459, in review). `checkout` 7.0.1, `setup-node` 7.2.0, `setup-uv` 7.6.0, `gitleaks-action` 3.0.0 and `release-please-action` 5.0.4 followed a moving tag before. The pins are the commits those tags pointed to on 22 December 2026, so nothing changed version. A new workflow step should name a commit, with the version in a comment. Release Please runs only on `main`, so check its next run after the merge.
+
+`test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address. It also orders through the endpoint with the disc's VIN matching, differing and unread. One test runs the real decoder with only the text reader stubbed, so a VIN written with spaces is checked end to end.
+
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
 Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.1, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22.12 and later load them through `require`, so the app now declares `>=22.12.0 <23` as its Node range. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.
 
 The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
+
+## domutils advisories held (#1489)
+
+Two high advisories published on 23 December 2026 affect `domutils` before 4.1.0: `GHSA-42h4-gpjh-8xhf` (`removeSubsets()`) and `GHSA-67qx-9g9r-35qr` (`getFeed()`). The app gets version 3 only through `react-native-svg` and `css-select` 5, and no `react-native-svg` release takes the fixed version yet. `css-select` runs only in that library's CSS loaders. The lint rules and `dependencyBoundary.test.ts` keep those loaders out of the app (#911). Both advisories are dated exceptions in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and are removed when `react-native-svg` ships a fix.
 
 ## Vehicle condition checks (#965, #1012, #1033)
 
