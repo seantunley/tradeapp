@@ -22,6 +22,9 @@ import { apiFetch } from "@/src/api";
 import { ADDRESS_LINES, addressLinesOf } from "@/src/features/dealers/addressLines";
 import { useCockpitColors } from "@/src/theme/cockpit";
 
+/** The form's other fields, by the names the server takes. */
+const FIELDS = ["name", "company_reg_no", "vat_no", "province", "accounts_contact_name", "accounts_contact_phone",
+  "accounts_contact_email"];
 /** The form's address lines, trimmed, as one comparable string. */
 const linesOf = (v: any) => JSON.stringify(Object.fromEntries(ADDRESS_LINES.map(([k]) => [k, (v?.[k] || "").trim()])));
 
@@ -98,14 +101,15 @@ export default function EditDealershipDetailsModal({
       },
     };
   }, [open, dealership]);
-  // The address as loaded: it is sent back only when edited, so an unrelated save never rewrites an older one-line
-  // address (or newer lines saved elsewhere) from the form's copy (#837 review).
-  const loadedLines = useRef("");
+  // The form as loaded: only what the admin changed is sent, an emptied box as "" (which clears it). So a save never
+  // rewrites an older one-line address or something saved elsewhere meanwhile (#837 review), and boxes left blank by a
+  // failed read clear nothing.
+  const loaded = useRef<any>({});
   const applyDetails = useCallback((r: { error: string | null; values: any } | null) => {
     if (!r) return;
     setLoadError(r.error);
     setValues(r.values);
-    loadedLines.current = linesOf(r.values);
+    loaded.current = r.values;
   }, []);
   useLoadOnOpen(detailsRequest, { apply: applyDetails });
 
@@ -114,21 +118,13 @@ export default function EditDealershipDetailsModal({
   const save = async () => {
     if (!dealership) return;
     if (!values.name?.trim()) { toast.warning("Name required", "Enter the dealership's name."); return; }
+    const changes: Record<string, unknown> = Object.fromEntries(FIELDS
+      .map((k) => [k, (values[k] || "").trim()]).filter(([k, v]) => v !== (loaded.current[k] || "").trim()));
+    if (linesOf(values) !== linesOf(loaded.current)) changes.address_lines = JSON.parse(linesOf(values));
+    if (!Object.keys(changes).length) { onClose(); return; }
     setBusy(true);
     try {
-      await apiFetch(`/api/admin/dealerships/${dealership.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: values.name.trim(),
-          ...(linesOf(values) !== loadedLines.current ? { address_lines: JSON.parse(linesOf(values)) } : {}),
-          company_reg_no: values.company_reg_no?.trim() || null,
-          vat_no: values.vat_no?.trim() || null,
-          ...(values.province ? { province: values.province } : {}),
-          accounts_contact_name: values.accounts_contact_name?.trim() || null,
-          accounts_contact_phone: values.accounts_contact_phone?.trim() || null,
-          accounts_contact_email: values.accounts_contact_email?.trim() || null,
-        }),
-      });
+      await apiFetch(`/api/admin/dealerships/${dealership.id}`, { method: "PATCH", body: JSON.stringify(changes) });
       onSaved?.();
       onClose();
       toast.success("Saved", "Dealership details updated.");
