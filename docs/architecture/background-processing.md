@@ -221,9 +221,9 @@ A pass writes nothing while the open red problems stay the same. When one starts
 
 ## Fewer database round trips (#1444)
 
-[enqueue](../../backend/core/notify_outbox.py) still opens one savepoint, which keeps the caller's transaction alive when the event key already exists. The outbox row joins that savepoint instead of opening a second one. The alert keeps a savepoint of its own.
+[enqueue](../../backend/core/notify_outbox.py) still opens one savepoint, which keeps the caller's transaction alive when the event key already exists. The outbox row and the alert both join that savepoint instead of opening their own.
 
-Placing or changing a cover sends the owner's push as a background task after the answer. The task reads the owner's switches and calls the push provider. The email about the cover is still queued in the cover's own transaction.
+A new, raised, reduced or re-priced cover queues the owner's push in the cover's own transaction, and the alert is stored with it. The outbox worker reads the owner's switches and calls the push provider after the answer, and tries again if the provider fails. The key names the cover and its version, so a repeated request tells the owner once.
 
 ## Revision history
 
