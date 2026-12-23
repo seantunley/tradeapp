@@ -1,4 +1,3 @@
-import type { TableSortKey, WebDeskTab, WebDeskSortKey } from "@/src/features/submissions/deskTypes";
 import { useCallback, useState, useMemo, useRef, useEffect } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -7,14 +6,19 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { type Submission, type DealBucket, computeDealBucket, type BucketCounts, type Draft } from "@/src/features/submissions/model";
+import { type Submission, type DealBucket, computeDealBucket, type BucketCounts } from "@/src/features/submissions/model";
 import { makeStyles } from "@/src/features/submissions/styles";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 import { reloadGate } from "@/src/redesign/reloadGate";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 
-/** Submissions state and loading, deal filters, counts and the sorted lists. */
+const PATH = "/api/admin/submissions";
+
+/** The stage a car is in; an older server leaves `bucket` out. */
+const stageOf = (s: Submission) => s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming");
+
+/** The admin's submissions on a phone or a narrow window: loading, stage and deal filters, counts and the list or grid
+ *  choice. A wide window opens the cockpit's own queue, and dealers have the Car Feed's board. */
 export function useSubmissionsData() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -32,9 +36,6 @@ export function useSubmissionsData() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [draftsExpanded, setDraftsExpanded] = useState(false);
-  const isAdmin = user?.role === "admin";
   // ---- List / Grid view toggle (web-first) --------------------------
   // Two orthogonal preferences persisted to AsyncStorage so the user's
   // last choice sticks between sessions:
@@ -50,22 +51,6 @@ export function useSubmissionsData() {
     canUseGrid ? "grid" : "list",
   );
   const [gridColumns, setGridColumns] = useState<3 | 6>(3);
-  // Change 20d (Submissions web table) — sort state is web-only and
-  // lives entirely inside this hook; the native tree never reads it.
-  // `isWebDesktopTable` gates the sortable table layout at >= 1024px
-  // on web. Narrow web + native keep the FlatList/grid intact.
-  const isWebDesktopTable = Platform.OS === "web" && width >= 1024;
-  const [tableSortKey, setTableSortKey] =
-    useState<TableSortKey>("submitted");
-  const [tableSortDir, setTableSortDir] = useState<"asc" | "desc">("desc");
-  const toggleTableSort = (k: TableSortKey) => {
-    if (k === tableSortKey) {
-      setTableSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setTableSortKey(k);
-      setTableSortDir(k === "submitted" ? "desc" : "asc");
-    }
-  };
   // Load persisted preferences on mount and normalise legacy values.
   useEffect(() => {
     (async () => {
@@ -96,63 +81,22 @@ export function useSubmissionsData() {
   // tablet-web, portrait iPad) drops back to 3.
   const effectiveGridColumns: 3 | 6 =
     viewMode === "grid" && gridColumns === 6 && width < 1280 ? 3 : gridColumns;
-  const [webDeskTab, setWebDeskTab] = useState<WebDeskTab>("pending");
-  const [webDeskSearch, setWebDeskSearch] = useState("");
-  const [webDeskFilterNoOffer, setWebDeskFilterNoOffer] = useState(false);
-  const [webDeskFilterMissingDetails, setWebDeskFilterMissingDetails] =
-    useState(false);
-  const [webDeskSortKey, setWebDeskSortKey] =
-    useState<WebDeskSortKey>("submitted");
-  const [webDeskSortDir, setWebDeskSortDir] = useState<"asc" | "desc">("desc");
-  const [webDeskQuickView, setWebDeskQuickView] = useState<
-    Record<string, boolean>
-  >({});
-  const webDeskToggleSort = useCallback((k: WebDeskSortKey) => {
-    setWebDeskSortKey((cur) => {
-      if (cur === k) {
-        setWebDeskSortDir((d) => (d === "asc" ? "desc" : "asc"));
-        return cur;
-      }
-      setWebDeskSortDir(k === "submitted" ? "desc" : "asc");
-      return k;
-    });
-  }, []);
   const [gate] = useState(reloadGate);
-  const acting = useActingDealership();
   /** `auto` (focus and the poll): the list isn't read again while nothing changed since the last good load (#556). */
   const load = useCallback(async (opts?: { silent?: boolean; auto?: boolean }) => {
     if (!opts?.silent) setLoading(true);
-    const path = isAdmin ? "/api/admin/submissions" : "/api/submissions/my";
-    const key = `${user?.id ?? ""}|${acting ?? ""}|${path}`;
+    const key = `${user?.id ?? ""}|${PATH}`;
     try {
       const g = await gate.check(key);
-      const data = opts?.auto && g.fresh ? null : await apiFetch(path);
+      const data = opts?.auto && g.fresh ? null : await apiFetch(PATH);
       if (data) {
         gate.loaded(key, g.v);
-        setItems(data.submissions || []);
-      }
-      const subs: Submission[] = data?.submissions || [];
-      if (!isAdmin) {
-        // Fetch dealer's drafts alongside their submissions.
-        try {
-          const dRes = await apiFetch("/api/drafts");
-          setDrafts(dRes.drafts || []);
-        } catch {
-          setDrafts([]);
-        }
-      }
-      if (isAdmin && data) {
-        if (data.counts) {
-          setCounts({ ...data.counts, partial: data.counts_truncated === true });
-        } else {
-          // Fallback: derive counts client-side.
-          const c: BucketCounts = { incoming: 0, priced: 0, archived: 0 };
-          subs.forEach((s) => {
-            const b = s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming");
-            c[b] = (c[b] || 0) + 1;
-          });
-          setCounts({ ...c, partial: data.counts_truncated === true });
-        }
+        const subs: Submission[] = data.submissions || [];
+        setItems(subs);
+        const c: BucketCounts = { incoming: 0, priced: 0, archived: 0 };
+        // Fallback: an older server sends no counts, so they come from the list.
+        if (!data.counts) subs.forEach((s) => { c[stageOf(s)] += 1; });
+        setCounts({ ...(data.counts ?? c), partial: data.counts_truncated === true });
       }
       setFailed(false);
     } catch (e) {
@@ -163,10 +107,9 @@ export function useSubmissionsData() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin, user?.id, acting, gate]);
-  // Silent poll while the list is focused so status/price changes made
-  // by admins (or by the pricing agent placing a cover) surface without
-  // the dealer having to pull-to-refresh or reload the browser.
+  }, [user?.id, gate]);
+  // Silent poll while the list is focused, so a new car or a changed
+  // status shows without a pull-to-refresh or a browser reload.
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -193,121 +136,37 @@ export function useSubmissionsData() {
     setRefreshing(true);
     load();
   };
-  // Filter items by the current silo (admin only). Non-admin sees all their
-  // (non-archived) items which are already filtered server-side.
-  // Base list — admins are already scoped by stage bucket, dealers see
-  // every non-archived submission (server-filtered).
-  const baseItems = isAdmin
-    ? items.filter((s) => (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) === bucket)
-    : items;
-  // Roll-up counts across ALL items so the tile counts don't jump
+  const baseItems = items.filter((s) => stageOf(s) === bucket);
+  // Roll-up counts across the whole stage so the tile counts don't jump
   // around as the user clicks between filter tiles.
-  const dealCounts = useMemo(() => {
-    const c: Record<DealBucket, number> = { pending: 0, deal_done: 0, no_deal: 0 };
-    baseItems.forEach((s) => { c[computeDealBucket(s)] += 1; });
-    return c;
-  }, [baseItems]);
+  const dealCounts: Record<DealBucket, number> = { pending: 0, deal_done: 0, no_deal: 0 };
+  baseItems.forEach((s) => { dealCounts[computeDealBucket(s)] += 1; });
   const visibleItems = baseItems.filter((s) => computeDealBucket(s) === dealFilter);
-  // Change 20d — sorted list used ONLY by the web desktop table
-  // branch. Pure client-side sort of the already-loaded `visibleItems`
-  // array; no new API calls. All comparator reads are defensive so a
-  // missing field never throws.
-  const sortedTableItems = useMemo(() => {
-    if (!isWebDesktopTable) return visibleItems;
-    const arr = visibleItems.slice();
-    const dir = tableSortDir === "asc" ? 1 : -1;
-    const cmpStr = (a: string, b: string) =>
-      a.toLowerCase().localeCompare(b.toLowerCase());
-    arr.sort((a, b) => {
-      switch (tableSortKey) {
-        case "title": {
-          const at = `${a?.year ?? ""} ${a?.make_name ?? ""} ${a?.model_name ?? ""}`;
-          const bt = `${b?.year ?? ""} ${b?.make_name ?? ""} ${b?.model_name ?? ""}`;
-          return dir * cmpStr(at, bt);
-        }
-        case "mileage":
-          return dir * ((a?.mileage ?? 0) - (b?.mileage ?? 0));
-        case "status": {
-          const order: Record<DealBucket, number> = {
-            pending: 0,
-            deal_done: 1,
-            no_deal: 2,
-          };
-          return dir * (order[computeDealBucket(a)] - order[computeDealBucket(b)]);
-        }
-        case "offer":
-          return dir * ((a?.dealer_offer_zar ?? -1) - (b?.dealer_offer_zar ?? -1));
-        case "submitted":
-        default: {
-          const at = a?.created_at ?? "";
-          const bt = b?.created_at ?? "";
-          return dir * cmpStr(at, bt);
-        }
-      }
-    });
-    return arr;
-  }, [visibleItems, tableSortKey, tableSortDir, isWebDesktopTable]);
 
   return {
     colors,
     styles,
-    user,
     router,
     tabBarHeight,
     items,
-    setItems,
     counts,
-    setCounts,
     bucket,
     setBucket,
     dealFilter,
     setDealFilter,
     loading,
-    setLoading,
     refreshing,
-    setRefreshing,
     failed,
-    drafts,
-    setDrafts,
-    draftsExpanded,
-    setDraftsExpanded,
-    isAdmin,
     width,
     canUseGrid,
     viewMode,
-    setViewMode,
-    gridColumns,
-    setGridColumns,
-    isWebDesktopTable,
-    tableSortKey,
-    setTableSortKey,
-    tableSortDir,
-    setTableSortDir,
-    toggleTableSort,
     setViewModePersist,
     setGridColumnsPersist,
     effectiveGridColumns,
-    webDeskTab,
-    setWebDeskTab,
-    webDeskSearch,
-    setWebDeskSearch,
-    webDeskFilterNoOffer,
-    setWebDeskFilterNoOffer,
-    webDeskFilterMissingDetails,
-    setWebDeskFilterMissingDetails,
-    webDeskSortKey,
-    setWebDeskSortKey,
-    webDeskSortDir,
-    setWebDeskSortDir,
-    webDeskQuickView,
-    setWebDeskQuickView,
-    webDeskToggleSort,
     load,
-    pollRef,
     onRefresh,
     baseItems,
     dealCounts,
     visibleItems,
-    sortedTableItems,
   };
 }

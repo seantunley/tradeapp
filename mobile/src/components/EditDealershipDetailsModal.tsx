@@ -43,17 +43,6 @@ type DealershipStub = {
 const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
   "North West", "Western Cape"];
 
-// ---------------------------------------------------------------------------
-// Batch C2b — Web admin cockpit charcoal palette.
-//
-// This modal is launched from the already-retoned Admin Dealers screen
-// (Batch C2a). The retone
-// is platform-gated so native paths that might reach this modal stay
-// byte-identical: on web the component aliases colors to COCKPIT_PALETTE
-// (charcoal); on native, colors continues to point at the theme palette.
-// Token values are identical to the C2a COCKPIT_PALETTE for cross-file
-// consistency.
-
 export default function EditDealershipDetailsModal({
   open, onClose, dealership, onSaved,
 }: {

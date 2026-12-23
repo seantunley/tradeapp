@@ -24,8 +24,6 @@ export default function SubmissionsScreen() {
 function DashboardScreen() {
   const view = useDashboardScreen();
   const {
-    isAdmin,
-    router,
     loading,
     bucket,
     styles,
@@ -72,28 +70,13 @@ function DashboardScreen() {
         <View style={styles.center}>
           <Ionicons name="car-outline" size={64} color={colors.textDisabled} />
           <Text style={styles.emptyTitle}>
-            {isAdmin
-              ? bucket === "incoming"
-                ? "No incoming submissions"
-                : "Nothing priced in the last 30 days"
-              : "No submissions yet"}
+            {bucket === "incoming" ? "No incoming submissions" : "Nothing priced in the last 30 days"}
           </Text>
           <Text style={styles.emptyText}>
-            {isAdmin
-              ? bucket === "incoming"
-                ? "New dealer submissions will appear here"
-                : "Priced vehicles appear here for 30 days then move to Archive on desktop"
-              : "Submit your first vehicle for pricing"}
+            {bucket === "incoming"
+              ? "New dealer submissions will appear here"
+              : "Priced vehicles appear here for 30 days then move to Archive on desktop"}
           </Text>
-          {!isAdmin ? (
-            <TouchableOpacity
-              testID="empty-new-submission-button"
-              style={styles.emptyBtn}
-              onPress={() => router.push("/(app)/submit" as any)}
-            >
-              <Text style={styles.emptyBtnText}>Submit Vehicle</Text>
-            </TouchableOpacity>
-          ) : null}
         </View>
       ) : (
         <SubmissionsListView view={view} />

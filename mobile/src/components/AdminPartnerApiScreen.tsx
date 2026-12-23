@@ -47,12 +47,6 @@ import { AdminPage, Button, Card, PageHeader } from "@/src/features/admin-shell/
 //     tile and wrapped by partner-api.tsx)
 //   • Web admin cockpit (rendered inside WebAdminDashboard when
 //     `view === "partner-api"`)
-//
-// Native path MUST stay byte-identical. We therefore use the C2a
-// Platform.OS === "web" ternary idiom: on web the three component
-// functions alias colors to COCKPIT_PALETTE (charcoal); on native, colors
-// continues to point at the theme palette. Token values are identical to
-// the C2a/C2b/C3a COCKPIT_PALETTE for cross-file consistency.
 
 
 type PartnerClient = {

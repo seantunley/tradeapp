@@ -14,112 +14,26 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
     colors,
     styles,
     router,
-    isAdmin,
-    width,
   } = prev;
   const renderItem = ({ item }: { item: Submission }) => {
     // Feb 2027 redesign: image-forward card with a clean hierarchy —
     // hero photo → small TA-ref → bold year+make → model+trim → tight
-    // mileage/colour meta → submitter line → prominent My Offer bar.
+    // mileage/colour meta → submitter line → prominent Dealer Offer bar.
     // The deal-outcome chip, "SUBJECT TO VIEW" ribbon, and condition
     // rating were removed from this card — the filter tile silo tells
-    // the dealer where the submission sits, and condition lives on
+    // the admin where the submission sits, and condition lives on
     // the vehicle detail screen instead.
     const titleTop = [item.year, item.make_name].filter(Boolean).join(" ") || "Vehicle";
     const titleBottom = item.derivative_name || modelLabel(item.model_name);
     const _mmCode = resolveSubMmCode(item);
 
-    // Change 20a — on web ≥1200 use the horizontal row layout
-    // (thumb 160×120, info, mileage+ref, MY OFFER right-aligned).
-    // Keeps the vertical hero card everywhere else so native and
-    // narrow web stay pixel-identical to today.
-    const isWideWebList = Platform.OS === "web" && width >= 1200;
-    if (isWideWebList) {
-      const submitterLine = isAdmin
-        ? [item.dealer_name, item.company_name].filter(Boolean).join(" · ")
-        : [item.submitted_by_name, item.submitted_by_job_title].filter(Boolean).join(" · ");
-      const dateStr = sastDay(item.created_at);
-      return (
-        <TouchableOpacity
-          testID={`submission-card-${item.id}`}
-          style={styles.rowCard}
-          onPress={() => router.push({ pathname: "/(app)/vehicle/[id]", params: { id: item.id, from: "/(app)/submissions" } } as any)}
-          activeOpacity={0.92}
-        >
-          <QueuePhoto car={item} style={styles.rowThumbWrap}>
-            {(uri) => uri ? (
-              <Image source={{ uri }} style={styles.rowThumb} resizeMode="cover" />
-            ) : (
-              <View style={[styles.rowThumb, styles.rowThumbEmpty]}>
-                <Ionicons name="car-outline" size={28} color={colors.textDisabled} />
-              </View>
-            )}
-          </QueuePhoto>
-          <View style={styles.rowInfo}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {titleTop}
-            </Text>
-            {titleBottom ? (
-              <Text style={styles.rowSubtitle} numberOfLines={2}>
-                {titleBottom}
-              </Text>
-            ) : null}
-            {_mmCode ? (
-              <Text style={styles.rowMmLine} testID="submission-mm-code">
-                MM {_mmCode}
-              </Text>
-            ) : null}
-            {(submitterLine || dateStr) ? (
-              <View style={styles.rowSubmitterLine}>
-                <Ionicons
-                  name={isAdmin ? "business-outline" : "person-circle-outline"}
-                  size={12}
-                  color={colors.textSecondary}
-                />
-                <Text style={styles.rowSubmitterTxt} numberOfLines={1}>
-                  {[submitterLine, dateStr].filter(Boolean).join(" · ")}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.rowMeta}>
-            <View style={styles.rowMetaChip}>
-              <Ionicons name="speedometer-outline" size={13} color={colors.textSecondary} />
-              <Text style={styles.rowMetaTxt}>{fmtKm(item.mileage)}</Text>
-            </View>
-            {item.colour ? (
-              <View style={styles.rowMetaChip}>
-                <Ionicons name="color-palette-outline" size={13} color={colors.textSecondary} />
-                <Text style={styles.rowMetaTxt}>{item.colour}</Text>
-              </View>
-            ) : null}
-            {item.reference ? (
-              <Text style={styles.rowRef} testID="submission-ref-badge">{item.reference}</Text>
-            ) : null}
-          </View>
-          <View style={styles.rowOffer} testID="submission-my-offer">
-            <Text style={styles.rowOfferLabel}>
-              {isAdmin ? "DEALER OFFER" : "MY OFFER"}
-            </Text>
-            {item.dealer_offer_zar != null ? (
-              <Text style={styles.rowOfferAmount} testID="submission-my-offer-amount">
-                {fmtMoneyZar(item.dealer_offer_zar)}
-              </Text>
-            ) : (
-              <Text style={styles.rowOfferAmountMuted}>Not set</Text>
-            )}
-          </View>
-        </TouchableOpacity>
-      );
-    }
-
     // Native-only redesign (Feb 2026 brief) — compact horizontal card
-    // with charcoal palette, off-white MY OFFER strip, ref ID at top of
+    // with charcoal palette, off-white DEALER OFFER strip, ref ID at top of
     // text column. Renders only on iOS/Android; web paths fall through
     // to the existing vertical-hero card below (byte-identical).
     if (Platform.OS !== "web") {
-      const submitterName = isAdmin ? item.dealer_name : item.submitted_by_name;
-      const submitterRole = isAdmin ? item.company_name : item.submitted_by_job_title;
+      const submitterName = item.dealer_name;
+      const submitterRole = item.company_name;
       const dateStr = sastDay(item.created_at);
       return (
         <TouchableOpacity
@@ -179,9 +93,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
             ) : null}
           </View>
           <View style={v2Styles.offerStrip} testID="submission-my-offer">
-            <Text style={v2Styles.offerLabel}>
-              {isAdmin ? "DEALER OFFER" : "MY OFFER"}
-            </Text>
+            <Text style={v2Styles.offerLabel}>DEALER OFFER</Text>
             {item.dealer_offer_zar != null ? (
               <Text style={v2Styles.offerAmount} testID="submission-my-offer-amount">
                 {fmtMoneyZar(item.dealer_offer_zar)}
@@ -252,9 +164,8 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
             ) : null}
           </View>
 
-          {/* Submitter + date — admin sees dealership, dealer sees the
-              teammate who captured the valuation. */}
-          {isAdmin && item.dealer_name ? (
+          {/* Submitter + date */}
+          {item.dealer_name ? (
             <View style={styles.dealerRow}>
               <Ionicons name="business-outline" size={12} color={colors.textSecondary} />
               <Text style={styles.dealerText} numberOfLines={1}>
@@ -264,27 +175,13 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
               </Text>
             </View>
           ) : null}
-          {!isAdmin && item.submitted_by_name ? (
-            <View style={styles.dealerRow}>
-              <Ionicons name="person-circle-outline" size={12} color={colors.textSecondary} />
-              <Text style={styles.dealerText} numberOfLines={1}>
-                {item.submitted_by_name}
-                {item.submitted_by_job_title ? ` · ${item.submitted_by_job_title}` : ""}
-                {item.created_at ? ` · ${sastDay(item.created_at)}` : ""}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* MY OFFER bar — the headline bottom-of-card affordance.
+          {/* Dealer Offer bar — the headline bottom-of-card affordance.
               Full-width, emerald accent, visually heavier than any
               other row. "Not set" when the dealer hasn't recorded an
-              offer yet. Admins see the dealership's offer under the
-              same bar but labelled "Dealer Offer". */}
+              offer yet. */}
           <View style={styles.myOfferBar} testID="submission-my-offer">
             <View style={styles.myOfferDot} />
-            <Text style={styles.myOfferLabel}>
-              {isAdmin ? "DEALER OFFER" : "MY OFFER"}
-            </Text>
+            <Text style={styles.myOfferLabel}>DEALER OFFER</Text>
             {item.dealer_offer_zar != null ? (
               <Text style={styles.myOfferAmount} testID="submission-my-offer-amount">
                 {fmtMoneyZar(item.dealer_offer_zar)}

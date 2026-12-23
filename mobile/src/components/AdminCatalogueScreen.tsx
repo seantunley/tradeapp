@@ -6,7 +6,6 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  Platform,
 } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useDialog } from "@/src/components/feedback/dialog";
@@ -14,7 +13,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
-import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import Car from "lucide-react-native/icons/car";
@@ -116,18 +115,9 @@ function bulkQuestion({ makes, models }: ReturnType<typeof bulkChanges>, enabled
   };
 }
 
-// -----------------------------------------------------------------------------
-// Batch C3b — Web admin cockpit charcoal palette.
-//
-// This screen is only imported from WebAdminDashboard (no native route),
-// but uses the C2 Platform.OS === "web" COCKPIT_PALETTE ternary idiom for
-// codebase consistency. COCKPIT_PALETTE adds a `surface` key (not on the
-// Palette type) because this file reads colors.card for several
-// backgrounds (search box, bulk CTAs, make cards, chips).
-
-
 /**
- * AdminCatalogueScreen — "Make Catalogue" tab under Web Admin Dashboard.
+ * AdminCatalogueScreen — "Make Catalogue" tab under Web Admin Dashboard
+ * (the web cockpit only; no phone route opens it).
  *
  * The admin sees every make + model from the Kredo flatfile and can
  * toggle visibility for the dealer submission dropdown. Storage is
@@ -143,10 +133,7 @@ function bulkQuestion({ makes, models }: ReturnType<typeof bulkChanges>, enabled
  *  - Warning icon on makes with live submissions
  */
 export default function AdminCatalogueScreen() {
-  const _themeColors = useCockpitColors();
-  // Platform-gated palette (idiom identical to Batch C2a/C2b/C3a):
-  // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = _themeColors;
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const dlg = useDialog();
@@ -363,7 +350,7 @@ export default function AdminCatalogueScreen() {
                       ]}
                     >
                       {mk.enabled && (
-                        <Ionicons name="checkmark" size={14} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
+                        <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
                       )}
                     </View>
                   </TouchableOpacity>
@@ -421,7 +408,7 @@ export default function AdminCatalogueScreen() {
                             ]}
                           >
                             {md.enabled && mk.enabled && (
-                              <Ionicons name="checkmark" size={11} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
+                              <Ionicons name="checkmark" size={11} color={colors.onPrimary} />
                             )}
                           </View>
                           <Text
@@ -514,7 +501,7 @@ const makeStyles = (colors: Palette) =>
       alignItems: "center",
       gap: 8,
       paddingHorizontal: 10,
-      paddingVertical: Platform.OS === "web" ? 8 : 6,
+      paddingVertical: 8,
       borderRadius: radius.sm,
       backgroundColor: colors.card,
       borderWidth: 1,
@@ -524,7 +511,7 @@ const makeStyles = (colors: Palette) =>
       flex: 1,
       color: colors.text,
       fontSize: 13,
-      ...(Platform.OS === "web" ? ({ outlineStyle: "none" as any } as any) : {}),
+      ...({ outlineStyle: "none" } as any),
     },
     bulkBtn: {
       flexDirection: "row",

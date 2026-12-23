@@ -2,6 +2,7 @@
 // AdminAdvertisingScreen — admin module for managing the 10 Home advertising
 // slots. Admin picks a slot, uploads an image, selects a registered dealership
 // from a dropdown, sets duration in months, and saves. Slots aren't charged.
+// Only the web cockpit opens it (WebAdminDashboard).
 // -----------------------------------------------------------------------------
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
@@ -10,8 +11,6 @@ import {
   StyleSheet,
   ScrollView,
   Image,
-  Platform,
-  Pressable,
   useWindowDimensions,
 } from "react-native";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
@@ -19,11 +18,10 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
-import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { CountFilters } from "@/src/features/admin-shell/CountFilters";
 import ImageIcon from "lucide-react-native/icons/image";
-import { apiFetch, listImageUri } from "@/src/api";
+import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
@@ -62,14 +60,6 @@ type AdsSpec = {
 type Dealership = { id: string; name: string; active?: boolean };
 
 // -----------------------------------------------------------------------------
-const pills = (colors: CockpitPalette) => ({
-  empty: { color: colors.textDisabled, bg: colors.cardElev },
-  active: { color: colors.ok, bg: colors.okBg },
-  expired: { color: colors.warn, bg: colors.warnBg },
-});
-
-
-// -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
 
@@ -87,9 +77,7 @@ const bytesToMB = (b: number) => (b / (1024 * 1024)).toFixed(1);
 // -----------------------------------------------------------------------------
 export default function AdminAdvertisingScreen() {
   const colors = useCockpitColors();
-  const { width } = useWindowDimensions();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const isWide = width >= 900;
 
   const [refreshing, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +206,7 @@ export default function AdminAdvertisingScreen() {
             No dealer screen shows these slots, on a phone or a computer. Don&apos;t promise a dealership a placement until adverts are switched on.
           </Text>
         </View>
-        {!loading && slots.length > 0 && Platform.OS === "web" && (
+        {!loading && slots.length > 0 && (
           <CountFilters<string> value={filter} onChange={setFilter} items={[
             { key: "All slots", label: "All slots", count: slots.length, tone: "neutral" },
             ...states.map((key, i) => ({
@@ -257,32 +245,18 @@ export default function AdminAdvertisingScreen() {
             <TradeAppLoading size="large" color={colors.primary} />
           </View>
         ) : (
-          Platform.OS === "web" ? (
-            <Card title="Advert slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
-              {!visible.length ? (
-                <EmptyState icon={ImageIcon} title={error ? "Slots unavailable" : slots.length ? "No slots match this filter" : "No slots found"} />
-              ) : <Table
-                columns={slotColumns}
-                rows={sortRows(visible, slotColumns, sort)}
-                rowKey={(s) => String(s.slot_number)}
-                rowTestID={(s) => `ads-slot-${s.slot_number}`}
-                sort={sort}
-                onSort={setSort}
-              />}
-            </Card>
-          ) : (
-          <View style={[styles.grid, isWide && styles.gridWide]}>
-            {slots.map((s) => (
-              <SlotCard
-                key={s.slot_number}
-                slot={s}
-                styles={styles}
-                colors={colors}
-                onPress={() => openEditor(s.slot_number)}
-              />
-            ))}
-          </View>
-          )
+          <Card title="Advert slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
+            {!visible.length ? (
+              <EmptyState icon={ImageIcon} title={error ? "Slots unavailable" : slots.length ? "No slots match this filter" : "No slots found"} />
+            ) : <Table
+              columns={slotColumns}
+              rows={sortRows(visible, slotColumns, sort)}
+              rowKey={(s) => String(s.slot_number)}
+              rowTestID={(s) => `ads-slot-${s.slot_number}`}
+              sort={sort}
+              onSort={setSort}
+            />}
+          </Card>
         )}
       </ScrollView>
 
@@ -315,73 +289,6 @@ function SpecItem({ label, value }: { label: string; value: string }) {
 }
 
 // -----------------------------------------------------------------------------
-// SlotCard — one of the 10 tiles in the admin grid.
-// -----------------------------------------------------------------------------
-function SlotCard({
-  slot, styles, colors, onPress,
-}: {
-  slot: AdSlot; styles: ReturnType<typeof makeStyles>; colors: CockpitPalette; onPress: () => void;
-}) {
-  // SlotCard status pill tokens — on web, flip to charcoal-tuned
-  // SUCCESS / WARNING / muted semantics (Batch C3a recon). Native keeps
-  // the previous rgba triples so byte-identity is preserved.
-  const status = Platform.OS === "web"
-    ? (!slot.has_image
-        ? { text: "Empty",   ...pills(colors).empty }
-        : slot.active
-          ? { text: "Booked",  ...pills(colors).active }
-          : { text: "Ended", ...pills(colors).expired })
-    : (!slot.has_image
-        ? { text: "Empty", color: colors.textSecondary, bg: colors.cardElev }
-        : slot.active
-          ? { text: "Booked", color: colors.success, bg: "rgba(46,204,113,0.15)" }
-          : { text: "Ended", color: colors.warning, bg: "rgba(255,193,7,0.15)" });
-
-  return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Slot ${slot.slot_number}. ${status.text}. Tap to edit.`}
-    >
-      <View style={styles.cardImgWrap}>
-        {slot.has_image && listImageUri(slot) ? (
-          <Image source={{ uri: listImageUri(slot) ?? "" }} style={styles.cardImg} resizeMode="contain" />
-        ) : (
-          <View style={styles.cardImgEmpty}>
-            <Ionicons name="image-outline" size={30} color={colors.textSecondary} />
-            <Text style={styles.cardImgEmptyTxt}>No image</Text>
-          </View>
-        )}
-        <View style={[styles.statusPill, { backgroundColor: status.bg }]}>
-          <Text style={[styles.statusPillTxt, { color: status.color }]}>{status.text}</Text>
-        </View>
-        <View style={styles.slotNumChip}>
-          <Text style={styles.slotNumChipTxt}>SLOT {slot.slot_number}</Text>
-        </View>
-      </View>
-      <View style={styles.cardBody}>
-        <Text style={styles.cardDealer} numberOfLines={1}>
-          {slot.dealership_name || "— No advertiser —"}
-        </Text>
-        <View style={styles.cardMetaRow}>
-          <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
-          <Text style={styles.cardMeta} numberOfLines={1}>
-            {slot.has_image ? `${fmtDate(slot.starts_at)} → ${fmtDate(slot.ends_at)}` : "Not scheduled"}
-          </Text>
-        </View>
-        <View style={styles.cardMetaRow}>
-          <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
-          <Text style={styles.cardMeta} numberOfLines={1}>
-            {slot.duration_months ? `${slot.duration_months} mo` : "—"}
-          </Text>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
-// -----------------------------------------------------------------------------
 // SlotEditorModal
 // -----------------------------------------------------------------------------
 function SlotEditorModal({
@@ -397,7 +304,7 @@ function SlotEditorModal({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   const isWide = width >= 720;
-  const split = Platform.OS === "web" && width >= 960;
+  const split = width >= 960;
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(slot.image_base64 || null);
   const [imageBytes, setImageBytes] = useState<number>(0);
@@ -414,61 +321,33 @@ function SlotEditorModal({
 
   const selectedDealer = dealerships.find((d) => d.id === dealershipId);
 
-  // -------- image picker (web + native) --------------------------------------
+  // -------- image picker -----------------------------------------------------
   const pickImage = useCallback(async () => {
     setError(null);
     try {
-      if (Platform.OS === "web") {
-        // Web: use a hidden <input type="file"> so we can hard-limit accepted formats.
-        const input: any = globalThis.document.createElement("input");
-        input.type = "file";
-        input.accept = "image/jpeg,image/png,image/webp";
-        const file: File | null = await new Promise((resolve) => {
-          input.onchange = () => resolve(input.files?.[0] || null);
-          input.oncancel = () => resolve(null);
-          input.click();
-        });
-        if (!file) return;
-        setPickingImage(true); // only once a file is chosen: an older browser says nothing when the window is closed
-        if (spec && file.size > spec.max_bytes) {
-          setError(`File is ${bytesToMB(file.size)} MB — max is ${bytesToMB(spec.max_bytes)} MB.`);
-          return;
-        }
-        const dataUrl: string = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        setImageDataUrl(dataUrl);
-        setImageBytes(file.size);
-      } else {
-        // Native: use expo-image-picker.
-        setPickingImage(true);
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          setError("Photo library permission is required to upload an ad image.");
-          return;
-        }
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-          quality: 0.9,
-          base64: true,
-          allowsMultipleSelection: false,
-        });
-        if (result.canceled) return;
-        const asset = result.assets?.[0];
-        if (!asset?.base64) return;
-        const mime = asset.mimeType || "image/jpeg";
-        const dataUrl = `data:${mime};base64,${asset.base64}`;
-        const bytes = Math.floor((asset.base64.length * 3) / 4);
-        if (spec && bytes > spec.max_bytes) {
-          setError(`Image is ~${bytesToMB(bytes)} MB — max is ${bytesToMB(spec.max_bytes)} MB.`);
-          return;
-        }
-        setImageDataUrl(dataUrl);
-        setImageBytes(bytes);
+      // A hidden <input type="file"> so we can hard-limit accepted formats.
+      const input: any = globalThis.document.createElement("input");
+      input.type = "file";
+      input.accept = "image/jpeg,image/png,image/webp";
+      const file: File | null = await new Promise((resolve) => {
+        input.onchange = () => resolve(input.files?.[0] || null);
+        input.oncancel = () => resolve(null);
+        input.click();
+      });
+      if (!file) return;
+      setPickingImage(true); // only once a file is chosen: an older browser says nothing when the window is closed
+      if (spec && file.size > spec.max_bytes) {
+        setError(`File is ${bytesToMB(file.size)} MB — max is ${bytesToMB(spec.max_bytes)} MB.`);
+        return;
       }
+      const dataUrl: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      setImageDataUrl(dataUrl);
+      setImageBytes(file.size);
     } catch (e: any) {
       setError(e?.message || "Could not read the selected image");
     } finally {
@@ -529,7 +408,7 @@ function SlotEditorModal({
             styles.modalCard,
             isWide && styles.modalCardWide,
             split && { maxWidth: 920 },
-            Platform.OS === "web" && { backgroundColor: colors.cardElev },
+            { backgroundColor: colors.cardElev },
           ]}
         >
           {/* Modal header */}
@@ -718,10 +597,10 @@ function SlotEditorModal({
               disabled={saving || !imageDataUrl || !dealershipId}
             >
               {saving ? (
-                <TradeAppLoading size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
+                <TradeAppLoading size="small" color={colors.onPrimary} />
               ) : (
                 <>
-                  <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
+                  <Ionicons name="checkmark" size={16} color={colors.onPrimary} />
                   <Text style={styles.footerBtnPrimaryTxt}>
                     {isExtension ? "Extend placement" : "Save placement"}
                   </Text>
@@ -741,7 +620,7 @@ function SlotEditorModal({
 function makeStyles(colors: CockpitPalette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, width: "100%" },
+    scroll: { padding: 32, width: "100%" },
 
     specCard: {
       marginBottom: 20,
@@ -773,56 +652,6 @@ function makeStyles(colors: CockpitPalette) {
     errorTxt: { flex: 1, color: colors.danger, fontSize: 13 },
 
     loadingWrap: { padding: spacing.xl, alignItems: "center" },
-
-    // --- grid ---
-    grid: { flexDirection: "column", gap: spacing.md },
-    gridWide: { flexDirection: "row", flexWrap: "wrap" },
-
-    card: {
-      backgroundColor: colors.paper,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: "hidden",
-      width: "100%",
-      // 5 columns on ultra-wide, sensible fallback via minWidth
-      minWidth: 220,
-      flexBasis: "18%",
-      flexGrow: 1,
-      maxWidth: 320,
-      ...Platform.select({
-        web: { cursor: "pointer" as any },
-      }),
-    },
-    cardImgWrap: { width: "100%", aspectRatio: 16 / 10, backgroundColor: colors.onPrimary, overflow: "hidden" },
-    cardImg: { width: "100%", height: "100%" },
-    cardImgEmpty: {
-      width: "100%", height: "100%",
-      alignItems: "center", justifyContent: "center", gap: 4,
-      backgroundColor: colors.cardElev || "#141414",
-      borderStyle: "dashed",
-      borderColor: colors.border,
-      borderWidth: 1,
-    },
-    cardImgEmptyTxt: { color: colors.textSecondary, fontSize: 12 },
-    statusPill: {
-      position: "absolute", top: 8, right: 8,
-      paddingHorizontal: 8, paddingVertical: 3,
-      borderRadius: radius.pill,
-    },
-    statusPillTxt: { fontSize: 10, fontWeight: "800", letterSpacing: 1 },
-    slotNumChip: {
-      position: "absolute", top: 8, left: 8,
-      paddingHorizontal: 8, paddingVertical: 3,
-      borderRadius: radius.pill,
-      backgroundColor: "rgba(0,0,0,0.55)",
-    },
-    slotNumChipTxt: { color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
-
-    cardBody: { padding: spacing.sm, gap: 3 },
-    cardDealer: { color: colors.text, fontSize: 14, fontWeight: "700" },
-    cardMetaRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-    cardMeta: { color: colors.textSecondary, fontSize: 12 },
 
     // --- modal ---
     modalBackdrop: {
