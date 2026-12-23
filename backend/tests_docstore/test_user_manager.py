@@ -387,3 +387,20 @@ def test_invoice_details_download_whatever_the_dealership_is_called(monkeypatch,
         return r.status_code, r.headers.get("content-disposition"), r.content[:5]
 
     assert run(monkeypatch, scenario) == (200, f'inline; filename="{file}_invoice_details.pdf"', b"%PDF-")
+
+
+def test_invoice_details_print_what_was_typed(monkeypatch):
+    """Review L17 (#1499). The PDF read "<" and "&" in the dealer's own words as markup and dropped or changed them."""
+    import io
+    import pdfplumber
+    typed = {"name": "Smith <and> Sons & Co", "website": "https://a.example/?x=1&lt=2", "address": "1 Main <b>Rd\nUnit <4>, A&amp;B",
+             "invoice_notes": "Pay <7 days\nQuote R&D no."}
+
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_one({"id": "DA"}, {"$set": typed})
+        return (await api.get("/api/my-dealership/invoice-details.pdf", headers=auth(tokens["a"]))).content
+
+    with pdfplumber.open(io.BytesIO(run(monkeypatch, scenario))) as doc:
+        text = doc.pages[0].extract_text()
+    for line in (line for value in typed.values() for line in value.split("\n")):
+        assert line in text, text
