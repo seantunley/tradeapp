@@ -24,6 +24,7 @@ SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VO
        "tu_values_trade": 180000, "tu_values_retail": 215000}
 NO_TU = {k: v for k, v in SUB.items() if not k.startswith("tu_")}
 CRITERIA = ll.Criteria(2014, 2021, "Petrol", "Manual")
+OWN = ll.Criteria(2020, 2020, "Petrol", "Manual")  # the car's own year, read first (#1483)
 READ_AT = 1764936000.0  # 2025-12-05 14:00 SAST
 # An advert of exactly this car: its trim, generation, drive and body stated (fuel and gearbox in its own fields).
 POLO = "1.0 TSI Comfortline Gen 6 4x2 Hatch"
@@ -58,7 +59,7 @@ def sites(monkeypatch):
     for name in ("_cache", "_failed", "_inflight", "_waiters"):
         monkeypatch.setattr(ll, name, OrderedDict() if name == "_cache" else {})
     reads = {"autotrader": 0, "webuycars": 0, "carscoza": 0}
-    state = {"fail": False}
+    state = {"fail": False, "read": []}
 
     def reader(source):
         async def read(make, model, c):
@@ -67,8 +68,10 @@ def sites(monkeypatch):
                 raise AssertionError("Cars.co.za must never be read")
             if state["fail"]:
                 raise SiteUnavailable(f"{source} answered 403")
-            assert (make, model, c) == ("Volkswagen", "Polo", CRITERIA)
-            return state.get("adverts", _adverts)(source), 7
+            assert (make, model) == ("Volkswagen", "Polo") and c in (OWN, CRITERIA)
+            state["read"].append(c)
+            rows = state.get("adverts", _adverts)(source)
+            return [x for x in rows if c.year_from <= x["year"] <= c.year_to], 7  # as the site answers the years asked
         return read
     monkeypatch.setattr(ll, "_FETCH", {s: reader(s) for s in reads})
     return reads, state
@@ -89,20 +92,34 @@ def _live(site="AutoTrader", count=3, price=(150000, 190000, 210000)):
 
 def test_with_no_cache_each_site_is_read_once_and_only_verified_adverts_of_this_trim_count(sites):
     import asyncio
-    reads, _ = sites
+    reads, state = sites
     first = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))
     again = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))  # the search is cached now
-    assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
-    # 2020, 2020 and 2017 count; 2016, another trim, another engine and the one not stating fuel and gearbox don't.
-    assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 3), ("WeBuyCars", 3)]
-    assert first[0]["summary"]["price"]["min"] == 150000 and again == first  # the unverified R99 000 isn't priced
+    # One read a site, of the car's own year (#1483): it has exact adverts, so the ±3 years aren't read.
+    assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0} and state["read"] == [OWN, OWN]
+    # The two 2020s count; another trim, another engine and the one not stating fuel and gearbox don't.
+    assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 2), ("WeBuyCars", 2)]
+    assert first[0]["summary"]["price"]["min"] == 190000 and again == first  # the unverified R99 000 isn't priced
     prompt = _context(first)
     assert "Live listings read from AutoTrader at" in prompt
-    assert ("3 adverts (stating this car's trim, fuel and gearbox, and no generation, drive or body that differs; "
+    assert ("2 adverts (stating this car's trim, fuel and gearbox, and no generation, drive or body that differs; "
             "within 3 years of its year)") in prompt
     assert "unconfirmed" not in prompt  # every one of them states the generation, drive and body
-    assert "min R150 000, median R190 000, max R210 000" in prompt
+    assert "min R190 000, median R200 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
+
+
+def test_an_own_year_without_an_exact_advert_reads_the_three_years_either_side_once(sites):
+    """#1483: the car's year first; only when it has no exact advert are the adverts within 3 years used (#371)."""
+    import asyncio
+    reads, state = sites
+    state["adverts"] = lambda site: [_advert("1.0 TSI Highline", 2020, 260000, 30000, 1, site),  # its year: another trim
+                                     _advert(POLO, 2018, 170000, 80000, 2, site),               # 2 years older: used
+                                     _advert(POLO, 2016, 120000, 110000, 3, site)]              # 4 years older: out
+    live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-widen"))
+    assert reads == {"autotrader": 2, "webuycars": 2, "carscoza": 0} and state["read"] == [OWN, OWN, CRITERIA, CRITERIA]
+    assert [(r["site"], r["summary"]["count"], r["summary"]["price"]["min"]) for r in live] == [
+        ("AutoTrader", 1, 170000), ("WeBuyCars", 1, 170000)]
 
 
 def test_cars_co_za_is_never_read():
@@ -112,11 +129,11 @@ def test_cars_co_za_is_never_read():
 def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     import asyncio
     reads, _ = sites
-    kept = [{**x, "verified": ll.criteria_verified(x, CRITERIA)} for x in _adverts("autotrader")]
-    ll._cache[("autotrader", "volkswagen", "polo", CRITERIA)] = (time.monotonic(),
-                                                                 {"listings": kept, "fetched_at": READ_AT,
-                                                                  "total_on_site": 7})
-    assert ll.site_names(SUB, "autotrader", CRITERIA) == ("volkswagen", "polo")
+    # The app's search reads the car's own year first (#1483), so that is the one the estimate finds.
+    kept = [{**x, "verified": ll.criteria_verified(x, OWN)} for x in _adverts("autotrader") if x["year"] == 2020]
+    ll._cache[("autotrader", "volkswagen", "polo", OWN)] = (time.monotonic(),
+                                                            {"listings": kept, "fetched_at": READ_AT, "total_on_site": 5})
+    assert ll.site_names(SUB, "autotrader", OWN) == ("volkswagen", "polo")
     assert ll.site_names(SUB, "webuycars", CRITERIA) == ("Volkswagen", "Polo")  # none cached: our own names
     # ... without the catalogue's production years (the #371 development check: "Ranger 2007 - 2022" found nothing).
     ranger = {**SUB, "make_name": "FORD", "model_name": "RANGER 2007 - 2022"}
@@ -486,7 +503,8 @@ def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch
     assert body["evidence"]["drive"] is None  # no catalogue row for this car: the drive the adverts used, stored
     if not fail:
         assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
-        assert [(a["site"], a["count"]) for a in body["evidence"]["adverts"]] == [("AutoTrader", 3), ("WeBuyCars", 3)]
+        # The car's own year, read first (#1483): its two 2020 adverts on each site.
+        assert [(a["site"], a["count"]) for a in body["evidence"]["adverts"]] == [("AutoTrader", 2), ("WeBuyCars", 2)]
         assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, weighed "
                                                   "against advertised asking prices on AutoTrader and WeBuyCars.")
     else:
