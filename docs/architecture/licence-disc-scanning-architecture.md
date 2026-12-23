@@ -83,6 +83,10 @@ Server prepares working RGB image, bounded worker thread; tries barcode first in
 
 Each disc read into Get cover replaces the one before it. [useVehiclePicker](../../mobile/src/features/submit/hooks/useVehiclePicker.tsx) stores the new barcode text, or clears the old text when only the print was read. A Registration that came from the earlier disc is replaced by the new plate. It is emptied when the new disc gives no plate, unless both discs show the same VIN. A plate the dealer typed stays. This covers a photo on the computer, the phone scanner and a scan link, so a car saved with another car's disc is corrected by scanning its own.
 
+### Reading a disc into a report order (#1499, in review)
+
+One disc is one car on the report order form too. [afterDisc](../../mobile/src/redesign/vin/model.ts) compares the disc with the form: by VIN, or by plate when either VIN is missing. For the same car, or a form with no VIN and plate yet, the typed mileage, make and any plate the disc doesn't give stay. For another car the VIN, plate, mileage and make all start again from the new disc, so the first car's details can't go out on a paid order for the second. The report picked stays picked. The office form follows the same rule. When the form is still open behind the scanner, [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) goes back to it instead of opening a second one.
+
 ## 3. Cross-device handoff state and concurrency
 
 ```mermaid

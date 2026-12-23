@@ -71,7 +71,7 @@ The inbox and its count badge are available to the administrator role. A partial
 | recheck_reach | Revalidate session and current dealership/group on locked rows |
 | write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
 | require_owner | 403 on unauthorized |
-GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
+GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read. The client names a car's own dealership on a change to that car only, and the server checks it. Opening a car no longer lends its dealership to other work: a cover on another dealer's car or an order on the VIN reports page is refused in all view until the manager chooses a dealership (#1499).
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
 

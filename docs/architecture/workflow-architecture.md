@@ -342,7 +342,7 @@ flowchart TD
   G --> H
 ```
 
-Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
+Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. A dealer who has loaded more than the first 40 cars keeps them all through that read, with the open car and typed amount (#1499). Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
 [cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
 
@@ -393,7 +393,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 ### My Offer and the outcome
 
-The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
+The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. No buyer is chosen for the dealer: the covers page also opens with nobody picked, even from a link to one cover, and Accept waits for a pick (#1499). Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
 
 The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows each car's recorded value. Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
 
@@ -448,7 +448,8 @@ The percentage uses the corresponding counter as its denominator. Missing status
 truncated lists suppress the percentage and mark counts as minimums. Empty lists show
 an empty state. Each deadline list reuses the Worklist window (future through exactly
 24 hours), orders vehicles soonest first and displays deadlines in SAST. These vehicles
-overlap the status counts. They do not form a third group.
+overlap the status counts. They do not form a third group. In Cover history on the same list, a cover
+cancelled because the vehicle changed reads **Cancelled** and **Vehicle changed**, as it does under Covers given (#1499).
 
 ```mermaid
 flowchart TD
@@ -584,6 +585,8 @@ flowchart TD
   G -->|Signed out| I[Sign in, then the car's Give cover page]
   G -->|Not registered| R[Sign up: request access]
 ```
+
+If the browser won't open WhatsApp after the wait for a new link, the sheet shows the link and asks for a second tap (#1499).
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 

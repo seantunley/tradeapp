@@ -32,6 +32,8 @@ Waiting keeps the previous and next pictures ready. A short history of 12 eligib
 
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.
 
+Cars loaded past the first page stay on screen when a live update arrives, and the same number of pages is read again behind them (#1499, in review). Saving new picks or changing the learning switch still starts the list at its first page, because the order is a new one.
+
 ## Reusing pictures across Home and Waiting (#1302)
 
 The [Waiting query](../../backend/core/cover_browse.py) computes Home totals against the full
