@@ -1661,7 +1661,9 @@ class Collection:
         if not w.exact or w.odd:
             raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
         cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
-        sql = (f"SELECT {cols}, count(*) FROM {source}" + (f" WHERE {where}" if where else "")
+        # `||` with nothing unpacks each document once for all its fields; OFFSET 0 keeps it apart from the grouping.
+        sql = (f"SELECT {cols}, count(*) FROM (SELECT seq, doc || '{{}}'::jsonb AS doc FROM {source}"
+               + (f" WHERE {where}" if where else "") + " OFFSET 0) d"
                + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
         pool = await self._conn_pool()
         async with _acquire(pool) as c:

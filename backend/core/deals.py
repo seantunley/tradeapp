@@ -295,7 +295,10 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         }
     }
     try:
-        ids = [s["id"] for s in await db.submissions.find(query, {"_id": 0, "id": 1}).to_list(None)]
+        ids = await _unanswered(scope_query or {}, cutoff_iso)
+        if ids:
+            ids = [s["id"] for s in await db.submissions.find({"$and": [{"id": {"$in": ids}}, query]},
+                                                              {"_id": 0, "id": 1}).to_list(None)]
         if ids:
             import docstore
             await docstore.prepare(db, ["submissions", "cover_offers", "outside_sales"])
@@ -311,6 +314,24 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     if n:
         logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
     return n
+
+
+async def _unanswered(scope: dict, cutoff_iso: str) -> list[str]:
+    """The cars in `scope` that may have expired: priced, old enough and without an outcome. Judged in Postgres on the
+    light copy, each car unpacked once, so the answered cars, which only grow, are never sent here (#1444). The full
+    question is asked of these cars alone."""
+    cars = db.submissions
+    pool = await cars._conn_pool()
+    where = cars._where()
+    mine = cars._filter_sql(where, scope)  # never narrower than the scope: what SQL can't judge is left to the full question
+    where.args.append(cutoff_iso)
+    async with docstore._acquire(pool) as conn:
+        rows = await conn.fetch(f"""
+            SELECT doc->>'id' AS id FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl}
+                                           WHERE {mine or "true"} OFFSET 0) cars
+             WHERE doc->>'status' = 'priced' AND (doc->>'created_at') COLLATE "C" < ${len(where.args)}
+               AND coalesce(doc #> '{{deal,done}}' NOT IN ('true', 'false'), true)""", *where.args)
+    return [r["id"] for r in rows if r["id"]]
 
 
 async def _expire_one(sub_id: str, query: dict, update: dict) -> int:

@@ -490,7 +490,7 @@ async def admin_list_reward_users(current: dict = Depends(require_admin)):
     users = await db.users.find(
         {"role": "dealer"},
         {"_id": 0, "id": 1, "email": 1, "active": 1, "dealership_id": 1, "dealer_info": 1},
-    ).limit(1000).to_list(None)
+    ).to_list(None)
     # Postgres adds up the points of the people listed: the ledger itself, which only grows, stays there (#1444).
     ledger = db.reward_ledger
     async with docstore._acquire(await ledger._conn_pool()) as conn:
@@ -501,7 +501,7 @@ async def admin_list_reward_users(current: dict = Depends(require_admin)):
     dealership_ids = list({u.get("dealership_id") for u in users if u.get("dealership_id")})
     dealership_docs = await db.dealerships.find(
         {"id": {"$in": dealership_ids}}, {"_id": 0, "id": 1, "name": 1}
-    ).to_list(1000) if dealership_ids else []
+    ).to_list(None) if dealership_ids else []
     d_by_id = {d["id"]: d for d in dealership_docs}
     out = []
     for u in users:

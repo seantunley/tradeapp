@@ -135,8 +135,8 @@ async def overdue(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
     today = today_sast()
     rows = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today}, **invoices.NOT_CREDITS},
-                                        invoices.LIST_FIELDS).sort("due_date", 1).to_list(1000)
-    held = {h["id"]: h for h in await db[suspension.COLL].find({"active": True}, {"_id": 0}).to_list(1000)}
+                                        invoices.LIST_FIELDS).sort("due_date", 1).to_list(None)
+    held = {h["id"]: h for h in await db[suspension.COLL].find({"active": True}, {"_id": 0}).to_list(None)}
     for r in rows:
         r["days_overdue"] = (date.fromisoformat(today) - date.fromisoformat(r["due_date"])).days
         r["hold_on"] = invoices.hold_date(r)
@@ -182,7 +182,7 @@ async def reinstate(payer: str, response: Response, current: dict = Depends(requ
 @router.get("/admin/billing/credits")
 async def admin_credits(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    balances = await db[credits.BALANCES].find({}, {"_id": 0, "id": 1, "balance": 1, "updated_at": 1}).to_list(5000)
+    balances = await db[credits.BALANCES].find({}, {"_id": 0, "id": 1, "balance": 1, "updated_at": 1}).to_list(None)
     asked = await db[credits.REQUESTS].find({"state": {"$in": [*credits.WAITING, "refused"]}},
                                             {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
                                              "state": 1, "error": 1}).sort("at", -1).to_list(200)

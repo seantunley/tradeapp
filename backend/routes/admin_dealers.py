@@ -71,7 +71,7 @@ async def admin_list_dealerships(dealership_id: Optional[str] = None, brief: boo
     if not brief:
         fields.update({k: 1 for k in ("address_lines", "province", "accounts_contact", "company_reg_no",
                                       "vat_no", "created_at", "bank_account_no_last4", "archived_at")})
-    dships = await db.dealerships.find(query, fields).sort("created_at", -1).limit(500).to_list(None)
+    dships = await db.dealerships.find(query, fields).sort("created_at", -1).to_list(None)
     if brief:
         return {"dealerships": dships}
     ids = [d["id"] for d in dships]
@@ -350,10 +350,10 @@ async def admin_list_dealers(
         # Hide archived dealers from the default list (they still exist in the DB).
         query["archived_at"] = None
     if group_choices:
-        # The group editor only searches emails. Keep the list's role, ordering and limit, and always
-        # exclude archived candidates, even if the full list's archival option was also supplied.
+        # The group editor only searches emails. Keep the list's role and ordering, and always exclude
+        # archived candidates, even if the full list's archival option was also supplied.
         choices = await db.users.find({**query, "archived_at": None},
-                                      {"_id": 0, "id": 1, "email": 1}).sort("created_at", -1).limit(2000).to_list(None)
+                                      {"_id": 0, "id": 1, "email": 1}).sort("created_at", -1).to_list(None)
         return {"dealers": choices}
     dealers = await db.users.find(
         query,
@@ -361,7 +361,7 @@ async def admin_list_dealers(
          "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1, "dealer_info.job_title": 1,
          "company_info.company_name": 1, "company_info.company_address": 1, "dealer_group_id": 1, "dealership_id": 1,
          "is_manager": 1, "is_pricing_agent": 1, "is_cover_agent": 1, "referred_by_user_id": 1},
-    ).sort("created_at", -1).limit(2000).to_list(None)
+    ).sort("created_at", -1).to_list(None)
     if not dealers:
         return {"dealers": []}
     from core import user_photos
