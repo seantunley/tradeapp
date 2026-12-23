@@ -451,23 +451,26 @@ async def _keep_picks(sub: dict, reuse: set, delivered: set, current: dict) -> b
     """Store the bought sections on the car (a union: never removes one) and charge each reused report that isn't in
     the Trust Report yet, in one write. A car from before #1479 keeps what it already printed (trust_sections.legacy).
     Accident, spec and service were charged by their own delivery; ownership and finance history live on their order
-    (cartrust.add_sections). True when the tyres and recall analysis was left out: the car changed since it was
-    checked, while the other reports were ordered, so it is neither kept nor charged."""
+    (cartrust.add_sections). True when the tyres and recall analysis was left out: the car changed or went since it was
+    checked, so it is neither kept nor charged. Everything is decided on the car's locked row, so no edit can come
+    between the check and the charge (#1488 review); nothing under the lock calls a supplier."""
     if not (reuse or delivered):
         return False
-    from routes.submission_ai import analysis_current
-    sub_id = sub["id"]
-    fresh = await db.submissions.find_one({"id": sub_id}, trust_sections.PROJECTION) or sub
-    changed = "tyres" in reuse and not await analysis_current(fresh)
-    if changed:
-        reuse = reuse - {"tyres"}
-        if not (reuse or delivered):
-            return True
-    orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
-    charge = reuse - trust_sections.bought(fresh, orders)
     import docstore
-    await docstore.prepare(db, ("submissions", *billing_capture.tables()))  # before the write's transaction
-    async with billing_capture.atomic():
+    from routes.submission_ai import analysis_complete
+    sub_id = sub["id"]
+    await docstore.prepare(db, ("submissions", "report_orders", *billing_capture.tables()))
+    async with docstore.transaction(db):
+        fresh = (await db.submissions.find_locked({"id": sub_id}, trust_sections.PROJECTION) or [None])[0]
+        if fresh is None:
+            return "tyres" in reuse
+        changed = "tyres" in reuse and not await analysis_complete(fresh)
+        if changed:
+            reuse = reuse - {"tyres"}
+            if not (reuse or delivered):
+                return True
+        orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
+        charge = reuse - trust_sections.bought(fresh, orders)
         await db.submissions.update_one({"id": sub_id}, {"$addToSet": {trust_sections.FIELD: {
             "$each": sorted(reuse | delivered | trust_sections.legacy(fresh))}}})
         if "tyres" in charge:

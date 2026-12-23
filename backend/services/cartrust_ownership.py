@@ -766,6 +766,43 @@ _OWNER_LABEL = re.compile(r"\s*(?:(?:registered|previous|current|first|last)\s+)
 _NAME_LINE = re.compile(r"\s*(?:(?:registered|previous|current|first|last)\s+)?(?:owners?\b|(?:sur)?name\s*:|initials?\s*:)", re.I)
 
 
+# What a finance label is made of besides those words: a line of nothing else has its value on the next one.
+_LABEL_WORDS = re.compile(r"\b(?:current|previous|registered|name|by|house|company|institution|interest|agreement|status"
+                          r"|details?|provider|holder|amount|balance|number|no|type|of|the)\b|[^a-z]+", re.I)
+_FINANCE_WORD = re.compile(rf"[a-z]*(?:{_FINANCE.pattern})[a-z]*", re.I)
+_ANY_LABEL = re.compile(r"\s*[^:]{1,40}:")
+_SUB_LABEL = re.compile(r"\s*(?:name|company|institution|holder|branch|account|reference|agreement|amount)\b[^:]*:", re.I)
+
+
+def _label_only(text: str) -> bool:
+    return text.rstrip().endswith(":") or not _LABEL_WORDS.sub("", _FINANCE_WORD.sub("", text))
+
+
+def _drop_finance(items: list, text_of, about) -> list:
+    """`items` (lines or rows) without the ones about finance (`about`), nor the value of a finance label that stands
+    alone ("Title Holder:", then the name): the next item, and any "Name:" or "Account:" lines of it. Another field's
+    own "Label: value" there means the label had no value, and stays."""
+    out, waiting = [], False  # waiting: a finance label's value is still to come
+    for item in items:
+        text = text_of(item)
+        if about(item):
+            waiting = _label_only(text)
+        elif waiting and _SUB_LABEL.match(text):
+            pass
+        elif waiting and text and not _ANY_LABEL.match(text):
+            waiting = False
+        else:
+            waiting = False
+            out.append(item)
+    return out
+
+
+def _alone(row: list) -> str:
+    """A row's only filled cell; for a full row, its label as a field of its own."""
+    cells = [str(v) for v in row if v not in (None, "")]
+    return cells[0] if len(cells) == 1 else f"{cells[0]}: {' '.join(cells[1:])}" if cells else ""
+
+
 def _finance_line(line: str, person: bool) -> bool:
     """A line of the PDF that is about finance. One naming an owner is judged by its labels only."""
     if _TITLE_HOLDER.search(line):
@@ -805,20 +842,13 @@ def without_finance(sections: list[dict]) -> list[dict]:
             continue
         s, person = dict(s), is_person_section(s["heading"])
         if "lines" in s:
-            kept, label_only = [], False
-            for ln in s["lines"]:
-                gone = label_only or _finance_line(ln, person)
-                # A label on a line of its own: its value is the next line.
-                label_only = not label_only and gone and bool(re.fullmatch(rf"\s*{_LABEL}\s*:?\s*", ln, re.I))
-                if not gone:
-                    kept.append(ln)
-            s["lines"] = kept
+            s["lines"] = _drop_finance(s["lines"], str, lambda ln: _finance_line(ln, person))
         if "rows" in s:
             # A finance column goes, then each row is judged by what is left of it.
             gone = {i for i, c in enumerate(s["columns"]) if _FINANCE.search(str(c))}
             s["columns"] = [c for i, c in enumerate(s["columns"]) if i not in gone]
             rows = [[v for i, v in enumerate(r) if i not in gone] for r in s["rows"]]
-            s["rows"] = [r for r in rows if any(r) and not _finance_row(r, s["columns"], person)]
+            s["rows"] = _drop_finance([r for r in rows if any(r)], _alone, lambda r: _finance_row(r, s["columns"], person))
         out.append(s)
     return out
 

@@ -377,10 +377,39 @@ def test_without_finance_history_no_label_column_or_line_gives_a_finance_value()
     assert left("Vehicle Check", *kept, "Financial Interest: SAMPLE BANK", "Financed by SAMPLE CREDIT", "Finance house: X",
                 "Owner: J SMITH Financial Interest: SAMPLE CREDIT", "Interest held by SAMPLE BANK",
                 "Financial Interest", "SAMPLE CREDIT ON ITS OWN LINE", "Year: 2020") == [*kept, "Year: 2020"]
+    # A label on its own line takes its value with it, and any details of it; the next field stays.
+    for label in ("Title Holder:", "Title Holder", "Current title holder name:", "Bank:", "Settlement amount:", "Financed by",
+                  "Owner: J SMITH Title Holder:"):
+        for section in ("Vehicle Check", "Ownership History"):
+            if section == "Ownership History" and label == "Settlement amount:":
+                continue  # not a label of a person's section
+            assert left(section, label, "SAMPLE CAPITAL", "Colour: WHITE") == ["Colour: WHITE"], (section, label)
+            assert left(section, label, "Name: SAMPLE CAPITAL", "Account: 77", "Colour: WHITE") == ["Colour: WHITE"], label
+            assert left(section, label, "Colour: WHITE", "Year: 2020") == ["Colour: WHITE", "Year: 2020"], label  # no value
+    split = [["Title Holder:", ""], ["SAMPLE CAPITAL", ""], ["Colour", "WHITE"], ["Financial Interest"], ["", "SAMPLE LTD"], ["Year", "2020"]]
+    assert without_finance([{"heading": "Vehicle Check", "columns": ["Description", "Value"], "rows": split}])[0]["rows"] == [
+        ["Colour", "WHITE"], ["Year", "2020"]]
     assert left("Ownership History", "KEPT FINANCE CC", "Financial Interest: SAMPLE CREDIT",
                 "SAMPLE [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026") == ["KEPT FINANCE CC"]
     # The supplier's legal limitations are not about this car's finance.
     assert left("Disclaimer", "No liability to financial institutions.", legal=True) == ["No liability to financial institutions."]
+
+
+def test_a_title_holder_split_from_its_label_in_the_pdf_never_prints_without_finance_history():
+    """#1488 review: read from the document itself, label and value on lines of their own."""
+    from pdf_documents.cartrust import render_ownership_report
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    for n, (text, bold) in enumerate([("Vehicle Check", True), ("Title Holder:", False), ("SAMPLE CAPITAL", False),
+                                      ("Colour: KEPTWHITE", False)]):
+        c.setFont("Helvetica-Bold" if bold else "Helvetica", 12 if bold else 10)
+        c.drawString(40, 780 - 18 * n, text)
+    c.save()
+    text = pdf_text(render_ownership_report(SUB, None, buf.getvalue(), False))
+    assert "SAMPLE CAPITAL" not in text and "KEPTWHITE" in text
+    assert "SAMPLE CAPITAL" in pdf_text(render_ownership_report(SUB, None, buf.getvalue()))
 
 
 def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):

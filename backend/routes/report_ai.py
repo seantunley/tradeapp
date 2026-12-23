@@ -186,7 +186,7 @@ async def _delivered(row: dict, token: str, update: dict) -> bool:
     details changed after a result was made: the PDF wouldn't print it, so it isn't delivered or charged."""
     from billing import capture
     from core import trust_sections
-    from routes.submission_ai import analysis_current
+    from routes.submission_ai import analysis_complete
     sid = row["submission_id"]
     await docstore.prepare(db, (JOB, "submissions", *capture.tables()))
     async with docstore.transaction(db):
@@ -194,7 +194,7 @@ async def _delivered(row: dict, token: str, update: dict) -> bool:
         if not done.matched_count:
             return False
         sub = (await db.submissions.find_locked({"id": sid}, trust_sections.PROJECTION) or [{"id": sid}])[0]
-        if not await analysis_current(sub):
+        if not await analysis_complete(sub):
             raise RuntimeError("the car's details changed while the analysis was made")
         await db.submissions.update_one({"id": sid}, {"$addToSet": {trust_sections.FIELD: {
             "$each": sorted({"tyres"} | trust_sections.legacy(sub))}}})  # a car from before #1479 keeps its spec too

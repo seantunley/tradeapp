@@ -235,6 +235,11 @@ async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = N
     return mark_aged(view)
 
 
+async def analysis_complete(sub: dict) -> bool:
+    """Both results are there and for the car as it is now: what may be reused, delivered and charged (#1479)."""
+    return bool(sub.get("tyre_estimate") and sub.get("vehicle_insights")) and await analysis_current(sub)
+
+
 async def analysis_current(sub: dict) -> bool:
     """The car's tyre estimate and recall check, those it has, are for the car as it is now: what current_ai_results
     lets the PDF print (#1488 review). `sub` holds their prompt fields, and each one's input_fp and prompt_version

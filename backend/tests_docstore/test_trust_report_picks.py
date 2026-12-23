@@ -388,6 +388,49 @@ def test_the_analysis_is_reused_and_charged_only_while_it_is_for_the_car_as_it_i
     assert made == [*stale, "tyre_estimate", "vehicle_insights"]
 
 
+@pytest.mark.parametrize("change", ["corrected", "one result gone", "car removed", None])
+def test_a_reused_analysis_is_checked_again_under_the_lock_that_charges_it(monkeypatch, change):
+    """#1488 review: a change committed after the pick's own checks, just before the charge's transaction."""
+    import docstore
+    charged = []
+
+    async def record(key, item, dealership_id, actor):
+        charged.append(key)
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({**BMW, **_analysis(BMW)})
+        prepare = docstore.prepare
+
+        async def then_changed(conn, tables, *a, **k):
+            await prepare(conn, tables, *a, **k)
+            if tuple(tables)[0] != "submissions":
+                return
+            if change == "corrected":
+                await db.submissions.update_one({"id": "sub-x"}, {"$set": {"derivative_name": "330i"}})
+            elif change == "one result gone":
+                await db.submissions.update_one({"id": "sub-x"}, {"$unset": {"vehicle_insights": ""}})
+            elif change == "car removed":
+                await db.submissions.delete_one({"id": "sub-x"})
+        monkeypatch.setattr(docstore, "prepare", then_changed)
+        res = await api.post("/api/submissions/sub-x/trust-report/sections", headers=auth(tokens["a"]),
+                             json={"sections": ["tyres"]})
+        car = await db.submissions.find_one({"id": "sub-x"}, {"_id": 0})
+        return res, (car or {}).get("trust_report_sections")
+
+    res, kept = run(monkeypatch, scenario)
+    if change is None:
+        assert charged == ["tyres:sub-x"] and kept == ["tyres"] and res.json()["errors"] == {}
+        return
+    assert charged == [] and not kept
+    if change == "car removed":
+        assert res.status_code == 404
+    else:
+        assert _states(res.json())["tyres"] != "arriving" and "pick this report again" in res.json()["errors"]["tyres"]
+
+
 def test_an_analysis_that_went_stale_while_it_was_made_is_made_again_before_it_is_charged(monkeypatch):
     from routes import report_ai, submission_ai
     charged = []
