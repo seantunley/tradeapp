@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from routes.kredo import MV_RETRY_AFTER_S, _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
 
+from core import vin_match
 from core.auth import get_current_user
 from core.car_fields import car_fields
 from core.config import logger
@@ -463,34 +464,9 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         reg = (payload.reg or "").strip().upper()
         mileage = int(payload.mileage or 0)
         manufacture_year = int(payload.manufacture_year or 0)
-        # Dealer-home "TransUnion Values Guide" modal only collects
-        # VIN + plate — no year field. Kredo rejects a tu_values call
-        # without a `manufacture_year`, so decode the model year from
-        # VIN position 10 (ISO 3779) when the caller didn't send one.
-        # Mapping covers 2010-2039 using the modern alpha scheme; for
-        # 2001-2009 pre-ISO-alpha vehicles the digit at position 10
-        # resolves to 200X directly.
-        if manufacture_year == 0 and len(vin) == 17:
-            _VIN_YEAR_MAP = {
-                "A": 2010, "B": 2011, "C": 2012, "D": 2013, "E": 2014,
-                "F": 2015, "G": 2016, "H": 2017, "J": 2018, "K": 2019,
-                "L": 2020, "M": 2021, "N": 2022, "P": 2023, "R": 2024,
-                "S": 2025, "T": 2026, "V": 2027, "W": 2028, "X": 2029,
-                "Y": 2030, "1": 2031, "2": 2032, "3": 2033, "4": 2034,
-                "5": 2035, "6": 2036, "7": 2037, "8": 2038, "9": 2039,
-            }
-            # Digits 1-9 only cycle back to 2001-2009 if the vehicle is
-            # pre-2010 (position 7 alpha vs numeric). Simpler heuristic:
-            # if the decoded year lies in the future, roll back 30 years.
-            decoded = _VIN_YEAR_MAP.get(vin[9])
-            if decoded is not None:
-                # Each code means two years 30 apart (S = 1995 or 2025). A future year is impossible; when both
-                # are possible, VIN position 7 decides as in ISO 3779 / NHTSA: a digit means the older cycle
-                # (CORE-17: a 1995-97 car used to be valued as a 2025-27 one).
-                this_year = datetime.now(timezone.utc).year
-                if decoded > this_year + 1 or vin[6].isdigit():
-                    decoded -= 30
-                manufacture_year = decoded
+        # The app asks for the year (#1499). One sent without it, by an older version, is looked up only when the VIN
+        # can mean one year: a digit in the 7th place says nothing about the year of a car built outside North America.
+        manufacture_year = manufacture_year or vin_match.sure_year(vin) or 0
 
     if vin_unknown(vin):
         raise HTTPException(400, "VIN required for TU values lookup")
@@ -547,6 +523,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         car_code = now.get("mm_code")
         if stored:
             return stored
+    if not manufacture_year:  # never a paid lookup with a year that was guessed, or with none
+        raise HTTPException(400, "TransUnion needs the car's year of production. Enter it, then look the car up again.")
     kredo = get_kredo_client()
 
     async def ask(mm: Optional[str]) -> tuple[dict, dict]:

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { VIN_REGEX, fmtZar, fmtWhen, resolveState, noteFor, type LookupResponse } from "@/src/components/home/tuGuide";
+import { VIN_REGEX, isYear, fmtZar, fmtWhen, resolveState, noteFor, type LookupResponse } from "@/src/components/home/tuGuide";
 import { TYPE } from "../fonts";
 import { Sheet } from "../Sheet";
 import { C } from "../tokens";
@@ -11,10 +11,11 @@ import { Select } from "../submit/controls";
 import { CATALOGUE } from "../submit/model";
 import { loadOptions } from "../submit/useCatalogue";
 
-export type LookupForm = { vin: string; plate: string; km?: string };
+export type LookupForm = { vin: string; plate: string; km?: string; year?: string };
 const vinText = (v: string) => v.toUpperCase().replace(/\s/g, "").slice(0, 17);
 const plateText = (v: string) => v.toUpperCase().replace(/\s/g, "").slice(0, 10);
 const kmText = (v: string) => v.replace(/\D/g, "").slice(0, 7);
+const yearText = (v: string) => v.replace(/\D/g, "").slice(0, 4);
 
 /** `initial`: the form as it was, or as a scanned disc filled it. Scan disc hands the form to Home (onScan, #1231).
  *  When TransUnion can't link the VIN (MSG039), the dealer picks the car from our catalogue and it is looked up again
@@ -24,18 +25,19 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
   const [vin, setVin] = useState(() => vinText(initial.vin));
   const [plate, setPlate] = useState(() => plateText(initial.plate));
   const [km, setKm] = useState(() => kmText(initial.km ?? ""));
+  const [year, setYear] = useState(() => yearText(initial.year ?? ""));  // asked for, never worked out from the VIN: many makers' VINs don't say it (#1499)
   const [result, setResult] = useState<LookupResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [mm, setMm] = useState<string | null>(null);
+  const [picked, setPicked] = useState<PickedModel | null>(null);
   const busy = useRef(false);  // a second tap before the first re-render
   const asked = useRef(0);  // the request whose reply may still land; a restart or close moves it on (#1400 review)
-  const valid = VIN_REGEX.test(vin) && plate.length >= 4 && plate.length <= 10 && km.length > 0;
+  const valid = VIN_REGEX.test(vin) && plate.length >= 4 && plate.length <= 10 && km.length > 0 && isYear(year);
   const unmatched = !!result && resolveState(result) === "not_in_catalogue";
   const note = result && !unmatched && noteFor(resolveState(result));
   const name = result && [result.year, result.make, result.model, result.derivative].filter(Boolean).join(" ");
 
-  async function submit(code?: string) {
+  async function submit(model?: PickedModel) {
     if (!valid || busy.current) return;
     busy.current = true;
     const mine = ++asked.current;
@@ -43,7 +45,7 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
     setError("");
     try {
       const reply = await apiFetch("/api/kredo/tu-values", { method: "POST", body: JSON.stringify(
-        { vin, reg: plate, mileage: Number(km), ...(code ? { mm_code: code } : {}) }) });
+        { vin, reg: plate, mileage: Number(km), manufacture_year: model?.year ?? Number(year), ...(model ? { mm_code: model.code } : {}) }) });
       if (mine === asked.current) setResult(reply);
     } catch (e: any) {
       if (mine === asked.current) setError(typeof e?.data?.detail === "string" ? e.data.detail : "Couldn’t fetch values. Try again.");
@@ -51,14 +53,14 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
       if (mine === asked.current) { busy.current = false; setPending(false); }
     }
   }
-  const restart = () => { asked.current++; busy.current = false; setPending(false); setResult(null); setVin(""); setPlate(""); setKm(""); setMm(null); setError(""); };
+  const restart = () => { asked.current++; busy.current = false; setPending(false); setResult(null); setVin(""); setPlate(""); setKm(""); setYear(""); setPicked(null); setError(""); };
   const close = () => { asked.current++; onClose(); };
 
   return <Sheet open title="TransUnion value lookup" onClose={close} testID="tu-guide-modal"
     actions={unmatched ? <>
       <Btn label="New lookup" testID="tu-guide-new-lookup-btn" onPress={restart} disabled={pending} />
-      <Btn kind="primary" label={pending ? "Looking up…" : "Look up by model"} disabled={!mm || pending}
-        onPress={() => { if (mm) void submit(mm); }} testID="tu-guide-model-btn" />
+      <Btn kind="primary" label={pending ? "Looking up…" : "Look up by model"} disabled={!picked || pending}
+        onPress={() => { if (picked) void submit(picked); }} testID="tu-guide-model-btn" />
     </> : result ? <>
       <Btn label="New lookup" testID="tu-guide-new-lookup-btn" onPress={restart} />
       <Btn label="Close" kind="primary" onPress={close} />
@@ -69,7 +71,7 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
         TransUnion couldn’t match this VIN to a vehicle. Choose the car below to look it up by its model.
       </Text>
       {/* Stays mounted while the model lookup runs, so a failed one keeps the dealer's choices (#1400 review). */}
-      <ModelPick onCode={setMm} disabled={pending} />
+      <ModelPick year={Number(year)} onPick={setPicked} disabled={pending} />
       {pending && <TradeAppLoading accessibilityLabel="Looking up vehicle values" />}
       {!!error && <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>{error}</Text>}
     </View> : pending ? <TradeAppLoading accessibilityLabel="Looking up vehicle values" /> : result ? <View style={{ gap: 14 }}>
@@ -83,7 +85,7 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
       {!!note && <Text style={[TYPE.textMd, { color: C.amber }]}>{note}</Text>}
       <Text style={[TYPE.textSm, { color: C.sand }]}>{fmtWhen(result.fetched_at)}</Text>
     </View> : <View style={{ gap: 16 }}>
-      <Btn icon="getCover" label="Scan disc" onPress={() => onScan({ vin, plate, ...(km ? { km } : {}) })} testID="tu-guide-scan" />
+      <Btn icon="getCover" label="Scan disc" onPress={() => onScan({ vin, plate, ...(km ? { km } : {}), ...(year ? { year } : {}) })} testID="tu-guide-scan" />
       <Labelled label="VIN" hint="17 characters, excluding I, O and Q">
         <Field testID="tu-guide-vin-input" autoCapitalize="characters" autoCorrect={false} placeholder="17-character VIN"
           value={vin} onChangeText={v => setVin(vinText(v))} />
@@ -91,6 +93,10 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
       <Labelled label="Registration">
         <Field testID="tu-guide-plate-input" autoCapitalize="characters" autoCorrect={false} placeholder="e.g. CA123456"
           value={plate} onChangeText={v => setPlate(plateText(v))} />
+      </Labelled>
+      <Labelled label="Year of production" hint="The year the car was built">
+        <Field testID="tu-guide-year-input" keyboardType="number-pad" placeholder="e.g. 2019"
+          value={year} onChangeText={v => setYear(yearText(v))} />
       </Labelled>
       <Labelled label="Mileage (km)" hint="The values are adjusted for the car's kilometres">
         <Field testID="tu-guide-km-input" keyboardType="number-pad" placeholder="e.g. 85000"
@@ -103,12 +109,13 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
 
 const FIELDS = CATALOGUE;  // year, make, model, derivative; fuel and gearbox only when the derivative needs them
 type Lists = Record<string, any>;
+export type PickedModel = { code: string; year: number };
 
-/** Year, make, model and derivative from our own catalogue (the lists Get Cover uses, shared cache); `onCode` gets the
- *  chosen car's M&M code, or null until there is exactly one. The list gives a code only when every matching row has
+/** Year, make, model and derivative from our own catalogue (the lists Get Cover uses, shared cache), starting from the
+ *  year typed; `onPick` gets the chosen car's M&M code and year, or null until there is exactly one. The list gives a code only when every matching row has
  *  the same one; when the derivative has several, fuel and gearbox narrow it, and a code is never guessed (#1400 review). */
-export function ModelPick({ onCode, disabled }: { onCode: (mm: string | null) => void; disabled?: boolean }) {
-  const [vals, setVals] = useState<(string | number | null)[]>(FIELDS.map(() => null));
+export function ModelPick({ year, onPick, disabled }: { year?: number; onPick: (model: PickedModel | null) => void; disabled?: boolean }) {
+  const [vals, setVals] = useState<(string | number | null)[]>(FIELDS.map((_, i) => (i === 0 && year ? year : null)));
   const [lists, setLists] = useState<Record<string, Lists>>({});
   const [failed, setFailed] = useState<string[]>([]);  // the lists that didn't load; Try again asks again
   const [tries, setTries] = useState(0);
@@ -131,7 +138,8 @@ export function ModelPick({ onCode, disabled }: { onCode: (mm: string | null) =>
   const code = derivative ? lists[queries[FIELDS.length]]?.derivative_mm_codes?.[derivative] ?? null : null;
   const narrow = !!derivative && !!lists[queries[4]] && !lists[queries[4]].derivative_mm_codes?.[derivative];  // several codes for it
   const settled = !!lists[queries[FIELDS.length]];
-  useEffect(() => { onCode(code); }, [code, onCode]);
+  const pickedYear = Number(vals[0]);
+  useEffect(() => { onPick(code ? { code, year: pickedYear } : null); }, [code, pickedYear, onPick]);
   return <View style={{ gap: 12 }}>
     {FIELDS.map((f, i) => (i < 4 || narrow) && <Labelled key={f.key} label={f.label}>
       <Select title={f.label} value={vals[i]} disabled={disabled || (i > 0 && vals[i - 1] == null)}
