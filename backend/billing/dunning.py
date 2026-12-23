@@ -189,16 +189,36 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
                           attempts=1)).get("invoice")
 
 
+def _mismatch(r: dict, inv: dict) -> str | None:
+    """What of Lago's invoice isn't what the request asked for (its order number, payer, currency and the bundle's one
+    fee), or None. Checked before anything is linked: a bundle's credits are only ever added for the bundle's price."""
+    fees = inv.get("fees") or []
+    fee = fees[0] if len(fees) == 1 else {}
+    checks = {
+        "order number": inv.get("purchase_order_number") == r["id"],
+        "client": (inv.get("customer") or {}).get("external_id") == r["payer"],
+        "type": inv.get("invoice_type") == "one_off",
+        "currency": inv.get("currency") == config.CURRENCY,
+        "item": (fee.get("item") or {}).get("code") == credits.ADDON,
+        "units": float(fee.get("units") or 0) == 1,
+        "amount": fee.get("amount_cents") == inv.get("fees_amount_cents") == r["price_cents"],
+    }
+    return ", ".join(k for k, ok in checks.items() if not ok) or None
+
+
 async def _link(r: dict, inv: dict) -> None:
     """Keep the finalised invoice and tie the request to it, in one transaction. The payment may already be there (its
     webhook, or an admin's record, came while Lago's first answer was lost): then the credits are added here. The ledger
     key is the invoice's, so whichever order they come in, and however often, they are added once."""
     iid = str(inv["lago_id"])
+    if wrong := _mismatch(r, inv):
+        raise LagoRefused(f"invoice {inv.get('number') or iid} does not match the request ({wrong})")
     await docstore.prepare(db, invoices.TABLES)
     async with docstore.transaction(db):
         await invoices.lock(iid)
         await invoices.apply("invoice.one_off_created", inv)
-        kept = await db[invoices.COLL].find_one({"id": iid}, {"_id": 0, "id": 1, "payer": 1, "state": 1, "credit_request": 1})
+        kept = await db[invoices.COLL].find_one({"id": iid}, {"_id": 0, "id": 1, "payer": 1, "state": 1, "credit_request": 1,
+                                                                  "paid_by": 1})
         if not kept or kept["payer"] != r["payer"] or kept.get("credit_request") not in (None, r["id"]):
             raise LagoRefused("the invoice does not match the request")
         taken = await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
@@ -208,7 +228,7 @@ async def _link(r: dict, inv: dict) -> None:
         tie = {"credit_request": r["id"], "credits": r["credits"]}
         await db[invoices.COLL].update_one({"id": iid}, {"$set": tie})
         if kept["state"] == "paid":
-            await credits.purchased({**kept, **tie}, "lago")
+            await credits.purchased({**kept, **tie}, kept.get("paid_by") or "lago")
 
 
 async def issue_credit_invoices(lago: Lago) -> None:
@@ -229,9 +249,10 @@ async def issue_credit_invoices(lago: Lago) -> None:
         except LagoRefused as e:
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "refused", "error": str(e)}})
             await notices.to_owner("credit-refused", r["id"], f"A credit invoice could not be issued ({r['payer']})",
-                                   [f"Lago refused the credit invoice for {r['payer']} ({r['name']}, {r['credits']} credits, "
-                                    f"{notices.rands(r['price_cents'])} excluding VAT): {e}. Issue it by hand or ask the "
-                                    "manager to request it again."])
+                                   [f"The credit invoice for {r['payer']} ({r['name']}, {r['credits']} credits, "
+                                    f"{notices.rands(r['price_cents'])} excluding VAT) was refused or is wrong: {e}. No "
+                                    "credits were added. If Lago has an invoice for it, check that one first (void it if "
+                                    "it is wrong), then issue it by hand or ask the manager to request it again."])
             continue
         if not final and isinstance(inv, dict) and inv.get("lago_id"):  # not final yet: read again next pass
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "issuing", "lago_id": str(inv["lago_id"])}})

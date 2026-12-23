@@ -3,6 +3,7 @@ sent to Lago; a manager's request becomes one Lago one-off invoice (once, even a
 reminders or holds, and its credits are added once when it is paid; admin bundles and adjustments; who may see what.
 Lago is faked at the HTTP layer; nothing leaves the machine."""
 import asyncio
+import contextlib
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -268,24 +269,26 @@ def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_cr
     assert balance == 10 and [k for k, r in ledger.items() if r["kind"] == "purchase"] == [f"purchase:{reqs[mine['id']]['invoice_id']}"]
 
 
+@pytest.mark.parametrize("linked_first", [False, True])
 @pytest.mark.parametrize("paid_by", ["lago", "admin"])
-def test_a_payment_before_the_request_is_linked_still_adds_the_credits_once(monkeypatch, paid_by):
+def test_a_payment_before_or_after_the_request_is_linked_adds_the_same_credits_once(monkeypatch, paid_by, linked_first):
     """The create answer is lost, Lago's webhooks bring the invoice and it is paid, and only then is the request
-    recovered (#1485 review)."""
+    recovered; or it is linked first, as usual. The same credits, by whoever settled it, however often Lago says so
+    (#1485 reviews)."""
     fake = CreditLago()
 
     async def scenario(api, tokens, db):
         await bill(db)
         await docstore.prepare(db, credits.TABLES)
         r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
-        fake.lose_answer = True
+        fake.lose_answer = not linked_first
 
         async def paid():
             async with docstore.transaction(db):
                 await invoices.apply("invoice.payment_status_updated", {
                     **created, "payment_status": "succeeded", "updated_at": "2026-12-24T08:00:00Z"})
         async with fake.lago() as lago:
-            with pytest.raises(lago_client.LagoError):
+            with contextlib.nullcontext() if linked_first else pytest.raises(lago_client.LagoError):
                 await dunning.issue_credit_invoices(lago)
             created = next(iter(fake.invoices.values()))
             await docstore.prepare(db, invoices.TABLES)
@@ -303,11 +306,30 @@ def test_a_payment_before_the_request_is_linked_still_adds_the_credits_once(monk
                 (await rows(db, credits.REQUESTS))[r["id"]], created["lago_id"], await dunning.pending_lago())
 
     before, balance, ledger, req, invoice, _ = with_app(monkeypatch, scenario)
-    assert (before, balance) == (0, 10) and list(ledger) == [f"purchase:{invoice}"]
+    assert (before, balance) == (10 if linked_first else 0, 10)
+    assert [(k, r["by"]) for k, r in ledger.items()] == [(f"purchase:{invoice}", "ua" if paid_by == "admin" else "lago")]
     assert (req["state"], req["invoice_id"]) == ("paid", invoice)
 
 
-def test_an_invoice_for_another_payer_is_never_linked(monkeypatch):
+def _fee(**change):
+    return lambda inv: {**inv, "fees": [{**inv["fees"][0], **change}]}
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda inv: {**inv, "customer": {"external_id": "dlr-DB"}},
+    lambda inv: {**inv, "purchase_order_number": "cr-other"},
+    lambda inv: {**inv, "currency": "USD"},
+    lambda inv: {**inv, "invoice_type": "subscription"},
+    lambda inv: {**inv, "fees": []},
+    lambda inv: {**inv, "fees": inv["fees"] * 2},
+    lambda inv: {**inv, "fees_amount_cents": 4500},
+    _fee(amount_cents=4500),
+    _fee(units="2.0"),
+    _fee(item={"type": "add_on", "code": "something_else"}),
+], ids=["payer", "order number", "currency", "type", "no fee", "two fees", "subtotal", "amount", "units", "add-on"])
+@pytest.mark.parametrize("webhook_first", [False, True])
+def test_an_invoice_that_does_not_bill_the_request_grants_nothing(monkeypatch, wrong, webhook_first):
+    """Held for the owner before it is tied to the request, paid or not, whether or not its webhook kept it already."""
     fake = CreditLago()
 
     async def scenario(api, tokens, db):
@@ -315,14 +337,26 @@ def test_an_invoice_for_another_payer_is_never_linked(monkeypatch):
         await docstore.prepare(db, credits.TABLES)
         r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
         one_off = fake._one_off
-        fake._one_off = lambda b: {**one_off(b), "customer": {"external_id": "dlr-DB"}, "payment_status": "succeeded"}
+        fake._one_off = lambda b: wrong({**one_off(b), "payment_status": "succeeded"})
+        fake.lose_answer = webhook_first
         async with fake.lago() as lago:
-            await dunning.issue_credit_invoices(lago)
+            if webhook_first:
+                with pytest.raises(lago_client.LagoError):
+                    await dunning.issue_credit_invoices(lago)
+                created = next(iter(fake.invoices.values()))
+                await docstore.prepare(db, invoices.TABLES)
+                async with docstore.transaction(db):
+                    await invoices.apply("invoice.one_off_created", created)
+                # Found again by its id: the list lookup needs the payer and the order number to be right.
+                await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"lago_id": created["lago_id"]}})
+            for _ in range(2):
+                await dunning.issue_credit_invoices(lago)
         return ((await rows(db, credits.REQUESTS))[r["id"]]["state"], await rows(db, credits.LEDGER),
                 await rows(db, invoices.COLL), [x for x in await outbox(db) if ":credit-refused:" in x["id"]])
 
     state, ledger, kept, told = with_app(monkeypatch, scenario)
-    assert state == "refused" and ledger == {} and kept == {} and len(told) == 1
+    assert state == "refused" and ledger == {} and len(told) == 1
+    assert len(kept) == webhook_first and not any(i.get("credit_request") or i.get("credits") for i in kept.values())
 
 
 def test_requests_that_cannot_go_ahead_never_hold_up_a_later_one(monkeypatch):

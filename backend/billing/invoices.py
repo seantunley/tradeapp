@@ -46,7 +46,8 @@ TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.
 # hold: its credits are only added once it is paid, so an unpaid one owes nothing that was received.
 NOT_CREDITS = {"credit_request": None}
 WAKE = {"fn": None}  # set by the dunning loop: Lago has something to be told
-LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0}
+LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0,
+               "paid_by": 0}
 
 
 def _wake() -> None:
@@ -137,7 +138,7 @@ async def apply(webhook_type: str, inv: dict) -> None:
         docstore.after_commit(_wake)
     await db[COLL].update_one({"id": row["id"]}, {"$set": sets}, upsert=True)
     if row["state"] == "paid" and (old or {}).get("state") != "paid":
-        await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now}})
+        await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now, "paid_by": "lago"}})
         inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0),
                    **{k: (old or {}).get(k) for k in ("credit_request", "credits")}}
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
@@ -214,12 +215,12 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
         paid = int(inv.get("paid_cents") or 0) + amount_cents
         sets = {"paid_cents": paid}
         if paid >= inv["total_cents"]:
-            sets.update(state="paid", paid_at=now_utc(), lago_mark="pending")
+            sets.update(state="paid", paid_at=now_utc(), paid_by=by.get("id") or "admin", lago_mark="pending")
         await db[COLL].update_one({"id": invoice_id}, {"$set": sets})
         inv.update(sets)
         to = config.admin_email()
         if sets.get("state") == "paid":
-            await _paid(inv, amount_cents, by.get("id") or "admin")
+            await _paid(inv, amount_cents, sets["paid_by"])
             docstore.after_commit(_wake)
         else:
             await notices.to_client("paid", inv["payer"], {**inv, "_paid_now": amount_cents}, pid)
