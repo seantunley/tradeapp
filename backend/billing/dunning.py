@@ -140,7 +140,8 @@ async def run_checks() -> None:
 
 
 async def send_late(lago: Lago) -> None:
-    """The charges an invoice missed (invoices.check_missed), as new events dated now, for the next invoice. Lago takes an
+    """The charges an invoice missed (invoices.check_missed), and those of a client stopped before Lago knew it
+    (sync._never_sent), as new events dated now, for the next invoice. Lago takes an
     event for a subscription that has ended without a word and never bills it, so a charge whose payer it no longer runs
     is not sent: the owner is told to invoice it by hand. A payer that is started but not set up yet waits for the sync."""
     rows = await db[capture.CHARGES].find({"late.state": "pending"}, {"_id": 0, "id": 1, "item": 1, "payer": 1, "status": 1,
@@ -163,7 +164,7 @@ async def send_late(lago: Lago) -> None:
     finally:  # also when a later batch gets no answer
         if bad:
             await notices.to_owner("late-refused", sorted(bad)[0], "Charges that could not be carried to a next invoice",
-                                   [f"{len(bad)} charge(s) missed by an invoice could not be billed on the next one "
+                                   [f"{len(bad)} charge(s) that no invoice has could not be billed on a next one "
                                     "(the client may no longer be billed). Invoice them by hand: " + ", ".join(sorted(bad)[:20])])
 
 

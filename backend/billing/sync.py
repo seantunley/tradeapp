@@ -227,6 +227,19 @@ async def _send(lago: Lago, payers: set[str]) -> None:
             return
 
 
+async def _never_sent(payers: set[str]) -> None:
+    """Charges waiting for a payer Lago doesn't know and no started client bills through: it was stopped before its first
+    sync (#1499), so nothing would ever send them. They take the way of a charge whose subscription has ended
+    (dunning.send_late): the owner is told to invoice them by hand, or the next invoice has them if it was started again."""
+    rows = await db[capture.CHARGES].find({"status": "pending", "payer": {"$nin": sorted(payers)}},
+                                          {"_id": 0, "id": 1, "payer": 1}).to_list(5000)
+    left = {p for p in {r["payer"] for r in rows} if not await clients.billed_by(p)}
+    if left:
+        await db[capture.CHARGES].update_many({"_id": {"$in": [r["id"] for r in rows if r["payer"] in left]}, "status": "pending"},
+                                              {"$set": {"status": "rejected", "late": {"state": "pending", "from_invoice": None, "at": None}}})
+        invoices._wake()
+
+
 async def _reconcile(lago: Lago, payers: set[str]) -> None:
     """Once a day: charges Lago refused go back to pending (a few times), and the last RESEND_DAYS' sent charges are sent
     again. Lago keeps one event per transaction_id, so only a charge it never got is new (counted as reconciled). Never
@@ -288,8 +301,9 @@ async def run_pass(lago: Lago) -> None:
             await _reconcile(lago, payers)  # before the send, so a refused charge put back is sent in this pass
             await _send(lago, payers)
         for rec in todo:
-            if not rec.get("active") and rec.get("synced"):
+            if not rec.get("active"):
                 await _end(lago, rec)
+        await _never_sent(payers)
         # One write: the finished pass and whether it stopped at its limit, so a restart before the follow-on pass
         # still sends the rest (first_wait) instead of counting the slot as done (#1254 review).
         await db[STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": started, "more": bool(STATUS["more"])}}, upsert=True)

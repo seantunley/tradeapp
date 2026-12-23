@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from billing import clients, credits, config, install, invoice_docs, notices
+from billing import clients, credits, config, dunning, install, invoice_docs, notices
 from routes import admin_dealers, dealer_groups, governance as governance_routes
 from test_api_core import auth, pytestmark, run  # noqa: F401
 from test_billing_core import FakeLago, _on, _pass, _seed_prices, bill, charges
@@ -204,6 +204,37 @@ def test_a_groups_billing_address_is_on_its_invoices_also_the_final_one(monkeypa
     assert out["lago"] == ADDRESS and out["lago after"] == new
     assert out["issued"] == f"%PDF- to {ADDRESS}".encode() and out["final"] == f"%PDF- to {new}".encode()
     assert [d["address"] for d in drawn] == [ADDRESS, new]  # drawn once each
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["stopped", "started again"])
+def test_charges_of_a_client_stopped_before_its_first_sync_are_not_lost(monkeypatch, again):
+    """Lago never knew the payer, so nothing would send them: the owner invoices them by hand, or, when it was started
+    again before that, they go on its next invoice. Once."""
+    async def scenario(call, db, lago):
+        await call("POST", f"{CLIENTS}/dlr-DA/start")
+        await charge(db, "report:1", "dlr-DA")
+        await call("POST", f"{CLIENTS}/dlr-DB/start")
+        await charge(db, "report:2", "dlr-DB", "DB")
+        await call("POST", f"{CLIENTS}/dlr-DA/stop")
+        await _pass(lago)
+        if again:
+            await call("POST", f"{CLIENTS}/dlr-DA/start")
+            await _pass(lago)
+        for _ in range(2):
+            async with lago.lago() as api:
+                await dunning.send_late(api)
+            await _pass(lago)
+        return {r["id"]: r for r in await charges(db)}, await client(db, "dlr-DA"), await outbox(db, "billing:owner:late-refused")
+
+    rows, rec, owner = with_groups(monkeypatch, scenario)
+    assert rows["report:2"]["status"] == "sent" and "late" not in rows["report:2"]  # a client that goes on: as before
+    assert rec["sync_pending"] is False
+    if again:
+        assert rows["report:1"]["status"] == "sent" and rows["report:1"]["late"]["state"] == "sent" and owner == []
+    else:
+        assert rows["report:1"]["status"] == "rejected" and rows["report:1"]["late"]["reason"] == "the client is no longer billed"
+        assert rows["report:1"]["late"]["state"] == "refused" and len(owner) == 1
+        assert "report:1" in owner[0]["payload"]["html"] and "by hand" in owner[0]["payload"]["html"]
 
 
 def test_an_emptied_billing_detail_is_emptied_at_lago_too(monkeypatch):
