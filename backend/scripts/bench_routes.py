@@ -10,7 +10,8 @@ statements, prepares, BEGIN, COMMIT, session resets and connection set-up alike.
 
 Per route, once warm (its statements prepared on the connection):
   trips  every database round trip
-  path   the longest chain of trips that waited for each other: what the person waits for
+  path   the longest chain of trips that waited for each other before the answer left: what the person waits for (a
+         change's own request entry on the audit trail is written after it, so it counts in trips only)
   db KB  what the database sent; json KB: the answer; sent KB: the answer as it leaves the server, compressed
   ms     time to the whole answer, at the simulated latency
   first  trips on the path when no connection is open, as after an idle minute in economy mode
@@ -447,7 +448,15 @@ async def measure(args, control, direct_url: str) -> list:
     tasks = await server.governance.start(server.db)  # the audit hook, as in production; its workers would add noise
     for task in tasks:
         task.cancel()
-    api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://bench", timeout=60)
+    answered = [0.0]
+
+    async def app(scope, receive, send):
+        async def sending(message):
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                answered[0] = time.perf_counter()
+            await send(message)
+        await server.app(scope, receive, sending)
+    api = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bench", timeout=60)
 
     def take():
         control.send("take")
@@ -458,9 +467,10 @@ async def measure(args, control, direct_url: str) -> list:
         started = time.perf_counter()
         method, _, url = path.rpartition(" ")
         response = await api.request(method or ("GET" if body is None else "POST"), url, json=body, headers=people[who])
-        ms = (time.perf_counter() - started) * 1000
+        ms = (answered[0] - started) * 1000
         await asyncio.sleep(0.03)  # a release that overlaps the answer lands before the next call
-        return response, ms, take()
+        trips = take()
+        return response, ms, trips, critical_path([t for t in trips if t["start"] < answered[0]])
 
     out = []
     print(f"{'screen':<16} {'who':<8} code trips path db KB json KB sent KB   ms  first ms  route")
@@ -469,16 +479,15 @@ async def measure(args, control, direct_url: str) -> list:
             continue
         body = body[0] if body else None
         await (await server.client._pool.get()).close()  # no connection open: what someone meets after an idle minute
-        _, first_ms, first = await call(who, path, body)
+        _, first_ms, _, first = await call(who, path, body)
         for _ in range(2):
             await call(who, path, body)
         runs = [await call(who, path, body) for _ in range(args.rounds)]
-        response, _, trips = runs[-1]
-        path_trips = critical_path(trips)
+        response, _, trips, path_trips = runs[-1]
         out.append({
             "screen": screen, "who": who, "route": path.split("?")[0] if len(path) > 90 else path if body is None or " " in path else "POST " + path, "status": response.status_code,
             "trips": len(trips), "path": len(path_trips), "db_bytes": sum(t["down"] for t in trips), "bytes": len(response.content), "sent": response.num_bytes_downloaded,
-            "ms": round(statistics.median(r[1] for r in runs), 1), "first_path": len(critical_path(first)), "first_ms": round(first_ms, 1)})
+            "ms": round(statistics.median(r[1] for r in runs), 1), "first_path": len(first), "first_ms": round(first_ms, 1)})
         row = out[-1]
         print(f"{screen:<16} {who[:8]:<8} {row['status']} {row['trips']:>3} {row['path']:>3} {row['db_bytes'] / 1024:>8.1f} {row['bytes'] / 1024:>7.1f} {row['sent'] / 1024:>7.1f} "
               f"{row['ms']:>7.1f} {row['first_path']:>4} {row['first_ms']:>7.1f}  {row['route']}", flush=True)
