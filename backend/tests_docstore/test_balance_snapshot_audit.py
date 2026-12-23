@@ -19,6 +19,8 @@ def test_estimate_saves_do_not_copy_usage_into_the_trail(monkeypatch):
         client = docstore.AsyncIOMotorClient(URL)
         db = client["t_" + uuid.uuid4().hex[:12]]
         monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        # Tests that switch billing on add billing_state to this set for the whole process (billing.install).
+        monkeypatch.setattr(governance, "NOT_AUDITED", governance.NOT_AUDITED - {balances.sync.STATE})
         monkeypatch.setattr(balances, "db", db)
         monkeypatch.setattr(balances, "_cache", {})
         state = db[balances.sync.STATE]
