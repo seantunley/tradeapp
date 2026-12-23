@@ -26,7 +26,7 @@ from core.config import logger
 from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
-from core.trust_sections import ownership_withheld
+from core.trust_sections import FIELD, bought, finance_withheld, ownership_withheld
 
 router = APIRouter()
 
@@ -413,9 +413,9 @@ def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]
         return b""
 
 
-def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
+def _render_in_slot(sub: dict, ct_raw, b64, finance: bool) -> bytes:
     try:  # the decode too runs only once a slot is held (#404 review)
-        return render_ownership_report(sub, ct_raw, _decode(b64))
+        return render_ownership_report(sub, ct_raw, _decode(b64), finance)
     finally:
         _render_slots.release()
 
@@ -466,10 +466,11 @@ async def certificate_pdf(report: dict) -> bytes:
     return cert
 
 
-async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) -> bytes:
+async def ownership_report_pdf(report: dict, sub: dict, original: bool = False, finance: bool = True) -> bytes:
     """TradeAPP's ownership report from a stored result (a submission's report, or a VIN order's ``result_data``),
     rendered from the stored vendor PDF and callback JSON (#390). ``original`` (admins only, checked by the caller)
-    returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
+    returns the vendor's own PDF instead, within the same size limit. ``finance`` False: without the title holders
+    and financial interest, which the dealer hasn't bought (#1479). 404 when neither is stored; 422 when neither
     holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
     generic: the cause is logged."""
     b64 = await _stored(report, "pdf_b64")  # on the record, or a sealed file from the store (#588)
@@ -486,7 +487,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})
     try:  # handed to the executor now, so the worker always runs and releases the slot
-        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, b64)
+        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, b64, finance)
     except BaseException:
         _render_slots.release()
         raise
@@ -579,7 +580,7 @@ async def kredo_cartrust_pdf(
         "make_name": 1, "model_name": 1, "derivative_name": 1,
         "year": 1, "mileage": 1, "vin": 1, "colour": 1,
         "reports.kredo_cartrust": 1,
-        "tyre_estimate": 1, "vehicle_insights": 1,
+        "tyre_estimate": 1, "vehicle_insights": 1, FIELD: 1,
     }
     sub = await db.submissions.find_one({"id": submission_id}, projection)
     if not sub:
@@ -595,6 +596,8 @@ async def kredo_cartrust_pdf(
     # made before inputs were fingerprinted, is left out (#390 review).
     from routes.submission_ai import current_ai_results
     ai = {k: sub[k] for k in ("tyre_estimate", "vehicle_insights") if isinstance(sub.get(k), dict)}
+    if not admin and "tyres" not in bought(sub, ()):  # its own paid report (#1479)
+        ai = {}
     if ai:
         ai = await current_ai_results({"id": sub.get("id") or submission_id, **ai})
     for k in ("tyre_estimate", "vehicle_insights"):
@@ -606,7 +609,8 @@ async def kredo_cartrust_pdf(
     if certificate:
         pdf_bytes = await certificate_pdf(report)
     else:
-        pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
+        pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin,
+                                               finance=admin or not finance_withheld(report))
     # The render can take a while: the caller, the car and the report are read again (admins too).
     again = await db.submissions.find_one({"id": submission_id}, {
         "_id": 0, "dealership_id": 1, "dealer_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in REPORT_KEY}})

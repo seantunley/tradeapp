@@ -490,7 +490,7 @@ Push registration binds the token to the current owner and session handle. Remot
 
 ## Ownership service hours (#1449, in review)
 
-The push preference `ownership_ready` covers vehicle and VIN orders plus vehicles with open covers. The outbox uses one key per order and recipient. An agent who withdraws cover before delivery loses that notification. The push contains a route and generic text. Owner details stay in the signed-in view. See the [service calendar and checks](../modules/ownership-hours.md).
+The push preference `ownership_ready` covers vehicle and VIN orders plus vehicles with open covers. The outbox uses one key per order and recipient. An agent who withdraws cover before delivery loses that notification. The push contains a route and generic text. Owner details stay in the signed-in view. See the [service calendar and checks](../modules/ownership-hours.md). The alert names what was bought (#1479, in review): "Finance history ready" when the car's order is for finance history alone, otherwise "Ownership history ready". The time the data arrived is stamped as before, and a repeated callback sends nothing more.
 
 ## Revision history
 

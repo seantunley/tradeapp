@@ -312,6 +312,36 @@ def test_neither_route_returns_the_vendor_pdf(monkeypatch, role):
     assert (sub_orig == VENDOR) == (role == "admin") and (order_orig == VENDOR) == (role == "admin")
 
 
+@pytest.mark.parametrize("role, stored, printed", [("dealer", [], False), ("dealer", ["tyres"], True),
+                                                   ("dealer", None, True), ("admin", [], True)])
+def test_the_tyres_and_recalls_print_for_a_dealer_only_when_bought(monkeypatch, role, stored, printed):
+    """#1479: their own paid report. None: a car from before the pick list keeps them."""
+    cartrust_reports, _, user = _routes(monkeypatch, role, sub_extra={"trust_report_sections": stored})
+    text = pdf_text(asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user)).body)
+    assert "Ownership History" in text
+    assert ("Airbag inflator recall" in text) is printed and ("Tyre replacement estimate" in text) is printed
+
+
+def test_without_finance_history_no_section_row_or_column_names_a_title_holder():
+    """#1479: an owner whose own name holds "finance" stays; what names the title holder goes, wherever it is."""
+    from pdf_documents.cartrust import ReportEmpty, render_ownership_report
+    ct = {"pdf_sections": {
+        "owners": {"heading": "Registered Owners", "columns": ["Owner Name", "Type", "Date"],
+                   "rows": [["BLUE FINANCE STAFF CC", "OWNER", "2024-01-02"], ["ROWBANK", "TITLE_HOLDER", "2024-01-02"]]},
+        "vehicle": {"heading": "Vehicle Check", "columns": ["Description", "Value"],
+                    "rows": [["Title Holder", "LABELBANK"], ["Colour", "WHITE"]]},
+        "wide": {"heading": "Registration", "columns": ["Province", "Title holder"], "rows": [["GAUTENG", "COLBANK"]]},
+        "holders": {"heading": "Title Holders", "columns": ["Name"], "rows": [["HEADBANK"]]}}}
+    text = pdf_text(render_ownership_report(SUB, ct, None, False))
+    for kept in ("BLUE FINANCE STAFF CC", "WHITE", "GAUTENG"):
+        assert kept in text, kept
+    for gone in ("ROWBANK", "LABELBANK", "COLBANK", "HEADBANK"):
+        assert gone not in text and gone in pdf_text(render_ownership_report(SUB, ct, None)), gone
+    with pytest.raises(ReportEmpty):  # nothing but finance history: refused, never an empty-looking report
+        render_ownership_report(SUB, {"pdf_sections": {"f": {"heading": "Financial Interest", "columns": ["Bank"],
+                                                            "rows": [["ONLYBANK"]]}}}, None, False)
+
+
 def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):
     cartrust_reports, _, user = _routes(monkeypatch, "dealer", fresh=False)
     text = pdf_text(asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user)).body)

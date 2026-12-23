@@ -198,6 +198,60 @@ def test_finance_history_alone_never_opens_the_ownership_report(monkeypatch):
     assert opened["status"] == "completed" and "J SENTINEL" in json.dumps(opened)
 
 
+def test_the_ownership_report_alone_never_shows_the_title_holders_until_finance_is_added(monkeypatch):
+    """Bought as the ownership report: the car's page, its status and the downloaded report show the owners, and
+    neither the title holder nor the financial interest, while the pick list still offers Finance history. Adding it
+    opens both from the data held: one charge, no supplier call. An order from before #1479, and an admin, see all."""
+    from test_ownership_report import STORED, _stamp, pdf_text
+    calls: list = []
+    charged: list = []
+    _suppliers(monkeypatch, calls)
+
+    async def record(key, item, dealership_id, actor):
+        charged.append((key, item))
+        return True
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(capture, "record", record)
+
+    async def scenario(api, tokens, db):
+        kct = {**STORED, "ordered_at": RECENT, "ownership_summary": {"count": 1, "last_change": "2024-09-18", "timeline": [
+            {"name": "TITLEBANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"},
+            {"name": "J OWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}]}}
+        _stamp(kct)
+        await db.submissions.insert_many([
+            {**BMW, "reports": {"kredo_cartrust": {**kct, "sections": ["ownership"]}}},
+            {**BMW, "id": "sub-old", "reports": {"kredo_cartrust": kct}}])
+
+        async def seen(sub_id, who):
+            h = auth(tokens[who])
+            pdf = await api.get(f"/api/kredo/cartrust/pdf/{sub_id}", headers=h)
+            assert pdf.status_code == 200, pdf.text
+            # An admin's JSON is the stored record; only what a dealer is answered is under test there.
+            answers = [(await api.get(p, headers=h)).text for p in (f"/api/kredo/cartrust/status/{sub_id}",
+                                                                   f"/api/submissions/{sub_id}")]
+            return [*answers, pdf_text(pdf.content)]
+        a = auth(tokens["a"])
+        path = "/api/submissions/sub-x/trust-report/sections"
+        offered = _states((await api.get(path, headers=a)).json())["finance"]
+        before = await seen("sub-x", "a")
+        whole = [await seen("sub-x", "admin"), await seen("sub-old", "a")]
+        for _ in range(2):
+            await api.post(path, headers=a, json={"sections": ["finance"]})
+        return offered, before, whole, await seen("sub-x", "a")
+
+    offered, before, whole, after = run(monkeypatch, scenario)
+    assert offered == "available"
+    for text in before[:2]:
+        assert "J OWNER" in text and "TITLEBANK" not in text and "title_holder" not in text
+    assert "EXAMPLE HOLDINGS" in before[2] and "Current owner" in before[2] and "Mileage History" in before[2]
+    for finance in ("EXAMPLE FINANCE", "title holder", "Financial Interest", "SAMPLE BANK", "OTHER BANK"):
+        assert finance not in before[2], finance
+    for status, detail, pdf in (*whole, after):
+        assert "TITLEBANK" in status and "TITLEBANK" in detail
+        assert "EXAMPLE FINANCE" in pdf and "Financial Interest" in pdf and "SAMPLE BANK" in pdf
+    assert calls == [] and charged == [("finance:sub-x", "finance_history")]
+
+
 def test_a_title_holder_found_later_is_charged_then(monkeypatch):
     """Finance history delivered before its data could be read: charged by the derivation that finds the title
     holder, as the dealer who ordered it."""
@@ -272,6 +326,26 @@ def test_an_ownership_order_never_answered_does_not_hold_the_pdf_for_good(monkey
     assert told["errors"] == {"finance": "This report is already being ordered for this car."}
     assert told["arriving"] is True
     assert car["reports"]["kredo_cartrust"]["sections"] == ["ownership"] and calls == []
+
+
+def test_the_paid_analysis_is_never_made_free_beside_the_pick_list(monkeypatch):
+    """The older routes, which charge nothing: refused to a dealer while billing is on, before anything is made."""
+    from routes import submission_ai
+    made: list = []
+
+    async def make(sub_id, current, *_a):
+        made.append(current["id"])
+        return {}
+    monkeypatch.setattr(config, "enabled", lambda: True)
+    monkeypatch.setattr(submission_ai, "_tyre_estimate", make)
+    monkeypatch.setattr(submission_ai, "_vehicle_insights", make)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(BMW))
+        return [(await api.post(f"/api/submissions/sub-x/{path}", headers=auth(tokens[who]))).status_code
+                for who in ("a", "admin") for path in ("tyre-estimate", "vehicle-insights")]
+
+    assert run(monkeypatch, scenario) == [403, 403, 200, 200] and len(made) == 2
 
 
 def test_only_the_cars_own_dealer_may_order(monkeypatch):

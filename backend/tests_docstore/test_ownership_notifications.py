@@ -56,6 +56,33 @@ def test_history_arrives_once_and_only_for_current_dealers(monkeypatch):
     run(monkeypatch, scenario)
 
 
+@pytest.mark.parametrize("sections, title", [(["finance"], "Finance history ready"),
+                                             (["ownership"], "Ownership history ready"),
+                                             (["ownership", "finance"], "Ownership history ready"),
+                                             (None, "Ownership history ready")])
+def test_the_alert_names_the_report_that_was_bought_and_is_sent_once(monkeypatch, sections, title):
+    """#1479: through the callback, delivered twice. None: an order from before the pick list."""
+    from test_cartrust_callback import OWNERS
+
+    async def scenario(db, callback):
+        from services import ownership_notifications as notices
+        await db.dealerships.insert_one({"id": "home"})
+        await db.users.insert_one({"id": "buyer", "dealership_id": "home", "role": "dealer"})
+        await db.submissions.insert_one({"id": "car", "dealership_id": "home", "reports": {"kredo_cartrust": {
+            "status": "pending", "ack": {"client_guid": "g1"}, "ordered_at": "2026-12-23T08:00:00Z",
+            "ordered_by_id": "buyer", "ordered_by_role": "dealer", **({"sections": sections} if sections else {})}}})
+        await docstore.prepare(db, notices.TABLES)
+        for _ in range(2):
+            await callback(client_guid="g1", download_url="https://k/ok2.pdf", status="completed", **OWNERS)
+        car = await db.submissions.find_one({"id": "car"}, {"_id": 0})
+        assert car["reports"]["kredo_cartrust"].get("ownership_received_at")  # the wait's own stamp, as before
+        return await db.alerts.find({}, {"_id": 0}).to_list(None)
+
+    alerts = run(monkeypatch, scenario)
+    assert [a["title"] for a in alerts] == [title]
+    assert ("ownership" in alerts[0]["message"].lower()) is False and alerts[0]["action_url"] == "/vehicle/car"
+
+
 def test_standalone_report_only_when_populated_and_orderer_still_in_scope(monkeypatch):
     async def scenario(db, callback):
         from services import ownership_notifications as notices

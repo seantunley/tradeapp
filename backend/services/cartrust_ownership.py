@@ -752,6 +752,30 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
     return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
 
 
+_TITLE_HOLDER = re.compile(r"title[\s_-]*holder", re.I)
+_FINANCE_HEADING = re.compile(r"financ|title[\s_-]*holder", re.I)
+
+
+def without_finance(sections: list[dict]) -> list[dict]:
+    """The report's sections for a dealer who hasn't bought finance history (#1479): no section on finance or title
+    holders, and no line, row or column naming a title holder in any other. For sections read from the PDF (`lines`)
+    and from the JSON (`columns`, `rows`)."""
+    out = []
+    for s in sections:
+        if _FINANCE_HEADING.search(str(s["heading"])):
+            continue
+        s = dict(s)
+        if "lines" in s:
+            s["lines"] = [ln for ln in s["lines"] if not _TITLE_HOLDER.search(ln)]
+        if "rows" in s:
+            gone = {i for i, c in enumerate(s["columns"]) if _TITLE_HOLDER.search(str(c))}
+            s["columns"] = [c for i, c in enumerate(s["columns"]) if i not in gone]
+            s["rows"] = [[v for i, v in enumerate(r) if i not in gone] for r in s["rows"]
+                         if not any(_TITLE_HOLDER.search(str(v)) for v in r)]
+        out.append(s)
+    return out
+
+
 def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
     """The callback JSON's ``pdf_sections`` as ``[{"heading", "columns", "rows"}]``, every cell through ``cell``, a
     private column's values (owner ID, contact details: _PRIVATE_FIELD) hidden, and within the limits (MAX_SECTIONS,

@@ -518,11 +518,20 @@ async def _one_at_a_time(sub_id: str, key: str, current: dict, make):
         await db.ai_result_claims.delete_one({"id": cid, "token": token})
 
 
+def _not_for_free(current: dict) -> None:
+    """The tyres and recall analysis is a paid report (#1479): while billing is on, a dealer gets it by picking it for
+    the Trust Report, which charges it. The app calls these two routes from the admins' page only."""
+    from billing import config
+    if config.enabled() and current.get("role") != "admin":
+        raise HTTPException(403, "Add the tyres and recall analysis when you order the Trust Report.")
+
+
 @router.post("/submissions/{sub_id}/tyre-estimate")
 async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     """GPT-5.2 estimates the cost of replacing all four tyres in South Africa
     for this specific vehicle + rim size combo. Admin-triggered from the
     detail view; result is cached on the submission doc."""
+    _not_for_free(current)
     return await _one_at_a_time(sub_id, "tyre_estimate", current, lambda: _tyre_estimate(sub_id, current))
 
 
@@ -535,6 +544,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     result is cached on the submission doc so we don't burn LLM
     budget every time the vehicle detail is opened.
     """
+    _not_for_free(current)
     return await _one_at_a_time(sub_id, "vehicle_insights", current, lambda: _vehicle_insights(sub_id, current))
 
 

@@ -727,7 +727,7 @@ Vehicle reports can arrive before their ownership section. The initial delivery 
 
 The owning dealer ticks the reports to include, or uses Run all, and generates the PDF. Reports the car already has are reused; the others are ordered. The PDF waits while one is on its way, and prints only the bought report sections. A later pick adds to them.
 
-A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). The car's page still offers the ownership report. Ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". The car's page still offers the ownership report. Ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 
 ## Revision history
 

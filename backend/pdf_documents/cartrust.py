@@ -34,16 +34,21 @@ def _heading_key(text) -> str:
     return "".join(ch for ch in str(text).lower() if ch.isalnum())
 
 
-def ownership_sections(cartrust_json=None, vendor_pdf: bytes | None = None) -> tuple[list[dict], list[str], list[str]]:
+def ownership_sections(cartrust_json=None, vendor_pdf: bytes | None = None,
+                       finance: bool = True) -> tuple[list[dict], list[str], list[str]]:
     """The report's sections ``[{"heading", "lines", "tables": [(columns, rows)]}]``, its legal limitation lines and
-    its notes, from both sources. Raises ReportEmpty when neither has a fact."""
-    from services.cartrust_ownership import _json_sections, _pdf_extract_sections
+    its notes, from both sources. ``finance`` False: without the title holders and financial interest, which the
+    dealer hasn't bought (#1479). Raises ReportEmpty when neither has a fact."""
+    from services.cartrust_ownership import _json_sections, _pdf_extract_sections, without_finance
 
     notes: set[str] = set()
     pdf_secs: list[dict] = []
     if vendor_pdf is not None:
         pdf_secs, pdf_notes = _pdf_extract_sections(vendor_pdf)
         notes |= pdf_notes
+    json_secs = _json_sections(cartrust_json, notes)
+    if not finance:
+        pdf_secs, json_secs = without_finance(pdf_secs), without_finance(json_secs)
     merged: dict[str, dict] = {}
     legal: list[str] = []
     for s in pdf_secs:
@@ -52,7 +57,7 @@ def ownership_sections(cartrust_json=None, vendor_pdf: bytes | None = None) -> t
             continue
         m = merged.setdefault(_heading_key(s["heading"]), {"heading": s["heading"], "lines": [], "tables": []})
         m["lines"] += s["lines"]
-    for s in _json_sections(cartrust_json, notes):
+    for s in json_secs:
         m = merged.setdefault(_heading_key(s["heading"]), {"heading": s["heading"], "lines": [], "tables": []})
         seen = " ".join(m["lines"]).lower()
         rows = [r for r in s["rows"] if not (seen and all(c.lower() in seen for c in r if c))]
@@ -64,10 +69,11 @@ def ownership_sections(cartrust_json=None, vendor_pdf: bytes | None = None) -> t
     return sections, legal, sorted(notes)
 
 
-def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | None = None) -> bytes:
+def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | None = None,
+                            finance: bool = True) -> bytes:
     """Build the A4 ownership report from the stored vendor PDF and/or callback JSON, and the submission's tyre
-    estimate and recalls (the caller passes only current ones; absent on a standalone VIN order). Raises ReportEmpty
-    when there is nothing to report."""
+    estimate and recalls (the caller passes only current ones; absent on a standalone VIN order). ``finance``: see
+    ownership_sections. Raises ReportEmpty when there is nothing to report."""
     import io
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -78,7 +84,7 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     from core.pdf_support import _fmt_zar
     from services.cartrust_ownership import _OWNER_ROW, report_text, role_of
 
-    sections, legal, notes = ownership_sections(cartrust_json, vendor_pdf)
+    sections, legal, notes = ownership_sections(cartrust_json, vendor_pdf, finance)
 
     ss = getSampleStyleSheet()
     body = ParagraphStyle(

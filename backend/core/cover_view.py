@@ -432,11 +432,13 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     if submission_report_arriving(*args, hold=hold):
         return {**_OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")}), **ownership_progress(report)}
     view = {**report, "ownership_summary": open_summary(report.get("ownership_summary"))}
-    from core.trust_sections import ownership_withheld
+    from core.trust_sections import finance_withheld, ownership_withheld
+    events = [e for e in (view["ownership_summary"] or {}).get("timeline") or [] if isinstance(e, dict)]
     if ownership_withheld(report):  # bought as finance history alone (#1479): the title holders, never the owners
-        events = (view["ownership_summary"] or {}).get("timeline") or []
-        view["ownership_summary"] = {"timeline": [e for e in events if isinstance(e, dict)
-                                                  and e.get("role") == "title_holder"]}
+        view["ownership_summary"] = {"timeline": [e for e in events if e.get("role") == "title_holder"]}
+    elif events and finance_withheld(report):  # the ownership report alone: the owners, never the title holders
+        view["ownership_summary"] = {**view["ownership_summary"],
+                                     "timeline": [e for e in events if e.get("role") != "title_holder"]}
     if report.get("status") == "completed" and history_arriving(*args, hold=hold):
         view["ownership_status"] = "pending"
     return {**_OWNERSHIP_REPORT(view), **ownership_progress(report)}

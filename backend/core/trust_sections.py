@@ -73,6 +73,12 @@ def ownership_withheld(kct: Any) -> bool:
     return isinstance(kct, dict) and isinstance(kct.get("sections"), list) and "ownership" not in kct["sections"]
 
 
+def finance_withheld(kct: Any) -> bool:
+    """The ownership data was bought without finance history: a dealer sees the owners, not the title holders. An
+    order from before #1479, and one from the VIN reports page, carries no `sections` and is shown whole."""
+    return isinstance(kct, dict) and isinstance(kct.get("sections"), list) and "finance" not in kct["sections"]
+
+
 def legacy(sub: dict) -> set:
     """What a car with no stored sections keeps beyond its orders: its factory options copy, its tyres and recalls.
     Stored with the first pick, so they stay."""
