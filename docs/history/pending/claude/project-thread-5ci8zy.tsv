@@ -1,2 +1,7 @@
 docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Six-step Get cover wizard, Home tile counts, the My Covers tile and the phone price card. Only those passages were checked. |
 docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Added `open`, `listed` and `platform` to the Home totals. Only that section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The Home tile count has no setting (#1476). Only that passage was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Home tile counts call no outside service (#1476). Only that passage was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Get cover step order and where inspection results land (#1476). Only that passage was checked. |
+docs/modules/cover-picks.md	| 2026-12-23 | {version} | The platform count on the Home read (#1476). Only that passage was checked. |
+docs/modules/recon-estimates.md	| 2026-12-23 | {version} | Recon is its own Get cover step (#1476). Only that passage was checked. |
