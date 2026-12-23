@@ -11,12 +11,15 @@ import { VIN_RULE } from "@/src/utils/vin";
 type Call = { path: string; init?: { method?: string; body?: string } };
 let mockCalls: Call[] = [];
 let failMakeList = false;
+/** Holds the list of makes back, as a slow connection does right after a page reload. */
+let mockMakesGate: Promise<void> | null = null;
 let mockSchedule: object = {};
 let mockStatus: string | null = null;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
   mockCalls.push({ path, init });
   if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus, ...mockSchedule }] : [] };
   if (path === "/api/vin-reports/makes") {
+    if (mockMakesGate) await mockMakesGate;
     if (failMakeList) throw new Error("Make list unavailable");
     return { makes: ["Volkswagen", "Toyota"] };
   }
@@ -71,7 +74,7 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; mockDisc = null; });
+beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; mockDisc = null; mockMakesGate = null; });
 
 it("waits for the scheduled opening before refreshing the VIN list without placing another order", async () => {
   jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
@@ -157,6 +160,18 @@ describe("VIN reports order: one disc is one car (#1499)", () => {
     await waitFor(() => expect(orders()).toHaveLength(1));
     expect(JSON.parse(orders()[0].init!.body!).make).toBe("Volkswagen");
   });
+});
+
+it("a disc read before the list of makes has arrived still fills the make in (#1499)", async () => {
+  let arrive!: () => void;
+  mockMakesGate = new Promise<void>((ok) => { arrive = ok; });
+  await render(<VinReportsRedesign />);
+  await scan({ vin: "AHTKB3CD702614573", plate: "BBB222GP", make: "TOYOTA" });
+  await act(async () => { arrive(); });
+  await fireEvent.press(await screen.findByTestId("vin-report-vin_history"));
+  await fireEvent.press(screen.getByTestId("vin-order"));
+  await waitFor(() => expect(orders()).toHaveLength(1));
+  expect(JSON.parse(orders()[0].init!.body!).make).toBe("Toyota");
 });
 
 describe("VIN reports order: the VIN as typed (#457, review on #499)", () => {

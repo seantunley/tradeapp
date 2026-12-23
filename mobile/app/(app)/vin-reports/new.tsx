@@ -66,6 +66,10 @@ function VinReportsNewScreen() {
 
   const [makes, setMakes] = useState<string[]>([]);
   const [selectedMake, setSelectedMake] = useState<string>("");
+  // The make as the last disc spells it: after a page reload the disc is read before the list of makes has arrived.
+  const [discMake, setDiscMake] = useState("");
+  const listedMake = !selectedMake && discMake ? makes.find((m) => m.toUpperCase() === discMake) : undefined;
+  if (listedMake) setSelectedMake(listedMake); // adjusted while rendering, as soon as the list can name it (#1499)
   const [vin, setVin] = useState<string>("");
   const [available, setAvailable] = useState<ReportEntry[]>([]);
   const [ordering, setOrdering] = useState<string | null>(null);   // report_type being ordered
@@ -166,15 +170,15 @@ function VinReportsNewScreen() {
         const scannedPlate = String(parsed?.licenseNumber ?? "").toUpperCase();
         if (!scannedVin && !scannedPlate) return;
         // One disc is one car: another car's plate, mileage or make never stays with this VIN (afterDisc).
-        const make = String(parsed?.make ?? "").trim().toUpperCase();
-        const next = afterDisc(form.current, { vin: scannedVin, plate: scannedPlate, make: makes.find((m) => m.toUpperCase() === make) ?? "" });
+        const next = afterDisc(form.current, { vin: scannedVin, plate: scannedPlate, make: "" });
         setVin(next.vin);
         setCtPlate(next.plate);
         setCtMileage(next.km);
         setSelectedMake(next.make);
+        setDiscMake((was) => String(parsed?.make ?? "").trim().toUpperCase() || (next.sameCar ? was : ""));
       } catch (caught) { reportCaught("read the scanned licence disc")(caught); }
     })();
-  }, [makes, owner]));
+  }, [owner]));
 
   const filteredMakes = useMemo(() => {
     if (!makeQuery.trim()) return makes;
@@ -208,6 +212,7 @@ function VinReportsNewScreen() {
       if ("failed" in res) { toast.error("Report couldn't be ordered", res.failed); return; }
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
+      setDiscMake("");
       setVin("");
       setAvailable([]);
       setScanNotice(null);

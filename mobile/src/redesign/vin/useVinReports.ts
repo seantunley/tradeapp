@@ -65,6 +65,10 @@ export function useVinReports(onOrdered?: () => void) {
   const [plate, setPlate] = useState("");
   const [km, setKm] = useState("");
   const [make, setMakeRaw] = useState("");
+  /** The make as the last disc spells it. After a page reload the disc is read before the list of makes has arrived. */
+  const [discMake, setDiscMake] = useState("");
+  const listed = !make && discMake ? makes.find((m) => m.toUpperCase() === discMake.toUpperCase()) : undefined;
+  if (listed) setMakeRaw(listed); // adjusted while rendering, as soon as the list can name it (#1499)
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -93,17 +97,18 @@ export function useVinReports(onOrdered?: () => void) {
 
   // A disc scanned for this form, left for this user on this screen (takeScan, #225). The report picked stays: if the
   // new car's make doesn't offer it, Order asks for a report.
-  const form = useRef({ vin, plate, km, make, makes });
-  useEffect(() => { form.current = { vin, plate, km, make, makes }; });
+  const form = useRef({ vin, plate, km, make });
+  useEffect(() => { form.current = { vin, plate, km, make }; });
   useFocusEffect(useCallback(() => {
     let live = true;
     takeScannedDisc(owner).then((d) => {
       if (!live || !d) return;
-      const next = afterDisc(form.current, { ...d, make: form.current.makes.find((m) => m.toUpperCase() === d.make.toUpperCase()) ?? "" });
+      const next = afterDisc(form.current, { ...d, make: "" });
       setVin(next.vin);
       setPlate(next.plate);
       setKm(next.km);
       setMakeRaw(next.make);
+      setDiscMake((was) => d.make || (next.sameCar ? was : ""));
       if (!next.sameCar) setFailed(null); // it was about the car before
     }).catch(reportCaught("read the scanned licence disc"));
     return () => { live = false; };
@@ -112,7 +117,7 @@ export function useVinReports(onOrdered?: () => void) {
   const ready = !!make && avail?.make === make && !avail.failed;
   const reports = ready ? avail!.list : [];
 
-  const clearForm = () => { setVin(""); setPlate(""); setKm(""); setMakeRaw(""); setPick(null); };
+  const clearForm = () => { setVin(""); setPlate(""); setKm(""); setMakeRaw(""); setDiscMake(""); setPick(null); };
   const formKey = [vin, plate, km, make, pick].join("|");
 
   /** The server has an order for the press: say its real state, and the form starts afresh (the list shows it). */

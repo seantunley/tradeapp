@@ -11,11 +11,13 @@ const UNAVAILABLE = "Accident & Claim History couldn't be fetched just now. Noth
 
 type Call = { path: string; body?: string };
 let mockCalls: Call[] = [];
+/** Holds the list of makes back, as a slow connection does right after a page reload. */
+let mockMakesGate: Promise<void> | null = null;
 let mockOrder: () => Promise<unknown> = () => Promise.resolve({});
 let mockLookup: () => Promise<unknown> = () => Promise.reject({ status: 404 });
 const mockApiFetch = jest.fn(async (path: string, init?: { body?: string }) => {
   mockCalls.push({ path, body: init?.body });
-  if (path === "/api/vin-reports/makes") return { makes: ["BMW"] };
+  if (path === "/api/vin-reports/makes") { if (mockMakesGate) await mockMakesGate; return { makes: ["BMW"] }; }
   if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims." }, { id: "kredo_cartrust", label: "Ownership", blurb: "" }] };
   if (path === "/api/vin-reports/order") return mockOrder();
   if (path.startsWith("/api/vin-reports/request/")) return mockLookup();
@@ -64,6 +66,7 @@ const press = async () => { await fireEvent.press(screen.getByTestId("vin-report
 beforeEach(() => {
   mockCalls = [];
   mockDisc = null;
+  mockMakesGate = null;
   mockConfirm.mockClear();
   mockReplace.mockClear();
   Object.values(mockToast).forEach((f) => f.mockClear());
@@ -114,6 +117,17 @@ describe("classic VIN report ordering (#510 review)", () => {
     expect(screen.getByTestId("vin-reports-vin-input").props.value).toBe("WBA7X1105N9K40817");
     expect(screen.getByTestId("vin-reports-ct-plate").props.value).toBe("BBB222GP");
     expect(screen.getByTestId("vin-reports-ct-mileage").props.value).toBe("");
+  });
+
+  it("a disc read before the list of makes has arrived still fills the make in (#1499)", async () => {
+    let arrive!: () => void;
+    mockMakesGate = new Promise<void>((ok) => { arrive = ok; });
+    mockDisc = { vin: "WBA8E9C50GK000001", licenseNumber: "AAA111GP", make: "BMW" };
+    await render(<Screen />); // the disc is read as the screen opens
+    await waitFor(() => expect(screen.getByTestId("vin-reports-vin-input").props.value).toBe("WBA8E9C50GK000001"));
+    mockDisc = null;
+    await act(async () => { arrive(); });
+    await waitFor(() => expect(screen.getByTestId("vin-reports-order-vin_history")).toBeTruthy()); // the reports for its make
   });
 
   it("two quick confirms send only one order", async () => {
