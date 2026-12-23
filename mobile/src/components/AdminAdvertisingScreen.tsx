@@ -127,15 +127,16 @@ export default function AdminAdvertisingScreen() {
   const [sort, setSort] = useState<Sort | null>({ key: "slot", dir: "asc" });
   const [guide, setGuide] = useState(false);
   const [filter, setFilter] = useState("All slots");
-  const states = ["Live", "Free", "Ended", "Live, no image"] as const;
+  // "Booked", not "Live": no dealer screen shows adverts today (#216, #1499).
+  const states = ["Booked", "Free", "Ended", "Booked, no image"] as const;
   const slotState = (s: AdSlot): { label: typeof states[number]; tone: Tone; rank: number } =>
     !s.dealership_id
       ? { label: "Free", tone: "neutral", rank: 2 }
       : !s.active
         ? { label: "Ended", tone: "warn", rank: 1 }
         : s.has_image
-          ? { label: "Live", tone: "ok", rank: 0 }
-          : { label: "Live, no image", tone: "danger", rank: 0 };
+          ? { label: "Booked", tone: "ok", rank: 0 }
+          : { label: "Booked, no image", tone: "danger", rank: 0 };
   const visible = filter === "All slots" ? slots : slots.filter(slot => slotState(slot).label === filter);
   const slotColumns: Column<AdSlot>[] = [
     { key: "slot", label: "Slot", width: 70, sortValue: (s) => s.slot_number, render: (s) => <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>{String(s.slot_number).padStart(2, "0")}</Text> },
@@ -196,12 +197,20 @@ export default function AdminAdvertisingScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <PageHeader
           title="Advertising" beta
-          description="Manage placements on the dealer home page."
+          description="Prepare advert placements for dealerships."
           actions={<>
             {spec && <Button icon={ImageIcon} label={guide ? "Hide requirements" : "Image requirements"} onPress={() => setGuide(!guide)} />}
             <Button icon={RefreshCw} label="Refresh" disabled={loading} onPress={load} />
           </>}
         />
+        <View testID="ads-not-shown" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10,
+          paddingHorizontal: 16, paddingVertical: 14, backgroundColor: colors.warnBg, borderWidth: 1, borderColor: colors.warn,
+          borderRadius: 10, marginBottom: 16 }}>
+          <Text style={{ color: colors.warn, fontSize: 14, fontWeight: "700" }}>Dealers don&apos;t see adverts yet</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>
+            No dealer screen shows these slots, on a phone or a computer. Don&apos;t promise a dealership a placement until adverts are switched on.
+          </Text>
+        </View>
         {!loading && slots.length > 0 && Platform.OS === "web" && (
           <CountFilters<string> value={filter} onChange={setFilter} items={[
             { key: "All slots", label: "All slots", count: slots.length, tone: "neutral" },
@@ -242,7 +251,7 @@ export default function AdminAdvertisingScreen() {
           </View>
         ) : (
           Platform.OS === "web" ? (
-            <Card title="Home page slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
+            <Card title="Advert slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
               {!visible.length ? (
                 <EmptyState icon={ImageIcon} title={error ? "Slots unavailable" : slots.length ? "No slots match this filter" : "No slots found"} />
               ) : <Table
@@ -312,12 +321,12 @@ function SlotCard({
     ? (!slot.has_image
         ? { text: "Empty",   ...pills(colors).empty }
         : slot.active
-          ? { text: "Live",  ...pills(colors).active }
+          ? { text: "Booked",  ...pills(colors).active }
           : { text: "Ended", ...pills(colors).expired })
     : (!slot.has_image
         ? { text: "Empty", color: colors.textSecondary, bg: colors.cardElev }
         : slot.active
-          ? { text: "Live", color: colors.success, bg: "rgba(46,204,113,0.15)" }
+          ? { text: "Booked", color: colors.success, bg: "rgba(46,204,113,0.15)" }
           : { text: "Ended", color: colors.warning, bg: "rgba(255,193,7,0.15)" });
 
   return (
