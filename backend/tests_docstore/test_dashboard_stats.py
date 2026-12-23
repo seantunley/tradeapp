@@ -77,3 +77,20 @@ def test_an_edited_car_counts_once_this_month(monkeypatch):
         assert (await stats._month_documents(start))[0] == 2
 
     run(monkeypatch, scenario)
+
+
+def test_the_admin_covers_list_refuses_text_that_is_no_date(monkeypatch):
+    """Review (#1499). Ten characters that weren't a date failed with a 500; other text quietly listed the wrong covers."""
+    async def scenario(api, tokens, db):
+        await db.cover_offers.insert_many([{"id": f"c{day}", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000,
+                                            "status": "active", "created_at": f"2026-12-{day}T10:00:00+00:00"} for day in (10, 11, 12)])
+
+        async def ask(**dates):
+            r = await api.get("/api/admin/covers", headers=auth(tokens["admin"]), params=dates)
+            return [c["id"] for c in r.json()["covers"]] if r.status_code == 200 else (r.status_code, r.json()["detail"])
+        return ([await ask(**{key: bad}) for key in ("from", "to") for bad in ("2026-13-45", "not a date", "9999-12-31")],
+                await ask(**{"from": "2026-12-11"}), await ask(to="2026-12-11"), await ask(to="2026-12-11T09:00:00+00:00"))
+
+    bad, since, until, before = run(monkeypatch, scenario)
+    assert bad == [(400, "Use a date such as 2026-12-31.")] * 6
+    assert (since, until, before) == (["c12", "c11"], ["c11", "c10"], ["c10"])

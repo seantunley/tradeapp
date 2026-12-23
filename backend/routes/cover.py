@@ -1969,6 +1969,12 @@ async def admin_list_covers(
     q: dict[str, Any] = {}
     if from_ or to:
         rng: dict[str, Any] = {}
+        try:  # text that isn't a date failed the whole page, or quietly listed nothing (#1499)
+            for value in (from_, to):
+                if value:
+                    datetime.fromisoformat(value) + timedelta(days=1)
+        except (ValueError, OverflowError):
+            raise HTTPException(400, "Use a date such as 2026-12-31.") from None
         if from_:
             rng["$gte"] = from_
         if to:
