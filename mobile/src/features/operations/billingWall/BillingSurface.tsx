@@ -69,8 +69,8 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
   const flagged = d ? exceptions(d) : [];
   const unverified = d && (d.jobs.sync.health !== "healthy" || d.jobs.checks.health !== "healthy");
   const red = flagged.some(r => r[1] === "rose");
-  const tone = !d || paused ? "dim" : stale ? "gold" : red ? "rose" : flagged.length ? "gold" : unverified ? "dim" : "mint";
-  const headline = !d ? "Billing off" : paused ? "Refresh paused" : stale ? "Reading is stale" :
+  const tone = failing ? "gold" : !d || paused ? "dim" : stale ? "gold" : red ? "rose" : flagged.length ? "gold" : unverified ? "dim" : "mint";
+  const headline = failing ? "Refresh failed" : !d ? "Billing off" : paused ? "Refresh paused" : stale ? "Reading is stale" :
     d.jobs.circuit_open ? "Lago circuit open" : flagged.length ? "Billing needs attention" :
     unverified ? "Worker status unverified" : "No flagged exceptions";
   const readAt = receivedAt ? new Date(receivedAt + 7200000).toISOString().slice(11, 16) : "—";
@@ -79,7 +79,7 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
     <style>{css}</style>
     {!data ? <div className="wait">
       <img alt="TradeApp" width="160" src={logo} /><h2>Billing NOC</h2>
-      <p role="status">{failing ? "Readings unavailable. Check access, connectivity and display limits." :
+      <p role="status">{failing ? "Readings unavailable. Check access, connectivity and display limits." + (manual || details ? "" : " Trying again every minute.") :
         details ? "Opening the billing register…" : "Loading billing status…"}</p>
       {failing && <button className="btn" onClick={() => void onRefresh()}>Retry</button>}
       {details && <button className="btn" onClick={close}>Return to wall</button>}
@@ -90,7 +90,8 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
         <button className={"status " + tone} onClick={() => open(d ? "queue" : "off")}>
           <span className="halo"><Icon name={tone === "dim" ? "CirclePause" : tone === "mint" ? "CircleCheck" : "TriangleAlert"} /></span>
           <span><b>{headline}</b><small>{!d ? "No billing reads · refresh on demand" :
-            (details ? "Fixed reading" : manual ? "On demand" : "Last read") + " · " + readAt + " SAST · " + flagged.length + " flagged"}</small></span>
+            (failing ? "Showing " : details ? "Fixed reading · " : manual ? "On demand · " : "Last read · ") + readAt + " SAST · " +
+            (failing && !manual && !paused && !details ? "retrying" : flagged.length + " flagged")}</small></span>
         </button>
         <div className="tools">
           {d && <label className="picker period"><Icon name="History" /><span><small>Invoice cycle</small><strong>{monthLabel(d.cycle)}</strong></span>
@@ -129,7 +130,7 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
         ]} />
       <main><Metrics d={d} open={open} /><Panels d={d} open={open} /><Services d={d} open={open} /></main>
       {page && <Inspector data={data} page={page} web={web} open={open} close={close}
-        asOf={readAt} held={paused} stale={stale} refresh={() => void onRefresh()}
+        asOf={readAt} held={paused} stale={stale || failing} refresh={() => void onRefresh()}
         choose={choose} back={stack.length > 1 ? () => navigate(s => s.slice(0, -1)) : undefined} />}
       {warning && <button className="btn notice" onClick={() => warn(false)}>Full screen unavailable · Dismiss</button>}
     </div>}

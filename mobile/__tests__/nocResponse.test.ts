@@ -6,10 +6,19 @@ import { operationEvidence } from "../src/features/operations/wall/evidence";
 import { fromStored } from "../src/features/operations/model";
 import { type Snapshot } from "../src/features/operations/types";
 import { type Wall } from "../src/features/operations/wall/readings";
+import { finishedRate } from "../src/features/operations/noc/rate";
 import { securityEvidence } from "../src/features/operations/securityWall/evidence";
 import { type Dataset } from "../src/features/operations/securityWall/model";
 import { responsePlan, backupPerformance, probeFor } from "../src/features/backups/response";
 import { type Summary } from "../src/features/backups/model";
+
+test("the request rate leaves out the minute still running, and says how many full minutes it covers", () => {
+  // Sixty a minute, ten seconds into the current one: dividing by five whole minutes used to give 50.
+  expect(finishedRate([60, 60, 60, 60, 60, 60, 10], 5)).toEqual({ total: 300, minutes: 5, rate: 60 });
+  expect(finishedRate([null, null, 60, 0, 10], 5)).toEqual({ total: 60, minutes: 2, rate: 30 });
+  expect(finishedRate([null, 4], 5)).toBeNull();
+  expect(finishedRate([], 5)).toBeNull();
+});
 
 const now = 1800000000;
 const iso = new Date(now * 1000).toISOString();

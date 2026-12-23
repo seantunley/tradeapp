@@ -25,6 +25,8 @@ export type Reading = {
   backlog: { pending: number; rejected: number; oldest: string | null; oldest_rejected?: string | null; exhausted: number; late: number; carried: number; late_failed: number };
   hooks: { available: boolean; received: number; latest: string | null; created: number; changes: number };
   mail: Counts;
+  // The previous cycle as it stood on the same day. Only sent for the running month.
+  base?: { day: string; gross: number; collected: number | null };
   jobs: { sync: Job; checks: Job; circuit_open: boolean; webhook_ready: boolean; seller_ready: boolean };
   register?: Register;
 };
@@ -75,6 +77,13 @@ export const units = (d: Reading) => d.mix.filter(r => isReport(r.code)).reduce(
 export const usage = (d: Reading, key: "total" | "sent" | "pending" | "rejected") =>
   d.charges.reduce((n, r) => n + r[key], 0);
 export const pendingMarks = (d: Reading) => (d.marks.pending || 0) + (d.marks.sending || 0);
+/** Change against the previous cycle. A running month is compared with the same day last month, never with all of it. */
+export function change(d: Reading, key: "gross" | "collected"): { by: number; label: string } | null {
+  const before = d.base ? d.base[key] : d.history[4][key];
+  if (!before) return null;
+  return { by: (d.history[5][key] - before) / before,
+    label: d.base ? Number(d.base.day.slice(8)) + " " + monthLabel(d.base.day).slice(0, 3) : monthLabel(d.history[4].month).slice(0, 3) };
+}
 export const outstanding = (d: Reading) => d.debt.total - d.debt.buckets.current.amount - d.debt.buckets.unknown.amount;
 export type AlertRow = [string, Tone, Glyph, string, string, string];
 export function exceptions(d: Reading) {
@@ -96,7 +105,7 @@ export function exceptions(d: Reading) {
   if (!j.webhook_ready) alerts.push(["hooks", "gold", "Webhook", "Webhook setup", "Delivery settings incomplete", "Inspect"]);
   else if (!d.hooks.available) alerts.push(["hooks", "gold", "Webhook", "Webhook history unavailable", "No delivery register", "Inspect"]);
   if (marks.refused) alerts.push(["marks", "rose", "CircleAlert", "Settlement refused", "Review paid invoices", count(marks.refused)]);
-  if (d.mail.failed) alerts.push(["mail", "gold", "Mail", "Email failures", "Review the billing outbox", count(d.mail.failed)]);
+  if (d.mail.failed) alerts.push(["mail", "gold", "Mail", "Email failures", "Last 30 days · Review the outbox", count(d.mail.failed)]);
   if (checks.incomplete || d.unallocated)
     alerts.push(["mix", "gold", "FileSearch", checks.incomplete ? "Incomplete invoice checks" : "Invoice line difference",
       monthLabel(d.cycle) + " · Check the item breakdown", checks.incomplete ? count(checks.incomplete) : rand(d.unallocated)]);

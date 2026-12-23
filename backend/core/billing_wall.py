@@ -162,6 +162,11 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
         "daily": daily, "payments": payments, "pdf": docs, "marks": marks, "checks": checks,
         "charges": charges, "mail": data["mail"], "hooks": data["hooks"], "backlog": data["backlog"],
     }
+    base = data.get("base")
+    if base:
+        # One settled invoice with no date makes the collected figure too low, so it is left out rather than guessed.
+        result["base"] = {"day": base["day"], "gross": base["gross"],
+                          "collected": None if base["undated"] else base["collected"]}
     if details:
         names = data["names"]
         people = []
@@ -190,7 +195,7 @@ async def snapshot(db, offset: int, details: bool) -> dict:
     from routes.operations import job_health
 
     first = month_start(now.date(), -offset)
-    data = await read(db, first, details)
+    data = await read(db, first, details, now)
     result = summarise(data, now.date(), first, details)
     jobs = {r["id"]: r for r in job_health()}
     health = {}

@@ -70,6 +70,8 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
       ["Part payments", exact(inv.partial_received), "list/partial"],
       ["Balance on part payments", exact(inv.partial_due), "list/partial"], ["Unpaid", exact(inv.unpaid_due), "list/unpaid"],
     ])}
+    {d.base && note("The change is measured against " + dateLabel(d.base.day) + ". " + (d.base.collected == null ?
+      "Some payments that month have no date, so collections can’t be compared." : exact(d.base.collected) + " of that cycle was in by then."))}
     {note("The ring counts money received, including part payments and invoices confirmed paid in Lago. The daily chart uses dated manual receipts from any invoice cycle.")}
     {link("receipts", "Open calendar receipts")}
   </>;
@@ -141,7 +143,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
     {note("A late charge can be sent to the next invoice. A successful send alone does not confirm that it appears on that invoice.")}</>;
   if (page === "mail") return <>
     {block("Billing outbox", [["Sent in selected month", d.mail.sent], ["Reminders queued this month", d.mail.reminders],
-      ["Waiting · all months", d.mail.pending], ["Failed · all months", d.mail.failed]])}
+      ["Waiting · all months", d.mail.pending], ["Failed · last 30 days", d.mail.failed], ["Failed earlier", d.mail.failed_older]])}
     {note("Sent means accepted by the sender. Delivery to a mailbox is unconfirmed.")}</>;
   return <>
     {block("Current server · SAST", [["Sync worker", j.sync.health], ["Last successful sync", stamp(j.sync.last)],
@@ -149,7 +151,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
       ["Next check", stamp(j.checks.next)]])}
     {block("Standard monthly schedule", [["Issue invoices", "1st"], ["Due and first reminder", "7th"],
       ["Second reminder", "14th"], ["Hold eligibility", "21st"], ["Daily checks from", "08:00 SAST"]])}
-    {note("Worker timestamps reset on restart. Actual hold dates use each invoice’s due date.")}</>;
+    {note("The last successful sync is kept across restarts. Other worker times reset. Actual hold dates use each invoice’s due date.")}</>;
 }
 
 type Props = {
