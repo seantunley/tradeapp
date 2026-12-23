@@ -2,6 +2,7 @@
 however many ask at the same moment, a definite "no data" is remembered, and an outage is not taken for one."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
@@ -89,7 +90,6 @@ def test_an_outage_is_a_plain_502_and_is_not_remembered(monkeypatch):
 
 
 def test_a_request_waiting_on_one_that_stopped_takes_over_when_its_claim_runs_out(monkeypatch):
-    from datetime import datetime, timedelta, timezone
 
     async def scenario(look, db):
         from routes import partner_api
@@ -207,3 +207,31 @@ def test_a_limit_of_zero_is_unlimited_and_no_limit_saved_is_thirty_a_minute(monk
 
     (unlimited, default), calls = with_partner(monkeypatch, [SPEC], scenario)
     assert unlimited == [200] * 32 and default == [200] * 30 + [429] and calls == []
+
+
+def test_the_partner_and_the_admin_see_the_same_south_african_month(monkeypatch):
+    """#1499: a call at 00:30 on the 1st in South Africa is in that month for both, although it is still the last day
+    of the month before in UTC, and the admin's answer is labelled with the month it is for."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 22, 45, tzinfo=timezone.utc).astimezone(tz)
+
+    async def scenario(api, tokens, db):
+        from routes import partner_api
+        admin = auth(tokens["admin"])
+        made = (await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Kay"})).json()
+        monkeypatch.setattr(partner_api, "datetime", Clock)
+        await db.partner_api_calls.insert_many([
+            {"id": at, "client_id": made["client_id"], "status_code": 200, "cost_billed_zar": cost, "started_at": at}
+            for at, cost in (("2026-11-30T21:30:00+00:00", 7), ("2026-11-30T22:30:00+00:00", 10))])
+        theirs = (await api.get("/api/partner/v1/usage/current-month", headers=auth(made["api_key"]))).json()
+        url = f"/api/admin/partner-clients/{made['client_id']}/usage"
+        ours = [(await api.get(url + query, headers=admin)).json() for query in ("", "?month=2026-12", "?month=2026-11")]
+        bad = [(await api.get(f"{url}?month={month}", headers=admin)).status_code for month in ("2026-13", "0000-01", "2026", "x-y")]
+        return theirs, ours, bad
+
+    theirs, ours, bad = run(monkeypatch, scenario)
+    assert (theirs["month"], theirs["amount_zar"], theirs["successful_lookups"]) == ("2026-12", 10, 1)
+    assert [(o["month"], o["stats"]["amount_zar"]) for o in ours] == [("2026-12", 10), ("2026-12", 10), ("2026-11", 7)]
+    assert bad == [400] * 4

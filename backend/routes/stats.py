@@ -421,7 +421,7 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
         "period": {
             "start": start_iso,
             "end": now_iso,
-            "month": f"{start.year:04d}-{start.month:02d}",
+            "month": local_now.strftime("%Y-%m"),
         },
         "evaluations": {"priced_count": priced_count},
         "reports": {"count": report_count, "by_type": reports_by_type},

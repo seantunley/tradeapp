@@ -46,7 +46,7 @@ from core import business_events
 from core.auth import require_admin
 from core.config import logger
 from core.db import db
-from core.util import now_utc
+from core.util import SAST, month_bounds, now_utc
 from core.vin import clean_vin
 from routes.security_operators import step_up
 
@@ -376,10 +376,10 @@ async def partner_vin_lookup(
 async def partner_usage_current_month(
     client: dict = Depends(_resolve_partner_client),
 ):
-    now = datetime.now(timezone.utc)
-    start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    now = datetime.now(SAST)  # the calendar month in South Africa, as TradeAPP invoices it (#1499)
+    start, _ = month_bounds(now.year, now.month)
     pipeline = [
-        {"$match": {"client_id": client["id"], "started_at": {"$gte": start.isoformat()}}},
+        {"$match": {"client_id": client["id"], "started_at": {"$gte": start.astimezone(timezone.utc).isoformat()}}},
         {"$group": {
             "_id": None,
             "successful_lookups": {"$sum": {"$cond": [{"$eq": ["$status_code", 200]}, 1, 0]}},
@@ -556,17 +556,14 @@ async def admin_partner_usage(
     if month:
         try:
             y, m = month.split("-")
-            y, m = int(y), int(m)
+            first, end = month_bounds(int(y), int(m))
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        from core.util import SAST
         local = datetime.now(SAST)
-        y, m = local.year, local.month
+        first, end = month_bounds(local.year, local.month)
     # The month runs 00:00 SAST on the 1st to the next 1st (RTE-18).
-    from core.util import month_bounds
-    start, end = month_bounds(y, m)
-    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    start, end = first.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
     pipeline = [
@@ -595,7 +592,7 @@ async def admin_partner_usage(
             "name": client.get("name"),
             "cost_zar_per_lookup": client.get("cost_zar_per_lookup"),
         },
-        "month": start.strftime("%Y-%m"),
+        "month": first.strftime("%Y-%m"),
         "stats": stats,
         "recent_calls": recent,
     }
