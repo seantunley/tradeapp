@@ -52,6 +52,7 @@ export type Dataset = {
   sources: Record<Feed, "available" | "unavailable" | "limited">;
   edge: { status: string; start?: number; end?: number } & Partial<Record<EdgeFeed, EdgeGroup>>;
   current?: {
+    verification?: { since: number; forms: Record<string, Record<string, number>> };
     mode: string;
     read_mode?: "enforce" | "observe" | "off";
     mfa_exception: boolean;

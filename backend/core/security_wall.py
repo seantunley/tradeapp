@@ -11,7 +11,7 @@ import secrets
 from datetime import datetime, timezone
 
 import docstore
-from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat
+from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat, turnstile
 from docstore.query import string_key
 from query_indexes import DATE_SECOND
 
@@ -275,6 +275,13 @@ async def _still_open(conn, db):
     return dict(row)
 
 
+async def open_findings(db):
+    """The same counts on their own, for the panels' status and its alerts (core/noc_status, #1468)."""
+    pool = await db[docstore.AUDIT_COLLECTION]._pool.get()
+    async with docstore._pooled(pool) as conn:
+        return await _still_open(conn, db)
+
+
 async def _local(db, start, end, replay, operator, still_open=None):
     result = []
     status = {"audit": "unavailable", "threats": "unavailable", "findings": "unavailable"}
@@ -358,6 +365,7 @@ async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False
         verified = audit_integrity.STATE.get("last_verify") or {}
         status = verified.get("status") or ("ok" if verified.get("ok") else "unknown")
         data["current"] = {
+            "verification": turnstile.reading(end),
             "read_mode": read_budget.MODE,
             "mode": "enforce" if threat.mode() == "enforce" else "observe",
             "mfa_exception": config.MFA_TEST_OFF,

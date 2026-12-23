@@ -1,8 +1,8 @@
 """Errors the phone and web app report (#290): nothing fails silently on the client either.
 
-    POST /api/client-errors     one report: a crash, an unhandled rejection or a request that failed
+    POST /api/client-errors     a crash, unhandled rejection, failed request or verification event
 
-A report becomes one WARNING in the system log (scope `client.<platform>`), so it gets the system log's masking
+Anonymous verification signals go to the live security counters only. An error report becomes one WARNING in the system log (scope `client.<platform>`), so it gets the system log's masking
 of e-mail addresses, phone numbers and long tokens, its 90-day retention, the admin screen's filters and the log
 scans. Nothing else is stored.
 
@@ -32,9 +32,19 @@ PER_ADDRESS_A_MINUTE = 10
 PER_SERVER_A_MINUTE = 200
 MAX_ADDRESSES = 5000
 _by_address: OrderedDict = OrderedDict()  # address -> [minute, count]
-_server = [0, 0]  # [minute, count]
+_server = [0, 0]
+# Do not let a widget outage consume the crash-reporting budget.
+_verification_addresses: OrderedDict = OrderedDict()
+_verification_server = [0, 0]  # [minute, count]
 _dropped = {"count": 0, "said_at": float("-inf")}
 logger = logging.getLogger("client")
+
+
+class VerificationEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["verification"]
+    surface: Literal["login", "access_request", "onboarding", "forgot_password"]
+    event: Literal["load", "timeout", "widget", "retry", "manual", "exhausted", "recovered"]
 
 
 class ClientError(BaseModel):
@@ -50,20 +60,22 @@ class ClientError(BaseModel):
     stack: str = Field(default="", max_length=4000)
 
 
-def _admit(address: str) -> bool:
+def _admit(address: str, verification: bool = False) -> bool:
+    addresses = _verification_addresses if verification else _by_address
+    server = _verification_server if verification else _server
     minute = int(time.time() // 60)
-    if _server[0] != minute:
-        _server[0], _server[1] = minute, 0
-    row = _by_address.get(address)
+    if server[0] != minute:
+        server[0], server[1] = minute, 0
+    row = addresses.get(address)
     if row is None or row[0] != minute:
-        row = _by_address[address] = [minute, 0]
-        while len(_by_address) > MAX_ADDRESSES:
-            _by_address.popitem(last=False)
-    _by_address.move_to_end(address)
-    if row[1] >= PER_ADDRESS_A_MINUTE or _server[1] >= PER_SERVER_A_MINUTE:
+        row = addresses[address] = [minute, 0]
+        while len(addresses) > MAX_ADDRESSES:
+            addresses.popitem(last=False)
+    addresses.move_to_end(address)
+    if row[1] >= PER_ADDRESS_A_MINUTE or server[1] >= PER_SERVER_A_MINUTE:
         return False
     row[1] += 1
-    _server[1] += 1
+    server[1] += 1
     return True
 
 
@@ -92,10 +104,14 @@ def _quoted(stack: str) -> str:
 
 
 @router.post("/client-errors", status_code=202)
-async def report_client_error(body: ClientError, request: Request, authorization: Optional[str] = Header(None)):
-    if not _admit(governance.request_limit_ip(request)):
+async def report_client_error(body: ClientError | VerificationEvent, request: Request, authorization: Optional[str] = Header(None)):
+    if not _admit(governance.request_limit_ip(request), isinstance(body, VerificationEvent)):
         _note_dropped()
         raise HTTPException(429, "Too many error reports. Try again in a minute.")
+    if isinstance(body, VerificationEvent):
+        from core import turnstile
+        turnstile.record(body.surface, body.event)
+        return {"ok": True}
     if authorization and authorization.startswith("Bearer "):
         try:  # names the signed-in user on the log line; a report is accepted without one
             from core.auth import _user_from_token

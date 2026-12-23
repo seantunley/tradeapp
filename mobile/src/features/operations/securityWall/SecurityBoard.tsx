@@ -3,6 +3,7 @@ import { securityEvidence } from "./evidence";
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { AuditPanel } from "./AuditPanel";
+import { VerificationPanel } from "./VerificationPanel";
 import { development, readWorker } from "./worker";
 import { WorkerMinutes } from "./WorkerPanels";
 import { auditSummary } from "./audit";
@@ -97,6 +98,7 @@ function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (ta
           </span>
         </button>
       ))}
+      <VerificationPanel d={d} paused={paused} stale={stale} />
       {auditOpen && <AuditPanel onInspect={onInspect} d={d} paused={paused} stale={stale} close={() => showAudit(false)} />}
     </footer>
   );
@@ -454,7 +456,7 @@ export function SecurityBoard(props: Props) {
           {!manual && tool(paused ? "Resume" : "Pause", paused ? "Play" : "Pause", onToggle)}
           {tool("Refresh", "RefreshCw", onRefresh, paused)}
           {tool(wide ? "Exit full screen" : "Full screen", wide ? "Minimize" : "Maximize", full)}
-          {tool("Back to Operations", "X", onExit)}
+          {tool("Back", "X", onExit)}
         </div>
       </header>
       <Diagnostics title="Security · live checks" check={props.onCheck}

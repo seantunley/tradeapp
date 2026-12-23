@@ -577,6 +577,21 @@ The light copy adds no new place for personal data outside the car's own row. Se
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
 
+## Verification recovery and monitoring (#1470)
+
+Browser reports are optional and unauthenticated. The receiver validates an allowlisted form and event under the client error rate limits. These counters never feed a block, threat score, authentication decision or automated response. Server outcomes originate only inside the existing verification path. The wall shows counts without addresses, identifiers, provider payloads, tokens or entered values.
+
+The diagnostic store uses a fixed ring of 900 one-second slots per process. Each slot contains counts keyed by a closed set of form names and outcomes. The wall filters expired slots at read time. Restarting the process clears this information. Existing audit and form submission paths remain unchanged.
+
+## NOC status and alerts (#1468)
+
+- Both routes require an administrator on the server. Running costs is read, shown and alerted for its owner alone.
+- Titles come from a fixed list. Problem titles carry counts, never names, addresses or amounts. The figures on the signed-in page do include amounts.
+- Alert emails go to active administrators who are not locked or on a security hold. The recipients are read again for every message.
+- The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
+- A failed panel read logs the class of the error only.
+- The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
+
 ## Revision history
 
 | Date | Version | Change |

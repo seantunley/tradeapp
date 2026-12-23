@@ -240,6 +240,14 @@ Replay uses time-ordered indexes for cases, accounts, overlapping events and eve
 
 The [security wall](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) updates stale status at the automatic or manual freshness deadline and checks again when a background tab returns. Incident evidence, replay and acknowledgement keep their existing inputs. Validate both a suspended tab and a newly received reading.
 
+## Verification recovery and monitoring (#1470)
+
+Select Turnstile on the live desktop wall. Amber indicates recorded browser failures or server refusals. Red indicates a server verification outage, including a provider internal error or a missing or invalid secret on a required check. Server logs include only recognised error codes for failed challenges. The browser timer pauses when the form is replaced by a second factor or request confirmation. Zero activity is distinct from a missing reading. A failure count represents attempts, so several failures may belong to one visitor. The last failure time helps correlate reports with service incidents.
+
+Browser rows separate script loads, challenge errors, timeouts, automatic retries, manual retries, exhausted retries and successful recovery. Server rows separate passes, missing or invalid responses, provider rejection, action or hostname mismatch and service unavailability. Public valuation has a server integration only in this repository. The browser reports are untrusted and can be lost offline or under rate limits.
+
+The window covers at most fifteen minutes since the responding API process started. It is neither a cross-replica total nor historical evidence for the 24-hour replay. Use the same local refresh as the other controls. Do not treat an absent signal as proof a dealer did not encounter a problem.
+
 ## Open findings stay on the wall (#1465)
 
 The wall lists events from the last 15 minutes, so a critical finding used to leave the screen after 15 minutes even if nobody had looked at it. The live response now carries `current.still_open`: how many critical and high security findings are open, and when the oldest was first seen. It carries no title, account, address or finding ID, and replay leaves it out.
@@ -250,6 +258,12 @@ The wall lists events from the last 15 minutes, so a critical finding used to le
 - A dash means the count could not be read. It never means that nothing is open.
 
 The count is one more read on the connection the wall already holds, with the same 1,250 ms limit. On a local PostgreSQL with synthetic data the local part went from 23 to 25 ms. A failure of this read leaves the other sources as they were.
+
+## Colour and alerts on the NOC overview (#1468)
+
+The [NOC overview](noc-status.md) counts open critical and high findings with one read, `security_wall.open_findings`. An open critical finding or a failed check of the audit trail is red and sends a push. High findings and a failing scan are amber. So is an audit trail with no verdict, either because no check has run since the last restart or because the check could not finish. A failure that was told stays open until a check passes. There is no extra email, because the scan already emails each serious finding.
+
+`/operations?panel=security` opens this panel directly. The close button now says **Back** and returns to where the panel was opened from.
 
 ## Revision history
 

@@ -65,7 +65,7 @@ function useSignIn() {
     preferPasskey(false);
     setQuick(false);
   };
-  const check = useSecurityCheck("login", !quick);
+  const check = useSecurityCheck("login", !quick && !second);
   const signIn = () => {
     if (inFlight.current || !check.ready) return; // the security check's token is still to come (web)
     if (!email.trim() || !password) return setError("Enter your email and password.");

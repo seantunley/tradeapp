@@ -631,6 +631,12 @@ The CI serial phase runs both cover page reuse files after the parallel workers 
 
 After release, sum hits and divide by reads across completed `Cover page selections` log batches for the same build and period. Each loop reports every 100 eligible candidate selections. Partial batches are lost at restart. The count excludes transactions, unindexed reads and card hydration. Compare with response times under ordinary write traffic before deciding whether to keep reuse. No development hit rate is assumed.
 
+## Releasing the NOC status page (#1468)
+
+Release the API before the web app. This adds no table, index, setting or secret, so there is no owner job. The first check after the release sends one alert for each panel that is already red. Tell the administrators to expect it. To confirm delivery, open the status page and use **Send me a test**.
+
+Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
+
 ## Revision history
 
 | Date | Version | Change |

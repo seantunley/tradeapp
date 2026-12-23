@@ -611,6 +611,12 @@ Blocking an IPv6 address blocks its whole /64 network, which is one home, phone 
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Verification recovery and monitoring (#1470)
+
+Open Security NOC and select Turnstile in the status strip. The existing live local read supplies the last fifteen minutes of activity on the responding API process. This adds no browser polling interval, database query or call to the verification provider. Pausing the board or losing refreshes changes the status to Paused or Stale. An older API without this reading shows Unavailable.
+
+Check browser download errors first when a dealer cannot start an application. If a request reached the server, check the refusal, mismatch and unavailable counters. A browser recovery indicates that a fresh response was obtained. It does not prove the application was submitted.
+
 ## Rates from finished minutes (#1465)
 
 The wall divided the requests of the last five minute buckets by five, although the newest bucket is the minute still running. On average that bucket is half full, so the rate read about 10% low. The [rate](../../mobile/src/features/operations/noc/rate.ts) now uses the last five finished minutes. The endpoint list and the inbound sources use the same rule. After a restart the wall shows a dash until five full minutes exist.
@@ -626,6 +632,12 @@ No server route changed, and there is no extra request or byte.
 The [outbound meter](../../backend/core/ops_telemetry.py) counts each finished `httpx` request for the Operations provider panel. The same place now hands paid supplier calls to the private [cost book](../modules/running-costs.md), so one counter serves both and no call site changed. A request to any other host costs one short list lookup, 0.7 microseconds in a local run. The two figures answer different questions: the provider panel shows recent rates and errors per process, the cost book shows this month's calls for all replicas.
 
 The Security NOC's threat reads use their own time index. See [its measurements](../modules/security-noc.md).
+
+## NOC overview and alerts (#1468)
+
+**NOC overview** in the cockpit shows Operations, Security, Billing, Running costs and Backups on one page, worst first. Select a card to open that panel, and **Back** to return. An open P0 to P2 incident makes Operations red. A P3 incident, or a technical alert that never arrived in the last seven days, makes it amber. Backup incidents count on the Backups card only.
+
+A panel that turns red sends administrators a push and an email, and one message when it has cleared. Operations and Backups must stay clear for ten minutes first. These messages add to the technical webhook, which is unchanged. The watch reads open incidents from the operations store every 30 seconds, so it works while the business database is down. In that case it rings the administrators' known devices with a fixed label, for these two panels only. See [the module](../modules/noc-status.md).
 
 ## Revision history
 

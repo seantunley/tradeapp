@@ -1,0 +1,7 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Record the public verification signal contract and separate server outcomes. (#1470) |
+docs/architecture/bot-protection.md	| 2026-12-23 | Describe bounded retries and one-time tokens. (#1470) |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Document shared verification recovery and cancellation. (#1470) |
+docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Explain where to investigate verification failures. (#1470) |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Keep untrusted browser reports separate from verified server outcomes. (#1470) |
+docs/modules/dealer-onboarding.md	23 December 2026 — #1470. Clarify recovery before draft creation and final submission.
+docs/modules/security-noc.md	| 2026-12-23 | {version} | Add live Turnstile diagnostics by form and failure category. (#1470) |
