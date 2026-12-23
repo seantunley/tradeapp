@@ -156,6 +156,63 @@ def test_giving_keeps_standing_covers_after_expiry_and_only_shows_the_callers_am
     run(monkeypatch, scenario)
 
 
+def test_desk_and_history_lists_take_few_trips_and_match_give_cover(monkeypatch, sent):
+    """Giving took 13 round trips and every standing car's photo, whatever page was asked for (#1444)."""
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "true")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+
+    async def scenario(api, tokens, db):
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        now = datetime.now(timezone.utc)
+        at = [(now - timedelta(hours=h)).isoformat() for h in range(10)]
+        template = {"dealer_id": "ub", "dealership_id": "DB", "status": "priced", "make_name": "VW", "tu_values_trade": 100000}
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([{**template, "id": f"g{i}", "created_at": at[i], "feed_days": 14 - i} for i in range(8)]
+                                         + [{**template, "id": "own", "dealership_id": "DA", "created_at": at[0]},
+                                            {**template, "id": "gone", "created_at": at[0], "retracted": True},
+                                            {**template, "id": "sold", "created_at": at[0], "deal": {"done": True}}])
+        mine = {"agent_user_id": "ua", "agent_dealership_id": "DA", "price_zar": 90000}
+        await db.cover_offers.insert_many([
+            {**mine, "id": "o1", "submission_id": "g1", "status": "active", "created_at": at[1]},
+            {**mine, "id": "o2", "submission_id": "g2", "status": "declined", "created_at": at[2]},
+            {**mine, "id": "o3", "submission_id": "g3", "status": "cancelled", "created_at": at[3]},
+            {**mine, "id": "o4", "submission_id": "g4", "status": "declined", "agent_dealership_id": "former", "created_at": at[4]},
+            {**mine, "id": "o5", "submission_id": "sold", "status": "active", "created_at": at[5]},
+            {**mine, "id": "o6", "submission_id": "g1", "agent_user_id": "uz", "price_zar": 717171, "status": "active", "created_at": at[1]}])
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "g5", "declined_at": at[0]})
+        await db.stored_documents.insert_one({"submission_id": "g0", "audience": "owner", "kind": "valuation"})
+
+        async def get(path, trips, headers=a):
+            (await api.get(path, headers=headers)).raise_for_status()  # its statements are prepared
+            sent.clear()
+            answer = (await api.get(path, headers=headers)).json()
+            assert len(sent) == trips, sent
+            return answer
+        queue = (await get("/api/cover/submissions?queue_only=1", 3))["ids"]
+        assert queue == [s["id"] for s in (await api.get("/api/cover/submissions", headers=a)).json()["submissions"]]
+        assert queue == ["g2", "g3", "g4", "g0", "g6", "g7"]
+        desk = await get("/api/trading-desk/giving", 6)
+        # Ending soonest first; g4's declined cover was another dealership's, so it isn't this desk's to renew.
+        assert [s["id"] for s in desk["submissions"]] == ["g7", "g6", "g3", "g2", "g1", "g0"]
+        rows = {s["id"]: s for s in desk["submissions"]}
+        assert {k: (v["my_cover"] or {}).get("id") for k, v in rows.items() if v["my_cover"]} == {"g1": "o1", "g2": "o2"}
+        assert rows["g0"]["has_trust_report"] and not rows["g1"]["has_trust_report"] and rows["g0"]["tu_values_trade"] == 100000
+        paged = await get("/api/trading-desk/giving?limit=2&offset=2", 6)
+        assert [s["id"] for s in paged["submissions"]] == ["g3", "g2"] and paged["next"] == {"offset": 4}
+        assert [s["id"] for s in (await get("/api/trading-desk/deadlines", 4))["submissions"]] == ["g1"]
+        got = await get("/api/trading-desk/receiving", 3, b)
+        top = next(s for s in got["submissions"] if s["id"] == "g1")["top"]
+        assert top["amount"] == 717171 and next(s for s in got["submissions"] if s["id"] == "g2")["latest"]["dealer"] == "A Motors"
+        home = await get("/api/cover/mine?all=1&activity=1&limit=4", 2)
+        full = await get("/api/cover/mine?all=1&limit=4", 4)
+        assert [s["my_cover"]["id"] for s in full["submissions"]] == ["o1", "o2", "o3", "o4"] == [s["my_cover"]["id"] for s in home["submissions"]]
+        assert home["has_more"] and full["submissions"][0]["open_cover_count"] == 2 and "717171" not in str(full)
+        assert [s["id"] for s in (await get("/api/cover/mine", 4))["submissions"]] == ["g1"]
+
+    run(monkeypatch, scenario)
+
+
 def test_rollout_and_feed_reads_follow_the_acting_dealership(monkeypatch):
     monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
     monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DA,DB")

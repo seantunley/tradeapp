@@ -427,7 +427,8 @@ def test_lists_say_when_they_are_cut(monkeypatch):
                                          "status": "pending", "make_name": "VW", "model_name": "Golf",
                                          "created_at": datetime.now(timezone.utc).isoformat()})  # newer than sub-b
         two = (await api.get("/api/cover/submissions", headers=h)).json()
-        desk = await cover.cover_queue({"id": "ua", "dealership_id": "DA"}, desk=True)
+        monkeypatch.setenv("TRADING_DESK_ENABLED", "true")
+        desk = (await api.get("/api/trading-desk/giving", headers=h)).json()  # the oldest: it ends soonest
         assert desk["truncated"] and [s["id"] for s in desk["submissions"]] == ["sub-b"]
         mine = (await api.get("/api/cover/mine", headers=h)).json()
         declined = (await api.get("/api/cover/declined-submissions", headers=h)).json()

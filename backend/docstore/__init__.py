@@ -1167,13 +1167,13 @@ class Collection:
         included, for every containment test, and plans as if that were free: on a small table one look-up by id read
         every row four times. So a field with an index of its own (query_indexes.py) is compared as text, which is one
         look-up in that index, or one test per row. A list of car ids is one test too: cars are the widest rows (#1459)."""
-        before = w.indexed, w.one_pass
-        w.indexed = self._indexed_fields(flt)
+        before = w.indexed, w.one_pass, w.tbl
+        w.indexed, w.tbl = self._indexed_fields(flt), self._flags_tbl
         w.one_pass = w.indexed | {"id"} if self.name == "submissions" else w.indexed
         try:
             return w.filter(flt)
         finally:
-            w.indexed, w.one_pass = before
+            w.indexed, w.one_pass, w.tbl = before
 
     async def _conn_pool(self):
         pool = await self._pool.get()

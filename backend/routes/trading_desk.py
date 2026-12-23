@@ -1,7 +1,6 @@
 """Read-only dealer worklists. Destinations continue to own all cover and outcome actions."""
 from __future__ import annotations
 
-import asyncio
 import os
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -14,11 +13,15 @@ from core.desk_cover_activity import cover_activity, valid_cover_price
 from core.cover_view import list_cards
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.deals import deal_open, listed_now
+from core.cover_browse import Browse
+from core.deals import deal_open, feed_until, listed_now, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
+from core.read_pair import read_pair
 from core.tenancy import dealership_scope
 from core.util import parse_iso
-from routes.cover import GIVEN_CAP, _given_rows, add_pictures, cover_queue
+from docstore import Via, read_together
+from routes.cover import (GIVEN_CAP, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures, cards_of,
+                          waiting_ids)
 from routes.submissions import MY_CAP, _BUCKET_FIELDS, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
@@ -87,22 +90,25 @@ def _summarize(covers: list[dict]):
             "latest_placement": placement, "latest_revision": revision, "latest": latest, "activity_complete": complete}
 
 
-async def _attach_names(summaries, cover_by_id):
+async def _photos_and_names(query, ids, summaries, cover_by_id) -> dict:
+    """The page's cars, still the caller's, by id; and in each summary who gave the covers it names. One statement."""
     facts = [summary[key] for summary in summaries for key in ("top", "latest", "latest_placement", "latest_revision") if summary[key]]
-    if not facts:
-        return
     offers = [cover_by_id[fact["cover_id"]] for fact in facts]
-    agent_ids = {offer.get("agent_user_id") for offer in offers} - {None, ""}
-    users = {u["id"]: u for u in await db.users.find({"id": {"$in": list(agent_ids)}},
-        {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealership_id": 1}).to_list(None)} if agent_ids else {}
-    dealer_ids = {o.get("agent_dealership_id") or users.get(o.get("agent_user_id"), {}).get("dealership_id") for o in offers} - {None, ""}
-    dealers = {d["id"]: d.get("name") for d in await db.dealerships.find({"id": {"$in": list(dealer_ids)}},
-        {"_id": 0, "id": 1, "name": 1}).to_list(None)} if dealer_ids else {}
+    agents, acting = ([v for v in {offer.get(key) for offer in offers} if v] for key in ("agent_user_id", "agent_dealership_id"))
+    cars, users, *dealers = await read_together(db, [
+        ("submissions", {"$and": [query, {"id": {"$in": ids}}]}), ("users", {"id": {"$in": agents}}),
+        ("dealerships", {"id": {"$in": acting}}), ("dealerships", {"id": Via(1, "dealership_id")})],
+        projections=[{"_id": 0, **dict.fromkeys(IDENTITY, 1)},
+                     {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealership_id": 1},
+                     *[{"_id": 0, "id": 1, "name": 1}] * 2])
+    users = {u["id"]: u for u in users}
+    dealers = {d["id"]: d.get("name") for rows in dealers for d in rows}
     for fact, offer in zip(facts, offers):
         agent = users.get(offer.get("agent_user_id"), {})
         info = agent.get("dealer_info") or {}
         fact["dealer"] = dealers.get(offer.get("agent_dealership_id") or agent.get("dealership_id"))
         fact["agent"] = " ".join(info.get(key) or "" for key in ("first_name", "last_name")).strip() or None
+    return {car["id"]: car for car in cars}
 
 
 @router.get("/receiving")
@@ -119,12 +125,13 @@ async def receiving(
     scope = await my_submissions_scope(current)
     query = {"$and": [scope, listed_now(), {"retracted": {"$ne": True}, "deal.done": None,
         "status": {"$in": ["pending", "priced", None]}, "resubmit_in_progress": {"$in": [None, ""]}}]}
-    candidates = await db.submissions.find(query, {**_BUCKET_FIELDS, "deal.done": 1, "resubmit_in_progress": 1}).sort(
-        [("created_at", -1), ("id", -1)]).limit(MY_CAP + 1).to_list(MY_CAP + 1)
+    candidates, covers = await read_together(
+        db, [("submissions", query), ("cover_offers", {"submission_id": Via(0, "id")})],
+        projections=[{**_BUCKET_FIELDS, "deal.done": 1, "resubmit_in_progress": 1}, OFFER_FIELDS],
+        pages={0: ([("created_at", -1), ("id", -1)], MY_CAP + 1)})
     cars = [car for car in candidates[:MY_CAP] if deal_open(car)]
     if not cars:
         return {"submissions": [], "next": None, "truncated": len(candidates) > MY_CAP}
-    covers = await db.cover_offers.find({"submission_id": {"$in": [car["id"] for car in cars]}}, OFFER_FIELDS).to_list(None)
     by_car = defaultdict(list)
     for cover in covers:
         by_car[cover["submission_id"]].append(cover)
@@ -140,9 +147,7 @@ async def receiving(
     ranked.sort(key=lambda row: row[0], reverse=True)
     chosen = ranked[:limit]
     ids = [key[1] for key, _, _ in chosen]
-    photos_and_facts = {car["id"]: car for car in await db.submissions.find({"$and": [query, {"id": {"$in": ids}}]},
-        {"_id": 0, **dict.fromkeys(IDENTITY, 1)}).to_list(len(ids))} if ids else {}
-    await _attach_names([summary for key, _, summary in chosen if key[1] in photos_and_facts], cover_by_id)
+    photos_and_facts = await _photos_and_names(query, ids, [row[2] for row in chosen], cover_by_id) if ids else {}
     # Keep image decoding off the event loop, with the same allowlist and bounded workers as the cover feed.
     cleaned = await list_cards(list(photos_and_facts.values()))
     for card, view in zip(photos_and_facts.values(), cleaned, strict=True):
@@ -220,33 +225,42 @@ async def giving(
     if not is_cover_agent(current):
         raise HTTPException(403, "Giving cover is available to cover agents only.")
     agent_scope = await _desk_offers_scope(current)
-    waiting, standing = await asyncio.gather(cover_queue(current, desk=True), db.cover_offers.find(
-        {**agent_scope, "status": {"$in": ["active", None]}}, OFFER_FIELDS).sort(
-            [("created_at", -1), ("id", -1)]).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1))
-    given = await _given_rows(standing[:GIVEN_CAP], standing_only=True, exclude_dealerships=await dealership_scope(current) or frozenset())
-    pending_ids = [car["id"] for car in waiting["submissions"] if car.get("my_cover")]
-    if pending_ids:
-        scoped_declines = await db.cover_offers.find({**agent_scope, "submission_id": {"$in": pending_ids}, "status": "declined"},
-            OFFER_FIELDS).to_list(None)
-        declined_by_car = {offer["submission_id"]: offer for offer in scoped_declines}
-    else:
-        declined_by_car = {}
-    ready = [car if not car.get("my_cover") else {**car, "my_cover": declined_by_car[car["id"]]}
-             for car in waiting["submissions"] if not car.get("my_cover") or car["id"] in declined_by_car]
-    rows = {car["id"]: car for car in ready}
-    rows.update((car["id"], car) for car in given)
-    standing_ids = {car["id"] for car in given}
+    own = list(await dealership_scope(current) or ())  # a group never covers its own cars
 
-    def order(car):
-        end = parse_iso(car.get("open_until"))
-        group = (0 if car.get("can_place_cover") else 2) if end else 1
-        return group, end or EARLIEST, car["id"]
+    async def waiting():
+        # Give cover's own Waiting list, the oldest first when there are more than it holds.
+        ids, more = await waiting_ids(current, own, Browse(sort_key="created"))
+        declined = {"submission_id": {"$in": ids}, "status": "declined"}
+        return more, *await read_together(db, [
+            ("submissions", {"id": {"$in": ids}}), ("cover_offers", {"agent_user_id": current["id"], **declined}),
+            ("cover_offers", {**agent_scope, **declined})],
+            projections=[_MEMBERSHIP_FIELDS, {"_id": 0, "submission_id": 1}, OFFER_FIELDS])
+
+    async def given():
+        return await read_together(db, [
+            ("cover_offers", {**agent_scope, "status": {"$in": ["active", None]}}), ("submissions", {"id": Via(0, "submission_id")})],
+            projections=[OFFER_FIELDS, _MEMBERSHIP_FIELDS], pages={0: ([("created_at", -1), ("id", -1)], GIVEN_CAP + 1)})
+
+    # Choose the page from the fields that decide its order; only its own cars are then read in full.
+    (more, cars, declined, scoped), (standing, covered) = await read_pair(db, waiting, given)
+    declined, scoped = {offer["submission_id"] for offer in declined}, {offer["submission_id"]: offer for offer in scoped}
+    rows = {car["id"]: (car, scoped.get(car["id"])) for car in cars
+            if open_for_cover(car) and car.get("dealership_id") not in own and (car["id"] not in declined or car["id"] in scoped)}
+    covered = {car["id"]: car for car in covered if deal_open(car) and car.get("dealership_id") not in own}
+    rows.update((sid, (covered[sid], offer)) for offer in standing[:GIVEN_CAP] if (sid := offer.get("submission_id")) in covered)
+
+    def order(row):
+        end = parse_iso(feed_until(row[0]))
+        group = (0 if open_for_cover(row[0]) else 2) if end else 1
+        return group, end or EARLIEST, row[0]["id"]
 
     selected = sorted(rows.values(), key=order)[offset:offset + limit + 1]
-    chosen = selected[:limit]
-    await add_pictures([car for car in chosen if car["id"] not in standing_ids])  # the given rows carry theirs
-    page = [_giving_card(car) for car in chosen]
+    chosen = [car["id"] for car, _ in selected[:limit]]
+    pictures = [{"id": sid} for sid in chosen]
+    cards, _ = await read_pair(db, lambda: cards_of(chosen, _WINDOW_FIELDS, deal_open), lambda: add_pictures(pictures))
+    page = [_giving_card({**cards[row["id"]], "thumbnail": row.get("thumbnail"), "my_cover": rows[row["id"]][1]})
+            for row in pictures if row["id"] in cards]
     reuse_thumbnails(page, "thumbnail", accept, current["id"])
     return {"submissions": page,
             "next": {"offset": offset + limit} if len(selected) > limit else None,
-            "truncated": waiting["truncated"] or len(standing) > GIVEN_CAP}
+            "truncated": more or len(standing) > GIVEN_CAP}
