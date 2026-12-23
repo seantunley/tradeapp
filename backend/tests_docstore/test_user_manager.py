@@ -2,7 +2,9 @@
 security control takes effect at once, including on sessions that are already signed in."""
 import asyncio
 
-from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+import pytest
+from core.auth import hash_password
+from test_api_core import RECENT, URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 GOOD = "Correct-Horse-1"
 NEW = "A-new-strong-pass-7"
@@ -302,3 +304,58 @@ def test_group_editor_choices_are_projected_scoped_and_admin_only(monkeypatch):
             {"id": "ub", "email": "b@example.com"}]
 
     run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("by", ["admin", "self"])
+def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
+    """Review M14 (#1499). Removing a dealer who only gives covers, or that dealer deleting their own account, left their
+    covers open with no name or phone, and the owner could still sell to them. Now they close, the owner is told, and
+    changing an outcome later doesn't bring them back."""
+    async def scenario(api, tokens, db):
+        import docstore
+        import governance
+        import server
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # the trail, as at server start
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "year": 2021, "make_name": "VW", "model_name": "Polo",
+               "created_at": RECENT}
+        await db.submissions.insert_many([{**car, "id": s, "reference": f"TA-{s}"} for s in ("open", "sold", "gone")])
+        await db.submissions.update_one({"id": "gone"}, {"$set": {"retracted": True}})
+        await db.users.insert_many([{"id": u, "email": f"{u}@example.com", "role": "dealer", "dealership_id": "DA", "active": True,
+                                     "is_cover_agent": True, "password_hash": hash_password(GOOD)} for u in ("leaver", "stays")])
+        cover = {"price_zar": 150000, "created_at": RECENT, "updated_at": RECENT, "agent_dealership_id": "DA"}
+        await db.cover_offers.insert_many([
+            {**cover, "id": f"{sid}-{who}", "submission_id": sid, "agent_user_id": who, "status": "active"}
+            for sid in ("open", "sold", "gone") for who in ("leaver", "stays")])
+        await db.cover_offers.update_one({"id": "open-leaver"}, {"$unset": {"status": ""}})  # an old cover: open too
+        b, sub = auth(tokens["b"]), {"done": True, "sold": True, "sale_price_zar": 150000}
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        sold = await api.patch("/api/submissions/sold/deal", headers=b, json={
+            **sub, "buyer": {"kind": "cover", "cover_id": "sold-leaver", "expected_price_zar": 150000, "expected_version": RECENT}})
+        assert sold.status_code == 200, sold.text
+        if by == "admin":
+            gone = await api.delete("/api/admin/dealers/leaver", headers=auth(tokens["admin"]))
+        else:
+            me_ = auth(server.sign_token("leaver", "leaver@example.com", "dealer", amr=("pwd", "otp")))
+            gone = await api.request("DELETE", "/api/auth/me", headers=me_, json={"password": GOOD})
+        assert gone.status_code == 200, gone.text
+        state = lambda: db.cover_offers.find({}, {"_id": 0, "id": 1, "status": 1}).to_list(None)  # noqa: E731
+        after = {c["id"]: c.get("status") for c in await state()}
+        refused = await api.patch("/api/submissions/open/deal", headers=b, json={
+            **sub, "buyer": {"kind": "cover", "cover_id": "open-leaver", "expected_price_zar": 150000, "expected_version": RECENT}})
+        told = await db.notify_outbox.find({"payload.title": "A cover has closed"}, {"_id": 0}).to_list(None)
+        alerts = (await api.get("/api/alerts", headers=b)).json()["items"]
+        await api.patch("/api/submissions/sold/deal", headers=b, json={"done": None})
+        reopened = {c["id"]: c["status"] for c in await state() if c["id"].startswith("sold")}
+        log = (await api.get("/api/submissions/open/deal-log", headers=b)).json()["entries"]
+        return after, refused.status_code, told, [a["title"] for a in alerts], reopened, [e["what"] for e in log]
+
+    after, refused, told, alerts, reopened, log = run(monkeypatch, scenario)
+    assert after == {"open-leaver": "closed", "open-stays": "active", "sold-leaver": "accepted", "sold-stays": "closed",
+                     "gone-leaver": "closed", "gone-stays": "active"}
+    assert refused == 409
+    assert [(t["to"], t["payload"]["message"], t["payload"]["dealership_id"]) for t in told] == [
+        (["ub"], "The cover of R150,000 on 2021 VW Polo has closed, because that dealer's TradeAPP account was closed.", "DB")]
+    assert "A cover has closed" in alerts
+    assert reopened == {"sold-leaver": "closed", "sold-stays": "active"}
+    assert any(w.startswith("Cover from ") and w.endswith(" closed") for w in log), log

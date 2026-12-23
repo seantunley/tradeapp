@@ -17,7 +17,7 @@ from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
 from core import business_events
-from core import field_crypto, live_changes, login_guard
+from core import field_crypto, live_changes, login_guard, notify_outbox
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.tenancy import recheck_admin
 from core.config import logger
@@ -26,6 +26,7 @@ from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.util import now_utc
 from routes.security_operators import step_up
+from routes.submission_edits import close_covers_of
 
 router = APIRouter()
 
@@ -654,7 +655,8 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
 
     Only permitted when the dealer has ZERO submissions. If any submissions
     exist, the API returns 409 and instructs the caller to use the archive
-    endpoint instead — this keeps the dealer's submission history.
+    endpoint instead — this keeps the dealer's submission history. Any covers
+    they still have open close, and each car's owner is told (#1499).
     """
     user = await db.users.find_one({"id": dealer_id})
     if not user:
@@ -668,10 +670,11 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
             f"Dealer has {sub_count} submission(s). Archive them instead to keep their history.",
         )
     # Their pictures go to the trash with them (trash.move_to_trash, #585): the table exists before the transaction.
-    await docstore.prepare(db, ("users", "trash", "user_media"))
+    await docstore.prepare(db, ("users", "trash", "user_media", "cover_offers", "submissions", notify_outbox.COLL))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
                                           reason="Removed by an admin")
+        await close_covers_of(dealer_id)
         await business_events.emit("user.deleted", "User moved to the trash by an admin", "users", dealer_id,
                                    dealership_id=user.get("dealership_id"), trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}

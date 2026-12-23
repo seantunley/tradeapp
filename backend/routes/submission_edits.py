@@ -16,7 +16,6 @@ from core.cover_view import without_vendor_report
 from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
-from core.dealerships import _get_user_dealership_id
 from core.deals import _sanitise_deal_int
 
 router = APIRouter()
@@ -294,6 +293,40 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
 
 # A cover the owner can still act on: active, or a legacy one stored without a status (read as active everywhere).
 OPEN_COVER = ["active", None]
+ACCOUNT_REMOVED = "account removed"  # closed_reason: the covering dealer's account has gone, so nothing reopens it
+
+
+async def close_covers_of(user_id: str) -> None:
+    """A removed dealer's standing covers close, and each car's owner is told (#1499): the owner could otherwise still
+    sell to a cover with nobody behind it. Call it in the transaction that removes the account, after the removal, which
+    waits for a cover being placed (tenancy.recheck_reach holds the user's row). Restoring the account reopens none."""
+    from core import live_changes
+    from core.car_name import car_name
+    from core.deals import deal_open
+    cars = {c["submission_id"] for c in await db.cover_offers.find(
+        {"agent_user_id": user_id, "status": {"$in": OPEN_COVER}}, {"_id": 0, "submission_id": 1}).to_list(None)}
+    for sid in sorted(cars):  # one order, so two removals can't wait for each other
+        await docstore.lock(cover_state_lock(sid))
+        cover = await db.cover_offers.find_one({"submission_id": sid, "agent_user_id": user_id, "status": {"$in": OPEN_COVER}},
+                                               {"_id": 0, "id": 1, "price_zar": 1})
+        if not cover:  # settled or cancelled while this waited for the lock
+            continue
+        await db.cover_offers.update_one({"id": cover["id"]}, {"$set": {"status": "closed", "closed_reason": ACCOUNT_REMOVED}})
+        sub = await db.submissions.find_one({"id": sid}, car_fields(*DEAL, *TITLE))
+        if not sub or not deal_open(sub):
+            continue
+        if sub.get("dealer_id"):
+            name = car_name(sub.get("year") or sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"))
+            await notify_outbox.enqueue(f"cover-account-removed:{cover['id']}", "push", [sub["dealer_id"]], {
+                "title": "A cover has closed",
+                "message": f"The cover of {business_events.rand(cover.get('price_zar'))} on {name or sub.get('reference') or 'your vehicle'} "
+                           "has closed, because that dealer's TradeAPP account was closed.",
+                "action_url": f"/vehicle/{sid}", "kind": "lost", "pref": "cover_offer_received",
+                "dealership_id": sub.get("dealership_id")})
+        docstore.after_commit(lambda scope=f"d:{sub.get('dealership_id')}": live_changes.bump({scope}))
+    # Those an outcome has settled keep their state, marked so that changing the outcome doesn't open them again.
+    await db.cover_offers.update_many({"agent_user_id": user_id, "status": {"$in": ["accepted", "closed"]}},
+                                      {"$set": {"account_removed": True}})
 
 
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
@@ -312,10 +345,12 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     sub_id = sub["id"]
     if deal.get("done") is None:
         if prev.get("done") is not None and deal_open({**sub, "deal": deal}):
-            await db.cover_offers.update_many(
-                {"submission_id": sub_id, "$or": [{"status": "accepted"},
-                                                  {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]},
-                {"$set": {"status": "active"}, "$unset": {"closed_reason": ""}})
+            settled = {"submission_id": sub_id, "$or": [{"status": "accepted"},
+                                                        {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]}
+            # A dealer whose account was removed meanwhile can't honour a cover: theirs stays closed (#1499).
+            await db.cover_offers.update_many({**settled, "account_removed": True},
+                                              {"$set": {"status": "closed", "closed_reason": ACCOUNT_REMOVED}})
+            await db.cover_offers.update_many(settled, {"$set": {"status": "active"}, "$unset": {"closed_reason": ""}})
         return
     was = (prev.get("buyer") or {}).get("cover_id") if prev.get("done") is True else None
     now = (deal.get("buyer") or {}).get("cover_id") if deal.get("done") is True else None
