@@ -376,3 +376,14 @@ def test_switching_a_dealership_on_leaves_a_user_suspended_on_their_own(monkeypa
         return {u["id"]: u["active"] for u in await db.users.find({"dealership_id": "DB"}, {"_id": 0}).to_list(None)}
 
     assert run(monkeypatch, scenario) == {"ub": True, "left alone": True, "suspended": False}
+
+
+@pytest.mark.parametrize("name, file", [("O’Brien – Sons Motors", "O_Brien_Sons_Motors"), ('A "B"\r\nMotors', "A_B_Motors"), ("汽车", "company")])
+def test_invoice_details_download_whatever_the_dealership_is_called(monkeypatch, name, file):
+    """Review M38 (#1499). A curly apostrophe or a long dash in the name can't go in a header, so the PDF never came."""
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"name": name}})
+        r = await api.get("/api/my-dealership/invoice-details.pdf", headers=auth(tokens["a"]))
+        return r.status_code, r.headers.get("content-disposition"), r.content[:5]
+
+    assert run(monkeypatch, scenario) == (200, f'inline; filename="{file}_invoice_details.pdf"', b"%PDF-")

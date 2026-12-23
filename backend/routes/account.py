@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Dict, Literal, Optional
 
 import docstore
@@ -402,13 +403,13 @@ async def my_dealership_invoice_details_pdf(
         pdf_bytes = await asyncio.to_thread(_build_dealership_invoice_details_pdf, d)
     except field_crypto.Unreadable:
         raise HTTPException(503, "Bank details could not be verified. Please contact support.") from None
+    # Letters and digits only: a header can't carry a curly apostrophe or a long dash (#1499). The app names its own copy.
+    filename = re.sub(r"[^A-Za-z0-9]+", "_", d.get("name") or "").strip("_") or "company"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": (
-                f'inline; filename="{(d.get("name") or "company").replace(" ", "_")}_invoice_details.pdf"'
-            ),
+            "Content-Disposition": f'inline; filename="{filename}_invoice_details.pdf"',
             "Cache-Control": "no-store",
         },
     )
