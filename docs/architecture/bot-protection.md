@@ -252,6 +252,10 @@ The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits f
 
 The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
 
+### Refused before the limits (#1503)
+
+A plain `http:` API call or a connection over TLS 1.0 or 1.1 is refused by the gateway before its rate limits are counted. Each refusal is logged as `edge_request_blocked` (`plain_http` or `old_tls`) and counted with the other screened requests. See the [security architecture](security-architecture.md).
+
 ## Revision history
 
 | Date | Change |

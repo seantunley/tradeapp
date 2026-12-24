@@ -68,6 +68,20 @@ function blockedRequest(category, status = 403) {
   });
 }
 
+// Nothing is served or accepted in the clear, nor over TLS older than 1.2 (#1503): workers.dev has no setting for
+// either. A page opened by its plain address goes to https; anything else sent in the clear is refused, not redirected,
+// so a client that sends its session that way is noticed instead of quietly working.
+function insecureTransport(request, url) {
+  if (url.protocol === "http:") {
+    const page = ["GET", "HEAD"].includes(request.method) && !/^\/api(?:\/|$)/i.test(url.pathname);
+    if (!page) return blockedRequest("plain_http");
+    const secure = new URL(url);
+    secure.protocol = "https:";
+    return new Response(null, { status: 308, headers: { Location: secure.toString(), "Cache-Control": "no-store" } });
+  }
+  return ["TLSv1", "TLSv1.1"].includes(request.cf?.tlsVersion) ? blockedRequest("old_tls") : null;
+}
+
 function inspectRequest(request, url) {
   if (BLOCKED_METHODS.has(request.method.toUpperCase())) {
     return blockedRequest("blocked_http_method");
@@ -339,6 +353,12 @@ async function forward(upstream, env, path) {
 export default {
   async fetch(request, env) {
     const publicUrl = new URL(request.url);
+
+    const insecure = insecureTransport(request, publicUrl);
+    if (insecure) {
+      if (insecure.status === 403) recordDecision(env, "screened");
+      return insecure;
+    }
 
     // Screen web and API requests before contacting either origin.
     const rejected = inspectRequest(request, publicUrl);
