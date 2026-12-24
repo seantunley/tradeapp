@@ -1038,7 +1038,7 @@ async def changes_outside_the_owners_dealership(p: Pass) -> list[dict]:
         if not owner or not actor or owner == actor:
             continue
         if groups is None:
-            groups = [set(g.get("dealership_ids") or []) for g in await p.db.dealer_groups.find({}, {"_id": 0, "dealership_ids": 1}).to_list(500)]
+            groups = [set(g.get("dealership_ids") or []) for g in await p.db.dealer_groups.find({}, {"_id": 0, "dealership_ids": 1}).to_list(None)]
         if any(owner in g and actor in g for g in groups):
             continue  # a group manager working in another dealership of their group
         theirs, ours = await p.names.dealership(actor) or f"dealership {actor}", await p.names.dealership(owner) or f"dealership {owner}"

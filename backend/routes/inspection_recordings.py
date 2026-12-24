@@ -147,8 +147,10 @@ async def keep_draft(ids, draft_id, current):
     return [{"recording": entry} for entry in await _claim(ids, draft_id, current, submitting=False)]
 
 
-async def _attached(sub_id, dealership_id):
-    manifest = await db[MEDIA].find_one({"id": sub_id}, {"_id": 0, "recordings": 1}) or {}
+async def _attached(sub_id, dealership_id, manifests=None):
+    if manifests is None:
+        manifests = [await db[MEDIA].find_one({"id": sub_id}, {"_id": 0, "recordings": 1})]
+    manifest = manifests[0] or {} if manifests else {}
     return [row for row in manifest.get("recordings", []) if row["dealership_id"] == dealership_id]
 
 
@@ -164,9 +166,9 @@ async def bind(payload, media, current, dealership_id, previous=None):
         media["set"]["recordings"] = recordings
 
 
-async def add_summaries(sub, current):
+async def add_summaries(sub, current, manifests=None):
     if _owner(current, sub.get("dealership_id")):
-        entries = await _attached(sub["id"], sub["dealership_id"])
+        entries = await _attached(sub["id"], sub["dealership_id"], manifests)
         if entries:
             sub["inspection_recordings"] = [_summary(e) for e in entries]
 

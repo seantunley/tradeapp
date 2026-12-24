@@ -188,6 +188,7 @@ def test_anonymous_refusals_get_one_row_a_minute(monkeypatch, refusal_minute):
         async def refuse(code: int):
             raise HTTPException(code, "no")
 
+        monkeypatch.setattr(server.app.router, "routes", list(server.app.router.routes))  # gone again after this test
         server.app.include_router(r)
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, raise_app_exceptions=False), base_url="http://t")
         codes = [(await api.post(f"/api/_test_refuse/{c}")).status_code for c in (401, 401, 401, 429, 429, 400)]

@@ -423,6 +423,8 @@ async def store_blobs(blobs: dict, hold: Optional[str] = None) -> None:
     """Store prepared bytes, inside the caller's transaction, which writes (or has locked) the row naming them: row
     locks first, then the sweep lock, as `put` takes them, so the sweep never sees the bytes without their reference.
     Bytes `stage`d first (`hold`) are only handed over to that row, so nothing is uploaded under the lock."""
+    if not blobs:
+        return
     import docstore
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)
@@ -1107,13 +1109,14 @@ async def cover_media(sub: dict, sign, *, manifests=None) -> tuple:
     return sub, links
 
 
-async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None) -> dict:
+async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None, manifests=None) -> dict:
     """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
-    Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
+    Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it and the
+    caller has not made it (`manifests`)."""
     items = sub.get(RECON)
     if not _needs_recon(items):
         return sub
-    doc = await _manifest(sub["id"], (RECON,))
+    doc = await _manifest(sub["id"], (RECON,)) if manifests is None else next(iter(manifests), None)
     if not doc or not isinstance(doc.get(RECON), dict):
         return sub
     if sign and not original and refs_on() and off_record():

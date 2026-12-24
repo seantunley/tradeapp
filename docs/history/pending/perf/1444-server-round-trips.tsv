@@ -1,0 +1,28 @@
+docs/architecture/database-architecture.md	| 2026-12-23 | {version} | One statement per write with its audit entries, linked and paged combined reads, and long statements kept prepared, with a plan for each call and the page cost of solid-state storage (#1444). |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Which collections are read together, and the VIN match in PostgreSQL (#1444). |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | Audit entries stored in the same statement as the change; a bulk change stays one summary (#1444). |
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | The outbox row and its alert share one savepoint; every cover push is queued with the cover (#1444). |
+docs/architecture/billing.md	| 2026-12-23 | {version} | Billing clients, item prices and status read in fewer statements (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-23 | {version} | Sign-in keeps every step and limit and sends fewer statements (#1444). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | No new setting; prepared statements of any length (#1444). |
+docs/architecture/disaster-recovery.md	| 2026-12-23 | {version} | Draft saves without new photo bytes skip the sweep lock (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Trading desk, Deal Log and Home answers are unchanged and take fewer statements (#1444). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-23 | {version} | A cover's push no longer counts in the endpoint's time (#1444). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Home's figures take fewer statements and call no supplier (#1444). |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | A car's recordings and pictures are read with its covers (#1444). |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | Alerts are one insert; every cover push is queued with the cover (#1444). |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | The Trust Report pick list takes two round trips (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Combined checks, still read fresh on every request (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Group reach read in one statement, still on every request (#1444). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Cars, lists, covers, drafts and earlier valuations take fewer statements (#1444). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Same answers from fewer statements; a benchmark of every screen's routes (#1444). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-23 | {version} | The freshness check of a car's results reads the car once (#1444). |
+docs/modules/cover-certificates.md	| 2026-12-23 | {version} | The certificate order is found with the other reports in one statement (#1444). |
+docs/modules/cover-picks.md	| 2026-12-23 | {version} | Waiting, Previous and Next and covers given take fewer statements (#1444). |
+docs/modules/helpdesk.md	| 2026-12-23 | {version} | The queue's page and counts are read at the same time (#1444). |
+docs/modules/inspection-recordings.md	| 2026-12-23 | {version} | Recording summaries can use rows already read with the car (#1444). |
+docs/modules/outside-sales.md	| 2026-12-23 | {version} | Outside covers are read at the same time as the car's access check (#1444). |
+docs/modules/recon-estimates.md	| 2026-12-23 | {version} | Rates and their choices are read in one statement (#1444). |
+docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | Round trips and times per screen before and after, and the benchmark that measures them (#1444). |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Tests that count round trips (#1444). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The route benchmark is local only; no owner job is needed (#1444). |

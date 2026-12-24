@@ -49,7 +49,8 @@ Admins are never restricted automatically, in either mode. The partner API has i
 Home's dealer analytics endpoint shares the authenticated list budget with the valuation list
 and activity ticker. Each selected month is a list read. Opening a local gap comparison, expanding
 the analytics section or viewing another batch of already loaded rows does not issue a request.
-The exact `POST /api/vehicle-page` route shares that list allowance in both local and shared modes.
+The exact `POST /api/vehicle-page`, `/api/stats/deal-outcomes/page`, `/api/cover/deadlines` and
+`/api/trading-desk/deadlines` routes share that list allowance in both local and shared modes.
 This includes searches, sorts, page changes and export batches. Other POSTs stay outside this hourly list rule.
 See [classification tests](../../backend/tests_docstore/test_read_budget.py).
 
@@ -187,6 +188,8 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 `backend/routes/auth.py` measures the existing web verification call separately from admission to the password check. The `turnstile` phase includes the local decision about whether verification applies. A near-zero duration alone cannot establish provider health or a challenge outcome. Compare it with the Turnstile provider calls over the same five minutes. Tokens and account identifiers are absent from the wall reading.
 
+The start-up details in a sign-in answer (#1444) are read after the web check, the password, any second factor and the final account check have passed. A refused or unfinished sign-in never reads them.
+
 ## Admission through session creation (#1255, in review)
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
@@ -252,6 +255,18 @@ The helpdesk uses the existing [sign-in route](../../backend/routes/auth.py) wit
 The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits for an explicit widget response. A script error removes the failed script node. The next mount starts a fresh download shared by concurrent widgets. A download has ten seconds to complete. Twenty seconds of silence without a challenge triggers recovery. Once the widget asks for human interaction the application stops its timer. Provider timeouts still count.
 
 The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
+
+### Refused before the limits (#1503)
+
+A plain `http:` API call or a connection over TLS 1.0 or 1.1 is refused by the gateway before its rate limits are counted. Each refusal is logged as `edge_request_blocked` (`plain_http` or `old_tls`) and counted with the other screened requests. See the [security architecture](security-architecture.md).
+
+## Fewer database round trips (#1444)
+
+Sign-in still does each step in the same order: the human check, the reservation of the attempt under its two locks, the account, the password hash, then the session and its audit event in one transaction. Only the number of statements fell, because a row and its audit entry are now stored together. No limit, lock, window or hash cost changed. The human check and the password hash are still the largest part of a sign-in.
+
+## Photos for the rows on screen (#1444)
+
+`GET /api/cover/given/photos` counts as a photo request, the same as `GET /api/submissions/photos`. A list opened with `pictures=0` still counts as one list read, and scrolling through 40 rows makes about four photo requests. Regional managers' car photos are not budgeted, like their other reads, and are limited to 12 cars a request.
 
 ## Revision history
 

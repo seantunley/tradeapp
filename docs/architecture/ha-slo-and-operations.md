@@ -249,6 +249,12 @@ A closure moves waiting submissions into the scheduled count. During an open win
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Fewer database round trips (#1444)
+
+When a cover is placed or its price changes, the owner's alert, push and email are committed with the cover and its audit entry. If the server stops right after its answer, the next worker still sends them. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
+
+The [security overview](../../backend/routes/security_ops.py) reads its findings and the locked or held accounts in two statements, whatever the period chosen. The [ownership panel](../../backend/routes/operations_ownership.py) reads only cars with a waiting report or one completed today. Its search still passes over every completed ownership report, so watch its time as that number reaches the thousands. The admin queue, its counts and the admin's outcome counts still read a small part of every car. They grow slowly with the number of cars, and a slow rise there is expected rather than a fault. The start-up check for ownership reports to derive again no longer reads every car, so a restart puts no lasting load on the database.
+
 ## Revision history
 
 | Date | Change |

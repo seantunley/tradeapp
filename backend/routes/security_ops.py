@@ -26,14 +26,16 @@ import governance
 from core import read_budget, threat
 from core.auth import end_sessions, require_admin
 from core.db import db
+from core.regional import instant_sql
+from query_indexes import DATE_SECOND
 from routes.security_operators import Reason, UserAction, operator_transaction, step_up, use_approval
 
 router = APIRouter()
 
 # Well-behaved crawlers stay out; anything that reads this and goes looking trips the honeypot.
 ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /api/internal/\n"
-LOCKED = {"security_locked_at": {"$nin": [None, ""]}}
 LIST_CAP = 200
+RESTRICTED = {"_id": 0, "id": 1, "email": 1, "role": 1, "dealership_id": 1, "security_locked_at": 1, "security_hold_until": 1}
 
 
 class ReasonBody(BaseModel):
@@ -67,6 +69,42 @@ async def security_wall(response: Response, replay: bool = False, current: dict 
     return await wall.snapshot(db, replay, bool(current.get("security_operator")), local_only=part == "local")
 
 
+async def _findings(conn, since: datetime, before: Optional[tuple], limit: int):
+    """The window's counts and one page of it, with each finding's e-mail, in one statement. The index on the time's
+    whole second finds the window and orders the page (#1444); the exact time decides both."""
+    table, at = db[threat.EVENTS]._tbl, instant_sql("(doc->'at'->>'$date')")
+    args, older = [since.isoformat(), since, limit], ""
+    if before:
+        args += [before[0].isoformat(), *before]
+        older = f"""AND {DATE_SECOND} <= left($4, 19) AND ({at}, (doc->>'id') COLLATE "C") < ($5::timestamptz, $6::text)"""
+    window = f"{DATE_SECOND} >= left($1, 19) AND {at} >= $2::timestamptz"
+    return await conn.fetchrow(f"""
+        WITH page AS MATERIALIZED (
+            SELECT row_number() OVER () AS place, raw, doc->>'user_id' AS uid FROM (
+                SELECT raw, doc FROM {table} WHERE {window} {older}
+                 ORDER BY {DATE_SECOND} DESC NULLS LAST, {at} DESC, (doc->>'id') COLLATE "C" DESC NULLS LAST, seq LIMIT $3) newest)
+        SELECT counts.*, ARRAY(SELECT raw FROM page ORDER BY place) AS page,
+               ARRAY(SELECT (SELECT u.doc->>'email' FROM {db.users._tbl} u WHERE (u.doc->>'id') COLLATE "C" = uid LIMIT 1)
+                       FROM page ORDER BY place) AS emails
+          FROM (SELECT count(*) AS events, count(*) FILTER (WHERE doc->>'status' = 'open') AS open
+                  FROM {table} WHERE {window}) counts""", *args)
+
+
+async def _restricted(conn, now: datetime):
+    """How many people are locked or on hold, and the first LIST_CAP of them, in one pass over the accounts (#1444)."""
+    args = [now.isoformat()]
+    person = docstore._read_col(RESTRICTED, None, None, args, db.users._flags_tbl)
+    return await conn.fetchrow(f"""
+        WITH restricted AS MATERIALIZED (
+            SELECT seq, (doc->>'id') COLLATE "C" AS id, coalesce(doc->>'security_locked_at', '') <> '' AS locked, {person}
+              FROM {db.users._tbl}
+             WHERE coalesce(doc->>'security_locked_at', '') <> ''
+                OR (jsonb_typeof(doc->'security_hold_until') = 'string' AND (doc->>'security_hold_until') COLLATE "C" > $1))
+        SELECT count(*) AS total, count(*) FILTER (WHERE locked) AS locked,
+               ARRAY(SELECT raw FROM restricted ORDER BY id NULLS FIRST, seq LIMIT {LIST_CAP}) AS page
+          FROM restricted""", *args)
+
+
 @router.get("/api/operations/security")
 async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTION_DAYS),
                             cursor: Optional[str] = None, limit: int = Query(100, ge=1, le=LIST_CAP),
@@ -76,41 +114,38 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
     blocked addresses lists show up to 200; `truncated` says when there are more (the summary has the totals)."""
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=hours)
-    window = {"at": {"$gte": since}}
-    q = dict(window)
+    before = None
     if cursor:
         try:
             at_s, eid = cursor.rsplit("|", 1)
             at = datetime.fromisoformat(at_s)
-        except ValueError:
+            before = (at.replace(tzinfo=at.tzinfo or timezone.utc).astimezone(timezone.utc), eid)
+        except (ValueError, OverflowError):
             raise HTTPException(422, "Invalid cursor")
-        q["$or"] = [{"at": {"$lt": at}}, {"at": at, "id": {"$lt": eid}}]
-    events = await db[threat.EVENTS].find(q, {"_id": 0}).sort([("at", -1), ("id", -1)]).to_list(limit)
-    ids = list({e["user_id"] for e in events if e.get("user_id")})  # e-mails are looked up, not kept on events
-    emails = {u["id"]: u.get("email") for u in await db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "email": 1})
-              .to_list(len(ids) or 1)} if ids else {}
-    for e in events:
-        e["email"] = emails.get(e.get("user_id"))
-    restricted_q = {"$or": [LOCKED, {"security_hold_until": {"$gt": now.isoformat()}}]}
-    restricted = await db.users.find(
-        restricted_q, {"_id": 0, "id": 1, "email": 1, "role": 1, "dealership_id": 1, "security_locked_at": 1,
-                       "security_hold_until": 1}).sort("id", 1).limit(LIST_CAP).to_text_page()
-    locked, restricted_total = await db.users.count_documents(LOCKED), await db.users.count_documents(restricted_q)
+        if "\x00" in eid:
+            raise HTTPException(422, "Invalid cursor")
+    async with docstore.read_connection(db, (threat.EVENTS, "users")) as conn:
+        found = await _findings(conn, since, before, limit)
+        restricted = await _restricted(conn, now)
+    events = []
+    for raw, email in zip(found["page"], found["emails"]):  # e-mails are looked up, not kept on events
+        event = docstore._load(raw)
+        event.pop("_id", None)
+        events.append({**event, "email": email})
     addresses = sorted(await threat.blocked_addresses(db, time.time()), key=lambda a: -a[1])
     return {
         "since": since.isoformat(),
-        "summary": {"events": await db[threat.EVENTS].count_documents(window),
-                    "open": await db[threat.EVENTS].count_documents({**window, "status": "open"}),
-                    "locked_users": locked, "held_users": restricted_total - locked,
+        "summary": {"events": found["events"], "open": found["open"],
+                    "locked_users": restricted["locked"], "held_users": restricted["total"] - restricted["locked"],
                     "blocked_addresses": len(addresses)},
         "mode": threat.mode(),
         "request_budgets": read_budget.work_budgets.summary(),
         "events": events,
         "next_cursor": _cursor(events[-1]) if len(events) == limit else None,
-        "restricted_users": restricted,
+        "restricted_users": [docstore._project(docstore._load(raw), RESTRICTED) for raw in restricted["page"]],
         "blocked_addresses": [{"ip": ip, "until": datetime.fromtimestamp(t, timezone.utc).isoformat()}
                               for ip, t in addresses[:LIST_CAP]],
-        "truncated": {"restricted_users": restricted_total > len(restricted),
+        "truncated": {"restricted_users": restricted["total"] > len(restricted["page"]),
                       "blocked_addresses": len(addresses) > LIST_CAP},
     }
 

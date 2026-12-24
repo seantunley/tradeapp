@@ -137,6 +137,10 @@ The recovery route reaches the API without the Cloudflare gateway. The API count
 
 The gateway measures the interval from entering forward until the chosen upstream returns headers. Eligible reads can include the first attempt, standby verification and a second fetch in that number. Use the existing recovery evidence to identify a switch. The timing itself neither initiates failover nor makes any additional route eligible.
 
+### Transport rules and failover (#1503)
+
+The gateway refuses plain `http:` API calls and TLS older than 1.2 before it chooses an origin, so read failover never sees them. Its own calls to the primary and standby were already https only.
+
 ## Revision history
 
 | Date | Version | Change |

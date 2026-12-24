@@ -523,8 +523,8 @@ def test_accident_history_cache_reads_only_authorisation_and_one_report(monkeypa
     from routes import kredo_vin_history as history
 
     async def find_one(query, fields):
-        assert fields == {"_id": 0, "id": 1, "dealer_id": 1, "dealership_id": 1, "reports.kredo_vin_history": 1}
-        return {"reports": {"kredo_vin_history": {"result": {"claim_count": 0}, "fetched_at": RECENT}}}
+        assert fields == {"_id": 0, "id": 1, "dealer_id": 1, "dealership_id": 1, "vin": 1, "reports.kredo_vin_history": 1}
+        return {"vin": VIN, "reports": {"kredo_vin_history": {"result": {"claim_count": 0}, "fetched_at": RECENT}}}
 
     monkeypatch.setattr(history, "db", SimpleNamespace(submissions=SimpleNamespace(find_one=find_one)))
     payload = history.KredoVinHistoryRequest(vin=VIN, submission_id="car", cache_only=True)

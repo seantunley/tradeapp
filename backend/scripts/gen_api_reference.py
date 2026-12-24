@@ -87,7 +87,6 @@ LABELS = [
     ({"recent_session"}, "signed in, recent step-up"),
     ({"get_user_flexible"}, "signed in, or a download grant for this path"),
     ({"get_current_user", "current_session"}, "signed in"),
-    ({"get_optional_user"}, "session optional"),
 ]
 
 # Reviewed rows the routes' code can't say by itself: access checked in the handler, and fuller summaries. Each key
@@ -196,7 +195,7 @@ def render(table: list) -> str:
            "Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python "
            "scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: "
            "`<backend>/docs`.", "",
-           f"{len(table)} operations. Access is the least a route's dependencies require: no session, session optional, "
+           f"{len(table)} operations. Access is the least a route's dependencies require: no session, "
            "signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute "
            "`?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security "
            "operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the "

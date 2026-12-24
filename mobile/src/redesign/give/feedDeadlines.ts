@@ -1,67 +1,45 @@
-import { readDealerList } from "../submissions/listThumbnails";
+import { useEffect } from "react";
+
+import { manualMonitoring } from "@/src/features/operations/economy";
 import { parseTime } from "@/src/utils/sast";
+import { GIVEN_PHOTOS, photosFrom } from "../ListPhoto";
+import { useListWindow } from "../submissions/useListWindow";
 import type { GiveCar } from "./filters";
 
+export type DeadlineGroup = "soon" | "later" | "off" | "unknown" | "history";
+export type DeadlineFilter = "all" | "standing" | "history";
 export type DeadlineCar = GiveCar & {
   submitted_at?: string;
   my_cover: { id?: string; price_zar: number; created_at?: string; updated_at?: string; status?: string };
+  group: DeadlineGroup;
+};
+type Figure = { count: number; value: number };
+type DeadlineList = {
+  submissions: DeadlineCar[]; total: number; next_offset: number | null; change_version?: string | null;
+  facets: Record<DeadlineFilter, number>; figures: Record<"standing" | "soon" | "off" | "accepted", Figure>;
+  groups: Record<DeadlineGroup, number>; changes_at: string | null;
 };
 
-type CoverList = { submissions?: DeadlineCar[]; has_more?: boolean; truncated?: boolean };
-const day = 86_400_000;
-
-function coverKey(car: DeadlineCar) {
-  return car.my_cover.id ?? car.id;
+/** The covers this dealer gave, found, grouped and counted by the server (#1444); read again when one changes group. */
+export function useFeedDeadlines(desk: boolean, filter: DeadlineFilter, now: number) {
+  const list = useListWindow<DeadlineCar, DeadlineList>(desk ? "/api/trading-desk/deadlines" : "/api/cover/deadlines",
+    { filter }, { watch: !desk || !manualMonitoring() });
+  const { data, reload } = list;
+  const due = !!data?.changes_at && Date.parse(data.changes_at) <= now;
+  useEffect(() => { if (due) reload(); }, [due, now, reload]);
+  return { ...list, rows: photosFrom(GIVEN_PHOTOS, data?.submissions).map(car => deadlineRow(car, now)) };
 }
 
-async function loadHistory(signal: AbortSignal, endpoint: string, maxPages: number) {
-  const cars = new Map<string, DeadlineCar>();
-  let page = 0;
-  let more = true;
-  while (more && page < maxPages) {
-    const result: CoverList = await readDealerList(`${endpoint}?all=1&page=${page}&limit=200`, "thumbnail", signal);
-    for (const car of result.submissions ?? []) if (car.my_cover) cars.set(coverKey(car), car);
-    more = result.has_more === true;
-    page += 1;
-  }
-  return { cars, truncated: more };
+export function deadlineRow(car: DeadlineCar, now: number) {
+  const end = parseTime(car.open_until)?.getTime();
+  const start = parseTime(car.created_at ?? car.submitted_at)?.getTime();
+  const left = end === undefined ? null : end - now;
+  const earlyClose = car.can_place_cover === false && left != null && left > 0;
+  const elapsed = start === undefined || end === undefined || earlyClose ? null : Math.max(0, Math.min(now, end) - start);
+  return { id: car.my_cover.id ?? car.id, car, group: car.group, standing: car.group !== "history", end, left, earlyClose, elapsed };
 }
 
-export async function loadFeedDeadlines(signal: AbortSignal, desk = false) {
-  const endpoint = desk ? "/api/trading-desk/deadlines" : "/api/cover/mine";
-  const [history, given] = await Promise.all([
-    loadHistory(signal, endpoint, desk ? 5 : Infinity),
-    readDealerList(endpoint, "thumbnail", signal, desk ? "shared" : "given") as Promise<CoverList>,
-  ]);
-  const standing = new Set<string>();
-  for (const car of given.submissions ?? []) {
-    if (!car.my_cover) continue;
-    const key = coverKey(car);
-    standing.add(key);
-    history.cars.set(key, car);
-  }
-  return { cars: [...history.cars.values()], standing, truncated: !!given.truncated, historyTruncated: history.truncated };
-}
-
-export type DeadlineGroup = "soon" | "later" | "off" | "unknown" | "history";
-
-export function deadlineRows(data: Pick<Awaited<ReturnType<typeof loadFeedDeadlines>>, "cars" | "standing" | "truncated">, now: number) {
-  return data.cars.map(car => {
-    const id = coverKey(car);
-    const standing = data.standing.has(id);
-    const end = parseTime(car.open_until)?.getTime();
-    const start = parseTime(car.created_at ?? car.submitted_at)?.getTime();
-    const left = end === undefined ? null : end - now;
-    const earlyClose = car.can_place_cover === false && left != null && left > 0;
-    const elapsed = start === undefined || end === undefined || earlyClose ? null : Math.max(0, Math.min(now, end) - start);
-    const unavailable = !standing && data.truncated && (!car.my_cover.status || car.my_cover.status === "active");
-    const group: DeadlineGroup = unavailable || (standing && left == null) ? "unknown" : !standing ? "history" :
-      left! <= 0 || earlyClose ? "off" : left! <= day ? "soon" : "later";
-    return { id, car, standing, end, left, earlyClose, elapsed, group };
-  }).sort((a, b) => (a.end ?? Infinity) - (b.end ?? Infinity));
-}
-
-export type DeadlineRow = ReturnType<typeof deadlineRows>[number];
+export type DeadlineRow = ReturnType<typeof deadlineRow>;
 
 export function duration(ms: number | null) {
   if (ms == null) return "—";

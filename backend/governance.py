@@ -636,7 +636,8 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         docstore.after_commit(after)
         return
     if in_transaction:
-        await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
+        # All or nothing with the change: a failure raises, so it needs no savepoint (two round trips) of its own.
+        await db[AUDIT_COLLECTION].insert_one(entry, join_transaction=True)
         return
     await _write_event(db, entry, event)
 

@@ -60,10 +60,16 @@ def test_queue_counts_service_windows_and_sast_day(monkeypatch):
             {"status": "pending"},
             {"hold": {"open": True, "due_at": due}, "auto_reorder": retry},
             {"hold": {"open": True, "resumes_at": "2026-12-22T06:00:00+00:00"}},
-            {"auto_reorder": retry, "ownership_status": "populated", "ordered_at": "2026-12-20T21:50:00+00:00",
+            {"status": "completed", "auto_reorder": retry, "ownership_status": "populated", "ordered_at": "2026-12-20T21:50:00+00:00",
              "ownership_received_at": "2026-12-20T22:10:00+00:00"},
-            {"auto_reorder": retry, "hold": {"open": False}},
-            {"auto_reorder": {"ordered_at": "2026-12-20T21:59:00+00:00"}},
+            {"status": "completed", "auto_reorder": retry, "hold": {"open": False}, "note": "a\x00b"},
+            {"status": "completed", "auto_reorder": {"ordered_at": "2026-12-20T21:59:00+00:00"}},
+            # Not today's work, or not readable as it: a finished report, dates that aren't text, a hold said in words.
+            {"status": "completed", "ownership_status": "populated", "ordered_at": "2026-12-19T08:00:00+00:00",
+             "ownership_received_at": "2026-12-19T08:20:00+00:00"},
+            {"status": "completed", "ownership_received_at": 20261221, "auto_reorder": {"ordered_at": None}},
+            {"status": "failed", "hold": {"open": "true"}},
+            None,
         ]
         await db.submissions.insert_many([{"id": f"ownership-{i}", "reports": {"kredo_cartrust": r}}
                                           for i, r in enumerate(reports)])

@@ -4,7 +4,9 @@
 - GET /api/changes needs a signed session token and answers from the copy the caller's last ordinary request left:
   `null` before one, after any change to a user, dealership or group (fail closed), after PROFILE_TTL_S, and when an
   older request tries to restore a dropped copy (the fence). It opens no database connection."""
+import asyncio
 import contextlib
+import time
 
 import docstore
 import governance
@@ -223,3 +225,56 @@ def test_the_check_needs_a_current_session_and_never_touches_the_database(monkey
     assert used == 0  # no database connection for the check
     assert after == {"version": None}  # the account changed: no more signal until an ordinary request
     assert refused == [401, 401, 401]
+
+
+def test_other_dealers_lists_reload_only_for_what_they_can_see():
+    import inspect
+    import re
+    from core import cover_browse
+    from routes import cover
+    shown = set(live_changes._shown())
+    reads = {*cover._DETAIL_FIELDS, *cover._WINDOW_PREVIEW, *cover._MEMBERSHIP_FIELDS, *cover._LATER_FIELDS, *cover._CAR_CHECK}
+    assert reads - shown == {"_id", "deal", "updated_at"}  # the last only names a photo (photo_later)
+    source = inspect.getsource(cover_browse)  # what its search, filters and order read
+    asked = set(re.findall(r"doc ?->>? ?'(\w+)'", source)) | set(re.findall(r"_(?:label|code)\(\"(\w+)\"", source))
+    other_tables = {"submission_id", "agent_user_id", "user_id", "price_zar", "declined_at", "province", "audience", "kind"}
+    assert asked - shown - other_tables == set() and "make_name" in asked
+    car = {"id": "s", "dealership_id": "DB", "status": "priced", "created_at": RECENT, "mileage": 9, "deal": {"dealer_offer_zar": 1}}
+    scopes = live_changes.scopes_of_write
+    for private in ({"deal": {"dealer_offer_zar": 2}}, {"updated_at": RECENT}, {"tu_values_raw": {"x": 1}}):
+        assert scopes("submissions", car, {**car, **private}) == {"all", "d:DB"}
+    for public in ({"mileage": 10}, {"deal": {"done": False}}, {"retracted": True}, {"thumbnail": "x"}, {"photos": {"front": "x"}}):
+        assert "queue" in scopes("submissions", car, {**car, **public})
+    assert "queue" in scopes("submissions", None, car) and "queue" in scopes("submissions", car, None)
+
+
+def test_a_crowd_is_told_over_time_and_the_dealers_own_changes_at_once(monkeypatch):
+    from routes import changes
+    monkeypatch.setattr(live_changes, "_counts", {})
+
+    async def scenario():
+        async def told(scopes, crowd):
+            started = time.monotonic()
+            with live_changes.subscribe({"queue", "d:DA", "u:ua"}) as (dirty, hub):
+                live_changes.bump({"d:other"})
+                assert not dirty.is_set()
+                live_changes.bump(scopes)
+                await changes._changed(dirty, crowd)
+            return time.monotonic() - started
+
+        asked = []
+        monkeypatch.setattr(changes.random, "uniform", lambda low, high: asked.append(high) or high)
+        assert await told({"queue"}, 3) >= 0.3 and asked == [3 * changes.CROWD_WAIT_S]  # another dealer's car
+        assert await told({"queue", "d:DA"}, 200) < 0.3 and len(asked) == 1  # its own
+        assert await told({"u:ua"}, 200) < 0.3 and len(asked) == 1
+        with live_changes.subscribe({"queue", "d:DA"}) as (dirty, hub):
+            live_changes.bump({"queue"})
+            waiting = asyncio.create_task(changes._changed(dirty, 9999))
+            await asyncio.sleep(0.1)
+            assert not waiting.done() and asked[-1] == changes.CROWD_MAX_S
+            live_changes.bump({"d:DA"})  # its own change ends the wait
+            await asyncio.wait_for(waiting, 1)
+            dirty.clear()
+            assert not dirty.is_set() and not dirty.own.is_set()
+
+    asyncio.run(scenario())

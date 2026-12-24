@@ -14,6 +14,7 @@ import { fuelOf, transOf } from "../give/filters";
 import { carTitle, Gallery } from "../give/OpenCar";
 import { reconTotal } from "../give/view";
 import { Hatch } from "../Hatch";
+import { ListPhoto, listPicture } from "../ListPhoto";
 import { PageHead } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
@@ -37,12 +38,14 @@ const outcomeText = (o: Recorded) => (o?.kind === "deal" ? [o.buyer && BUYER[o.b
   : o ? o.reason : "The dealership has not recorded an outcome.");
 const highest = (c: Car) => (c.covers ? rand(c.highest_cover_zar) : "None");
 
-function Photo({ uri }: { uri?: string | null }) {
-  return <View style={own.photo}>{uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}</View>;
+function Photo({ car }: { car: Car }) {
+  return <View style={own.photo}><ListPhoto photo={listPicture(car)}>
+    {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+  </ListPhoto></View>;
 }
 
 const COLUMNS: Col<Car>[] = [
-  { key: "car", label: "Car", flex: 1, render: (c) => <View style={s.row}><Photo uri={c.thumbnail} /><View style={s.fill}><VehicleListName small vehicle={c} /></View></View> },
+  { key: "car", label: "Car", flex: 1, render: (c) => <View style={s.row}><Photo car={c} /><View style={s.fill}><VehicleListName small vehicle={c} /></View></View> },
   { key: "loaded", label: "Loaded", width: 52, render: (c) => dayMonth(c.created_at) },
   { key: "trade", label: "Trade value", width: 84, align: "right", render: (c) => rand(carValues(c).trade) },
   { key: "covers", label: "Highest cover", width: 92, align: "right",
@@ -160,7 +163,7 @@ export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; o
         {cars.map((c, i) => (
           <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={carTitle(c as never)} onPress={() => pick(c.id)} testID={`regional-car-${c.id}`}
             style={({ pressed }) => [s.line, { alignItems: "flex-start", gap: 12, paddingVertical: 11 }, i > 0 && s.rule, pressed && { opacity: 0.8 }]}>
-            <Photo uri={c.thumbnail} />
+            <Photo car={c} />
             <View style={[s.fill, { gap: 5 }]}>
               <VehicleListName small vehicle={c} />
               <Text style={s.note}>{[`${rand(carValues(c).trade)} trade`, count(c.covers, "cover"), dayMonth(c.created_at)].join(" · ")}</Text>

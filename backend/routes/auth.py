@@ -261,6 +261,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             from core.tenancy import attach_group
             await attach_group(user, None)
         view = await _session_user(user, startup, dealership=dealership, full_record=True)
+        start = await _start(user) if startup else None
     if not startup or user["role"] != "dealer":
         view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
         view.setdefault("cover_photo", None)
@@ -271,6 +272,8 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     if startup:
         claims = jwt_keys.decode(token)
         answer["session_info"] = _session_view(user, claims["exp"], family=claims["fid"])
+    if start:
+        answer["start"] = start
     return answer
 
 
@@ -773,7 +776,30 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
         return {**clock, "user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
                          "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
-    return {**clock, "user": await _session_user(current, startup, dealership=current.get("_session_dealership"))}
+    view = _session_user(current, startup, dealership=current.get("_session_dealership"))
+    if not startup:
+        return {**clock, "user": await view}
+    user, start = await asyncio.gather(view, _start(current))
+    return {**clock, "user": user, **({"start": start} if start else {})}
+
+
+async def _start(user: dict) -> dict:
+    """What every screen asks for before it can show anything, answered with the session (#1444): the modules switched
+    on, and for a dealer the trading desk they may open and their unread alerts. Each has its own request too, which
+    decides the same way; the app uses that one when this is missing, so a failure here never stops a sign-in."""
+    from core import alerts
+    from core.tenancy import dealership_scope
+    from routes.app_info import features
+    from routes.trading_desk import desk_access
+    if user.get("role") != "dealer":
+        return {"features": features()}
+    reader = {**user, "_writing": False}  # restoring is a POST, but these are reads: "all dealerships" is allowed
+    try:
+        return {"features": features(), "desk": await desk_access(reader),
+                "unread": await alerts.unread(user["id"], await dealership_scope(reader))}
+    except Exception:
+        logger.warning("Start-up details not read; the app asks for them itself", exc_info=True)
+        return {}
 
 
 async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None,
@@ -837,8 +863,7 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
                     "code": source.get("referred_by_code") or referrer.get("referral_code"),
                 }
     if current.get("dealership_ids"):  # a group manager: the dealerships the app lets them switch between
-        rows = {d["id"]: d for d in await db.dealerships.find(
-            {"id": {"$in": current["dealership_ids"]}}, {"_id": 0, "id": 1, "name": 1, "province": 1}).to_list(100)}
+        rows = {current.get("home_dealership_id"): current.get("dealership") or {}, **source["_group_dealerships"]}
         # province: Submit shows the province of the dealership the car is for, not the home one (#239).
         current["dealer_group"] = {"id": current["dealer_group_id"], "name": current.get("dealer_group_name"),
                                    "dealerships": [{"id": i, "name": (rows.get(i) or {}).get("name") or i,

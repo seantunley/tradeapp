@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view an explicitly chosen record dealership can be sent for a write. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
-Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
+Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. An administrator's section (`/?view=billing`) is kept the same way (#1505). Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
 
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
 
@@ -285,6 +285,8 @@ The exported HTML advertises up to three hashed Expo layout scripts for early do
 
 Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
 
+Current valuations, Deal outcomes and Cover deadlines are POST reads, so no cache holds a page or a search term. An installed app from before this change keeps using the earlier GET addresses until it updates. The Deal outcomes report is no longer one of the reads the Worker can take from the development standby ([core/standby.py](../../backend/core/standby.py)), which serves GETs only. The home summary still is.
+
 ## Cloudflare navigation hints (#1444)
 
 A direct GET for a supported static route can start fetching its public route script while the browser parses the shell. This only applies to network responses. The router still determines execution and the service worker cache rules stay unchanged. There are no hints for API data, individual vehicles or large admin panels.
@@ -292,6 +294,8 @@ A direct GET for a supported static route can start fetching its public route sc
 ## Sign-in and session restore (#1444)
 
 A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
+
+The same answer carries `start`: the features that are on, the dealer's trading desk access and the unread alert count. [The app](../../mobile/src/features/session/start.ts) keeps them in memory only, for the sign-in that asked, and drops them when the sign-in or the dealership changes. An older server sends no `start`, and the app asks for each as before.
 
 ## Installed apps and the cockpit's sign-in check (#1459, in review)
 
@@ -310,6 +314,10 @@ Signed-in users can open tickets through Support or an authorised alert. A notif
 A NOC alert carries the path `/status`, which is now on the app's list of paths a notification may open. An administrator can open it while on the status page, the Operations console or the Backup panel, not only inside the main app. If the status page is already showing, no second copy is stacked. The page reads again when the app returns to the front, if its answer is more than 30 seconds old.
 
 On an iPhone the app must first be added to the Home Screen, as for every other push. The status page says so and offers **Turn on** where the browser allows it.
+
+### The app opens over https only (#1503)
+
+An address typed without https goes to https with a 308 from the gateway, path and query kept. The installed app and its service worker already ran on https only.
 
 ## Revision history
 

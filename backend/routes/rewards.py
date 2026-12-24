@@ -489,19 +489,19 @@ async def admin_list_reward_users(current: dict = Depends(require_admin)):
     admin "grant bonus points" picker."""
     users = await db.users.find(
         {"role": "dealer"},
-        {"_id": 0, "password_hash": 0},
-    ).to_list(1000)
-    # Bulk-sum ledger deltas so we don't do N round-trips.
-    balances: dict[str, int] = {}
-    async for e in db.reward_ledger.find({}, {"_id": 0, "user_id": 1, "delta": 1}):
-        uid = e.get("user_id")
-        if not uid:
-            continue
-        balances[uid] = balances.get(uid, 0) + int(e.get("delta") or 0)
+        {"_id": 0, "id": 1, "email": 1, "active": 1, "dealership_id": 1, "dealer_info": 1},
+    ).to_list(None)
+    # Postgres adds up the points of the people listed: the ledger itself, which only grows, stays there (#1444).
+    ledger = db.reward_ledger
+    async with docstore._acquire(await ledger._conn_pool()) as conn:
+        balances = {r["uid"]: int(r["balance"] or 0) for r in await conn.fetch(f"""
+            SELECT (doc->>'user_id') COLLATE "C" AS uid,
+                   sum(CASE WHEN jsonb_typeof(doc->'delta') = 'number' THEN trunc((doc->>'delta')::numeric) END) AS balance
+              FROM {ledger._tbl} WHERE (doc->>'user_id') COLLATE "C" = ANY($1::text[]) GROUP BY 1""", [u["id"] for u in users])}
     dealership_ids = list({u.get("dealership_id") for u in users if u.get("dealership_id")})
     dealership_docs = await db.dealerships.find(
         {"id": {"$in": dealership_ids}}, {"_id": 0, "id": 1, "name": 1}
-    ).to_list(1000) if dealership_ids else []
+    ).to_list(None) if dealership_ids else []
     d_by_id = {d["id"]: d for d in dealership_docs}
     out = []
     for u in users:

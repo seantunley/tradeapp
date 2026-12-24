@@ -45,7 +45,7 @@ def signature_ok(body: bytes, signature: str, key: str) -> bool:
     if not key or not signature:
         return False
     expected = base64.b64encode(hmac.new(key.encode(), body, hashlib.sha256).digest()).decode()
-    return hmac.compare_digest(expected, signature.strip())
+    return hmac.compare_digest(expected.encode(), signature.strip().encode())
 
 
 async def _body(request: Request) -> bytes | None:
