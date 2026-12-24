@@ -53,7 +53,7 @@ from core.db import db
 from core.tenancy import owns
 from core.util import SAST, now_utc, parse_iso
 from core.vin import VIN_RE, typed_vin
-from routes.cartrust import ORDER_FIELDS, _kredo_order
+from routes.cartrust import ORDER_FIELDS, _kredo_order, never_accepted
 from services.cartrust_ownership import HISTORY_WAIT, NOT_INCLUDED_WAIT, OWNERSHIP_DERIVATION_VERSION
 from services.cartrust_store import trimmed_ack
 from services.ownership_calendar import Calendar, WAIT, read_calendar, plan
@@ -117,6 +117,14 @@ def _report(row: Optional[dict]) -> dict:
 
 async def _set(sub_id: str, fence: dict, fields: dict) -> bool:
     return bool((await db.submissions.update_one({"id": sub_id, **fence}, {"$set": fields})).matched_count)
+
+
+def _reference(token) -> str:
+    """The order reference sent with the re-order this token dispatched."""
+    try:
+        return str(uuid.UUID(token))
+    except (AttributeError, TypeError, ValueError):  # silent-ok: no dispatch yet, or one from before #1499
+        return "not placed"
 
 
 def _exact(r: dict) -> dict:
@@ -640,8 +648,11 @@ async def _dispatch(sub_id: str) -> None:
                          state=SKIPPED, expect=dispatched)
             raise WindowClosed
 
+    # Our reference for this order is its dispatch token (stored above, before the call): known even when the answer is
+    # lost, so staff can ask the supplier for it and match a report that arrives (#1499).
+    reference = _reference(token)
     try:
-        ack = trimmed_ack(await _kredo_order(me, sub, typed_vin(auto.get("pinned_report_vin")), before_send))
+        ack = trimmed_ack(await _kredo_order(me, sub, typed_vin(auto.get("pinned_report_vin")), before_send, reference))
     except WindowClosed:
         # This attempt stopped before the network call. Release only its own reservation.
         async with docstore.transaction(db):
@@ -651,9 +662,9 @@ async def _dispatch(sub_id: str) -> None:
             await db.operations_settings.update_one({"id": QUOTA_ID}, {"$set": {"slots": slots}})
         return
     except Exception as e:  # noqa: BLE001  (any failure: the report opens as it is, and staff query the supplier)
-        # A refusal before anything was sent (no plate: a 4xx of ours) is a failure; anything else may have reached
-        # the supplier, so its outcome is unknown and is reconciled, not retried.
-        sure = isinstance(e, HTTPException) and e.status_code < 500
+        # A refusal before anything was sent (no plate: a 4xx of ours), or by the supplier, is a failure; anything else
+        # may have reached the supplier, so its outcome is unknown and is reconciled, not retried.
+        sure = never_accepted(e) or (isinstance(e, HTTPException) and e.status_code < 500)
         logger.warning("cartrust auto re-order %s for %s: %s", "failed" if sure else "outcome unknown", sub_id,
                        type(e).__name__)
         await _alert(sub_id, "The automatic re-order could not be placed." if sure else
@@ -661,11 +672,7 @@ async def _dispatch(sub_id: str) -> None:
                      "for an order on this VIN before ordering again.", state=FAILED if sure else UNKNOWN,
                      force=not sure, expect=dispatched)
         return
-    if not (ack or {}).get("client_guid"):  # accepted, but nothing to match its callbacks by
-        await _alert(sub_id, "The supplier accepted the automatic re-order without a reference to match it by. Check "
-                             "the supplier for an order on this VIN before ordering again.", state=UNKNOWN, force=True,
-                     expect=dispatched)
-        return
+    ack = ack or {"client_guid": reference}  # accepted without naming one: its callback carries ours
     # The report stays; it now waits for the re-order: its callbacks match this guid, and the hold restarts.
     later = datetime.now(timezone.utc)
     next_hold = plan(calendar, revision, later, sub_id, 2)
@@ -802,7 +809,7 @@ async def _alert(sub_id: str, why: str, state: Optional[str] = None, *, expect: 
             "First order": _when(auto.get("first_ordered_at") or r.get("ordered_at")),
             "First order client GUID": auto.get("first_client_guid") or (r.get("ack") or {}).get("client_guid") or "unknown",
             "Re-order": _when(auto.get("ordered_at")) if auto.get("client_guid") else "not placed",
-            "Re-order client GUID": auto.get("client_guid") or "not placed",
+            "Re-order client GUID": auto.get("client_guid") or _reference(auto.get("dispatch_token")),
         }
         await log_scans.raise_finding(db, log_scans._finding(
             "ownership_missing", "system", "medium", sub_id, f"Ownership report without owners: {ref}",

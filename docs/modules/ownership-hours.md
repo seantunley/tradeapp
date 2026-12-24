@@ -31,6 +31,19 @@ In economy mode the closed service sleeps until the earlier of opening and the s
 
 [Standalone VIN reports](../../backend/services/vin_ownership.py) reserve a 30-minute service interval for ownership updates and duplicate prevention. A delivered report and its PDF open immediately. A no-record answer is final. Earlier records without the new field use their order time. These orders have no automatic follow-up.
 
+### Orders without an answer (#1499, in review)
+
+Our own reference (`client_guid`) is stored with an order before the supplier is called, for a car's order and for one from VIN Reports. What happens next depends on what is known.
+
+| What is known | What happens |
+| --- | --- |
+| The sign-in or the connection failed, so nothing was sent | The order is released and can be placed again |
+| The supplier refused it (a 4xx) | The same |
+| It was sent and no answer came, or its answer couldn't be stored | It is kept with a `reconcile` mark and never sent again by the system. Staff get one finding and one email. The dealer reads "Your order isn't confirmed yet" (`ownership_unconfirmed`) and can't order that report again |
+| A car's order was accepted, and no report came within 24 hours | The dealer can order it again (`can_reorder` on the status read). The first order's report, if it ever comes, is kept for staff. An order from VIN Reports keeps its 30-minute wait instead |
+
+A report that arrives finds its order by the reference, completes it and is charged once, also while the order is unconfirmed. `can_reorder` in [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) is the one rule for the 24 hours. The status read, the Trust Report's pick list and the order itself use it.
+
 ## Dealer experience and notifications
 
 [Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read five seconds after opening. If the same opening remains scheduled, it retries once after 30 seconds. A dealer can reopen a saved report after the ownership update arrives.
@@ -44,6 +57,15 @@ In economy mode the closed service sleeps until the earlier of opening and the s
 The panel reads only cars with an open hold, an order still in progress or a completed report stamped today. The index on the car's record finds them, so other cars are not read (#1444). Every completed ownership report is still checked for today's date, about a quarter of a millisecond each on a local PostgreSQL. A report given today's stamp by hand while its status is something else is not counted.
 
 A security operator with recent authentication sends the full calendar, current revision and reason to PATCH on the same path. The service confirms permission inside the locked transaction. It stores the previous and new calendars with the reason in the audit trail. On conflict (409) reload before editing again. After commit the worker wakes to reconsider open holds. Restore earlier hours by saving them as a new revision. Do not manually reset paid attempts.
+
+### Settling an unconfirmed order (#1499, in review)
+
+Two cards under the queue list what the system may not settle by itself. They are read when the screen opens, after an action and on Refresh.
+
+- **Orders not confirmed.** Ask the supplier for the order reference shown. If there is no such order, a security operator with recent authentication releases it, with a reason. The dealer can then order again, and that order is paid for. If the order exists, leave it: its report will complete it.
+- **Reports without an order.** A report whose reference we don't know is kept with its PDF, sealed. An operator attaches it to an order for the same VIN that still lacks its report, or dismisses it. Attaching completes and charges the order through the same writes as its own callback.
+
+Each action is audited. None of them orders anything.
 
 ## Verification
 

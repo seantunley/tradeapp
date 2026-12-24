@@ -622,10 +622,11 @@ def criteria_for(sub: dict) -> Optional[Criteria]:
     derivative's production years when known, else its year; its fuel and gearbox."""
     rng = sub.get("variant_manufacture_range") or {}
     yf, yt = _year(rng.get("min")), _year(rng.get("max"))
-    year = yf if yf and yt else _year(sub.get("year_of_production") or sub.get("year")) or yf
+    own = _year(sub.get("year_of_production") or sub.get("year"))
+    year = yf if yf and yt else own or yf
     if not year:
         return None
-    return Criteria(year, yt if yf and yt else year, normalise_fuel(sub.get("fuel_type")),
+    return Criteria(*within_limit(year, yt if yf and yt else year, own), normalise_fuel(sub.get("fuel_type")),
                     normalise_transmission(sub.get("transmission")))
 
 
@@ -953,6 +954,18 @@ def _own_year_exact(res: dict, year: int) -> bool:
     if "figures" in res:
         return bool(res["figures"]["count"])
     return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
+
+
+MAX_YEARS = 15  # the widest range of years one search covers
+
+
+def within_limit(year_from: int, year_to: int, car_year: Optional[int]) -> tuple[int, int]:
+    """The years to search for a version: all of its production years, or for one sold for longer than MAX_YEARS the
+    ones around the car's own year (the latest ones when it isn't known), never a refusal (#1499)."""
+    if year_to - year_from <= MAX_YEARS:
+        return year_from, year_to
+    start = min(max(year_from, (car_year or year_to) - MAX_YEARS // 2), year_to - MAX_YEARS)
+    return start, start + MAX_YEARS
 
 
 def own_year(c: Criteria, car_year: Optional[int]) -> Optional[Criteria]:

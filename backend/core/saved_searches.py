@@ -117,6 +117,8 @@ async def _whatsapp(phone: str, name: str, car: str) -> bool:
 # send one alert). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
 # unlocked cover agent at a live dealership, outside the car's own dealership or group, who hasn't turned these
 # alerts off. A failure on one channel never holds up another.
+# An edited car is scanned too (#1499): the new version may match other searches now. In the keys a car is its first
+# version, the same in every later one, so nobody is alerted twice about it.
 PREF = "cover_wanted"  # "Vehicles waiting for my cover" in Profile; on unless the dealer turns it off
 
 
@@ -130,6 +132,18 @@ def channels_of(search: dict) -> list:
 def _car_title(sub: dict) -> str:
     return car_name(sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"), sub.get("derivative_name")) \
         or sub.get("reference") or "A vehicle"
+
+
+async def _covered_before(sub: dict) -> set:
+    """Who gave a cover on an earlier version of the car: they were told about the edit when their cover was cancelled."""
+    earlier, prev = [], sub.get("replaces_id")
+    while prev and prev not in earlier:
+        earlier.append(prev)
+        prev = (await db.submissions.find_one({"id": prev}, {"_id": 0, "replaces_id": 1}) or {}).get("replaces_id")
+    if not earlier:
+        return set()
+    return {c.get("agent_user_id") for c in await db.cover_offers.find(
+        {"submission_id": {"$in": earlier}}, {"_id": 0, "agent_user_id": 1}).to_list(None)}
 
 
 async def may_receive(user: Optional[dict], sub: dict) -> bool:
@@ -170,6 +184,10 @@ async def queue_alerts(sub_id: str, reported: bool = False) -> int:
     if not live(dship):  # switched off since: its cars take no covers
         return 0
     queued = 0
+    car = sub.get("original_id") or sub_id  # its first version: the same car however often it is edited
+    key, link = f"search:{car}", f"/cover/{sub_id}"
+    told: set = set()  # alerted about an earlier version: that alert opens this one now, and nothing is sent again
+    covered = await _covered_before(sub)
     with_report = None
     async for s in db.saved_searches.find({"alerts": True, **({"filters.reports": "with"} if reported else {})}, {"_id": 0}):
         filters = s.get("filters") or {}
@@ -178,18 +196,21 @@ async def queue_alerts(sub_id: str, reported: bool = False) -> int:
         if not matches(sub, filters, dship.get("province"), bool(with_report)):
             continue
         user = await db.users.find_one({"id": s["user_id"]}, WITHOUT_PHOTOS)
-        if not await may_see(user, sub):
+        if s["user_id"] in told or not await may_see(user, sub):
+            continue
+        if car != sub_id and (await alerts.moved(user["id"], key, link) or user["id"] in covered):
+            told.add(user["id"])
             continue
         # Opens the matching car itself, not the whole feed (review of #1288). The news is the dealer's own (their
         # search), so it is filed under their home dealership: moving away from it ends the alert too.
         await alerts.record([user["id"]], {"title": f"New match · {s['name']}", "message": _car_title(sub),
-                                           "action_url": f"/cover/{sub_id}", "kind": "match",
-                                           "dealership_id": user.get("dealership_id")}, key="search:" + sub_id)
+                                           "action_url": link, "kind": "match",
+                                           "dealership_id": user.get("dealership_id")}, key=key)
         if not await filter_recipients_by_pref([user["id"]], PREF):
             continue  # switched off: the alert stays, no message
         for channel in dict.fromkeys(channels_of(s)):
             if channel in CHANNELS and await notify_outbox.enqueue(
-                    f"saved-search:{sub_id}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
+                    f"saved-search:{car}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
                     {"sub_id": sub_id, "search": s["name"], "dealership_id": user.get("dealership_id")}):
                 queued += 1
     return queued
@@ -214,9 +235,14 @@ async def _still_wanted(user_id: str, sub: dict, channel: str) -> Optional[str]:
 
 async def _deliver(channel: str, user_id, payload: dict) -> bool:
     import html
+    from core import notify_outbox
     from core.deals import open_for_cover
     from core.tenancy import off_dealerships
     sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
+    if sub and sub.get("resubmit_in_progress"):
+        raise notify_outbox.Retry("the car is being edited")
+    while sub and sub.get("replaced_by_id"):  # edited since: this is the car's one message, about it as it is now
+        sub = await db.submissions.find_one({"id": sub["replaced_by_id"]}, {"_id": 0, "photos": 0})
     user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     # Checked again at every attempt: the car still open for cover, the dealer still allowed, and still asking.
     if not sub or not open_for_cover(sub) or await off_dealerships([sub.get("dealership_id")]) or not await may_receive(user, sub):
@@ -226,7 +252,6 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
         return True
     car = _car_title(sub)
     if channel == "push":
-        from core import notify_outbox
         import push_direct
         data = {"title": f"New match · {name}", "message": car, "action_url": f"/cover/{sub['id']}",
                 "kind": "match",  # the alert was kept at the scan

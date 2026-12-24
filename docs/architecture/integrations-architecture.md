@@ -289,7 +289,7 @@ The ownership report order, its automatic re-order and the accident and claim hi
 
 ## Which VIN the accident lookup uses (#1509)
 
-`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.
+`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. A refresh also names the answer it replaces (`seen`), so the same request sent twice never pays twice (#1499). Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.
 
 ## Market tile comparison and reuse (#1302)
 
@@ -354,6 +354,19 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 - New valuations start with an empty `trust_report_sections` list ([submission builder](../../backend/services/submission_builder.py)). It is a few short codes, so it is small enough for the light copy.
 - No new supplier, credential or call.
 
+## At most one paid call per need (#1499, in review)
+
+| Supplier call | What stops a second payment |
+| --- | --- |
+| Ownership order (car page and VIN Reports) | Our `client_guid` is stored before the call. `never_accepted` ([cartrust.py](../../backend/routes/cartrust.py)) releases an order only when it provably never left (`KredoAPIError.not_sent`: the sign-in or the connection failed) or was refused with a 4xx. Any other failure keeps it for staff |
+| Factory options and service history, on a car | The order row is the claim. An answer that couldn't be stored is kept on it and delivered by the next request. A row still processing after 10 minutes is taken over with a conditional update |
+| Accident and claims, on a car | The claim per car, the stored answer, and `seen` on a refresh, which must also be of an answer a day old or more. A request without a car is refused, an admin's too. An answer that couldn't be stored is kept on the car's order, with its VIN, and used by the next request |
+| Any VIN Reports order except ownership | The `request_id` of one press, and for another press within a day the order already there (a lock per person, report and VIN). The new press belongs to that order for good. An answer that couldn't be stored is kept on the order and delivered by that dealer's next order for the same VIN and report. A row still pending after 10 minutes is taken over with a conditional update |
+| TransUnion values | The year is asked for and never guessed. `sure_year` in [vin_match.py](../../backend/core/vin_match.py) accepts a year from the VIN only when it can mean one |
+| Any of them, for a car that was edited | A replaced version orders nothing (`refuse_replaced`), and an edit waits while an answer is on its way (`refuse_while_fetching`). Both read under the car's row lock |
+
+A report that matches no order is stored in `cartrust_unmatched_callbacks` with its sealed PDF, and staff are told. It used to be stored without its file.
+
 ## Live listings read the car's own year first (#1483)
 
 A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
@@ -366,6 +379,8 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 ## Fewer database round trips (#1444)
 
 No supplier is called more or less often. [Home's figures](../../backend/services/home_analytics.py) use only the database. They are four statements instead of six: one read finds both the open cars and the cars whose outcome is still listed, and the cover totals counted for the figures also serve the cars shown.
+
+One search covers at most 15 production years. A version sold for longer, such as the Land Cruiser 79 (2009 to 2026), is searched over the 15 years around the car's own year (`within_limit`, #1499). The listings, the queue's own check and the market estimate use the same limit. Such a search used to be refused.
 
 ## Revision history
 

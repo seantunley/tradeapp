@@ -3,6 +3,9 @@ import { parseTime, sastLocaleDateString, sastLocaleTimeString } from "@/src/uti
 // ISO 3779 VIN: 17 chars, excludes I/O/Q.
 export const VIN_REGEX = /^[A-HJ-NPR-Z0-9]{17}$/;
 
+/** A year a car can have been built in, as typed. */
+export const isYear = (v: string) => /^\d{4}$/.test(v) && Number(v) >= 1950 && Number(v) <= new Date().getFullYear() + 1;
+
 export type LookupState =
   | "idle"
   | "loading"

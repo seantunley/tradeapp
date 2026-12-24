@@ -8,9 +8,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 const XE = { year_of_production: "2016", make: "Jaguar", model: "XE" };
 const OPTIONS: Record<string, object> = {
-  "": { years: [2016, 2017] },
+  "": { years: [2016, 2017, 2018] },
   "year_of_production=2016": { makes: ["Jaguar"] },
   "year_of_production=2017": { makes: ["Audi"] },
+  "year_of_production=2018": { makes: ["Kia"] },
   "year_of_production=2016&make=Jaguar": { models: ["XE"] },
   // "XE 2.0" has two codes: the list leaves it out, and fuel then gearbox narrow it (#1400 review).
   [q(XE)]: { derivatives: ["XE 3.0 S/C S A/T", "XE 2.0", "XE 2.0 twin"], derivative_mm_codes: { "XE 3.0 S/C S A/T": "29026300" } },
@@ -47,12 +48,16 @@ async function lookUp() {
   await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "mz27bmgp");
   expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();  // the mileage is needed too
   await fireEvent.changeText(screen.getByTestId("tu-guide-km-input"), "114 000 km");
+  expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();  // and the year, asked for and never guessed (#1499)
+  await fireEvent.changeText(screen.getByTestId("tu-guide-year-input"), "1899");
+  expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
+  await fireEvent.changeText(screen.getByTestId("tu-guide-year-input"), "2017");
   await fireEvent.press(screen.getByTestId("tu-guide-fetch-btn"));
 }
 
-it("sends the mileage with the VIN and plate", async () => {
+it("sends the mileage and the year with the VIN and plate", async () => {
   await lookUp();
-  expect(JSON.parse(mockLookups[0].body)).toEqual({ vin: "SAJAA4BN5GA123516", reg: "MZ27BMGP", mileage: 114000 });
+  expect(JSON.parse(mockLookups[0].body)).toEqual({ vin: "SAJAA4BN5GA123516", reg: "MZ27BMGP", mileage: 114000, manufacture_year: 2017 });
 });
 
 it("an unlinked VIN asks for the model and looks up again by its M&M code", async () => {
@@ -60,12 +65,14 @@ it("an unlinked VIN asks for the model and looks up again by its M&M code", asyn
   await act(async () => mockLookups[0].resolve({ result_code: "MSG039", trade: null, retail: null, mm_code: null }));
   expect(await screen.findByText(/match this VIN to a vehicle/)).toBeTruthy();
   expect(screen.getByTestId("tu-guide-model-btn")).toBeDisabled();
+  expect(await screen.findByTestId("tu-pick-make-Audi")).toBeTruthy();  // the lists start from the year typed (#1499)
   await fireEvent.press(await screen.findByTestId("tu-pick-year_of_production-2016"));
   await fireEvent.press(await screen.findByTestId("tu-pick-make-Jaguar"));
   await fireEvent.press(await screen.findByTestId("tu-pick-model-XE"));
   await fireEvent.press(await screen.findByTestId("tu-pick-derivative-XE 3.0 S/C S A/T"));
   await fireEvent.press(screen.getByTestId("tu-guide-model-btn"));
-  expect(JSON.parse(mockLookups[1].body)).toEqual({ vin: "SAJAA4BN5GA123516", reg: "MZ27BMGP", mileage: 114000, mm_code: "29026300" });
+  expect(JSON.parse(mockLookups[1].body)).toEqual({ vin: "SAJAA4BN5GA123516", reg: "MZ27BMGP", mileage: 114000,
+    manufacture_year: 2016, mm_code: "29026300" });  // the picked car's own year
   await act(async () => mockLookups[1].resolve({ result_code: null, trade: 296600, retail: 384900, list_price: 1021036,
     mm_code: "29026300", make: "Jaguar", model: "XE", derivative: "XE 3.0 S/C S A/T", year: 2016, fetched_at: null }));
   expect(await screen.findByText("R 296 600")).toBeTruthy();
@@ -115,12 +122,13 @@ it("says so when fuel and gearbox still leave several codes", async () => {
 it("offers Try again when a list of cars doesn't load", async () => {
   await lookUp();
   await act(async () => mockLookups[0].resolve({ result_code: "MSG039", trade: null, retail: null, mm_code: null }));
-  mockOptionsDown = true;  // 2017's makes aren't cached yet
-  await fireEvent.press(await screen.findByTestId("tu-pick-year_of_production-2017"));
+  await screen.findByTestId("tu-pick-make-Audi");
+  mockOptionsDown = true;  // 2018's makes aren't cached yet
+  await fireEvent.press(await screen.findByTestId("tu-pick-year_of_production-2018"));
   await fireEvent.press(await screen.findByTestId("tu-pick-retry"));
   expect(screen.queryByTestId("tu-pick-make-Audi")).toBeNull();
   mockOptionsDown = false;
   await fireEvent.press(screen.getByTestId("tu-pick-retry"));
-  expect(await screen.findByTestId("tu-pick-make-Audi")).toBeTruthy();
+  expect(await screen.findByTestId("tu-pick-make-Kia")).toBeTruthy();
   expect(screen.queryByTestId("tu-pick-retry")).toBeNull();
 });

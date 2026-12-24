@@ -56,6 +56,16 @@ def vin_year(vin: str, near: int) -> Optional[int]:
     return min((y for y in (1980 + i, 2010 + i) if y <= latest), key=lambda y: abs(y - near))
 
 
+def sure_year(vin: str) -> Optional[int]:
+    """The year a VIN names when it can only mean one (#1499): a maker known to write it, and the letter's other year,
+    30 away, either still to come or more than 35 years ago. None otherwise: the year is asked for, never guessed."""
+    if not VIN_RE.match(vin or ""):
+        return None
+    now = datetime.now(timezone.utc).year
+    late, early = vin_year(vin, now), vin_year(vin, 0)
+    return late if late and (late == early or early < now - 35) else None
+
+
 def _code(value) -> str:
     """A vehicle code without its leading zeros (the catalogue drops them, TransUnion keeps them); "" for none."""
     s = str(value or "").strip()

@@ -30,6 +30,8 @@ def progress(row: dict, now: datetime | None = None) -> dict:
     owners = (row.get("result_data") or {}).get("ownership_status")
     if owners == "no_record":
         return {}
+    if row.get("status") == "pending" and row.get("reconcile"):  # sent, never answered: staff are checking (#1499)
+        return {"ownership_unconfirmed": True}
     now = now or datetime.now(timezone.utc)
     start = active_order_start(row, now)
     if start:

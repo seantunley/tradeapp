@@ -87,11 +87,12 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       const ct = v.cartrust;
       const delivered = ct?.status === "completed";
       const scheduled = ct?.ownership_stage === "scheduled";
-      const outstanding = scheduled || ct?.ownership_stage === "processing" || ct?.status === "pending";
+      const unconfirmed = !!ct?.ownership_unconfirmed;
+      const outstanding = !ct?.can_reorder && (unconfirmed || scheduled || ct?.ownership_stage === "processing" || ct?.status === "pending");
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
         ready: delivered,
-        cta: delivered ? "View" : scheduled ? "Scheduled" : outstanding ? "Ordered" : "Order",
+        cta: delivered ? "View" : unconfirmed ? "Checking" : scheduled ? "Scheduled" : outstanding ? "Ordered" : ct?.can_reorder ? "Order again" : "Order",
         disabled: !delivered && (outstanding || v.cartrustArriving || v.cartrustLoading),
         onPress: delivered ? gate(() => setOwnershipOpen(true))
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),

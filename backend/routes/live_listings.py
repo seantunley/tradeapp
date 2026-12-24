@@ -53,8 +53,9 @@ async def get_live_listings(
     (live_listings.search_own_year_first, #1483)."""
     # card_year opts into the compact tile response. Older app versions still read the per-advert card.
     year_to = year_to or year
-    if not 1950 <= year <= year_to <= date.today().year + 1 or year_to - year > 15:
+    if not 1950 <= year <= year_to <= date.today().year + 1:
         raise HTTPException(422, "Year range out of bounds")
+    year, year_to = live_listings.within_limit(year, year_to, car_year or card_year)
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
                                live_listings.normalise_transmission(transmission))
     sub = None
