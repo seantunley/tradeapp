@@ -27,6 +27,12 @@ Speed is the first goal, but it must never eat the profit. Every byte read from 
 - Do heavy work once, off the request path. The API runs one worker.
 - Run background jobs at their intended rate, and let the database sleep when nothing needs it.
 
+**Scale** (owner, 23 December 2026)
+- Everything must work with thousands of records and hundreds of dealers.
+- Give every read a limit or a page. Let Postgres filter, count and sort. Never read one row at a time, and never cut a list or a count short without saying so.
+- When one change concerns everyone online, spread the reloads it causes.
+- Measure at that size, with many dealers at once: `backend/scripts/bench_routes.py --cars 10000 --dealerships 300`. Every pull request says how its cost grows.
+
 **Prove it**
 - Every pull request states its speed and cost trade-off.
 - Anything on a hot path measures bytes and time before and after.

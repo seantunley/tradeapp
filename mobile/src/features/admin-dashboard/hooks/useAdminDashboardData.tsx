@@ -81,10 +81,10 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   };
   const coverOffers = coverBook.rows;
   // The queue reads one state's rows, 40 at a time; a search reads the whole state so cars outside the pages already
-  // fetched are found. Every other view reads only the counts (no rows, no photos): the Overview and the sidebar's
+  // fetched are found. Neither brings photos: QueuePhoto asks for those on screen. Every other view reads only the counts (no rows, no photos): the Overview and the sidebar's
   // badge need nothing else.
   const queue = view === "submissions";
-  const listPath = queue ? `/api/admin/submissions?state=${queueState}${search ? "" : "&limit=40"}` : "/api/admin/submissions/counts";
+  const listPath = queue ? `/api/admin/submissions?state=${queueState}${search ? "" : "&limit=40&omit_images=1"}` : "/api/admin/submissions/counts";
   const listQuery = useMemo(() => ({ path: listPath, revision }), [listPath, revision]);
   const listRequest = useCallback(() => apiFetch(listQuery.path), [listQuery]);
   const applyList = useCallback((data: any) => {

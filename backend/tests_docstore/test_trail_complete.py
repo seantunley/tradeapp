@@ -57,3 +57,16 @@ def test_a_bulk_update_or_delete_keeps_each_records_values(monkeypatch):
     gone = {e["entity_id"]: e["document"] for e in by_event["covers.delete"]}
     assert gone["c7"] == {"id": "c7", "price": 107, "status": "expired"} and len(gone) == 60  # can be rebuilt
     assert {e["bulk_id"] for e in by_event["covers.delete"]} == {delete_summary["id"]}
+
+
+def test_a_bulk_insert_that_meets_a_duplicate_is_still_one_entry(monkeypatch):
+    async def scenario(db, governance):
+        from pymongo.errors import DuplicateKeyError
+        await db.covers.insert_one({"_id": 7, "id": "c7"})
+        try:
+            await db.covers.insert_many([{"_id": i, "id": f"c{i}"} for i in range(60)], ordered=False)
+        except DuplicateKeyError:
+            return await db.audit_events.find({}, {"_id": 0}).to_list(None)
+
+    entries = run(monkeypatch, scenario)
+    assert sorted((e["event"], e.get("count")) for e in entries) == [("covers.bulk_insert", 59), ("covers.insert", None)]

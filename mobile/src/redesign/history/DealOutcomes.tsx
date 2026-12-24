@@ -2,7 +2,7 @@
  * Deal outcomes (#627): the dealership's cars from the last 90 days, by submission status, with
  * the deal-done share of the answered ones. Phone cards and the desktop table use the same buckets.
  *
- * Behaviour is the classic screen's (retired for dealers; admins keep theirs): GET /api/stats/deal-outcomes/list,
+ * Behaviour is the classic screen's (retired for dealers; admins keep theirs), read a page at a time (#1444):
  * `?bucket=` picks the first chip, pending cars are left out of the percentages, a row opens the car (where the
  * outcome can be changed). Every row shows the valuation's recorded value; there is no profit (#833).
  */
@@ -10,20 +10,18 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
-import { apiFetch } from "@/src/api";
-import { authGeneration } from "@/src/context/authGeneration";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
-import { dayMonthYear, km, plateMatches, rand } from "../format";
+import { dayMonthYear, km, rand } from "../format";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
-import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { useListWindow } from "../submissions/useListWindow";
+import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { VALUATION_TIP } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone as p, PhoneCard } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
 import { C, HOME, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
-import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
 import { ListPhoto, listPicture, type ListPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
@@ -39,9 +37,9 @@ export type OutcomeRow = {
 };
 export type Bucket = "pending" | "deal_done" | "no_deal";
 type Report = {
-  change_version?: string | null;
+  change_version?: string | null; submissions: OutcomeRow[]; total: number; next_offset: number | null; auto_expired: boolean;
   period_days: number; counts: Record<Bucket, number>; percentages: { deal_done: number; no_deal: number };
-} & Record<Bucket, OutcomeRow[]>;
+};
 
 const BUCKET_STATUS = { pending: SUBMISSION_STATUS.progress, deal_done: SUBMISSION_STATUS.done, no_deal: SUBMISSION_STATUS.nodeal } as const;
 export const BUCKETS = ["pending", "deal_done", "no_deal"] as const;
@@ -77,13 +75,13 @@ function OutcomeTag({ row, bucket, large }: { row: OutcomeRow; bucket: Bucket; l
   );
 }
 
-function DesktopVehicles({ rows, bucket, open, empty, filters }: {
-  rows: OutcomeRow[]; bucket: Bucket; open: (row: OutcomeRow) => void; empty: React.ReactNode; filters: React.ReactNode;
+function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: {
+  list: { q: string; setQ: (q: string) => void; data: Report | null; more?: () => void };
+  bucket: Bucket; sort?: TableSort; setSort: React.Dispatch<React.SetStateAction<TableSort | undefined>>;
+  open: (row: OutcomeRow) => void; empty: React.ReactNode; filters: React.ReactNode;
 }) {
   const compact = useWindowDimensions().width < VEHICLE_PREVIEW_COMPACT_AT;
   const layout = useVehicleLayout("deal-outcomes");
-  const [sort, setSort] = useState<TableSort>();
-  const [query, setQuery] = useState("");
   const columns: Col<OutcomeRow>[] = [
     { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
       <VehicleRowPreview photo={listPicture(row)} vehicle={row} compact={compact} />
@@ -94,13 +92,11 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
       render: row => <Text style={s.fig}>{outcomeFigure(row)}</Text> },
     { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
   ];
-  const term = query.trim().toLowerCase();
-  const matching = rows.filter(row => !term || [titleOf(row), row.reference].join(" ").toLowerCase().includes(term) || plateMatches(row.license_number, term));
-  const shown = sortTableRows(matching, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
-  const noRows = term && rows.length ? <Empty text="No deal outcomes match your search." /> : empty;
+  const shown = list.data?.submissions ?? [];
+  const noRows = list.q.trim() && list.data?.counts[bucket] ? <Empty text="No deal outcomes match your search." /> : empty;
   return (
     <>
-      <ListToolbar search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, plate or reference" testID="outcomes-search" />}
+      <ListToolbar search={<ListSearch value={list.q} onChangeText={list.setQ} placeholder="Search vehicle, plate or reference" testID="outcomes-search" />}
         filters={<>
           {filters}
           {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="outcomes-block-sort" /> : null}
@@ -108,7 +104,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
         <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
       </ListToolbar>
       {layout.layout === "grid" ? (
-        <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} empty={noRows} testID="outcomes-blocks" renderBlock={row => (
+        <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} onEnd={list.more} empty={noRows} testID="outcomes-blocks" renderBlock={row => (
           <VehicleBlock photo={listPicture(row)} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
@@ -119,7 +115,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
           </VehicleBlock>
         )} />
       ) : (
-        <DTable spacious label="Deal outcomes" columns={columns} rows={shown} rowKey={row => row.id} onOpen={open} empty={noRows}
+        <DTable spacious label="Deal outcomes" columns={columns} rows={shown} rowKey={row => row.id} onOpen={open} onEnd={list.more} empty={noRows}
           sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} testID="outcomes-table" />
       )}
     </>
@@ -167,13 +163,15 @@ function Screen() {
   // A new `?bucket=` while the screen stays mounted picks that chip.
   const [seen, setSeen] = useState(asked);
   if (asked !== seen) { setSeen(asked); if (isBucket(asked)) setBucket(asked); }
-  const { data: r, error, reload } = useScopedLoad<Report>((signal, visit) =>
-    apiFetch("/api/stats/deal-outcomes/list?pictures=0" + (visit ? "" : "&snapshot=1"), { signal, generation: authGeneration() }),
-  { watch: true, channel: "dealer_version", clearOnDenied: true, versionOf: report => report.change_version });
+  const [sort, setSort] = useState<TableSort>();
+  const order = desk ? { sort: sort?.key, direction: sort?.dir } : {};
+  const list = useListWindow<OutcomeRow, Report>("/api/stats/deal-outcomes/page", { bucket, ...order },
+    { channel: "dealer_version", again: { snapshot: true } });
+  if (!desk && list.q) list.setQ(""); // the phone has no search
+  const { last: r, error, reload } = list; // the figures are every bucket's: they stay while another one loads
 
-  const rows = r?.[bucket] ?? [];
   const open = (row: OutcomeRow) => router.push(`/vehicle/${row.id}` as never);
-  const empty = !r ? (
+  const empty = !list.data ? (
     error ? (
       <Empty text="Couldn't load your deal outcomes." testID="outcomes-error">
         <Btn small label="Retry" onPress={reload} testID="outcomes-retry" />
@@ -198,7 +196,7 @@ function Screen() {
           <Text style={s.sand}>Pending cars are left out until an outcome is recorded.</Text>
         </View>
       ) : null}
-      {r && error ? (
+      {list.data && error ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }} testID="outcomes-refresh-error">
           <Text style={[s.sand, { flex: 1 }]}>{"Couldn't refresh. Showing what loaded before."}</Text>
           <Btn small label="Retry" onPress={reload} />
@@ -218,19 +216,19 @@ function Screen() {
     label: BUCKET_STATUS[key].label, count: r?.counts[key], selected: bucket === key,
     onPress: () => setBucket(key), testID: `bucket-pill-${key}`,
   }))} />;
-  const note = rows.some((x) => x.auto_expired) ? <Text style={s.sand} testID="outcomes-expired-note">{EXPIRED_NOTE}</Text> : null;
+  const note = list.data?.auto_expired ? <Text style={s.sand} testID="outcomes-expired-note">{EXPIRED_NOTE}</Text> : null;
 
   if (desk) {
     return (
       <Page fit testID="outcomes-page">
         <PageControls gap={14}>{top}</PageControls>
-        <DesktopVehicles rows={rows} bucket={bucket} open={open} empty={empty} filters={filters} />
+        <DesktopVehicles list={list} bucket={bucket} sort={sort} setSort={setSort} open={open} empty={empty} filters={filters} />
         {note}
       </Page>
     );
   }
   return (
-    <PhoneListPage testID="outcomes-page" data={rows} rowKey={x => x.id}
+    <PhoneListPage testID="outcomes-page" data={list.data?.submissions ?? []} rowKey={x => x.id} onEnd={list.more}
       header={<>{top}{filters}</>} empty={empty} footer={note}
       renderRow={x => (
         <Pressable onPress={() => open(x)} accessibilityRole="link" testID={`outcome-row-${x.reference || x.id}`}

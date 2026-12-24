@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AdminBar } from "./AdminBar";
 import { View } from "react-native";
-import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
+import { Navigator, Slot, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -31,13 +31,23 @@ function initialsOf(
 
 /**
  * Wide-screen web admin: a left sidebar and the selected section beside it. Data Governance is a route (rendered
- * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
+ * through the navigator); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
  * deep links, back/forward and refresh work.
+ *
+ * This group's navigator stays mounted on every section (#1505). Without it the router has nowhere inside the shell to
+ * put the next section: it stacked another whole shell on each click, and crashed after Governance.
  */
 /** How often the open-findings count is re-read while an admin screen stays open: each minute, or never in economy
  * mode (it is still read on every navigation). */
 export function findingsRefreshMs(): number | null {
   return manualMonitoring() ? null : 60000;
+}
+
+/** The one route the shell draws. Any other never starts, not even for the moment before the Overview replaces it: a
+ * phone screen such as /scan clears the kept scan and asks for the camera as it opens (#1505). */
+function GovernanceOnly() {
+  const { state } = Navigator.useContext();
+  return state.routes[state.index].name === "governance" ? <Slot /> : null;
 }
 
 export function AdminShell() {
@@ -46,7 +56,7 @@ export function AdminShell() {
   const pathname = usePathname() || "/";
   const { user, logout } = useAuth();
   const onGovernance = pathname.startsWith("/governance");
-  const params = useLocalSearchParams<{ view?: string }>();
+  const params = useGlobalSearchParams<{ view?: string }>(); // the address belongs to the route inside the Slot
   const { rewards } = useFeatures();
   const requested = useMemo<CockpitView>(
     // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there. A voucher alert
@@ -60,6 +70,13 @@ export function AdminShell() {
     (to: CockpitView) => router.push({ pathname: "/(app)", params: to === "home" ? {} : { view: to } }),
     [router],
   );
+  // The shell has no other routes: an address such as /profile shows the Overview, under the Overview's own address.
+  // Operations, status and backups open over the shell, outside its group, and are left alone.
+  const [group, screen] = useSegments() as string[];
+  const elsewhere = group === "(app)" && !!screen && screen !== "governance";
+  useEffect(() => {
+    if (elsewhere) router.replace("/(app)");
+  }, [elsewhere, router]);
   const [collapsed, setCollapsed] = useState(false);
   const [attention, setAttention] = useState(0);
   const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
@@ -139,7 +156,10 @@ export function AdminShell() {
       />
       <View style={{ flex: 1, minWidth: 0 }}>
         <AdminBar active={onGovernance ? "governance" : view} />
-        {onGovernance ? <Slot /> : <WebAdminDashboard nav={{ view, setView }} onAttentionCount={setAttention} />}
+        {onGovernance ? null : <WebAdminDashboard nav={{ view, setView }} onAttentionCount={setAttention} />}
+        <View style={onGovernance ? { flex: 1 } : { display: "none" }}>
+          <Navigator><GovernanceOnly /></Navigator>
+        </View>
       </View>
     </View>
   );

@@ -110,6 +110,10 @@ Apply the database owner job and restricted startup check for the reviewed shape
 
 Issue status checks are manager-initiated. A dealer sees the support resolution, never an engineering issue link. Public help is a one-way intake channel. Staff verify identity before discussing account details through an approved channel. There is no inbound email parser or automated account action.
 
+## Fewer database round trips (#1444)
+
+The [queue](../../backend/routes/helpdesk.py) reads its page and its counts at the same time. The latest-change timestamp is always read before them: a ticket that changes while they are read is newer than the timestamp, so the next check finds it.
+
 ## Revision history
 
 | Date | Change |

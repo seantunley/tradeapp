@@ -28,7 +28,7 @@ def test_unreadable_reports_refuse_the_run_and_hide_results(monkeypatch, fake):
                 return getattr(db, name)
 
             def __getitem__(self, name):
-                return db[name]
+                return getattr(self, name)
 
         monkeypatch.setattr(submission_ai, "db", ReportsDown())
         again = await api.post("/api/submissions/sub-6/market-analysis", headers=auth(tokens["admin"]))

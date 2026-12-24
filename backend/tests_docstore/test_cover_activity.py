@@ -5,7 +5,7 @@ from core.cover_activity import COVER_HISTORY_CAP, latest_revision
 from test_api_core import auth, pytestmark, run  # noqa: F401
 
 
-def test_cover_controls_and_small_books_skip_redundant_reads(monkeypatch):
+def test_cover_controls_and_small_books_skip_redundant_reads(monkeypatch, sent):
     import docstore
 
     async def scenario(api, tokens, db):
@@ -36,13 +36,21 @@ def test_cover_controls_and_small_books_skip_redundant_reads(monkeypatch):
         detail = (await api.get(path, headers=agent)).json()
         assert meta.json() == {k: detail[k] for k in meta.json()}
         assert (await api.get(path + "?meta=1", headers=owner)).status_code == 403
-        calls.clear()
+        sent.clear()
         result = (await api.get("/api/submissions/sub-b/covers", headers=owner)).json()
         assert result["counts"] == {"open": 2, "all": 4}
         assert [c["id"] for c in result["covers"]] == ["higher", "ua", "winner", "old"]
         assert "/sub-b/people/ua/photos/" in result["covers"][1]["agent_profile_pic"]
-        assert calls.count("user_media") == 1
-        assert calls.count("cover_offers") == 1
+        assert result["covers"][1]["agent_dealership_name"] == "A Motors"
+        assert len(sent) == 2, sent  # who is asking, then the car, its covers and their people (#1444)
+        sent.clear()
+        timed = (await api.get("/api/submissions/sub-b/covers?activity=1", headers=owner)).json()
+        assert len(sent) == 2 and [c["id"] for c in timed["covers"]] == ["higher", "ua", "winner", "old"] and timed["activity"]
+        assert (await api.get("/api/submissions/nope/covers", headers=owner)).status_code == 404
+        mine = (await api.get("/api/submissions/sub-b/covers", headers=agent)).json()
+        assert [c["id"] for c in mine["covers"]] == ["ua"] and set(mine) == {"covers"}  # never another agent's
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": False}})
+        assert (await api.get("/api/submissions/sub-b/covers", headers=agent)).status_code == 403
 
     run(monkeypatch, scenario)
 

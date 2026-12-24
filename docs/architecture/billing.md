@@ -66,7 +66,7 @@ The billing wall labels the vin_report fee category VIN reports to distinguish i
 
 | Action | Key | Where it is recorded |
 |---|---|---|
-| A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`) |
+| A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`). An accident history asked for again within a day is the stored one, with no charge (#1509) |
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
 | The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
 | The finance history section, item `finance_history` | `finance:<car id>` | Target: the Trust Report pick list of #1479 (in progress) calls `capture.record`. Today nothing records it. |
@@ -228,7 +228,11 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 
 **Adjustments.** An admin adds or takes away credits with a reason (at least 3 characters). The form makes a key when it opens, so a double press is one adjustment. A balance never goes below zero. Each adjustment is on the ledger and on the audit trail.
 
-**Checked against Lago v1.57.0's source** (the deployed version, which is paused in development, so not against the running server):
+**Run against the deployed Lago v1.57.0** on 23 December 2026, with a throwaway payer and stand-in suppliers: a bundle request, its tax invoice and PDF, the payment, reports paid with credits and then in rands, and the closing invoice.
+- Lago refuses an add-on priced at 0 (422, `value_is_out_of_range`), so no credit invoice could be issued. `tradeapp_credits` is created at 1 cent, which is never charged: every credit invoice gives its bundle's price as `unit_amount_cents`.
+- `POST /api/v1/add_ons` and the one-off `POST /api/v1/invoices` work without a licence, and the invoice carries the 15% VAT.
+
+**Read in Lago v1.57.0's source only:**
 - `POST /api/v1/invoices` (one-off invoices) and `POST /api/v1/add_ons` need no licence.
 - The one-off call accepts `external_customer_id`, `currency`, `purchase_order_number` and fees with `add_on_code`, `units`, `unit_amount_cents`, `invoice_display_name` and `tax_codes`.
 - Lago sends `invoice.one_off_created`.
@@ -334,6 +338,16 @@ Both items are recorded through `capture.record`, only while billing is on and n
 Accident, ownership, service and spec are still charged by `capture.report` at their own delivery. The ownership report is charged only when its order's `sections` include ownership, so a finance-only order is charged as finance history. Orders from before this change carry no `sections` and are charged as the ownership report, as before.
 
 Reusing a report the Trust Report already includes charges nothing. The Trust Report fee is unchanged: once per car at the first build.
+
+## The same VIN report twice in a day (#1510)
+
+A second order for the same report on the same VIN, by the same person at the same dealership within a day, returns the first order. It is one order with one charge, so neither TradeAPP nor the dealer pays twice for a double press or a retry. A different report, VIN, person or dealership is its own order. An order that failed because the supplier couldn't answer is tried again, and a "no records" answer is given again without a charge.
+
+## Fewer database round trips (#1444)
+
+The [client list](../../backend/billing/routes.py) reads the groups, the dealerships and the billing records in one statement, with the same order and limits. The [item prices](../../backend/billing/items.py) and the subscription price are read together. The billing status reads its last reconciliation and its charge counts at the same time, on two connections when two are free. Charges, holds, prices and the Trust Report's once-per-car rule are unchanged. The Trust Report [pick list](../../backend/routes/submission_pdfs.py) reads the car and its reports in one statement.
+
+The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and reads only the newest invoices up to its limit, so its cost no longer grows with every invoice ever issued. Overdue invoices, holds and balances have no fixed limit on the number of payers ([dunning](../../backend/billing/dunning.py)): a payer past an old limit could have been left out without anyone being told. The billing wall groups its reads as described in [its own page](../modules/billing-noc.md#reading-the-ledger-in-fewer-trips-1444).
 
 ## Revision history
 

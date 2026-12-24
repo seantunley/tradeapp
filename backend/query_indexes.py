@@ -25,6 +25,9 @@ HISTORY_AGENT = string_key("agent_user_id")
 HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')} DESC NULLS LAST, seq ASC"
 HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
 
+# The cars that can still be sold. Give cover reads these, never every car ever loaded (#1444, core/cover_browse.py).
+OPEN_CARS = "doc->>'status' IN ('pending','priced') AND doc #>> '{deal,done}' IS NULL"
+
 # A BSON date held as Extended JSON, to the whole second. The Security NOC reads its 15 minutes by this (#1465).
 DATE_SECOND = """(left(doc->'at'->>'$date', 19) COLLATE "C")"""
 
@@ -76,7 +79,9 @@ def _light_specs(coll: str, base: str, specs: list[tuple[str, str]]) -> list[tup
             (f"{base}__light", "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} USING gin (light jsonb_path_ops)"),
             # The expression handwritten queries look a car's id up by, as submissions.uniq_id has it on `doc`.
             (f"{base}__l_id_text", "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} "
-                                   "((light #>> '{{id}}')) WHERE jsonb_typeof(light #> '{{id}}') = 'string'")]
+                                   "((light #>> '{{id}}')) WHERE jsonb_typeof(light #> '{{id}}') = 'string'"),
+            (f"{base}__l_open", "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} (seq) WHERE "
+                                + OPEN_CARS.replace("doc", "light").replace("{", "{{").replace("}", "}}"))]
 
 
 def _field_specs(base: str, f: str) -> list[tuple[str, str]]:

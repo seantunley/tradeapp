@@ -52,6 +52,7 @@ export type RootState = {
   inPublic: boolean;
   /** The signed-in dealer gives covers: only then does My Covers exist for them. */
   canCover: boolean;
+  isAdmin?: boolean;
   pathname: string;
   params: Params;
 };
@@ -67,9 +68,11 @@ export function rootRedirect(s: RootState, now = Date.now()): string | null {
   }
   if (!s.inApp) { // just signed in, or the bare "/" splash
     const to = afterLogin(now);
-    // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978).
+    // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978). So does an
+    // admin's section (#1505); the shell shows the Overview for a name it doesn't know.
     const { view } = s.params;
-    const keep = s.pathname === "/" && (view === "worklist" || (view === "covers" && s.canCover));
+    const keep = s.pathname === "/" && (view === "worklist" || (view === "covers" && s.canCover)
+      || (!!s.isAdmin && typeof view === "string" && /^[a-z-]{1,24}$/.test(view)));
     return to === HOME && keep ? `${HOME}?view=${view}` : to;
   }
   clearReturn(); // the signed-in app is showing

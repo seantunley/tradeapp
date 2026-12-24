@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core import db as app_db
+from conftest import use_test_db
 from core.auth import get_current_user
 from core.running_costs import store as _costs  # noqa: F401  loaded here: first loaded inside setup(), it keeps that test's db
 from services import recon_research as rr
@@ -142,9 +142,7 @@ def test_photo_requires_a_dealer_and_a_bounded_binary_body(monkeypatch):
 
 
 async def setup(monkeypatch, db):
-    monkeypatch.setattr(rr, "db", db)
-    monkeypatch.setattr(app_db, "db", db)
-    monkeypatch.setattr(rr.ai_guard, "db", db)
+    use_test_db(monkeypatch, db)  # every module: one first loaded here would keep this database
     monkeypatch.setattr(rr.config, "APP_STAGE", "development")
     monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "test-key")
     await db.users.insert_many([dict(ADMIN), dict(USER)])

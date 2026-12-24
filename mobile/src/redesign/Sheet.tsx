@@ -15,13 +15,14 @@
  * the veil is outside it, hidden from screen readers.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { body, heading } from "./fonts";
 import { Layer } from "./Layer";
 import { NavIcon, type IconName } from "./NavIcon";
+import { lookAgain, Scroller } from "./ScrollRegion";
 import { SheetFocusContext } from "./sheetFocusContext";
 import { C, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
@@ -117,7 +118,10 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
   const [p] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(p, { toValue: open ? 1 : 0, duration: reduce ? 0 : desk ? MOTION.state : MOTION.sheet, easing: ease, useNativeDriver: native })
-      .start(({ finished }) => { if (finished && !open) setShown(false); });
+      .start(({ finished }) => {
+        if (finished && !open) setShown(false);
+        if (finished && open && native) requestAnimationFrame(lookAgain); // its rows were measured below the screen, on their way up
+      });
   }, [open, desk, reduce, p]);
   useEffect(() => {
     if (Platform.OS !== "web" || !shown || typeof document === "undefined") return;
@@ -184,12 +188,12 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
               </View>
               {headerControl}
               {/* Move the overlay scrollbar into the phone gutter without narrowing the content. */}
-              <ScrollView style={[s.scroll, !desk && s.phoneScroll]}
+              <Scroller style={[s.scroll, !desk && s.phoneScroll]}
                 contentContainerStyle={desk ? s.dialogContent : s.phoneContent}>
                 <SheetFocusContext.Provider value={yieldFocus}>
                   {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
                 </SheetFocusContext.Provider>
-              </ScrollView>
+              </Scroller>
               {actions ? <View style={[desk ? s.actionsDesk : s.actionsPhone, s.foot]} testID={testID ? `${testID}-actions` : undefined}>{actions}</View> : null}
             </View>
           </Animated.View>

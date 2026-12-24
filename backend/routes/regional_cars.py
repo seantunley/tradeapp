@@ -9,16 +9,19 @@ orders and supplier data are not sent. Nothing here writes, except the audit ent
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import Field
 
+import docstore
 import governance
 from core import cover_view, photo_store
 from core.auth import get_current_user, sign_photo_grant
 from core.db import db
 from core.regional import cohort_ids, counted
 from core.tenancy import dealership_scope, is_regional
+from routes.cover import cars_with, photo_later
 
 router = APIRouter()
 
@@ -67,8 +70,10 @@ def _outcome(sub: dict) -> Optional[dict]:
 @router.get("/admin/dealer-directory/cars")
 async def dealership_cars(response: Response, dealership_id: str = Query(..., min_length=1, max_length=100),
                           days: Literal["30", "60", "90"] = "30", outcome: Literal["all", "deal", "none", "open"] = "all",
-                          offset: int = Query(0, ge=0, le=10000), current: dict = Depends(require_regional)):
-    """One page of a dealership's cars loaded in the period, newest first (regional managers)."""
+                          offset: int = Query(0, ge=0, le=10000), pictures: bool = True,
+                          current: dict = Depends(require_regional)):
+    """One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows
+    say `thumbnail_pending`, and the app asks for the photos on screen (/admin/dealer-directory/car-photos)."""
     response.headers["Cache-Control"] = "private, no-store"
     if dealership_id not in await dealership_scope(current):
         raise HTTPException(404, "Dealership not found")
@@ -76,37 +81,60 @@ async def dealership_cars(response: Response, dealership_id: str = Query(..., mi
     # so the list and the report's count for this dealership can't differ; then only this page's cars are read.
     now = datetime.now(timezone.utc)
     ids = await cohort_ids(db, dealership_id, now - timedelta(days=int(days)), now, outcome, offset, CARS_PAGE + 1)
-    found = {s["id"]: s async for s in db.submissions.find(
-        {"id": {"$in": ids[:CARS_PAGE]}}, _fields(*_NAME, "thumbnail", "tu_values_fetched_at", *_VALUED_BY, *_OUTCOME))}
+    found, offers = await docstore.read_together(db, [
+        ("submissions", {"id": {"$in": ids[:CARS_PAGE]}}), ("cover_offers", {"submission_id": {"$in": ids[:CARS_PAGE]}}),
+    ], projections=[_fields(*_NAME, *(["thumbnail"] if pictures else ["updated_at", "thumbnail_rev"]), "tu_values_fetched_at",
+                            *_VALUED_BY, *_OUTCOME),
+                    {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}])
+    found = {s["id"]: s for s in found}
     page = [found[i] for i in ids[:CARS_PAGE] if i in found]
     rows = ids
     covers: dict[str, list[int]] = {}
-    async for c in db.cover_offers.find({"submission_id": {"$in": [s["id"] for s in page]}},
-                                        {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}):
+    for c in offers:
         if c.get("status") not in ("declined", "cancelled"):
             covers.setdefault(c["submission_id"], []).append(c.get("price_zar") or 0)
     cars = []
     for sub, card in zip(page, await cover_view.list_cards(page)):
         standing = covers.get(sub["id"], [])
         cars.append({**{k: card[k] for k in (*_NAME, "thumbnail") if card.get(k) is not None}, "outcome": _outcome(sub),
-                     "covers": len(standing), "highest_cover_zar": max(standing, default=None)})
+                     "covers": len(standing), "highest_cover_zar": max(standing, default=None),
+                     **({} if pictures else photo_later(sub))})
     return {"cars": cars, "next_offset": offset + CARS_PAGE if len(rows) > CARS_PAGE else None}
 
 
-async def _covers(sub_id: str, bought: Optional[str]) -> list[dict]:
-    rows = await db.cover_offers.find(
-        {"submission_id": sub_id}, {"_id": 0, "id": 1, "price_zar": 1, "status": 1, "created_at": 1, "updated_at": 1, "agent_user_id": 1,
-                                    "agent_dealership_id": 1},
-    ).sort("price_zar", -1).limit(COVERS_MAX).to_list(COVERS_MAX)
+@router.get("/admin/dealer-directory/car-photos")
+async def dealership_car_photos(response: Response, ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                                                  Query(min_length=1, max_length=12)],
+                                current: dict = Depends(require_regional)):
+    """The small photos of the cars on screen, in the caller's scope (regional managers)."""
+    response.headers["Cache-Control"] = "private, no-store"
+    scope = await dealership_scope(current) or ()
+    found = [sub for sub in await cars_with(ids, _fields("id", "dealership_id", "status", "retracted", "deleted_at", "thumbnail"))
+             if isinstance(sub.get("dealership_id"), str) and sub["dealership_id"] in scope]
+    return {"submissions": [{"id": card["id"], "thumbnail": card["thumbnail"]}
+                            for card in await cover_view.list_cards([sub for sub in found if counted(sub)])]}
+
+
+async def _photos_and_covers(sub_id: str) -> list[list]:
+    """The car's photo manifest, its covers, their agents, and the dealerships of both, in one statement."""
+    offers, users, name = 1, 2, {"_id": 0, "id": 1, "name": 1}  # their places below
+    return await docstore.read_together(db, [
+        (photo_store.MEDIA, {"id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
+        ("users", {"id": docstore.Via(offers, "agent_user_id")}),
+        ("dealerships", {"id": docstore.Via(offers, "agent_dealership_id")}), ("dealerships", {"id": docstore.Via(users, "dealership_id")}),
+    ], projections=[{"_id": 0, **dict.fromkeys(photo_store._cover_fields(urls=True), 1)},
+                    {"_id": 0, "id": 1, "price_zar": 1, "status": 1, "created_at": 1, "updated_at": 1, "agent_user_id": 1,
+                     "agent_dealership_id": 1}, {"_id": 0, "id": 1, "dealership_id": 1}, name, name])
+
+
+def _covers(rows: list, users: list, dealerships: list, bought: Optional[str]) -> list[dict]:
+    rows = docstore._sorted(rows, [("price_zar", -1)])[:COVERS_MAX]
     # The dealership the cover was given for, as recorded with it. Only an offer without one (older ones) falls back to
     # where the agent is now, as the deal log does: a moved agent, or a group manager who acted for a branch, never
     # moves a past offer to another dealership.
-    unrecorded = [c.get("agent_user_id") for c in rows if not c.get("agent_dealership_id")]
-    now_at = {u["id"]: u.get("dealership_id") async for u in db.users.find(
-        {"id": {"$in": unrecorded}}, {"_id": 0, "id": 1, "dealership_id": 1})} if unrecorded else {}
+    now_at = {u["id"]: u.get("dealership_id") for u in users}
     agents = {c["id"]: c.get("agent_dealership_id") or now_at.get(c.get("agent_user_id")) for c in rows}
-    names = {d["id"]: d.get("name") async for d in db.dealerships.find(
-        {"id": {"$in": [d for d in set(agents.values()) if d]}}, {"_id": 0, "id": 1, "name": 1})}
+    names = {d["id"]: d.get("name") for d in dealerships}
     return [{"dealership": names.get(agents[c["id"]]) or "A dealership", "price_zar": c.get("price_zar"),
              "status": c.get("status") or "active", "placed_at": c.get("updated_at") or c.get("created_at"),
              **({"bought": True} if bought and c["id"] == bought else {})} for c in rows]
@@ -124,8 +152,9 @@ async def dealership_car(response: Response, id: str = Query(..., min_length=1, 
         sub[photo_store.RECON] = photo_store.recon_without_photos(sub[photo_store.RECON])
     seen = cover_view.for_cover_agent(sub)
     # Links to the six photos' display copies only, never the licence disc. A record not moved yet holds its own.
-    linked = await photo_store.links(id, lambda path: sign_photo_grant(path, current.get("_session") or {}, current),
-                                     ("photos",), agent=True)
+    manifest, offers, users, theirs, homes = await _photos_and_covers(id)
+    linked = photo_store._display_links(id, manifest[0] if manifest else None, lambda path: sign_photo_grant(
+        path, current.get("_session") or {}, current), ("photos",), True)
     photos = (linked or {}).get("photos")
     if linked is None:
         photos = cover_view.photos((await db.submissions.find_one({"id": id}, {"_id": 0, "photos": 1}) or {}).get("photos"))
@@ -133,4 +162,4 @@ async def dealership_car(response: Response, id: str = Query(..., min_length=1, 
                             entity_type="submissions", entity_id=id, dealership_id=sub["dealership_id"], db=db)
     buyer = (sub.get("deal") or {}).get("buyer") or {}
     return {"car": {**{k: seen[k] for k in _VIEW if k in seen}, "photos": photos or {}, "outcome": _outcome(sub)},
-            "covers": await _covers(id, buyer.get("cover_id"))}
+            "covers": _covers(offers, users, [*theirs, *homes], buyer.get("cover_id"))}
