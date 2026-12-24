@@ -29,6 +29,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, na
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
+from core.report_catalog import SHOWN_FIELDS, shown_orders
 from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
@@ -311,12 +312,13 @@ async def resubmit_submission(
     # can't create two -vN versions. Released again if anything below fails.
     # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
     import docstore
-    from core import condition_covers, notify_outbox
+    from core import condition_covers, notify_outbox, report_carry
     from core.car_fields import DEAL, TITLE, car_fields
     from routes.submission_edits import cover_state_lock
     import notifications
     # The covering dealers' emails join this transaction (#1130), so their tables are made before it opens.
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, "cover_offers", notify_outbox.COLL, *notifications.TABLES])
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, "cover_offers", notify_outbox.COLL, *notifications.TABLES,
+                                *report_carry.TABLES])
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(original["id"]))
         # Read again under the lock: an outcome or a cover recorded since the first read counts (#1117).
@@ -329,6 +331,10 @@ async def resubmit_submission(
             {"id": original["id"], "retracted": {"$ne": True}},
             {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
         )
+        # Its paid reports move with it (#1499), so not while one is being fetched for this version. From here on it
+        # orders nothing.
+        if claim.matched_count and report_carry.same_car(original, {"vin": payload.vin}):
+            await report_carry.refuse_while_fetching(original["id"])
     if claim.matched_count == 0:
         raise HTTPException(409, "This vehicle is already being sent for cover again.")
     try:
@@ -419,10 +425,11 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     media = await _prepared_media(doc, current, payload.panel_photos)
     import docstore
-    from core import condition_covers
+    from core import condition_covers, notify_outbox, report_carry
+    importlib.import_module("core.saved_searches")  # registers the alert senders
     from routes.submission_edits import cover_state_lock
     from core.car_fields import DEAL, TITLE, car_fields
-    await docstore.prepare(db, ["stock_items", trash.TRASH])  # before the transaction takes its connection
+    await docstore.prepare(db, ["stock_items", trash.TRASH, notify_outbox.COLL, *report_carry.TABLES])  # before the transaction takes its connection
     if payload.inspection_recording_ids:
         await docstore.prepare(db, ["submission_drafts"])
     await photo_store.stage(media)  # new photo files stored before the transaction and its locks (#923)
@@ -454,6 +461,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
             if stock_item and stock_item.get("submission_id") != original["id"]:
                 raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
 
+            reports_left = await report_carry.carry(original["id"], doc)  # the paid reports move to it (#1499)
             await db.submissions.insert_one(doc)
             await inspection_recordings.bind(payload, media, current, doc.get("dealership_id"), original["id"])
             await photo_store.put(new_id, media)
@@ -461,6 +469,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
                                        version=doc.get("version"))
             await vin_match.log(doc)
+            # Matched with the saved searches again, as it is now (#1499); a dealer alerted before isn't alerted again.
+            await notify_outbox.enqueue(f"saved-search-scan:{new_id}", "saved_search_scan", new_id, {})
             if covers:
                 await _cancel_replaced_covers(now, covers, new_id, current)
 
@@ -499,11 +509,12 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
         raise
     doc.pop("_id", None)
     return {
-        "submission": {k: v for k, v in doc.items() if k != "photos"},
+        "submission": {k: v for k, v in doc.items() if k != "photos" and k not in report_carry.FIELDS},
         "id": new_id,
         "reference": new_ref,
         "retracted_ref": original["reference"],
         "cancelled_covers": [c["id"] for c in covers],
+        "reports_left": reports_left,  # another VIN: the paid reports that stay with the old version
     }
 
 
@@ -1236,7 +1247,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     sub = await current_ai_results(sub, stored=stored)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = [] if detail and detail.no_orders else await db.report_orders.find(
-        {"submission_id": sub_id}, {"_id": 0, "cost_zar": 0}  # older orders hold a supplier cost: never sent
+        shown_orders(sub_id), SHOWN_FIELDS
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
     if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)

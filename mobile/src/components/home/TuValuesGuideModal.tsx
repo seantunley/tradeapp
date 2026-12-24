@@ -5,7 +5,7 @@
 // dealer check trade/retail/list-price/M&M for ANY vehicle without
 // opening a submission. Shares the same backend handler as the Vehicle
 // Detail refresh (POST /api/kredo/tu-values) but hits the direct form
-// `{ vin, reg }` (no submission_id), which triggers a `tu_lookup_log`
+// `{ vin, reg, manufacture_year, mileage }` (no submission_id), which triggers a `tu_lookup_log`
 // write on the backend for audit.
 //
 // Platforms: web desktop, narrow web and native mobile. Web renders a
@@ -38,7 +38,7 @@ import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
-import { VIN_REGEX, fmtZar, fmtWhen, resolveState, noteFor, type LookupState, type LookupResponse } from "./tuGuide";
+import { VIN_REGEX, isYear, fmtZar, fmtWhen, resolveState, noteFor, type LookupState, type LookupResponse } from "./tuGuide";
 import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
 
 const MONO = Platform.select({
@@ -63,6 +63,8 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
 
   const [vin, setVin] = useState("");
   const [plate, setPlate] = useState("");
+  const [year, setYear] = useState("");
+  const [km, setKm] = useState("");
   const [state, setState] = useState<LookupState>("idle");
   const [result, setResult] = useState<LookupResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +77,8 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
     if (!visible) {
       setVin("");
       setPlate("");
+      setYear("");
+      setKm("");
       setState("idle");
       setResult(null);
       setError(null);
@@ -94,7 +98,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
 
   const vinValid = VIN_REGEX.test(vin);
   const plateValid = plate.trim().length >= 4 && plate.trim().length <= 10;
-  const canSubmit = vinValid && plateValid && state !== "loading";
+  const canSubmit = vinValid && plateValid && isYear(year) && km.length > 0 && state !== "loading";
 
   const submit = useCallback(async () => {
     setState("loading");
@@ -102,7 +106,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
     try {
       const json = (await apiFetch("/api/kredo/tu-values", {
         method: "POST",
-        body: JSON.stringify({ vin, reg: plate.trim() }),
+        body: JSON.stringify({ vin, reg: plate.trim(), manufacture_year: Number(year), mileage: Number(km) }),
       })) as LookupResponse;
       setResult(json);
       setState(resolveState(json));
@@ -121,7 +125,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
       setError(msg);
       setState("error");
     }
-  }, [vin, plate]);
+  }, [vin, plate, year, km]);
 
   const reset = useCallback(() => {
     setResult(null);
@@ -167,6 +171,30 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
             plate.length > 0 && !plateValid && styles.inputInvalid,
             { fontFamily: MONO },
           ]}
+        />
+      </View>
+      <View style={styles.fieldBlock}>
+        <Text style={styles.fieldLabel}>Year of production</Text>
+        <TextInput
+          testID="tu-guide-year-input"
+          value={year}
+          onChangeText={(t) => setYear(t.replace(/\D/g, "").slice(0, 4))}
+          placeholder="e.g. 2019"
+          placeholderTextColor="#6B6E74"
+          keyboardType="number-pad"
+          style={[styles.input, year.length > 0 && !isYear(year) && styles.inputInvalid, { fontFamily: MONO }]}
+        />
+      </View>
+      <View style={styles.fieldBlock}>
+        <Text style={styles.fieldLabel}>Mileage (km)</Text>
+        <TextInput
+          testID="tu-guide-km-input"
+          value={km}
+          onChangeText={(t) => setKm(t.replace(/\D/g, "").slice(0, 7))}
+          placeholder="e.g. 85000"
+          placeholderTextColor="#6B6E74"
+          keyboardType="number-pad"
+          style={[styles.input, { fontFamily: MONO }]}
         />
       </View>
       <Pressable

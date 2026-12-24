@@ -350,10 +350,12 @@ def test_a_callback_for_a_replaced_order_never_lands_on_the_new_one(monkeypatch)
             return {"pdf_b64": "JVBERi0=", "size_bytes": size_of(url)}
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fetch_while_reordered)
         res = await callback(client_guid="g1", download_url="https://k/old.pdf", status="completed")
-        return res, (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+        kept = await db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).to_list(None)
+        return res, (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"], kept
 
-    res, report = run(monkeypatch, scenario)
-    assert res.get("ignored")
+    res, report, kept = run(monkeypatch, scenario)
+    assert res.get("quarantined")  # it was paid for: kept for staff, never dropped (#1499)
+    assert [k["client_guid"] for k in kept] == ["g1"] and kept[0]["has_report"] is True
     assert report == {"status": "pending", "ack": {"client_guid": "g2"}}   # the new order untouched
 
 
@@ -403,3 +405,24 @@ def test_a_vendor_failure_shows_our_message_never_the_vendors(monkeypatch):
     row = run(monkeypatch, scenario)
     assert row["status"] == "failed" and row["error"] == cartrust.OWNERSHIP_FAILED
     assert "Kredo" not in str(row)
+
+
+def test_an_unmatched_report_is_kept_sealed_and_staff_are_told_once(monkeypatch):
+    """#1499: its link lapses in 15 minutes, so the PDF is kept with it, inside the sealed content; staff get one
+    finding and one email for it, however often the supplier sends it."""
+    from services.cartrust_store import envelope_ok, payload_content
+
+    async def scenario(db, callback):
+        for _ in range(2):
+            await callback(vin=VIN, client_guid="guid-x", download_url="https://k/ok.pdf", status="completed")
+        await callback(vin=VIN, client_guid="guid-y", status="failed")
+        return (await db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).sort("received_at", 1).to_list(None),
+                await db.audit_findings.find({"rule": "ownership_report_unmatched"}, {"_id": 0}).to_list(None),
+                await db.notify_outbox.find({"channel": "email"}, {"_id": 0}).to_list(None))
+
+    rows, findings, emails = run(monkeypatch, scenario)
+    assert [r["has_report"] for r in rows] == [True, True, False]
+    assert envelope_ok(rows[0]["payload"]) and "JVBERi0=" not in str(rows[0])
+    assert payload_content(rows[0]["payload"])["report_pdf_b64"] == "JVBERi0="
+    assert "https://" not in str(payload_content(rows[0]["payload"]))
+    assert len(findings) == 2 and len(emails) == 2

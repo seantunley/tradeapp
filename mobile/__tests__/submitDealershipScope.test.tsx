@@ -8,6 +8,9 @@ import { act, renderHook } from "@testing-library/react-native";
 jest.mock("expo-router", () => ({ useRouter: () => ({}), usePathname: () => "/", Link: "Link" }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ feedDays: false, loaded: true }) }));
 const mockSent: { path: string; headers: Record<string, string>; body: any }[] = [];
+const mockWarn = jest.fn();
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { warning: (...a: unknown[]) => mockWarn(...a) } }));
+let mockLeft: string[] | undefined; // the reports an edit with another VIN leaves behind (#1499)
 let mockRefuse = 0; // how many of the next submits the server answers with "confirm the covers it cancels" (#1117)
 jest.mock("@/src/api", () => ({
   apiFetch: async (path: string, init: any) => {
@@ -16,7 +19,7 @@ jest.mock("@/src/api", () => ({
       mockRefuse -= 1;
       throw Object.assign(new Error("covers"), { status: 409, data: { detail: { code: "confirm_cover_cancellation", count: 2, token: "t1" } } });
     }
-    return { id: "s1" };
+    return { id: "s1", ...(mockLeft ? { reports_left: mockLeft } : {}) };
   } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 // The picker (the group manager's choice for the next new car) says D1.
@@ -41,7 +44,16 @@ async function send(over: Record<string, unknown>, linked: string | null = null,
   await act(async () => { await hook.result.current.performSubmit(null, null, result); });
   return mockSent.pop()!;
 }
-beforeEach(() => { mockSent.length = 0; mockRefuse = 0; });
+beforeEach(() => { mockSent.length = 0; mockRefuse = 0; mockLeft = undefined; mockWarn.mockClear(); });
+
+it("names the reports that stay with the old version when an edit changed the VIN", async () => {
+  mockLeft = [];
+  await send({ resubmitFromId: "car-1" });
+  expect(mockWarn).not.toHaveBeenCalled();
+  mockLeft = ["Ownership", "Spec data"];
+  await send({ resubmitFromId: "car-1" });
+  expect(mockWarn).toHaveBeenCalledWith("Reports not moved", expect.stringContaining("Ownership, Spec data."));
+});
 
 it("sends a new car to the dealership picked", async () => {
   expect((await send({})).headers).toEqual(expect.objectContaining({ "X-Dealership-Id": "D1" }));

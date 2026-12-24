@@ -305,3 +305,24 @@ def test_a_failing_call_backs_off_then_the_job_is_marked_failed(monkeypatch, fak
     assert waiting["status"] == "pending" and waiting["attempts"] == 1 and waiting["last_error"].startswith("502")
     assert waiting["next_at"] > datetime.now(timezone.utc).isoformat() and again_now == 0
     assert last["status"] == "failed" and last["attempts"] == 4
+
+
+@pytest.mark.parametrize("path", ["market-analysis", "ad-blurb?refresh=1"])
+def test_two_people_asking_for_the_analysis_or_the_advert_at_once_pay_once(monkeypatch, fake, path):
+    """#1499: both paid, and the second person got an error at the end."""
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({**SUB, "id": "sub-two"})
+        used: list = []
+        during: list = []
+
+        async def meanwhile():
+            if not during:
+                during.append("in the call")
+                during[:] = [(await api.post(f"/api/submissions/sub-two/{path}", headers=auth(tokens[who]))).status_code
+                             for who in ("admin", "b")]
+        fake_api(monkeypatch, used, meanwhile)
+        first = await api.post(f"/api/submissions/sub-two/{path}", headers=auth(tokens["a"]))
+        again = await api.post(f"/api/submissions/sub-two/{path}", headers=auth(tokens["a"]))
+        return first.status_code, during, again.status_code, len(used), await db.ai_result_claims.count_documents({})
+
+    assert run(monkeypatch, scenario) == (200, [409, 403], 200, 1, 0)

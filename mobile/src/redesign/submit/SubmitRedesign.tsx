@@ -227,7 +227,7 @@ function DealerWizard() {
         accessibilityLiveRegion="polite" testID="draft-status">{draftStatus}</Text> : null}
       {editing ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-editing">
-          {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers.`}
+          {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers. Reports you ordered move with it, unless you change the VIN.`}
         </Text>
       ) : vm.resubmitLoading ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-edit-loading">Loading the vehicle…</Text>

@@ -56,6 +56,8 @@ The Give Cover report area can show a scheduled ownership check even after the i
 
 The covering dealer's copy prints the same report sections the owning dealer bought for the car's Trust Report (`trust_sections.bought`, read from the car's `trust_report_sections` and its orders). It is still free.
 
+An edited car is a new version with an ID of its own. While its VIN is unchanged, the bought reports move to it (#1499, in review), so a certificate for the new version prints them too. Covers on the old version are cancelled by the edit, so its certificate can no longer be downloaded.
+
 The sections are part of the copy's fingerprint, so a later pick by the owner rebuilds it on next download. Sections the owner did not buy are left out of the copy too. Everything else about the certificate is unchanged: its permissions, its cover checks and its private fields. See the [reporting reference](../architecture/reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 
 ## Fewer database round trips (#1444)

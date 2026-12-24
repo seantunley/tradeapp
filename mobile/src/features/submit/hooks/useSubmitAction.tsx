@@ -280,6 +280,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmittedId(typeof id === "string" && id.trim() ? id : null);
       setSubmitting(false);
       setSubmittedModalOpen(true);
+      if (resp?.reports_left?.length) { // an edit that changed the VIN: its paid reports are about the old one (#1499)
+        toast.warning("Reports not moved", `The VIN changed, so these reports stay with the old version: ${resp.reports_left.join(", ")}.`);
+      }
     } catch (e: any) {
       if (e?.cancelled) { // the session changed during the submit: nothing was sent under the new one (#570 review)
         setSubmitting(false);

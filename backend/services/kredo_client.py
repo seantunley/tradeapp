@@ -61,12 +61,19 @@ class KredoAPIError(Exception):
     `upstream_status` / `upstream_body` are surfaced back to the API layer
     so admins can see what actually happened, but we never leak the
     request headers (which contain secrets).
+
+    `not_sent`: the request itself provably never left (the sign-in failed,
+    or no connection was made), so a paid order may safely be placed again.
     """
 
-    def __init__(self, message: str, *, upstream_status: int = 0, upstream_body: Any = None):
+    def __init__(self, message: str, *, upstream_status: int = 0, upstream_body: Any = None, not_sent: bool = False):
         super().__init__(message)
         self.upstream_status = upstream_status
         self.upstream_body = upstream_body
+        self.not_sent = not_sent
+
+
+_NEVER_LEFT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)  # no connection, so nothing was sent
 
 
 class KredoClient:
@@ -133,7 +140,7 @@ class KredoClient:
             )
         except httpx.HTTPError as e:
             logger.exception("kredo_auth_network_error")
-            raise KredoAPIError(f"Kredo auth network error: {e}") from e
+            raise KredoAPIError(f"Kredo auth network error: {e}", not_sent=True) from e
 
         if r.is_error:
             logger.error("kredo_auth_failed status=%s", r.status_code)
@@ -141,6 +148,7 @@ class KredoClient:
                 "Kredo authentication failed",
                 upstream_status=r.status_code,
                 upstream_body=_safe_body(r),
+                not_sent=True,
             )
         data = r.json()
         token = data.get("authorizationToken")
@@ -149,6 +157,7 @@ class KredoClient:
                 "Kredo /auth response missing authorizationToken",
                 upstream_status=r.status_code,
                 upstream_body=data,
+                not_sent=True,
             )
         cached = _CachedToken(
             token=token,
@@ -191,7 +200,7 @@ class KredoClient:
             r = await self._http.post(path, headers=headers, json=payload)
         except httpx.HTTPError as e:
             logger.exception("kredo_call_network_error path=%s", path)
-            raise KredoAPIError(f"Kredo call network error: {e}") from e
+            raise KredoAPIError(f"Kredo call network error: {e}", not_sent=isinstance(e, _NEVER_LEFT)) from e
 
         if r.status_code == 401:
             logger.warning("kredo_call_401 path=%s — refreshing token once", path)
@@ -201,7 +210,7 @@ class KredoClient:
                 r = await self._http.post(path, headers=headers, json=payload)
             except httpx.HTTPError as e:
                 logger.exception("kredo_retry_network_error path=%s", path)
-                raise KredoAPIError(f"Kredo retry network error: {e}") from e
+                raise KredoAPIError(f"Kredo retry network error: {e}", not_sent=isinstance(e, _NEVER_LEFT)) from e
 
         if r.is_error:
             logger.error(
@@ -451,6 +460,10 @@ class KredoClient:
         engine_number: str = "",
         colour: str = "",
         year_of_registration: str = "",
+        # Our own reference, sent with the order and echoed by its callback.
+        # The caller stores it before the call, so an order whose answer is
+        # lost is still matched when its report arrives.
+        client_guid: Optional[str] = None,
     ) -> dict[str, Any]:
         """Order a CarTrust vehicle-history PDF report.
 
@@ -460,7 +473,7 @@ class KredoClient:
         the server must fetch before it expires.
         """
         payload: dict[str, Any] = {
-            "client_guid": self._guid(),
+            "client_guid": client_guid or self._guid(),
             "requester_name": requester_name,
             "requester_surname": requester_surname,
             "requester_email": requester_email,

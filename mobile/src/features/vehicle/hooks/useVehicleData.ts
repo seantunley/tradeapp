@@ -1,4 +1,4 @@
-import { ownershipMessage, ownershipWake, scheduleOwnershipWake } from "@/src/utils/ownershipSchedule";
+import { NOT_CONFIRMED, ownershipMessage, ownershipWake, scheduleOwnershipWake } from "@/src/utils/ownershipSchedule";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -44,7 +44,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [wakeAt, setWakeAt] = useState<number | null>(null);
   const [cartrustLoading, setCartrustLoading] = useState(false);
   /** The Kredo VIN accident / claim history: the cached result, or a live lookup when `refresh` is set. */
-  const fetchKredoHistory = async (refresh = false) => {
+  // Never `refresh`: an answer the car already has (a reply that was lost) is returned, not paid for again (#1499).
+  const fetchKredoHistory = async () => {
     if (!sub?.id || !sub.vin) return;
     setKredoLoading(true);
     try {
@@ -53,7 +54,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         body: JSON.stringify({
           vin: sub.vin.trim().toUpperCase(),
           submission_id: sub.id,
-          refresh,
         }),
       });
       setKredoHistory(r as KredoHistory);
@@ -341,6 +341,10 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       });
       if (order !== reportRead.current) return;
       applyCartrust({ ...r, arriving: r?.arriving ?? r?.report?.status !== "completed" });
+      if (r?.status === "ordering") {  // an earlier order the supplier hasn't confirmed: never said to have gone through (#1499)
+        toast.info("Ownership report not confirmed yet", NOT_CONFIRMED);
+        return;
+      }
       const msg = ownershipMessage(r?.ownership_stage ? r : r?.report) ??
         "Ownership report ordered. Available information will be shown as soon as it arrives. The Trust Report and the report card " +
         "update automatically when it's ready.";

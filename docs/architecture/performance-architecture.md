@@ -293,6 +293,19 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
+## What the report order fixes cost (#1499, in review)
+
+- **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
+- **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.
+- **A VIN Reports order** takes one lock and up to two small reads more, for an order already placed within the day and for an answer that is waiting on an earlier one. A repeat ends there, instead of waiting seconds for the supplier and paying again.
+- **An accident lookup** takes one more small read, for an answer that is waiting on an earlier order. A refresh within a day ends at the stored answer.
+- **A covering dealer's page** still reads the car in one statement. Unfinished orders are left out of the rows it returns. The filter inside the statement would have turned one read into several.
+- **An edit** takes one more read of the car's report fields and a few small claim reads, inside a write that already locks the car. It also queues one saved-search scan for the worker.
+- **Long model ranges.** A version sold for more than 15 years now takes one market search, or two when the car's own year has no exact advert. It counts against the same budgets.
+- **Lists, polls and the car page** read no new column. The ownership status read carries one more short field.
+
+These are counts from the code. No timing was measured, because no page or list read changed.
+
 ## Revision history
 
 | Date | Version | Change |

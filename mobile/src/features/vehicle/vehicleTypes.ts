@@ -81,7 +81,7 @@ export // Tri-state outcome CHOICES held locally until the user hits Save.
 
 export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the report)
   type CartrustReport = OwnershipSchedule & {
-    status: "pending" | "completed" | "failed";
+    status: "ordering" | "pending" | "completed" | "failed";
     ordered_at?: string | null;
     completed_at?: string | null;
     failed_at?: string | null;

@@ -99,3 +99,24 @@ def test_the_daily_recheck_keeps_the_own_year_search_fresh(monkeypatch):
     run(monkeypatch, scenario)
     # What the screens read first is what the recheck reads again; an older build's range stays the range.
     assert saved == [ll.Criteria(2024, 2024, "Petrol", "Automatic"), RANGE]
+
+
+def test_a_version_sold_for_longer_than_the_limit_is_searched_around_the_cars_year(monkeypatch):
+    """M8 (#1499): a Land Cruiser 79 4.0 (2009 to 2026) was refused by every site, on the Market tab and in the analysis."""
+    calls = _fake(monkeypatch, own_exact=False)
+
+    async def scenario(api, tokens, db):
+        q = {"source": "autotrader", "make": "Toyota", "model": "Land Cruiser 79", "year": 2009, "year_to": 2026}
+        return [(await api.get("/api/live-listings", params={**q, **extra}, headers=auth(tokens["a"]))).status_code
+                for extra in ({"car_year": 2021}, {"card": 1, "card_year": 2010}, {})]
+
+    assert run(monkeypatch, scenario) == [200, 200, 200]
+    assert [(c.year_from, c.year_to) for c, _ in calls] == [
+        (2021, 2021), (2011, 2026), (2010, 2010), (2009, 2024), (2011, 2026)]
+    assert ll.within_limit(2011, 2026, 2015) == (2011, 2026)     # within the limit: every production year, as before
+    assert ll.within_limit(1984, 2026, 2000) == (1993, 2008)
+    sub = {"year": 2021, "variant_manufacture_range": {"min": 2009, "max": 2026}}
+    assert ll.criteria_for(sub)[:2] == (2011, 2026)
+
+    from services import market_queue
+    assert market_queue._valid("autotrader", "Toyota", "Land Cruiser 79", ll.criteria_for(sub))

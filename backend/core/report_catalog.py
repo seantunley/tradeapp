@@ -1,7 +1,29 @@
 """The paid vehicle report catalogue, how to tell an empty vendor result, and mock report data for development."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from core.pdf_support import _fmt_zar
+
+# Longer than any report's call to its supplier (90 seconds at most): an order still "processing" after it was cut off
+# (the server stopped, the database was away), so it is no order and may be placed again (#1499).
+CALL_OVER = timedelta(minutes=10)
+NOT_SAVED = "The report came back but couldn't be saved. Please order it again: it won't be charged twice."
+
+
+def call_cutoff() -> str:
+    return (datetime.now(timezone.utc) - CALL_OVER).isoformat()
+
+
+def shown_orders(sub_id: str) -> dict:
+    """A car's report orders as they are shown and counted: not one that was cut off, nor one whose answer came but
+    couldn't be saved ("interrupted"). The car then offers the report again, and ordering it finishes that order."""
+    return {"submission_id": sub_id, "$or": [{"status": {"$nin": ["processing", "interrupted"]}},
+                                             {"status": "processing", "ordered_at": {"$gt": call_cutoff()}}]}
+
+
+# Of those orders: an answer kept for the next order is never part of one, and older orders hold a supplier cost.
+SHOWN_FIELDS = {"_id": 0, "answer": 0, "cost_zar": 0}
 
 
 # Vehicle report catalogue — dealers may purchase these against a submission's
