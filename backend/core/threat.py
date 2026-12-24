@@ -31,7 +31,8 @@ includes a photo or PDF link, which carries a signed grant instead of a session:
 for once the route has checked it, and for the address when it is forged or refused (M42 of #1499).
 
 Shared mode coordinates the windows, throttles, address blocks and write cap: the shared list alone decides who is
-refused, so a release on one server counts on all of them. Local mode keeps them in memory,
+refused, so a release on one server counts on all of them. A block it didn't take is enforced by the server that made
+it and handed over once the list answers, unless it was released since. Local mode keeps them in memory,
 and bounded (MAX_KEYS each, least
 recently used dropped first, expired entries swept every minute). Events, holds and locks are in the database, so
 every server sees and enforces those. An address an operator blocks by hand is in the database too (one small
@@ -83,7 +84,10 @@ IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready
 # In shared mode only local operational summaries use these counters and block details.
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
-_unshared: set[str] = set()  # shared mode: blocks the shared list didn't take, so this server enforces them itself
+# Shared mode: blocks the shared list didn't take -> when each was made (monotonic). This server enforces them itself
+# until it can hand them over (_hand_over).
+_unshared: dict[str, float] = {}
+HAND_OVER = 500  # at a time
 BLOCKS = "address-blocks"  # operations_settings: {"blocks": [{"ip", "until"}]}, the addresses blocked by hand
 _state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
 _indexed_for = None
@@ -118,12 +122,13 @@ def sweep(now: float, force: bool = False) -> None:
     _state["swept"] = now
     for k in [k for k, t in _blocked.items() if t <= now]:
         del _blocked[k]
-    _unshared.intersection_update(_blocked)
+    for k in [k for k in _unshared if k not in _blocked]:
+        del _unshared[k]
     for k in [k for k, w in _seen.items() if not w["req"] or w["req"][-1] < now - WINDOW_S]:
         del _seen[k]
 
 
-def block(key: str, seconds: int, now: float) -> None:
+def block(key: str, seconds: float, now: float) -> None:
     _blocked.pop(key, None)
     if len(_blocked) >= MAX_KEYS:
         sweep(now, force=True)
@@ -144,29 +149,54 @@ def blocked(key: str, now: float) -> bool:
 
 async def refused(now: float, *keys: str) -> list[bool]:
     """Whether each of these users or addresses is refused now. In shared mode the shared list decides, for every server
-    alike, in one call."""
+    alike, in one call. A second one hands over what this server blocked while the list didn't answer."""
     if not scale_store.enabled():
         return [blocked(k, now) for k in keys]
     left = await shared_limits.blocks_left(keys)
+    if _unshared:
+        left |= await _hand_over(now)
     return [bool(left[k]) or (k in _unshared and blocked(k, now)) for k in keys]
+
+
+async def _hand_over(now: float) -> dict[str, int]:
+    """Give the shared list the blocks it didn't take when they were made, now that it answers again. It keeps each for
+    the time it has left, unless the address or person was released since, on any server; from then on it alone
+    decides, here too. Returns the seconds each is still refused for; {} while it doesn't take them, and this server
+    goes on enforcing them."""
+    for k in [k for k in _unshared if not blocked(k, now)]:
+        del _unshared[k]  # its time is over
+    made, at = dict(list(_unshared.items())[:HAND_OVER]), time.monotonic()
+    if not made:
+        return {}
+    try:
+        left = await shared_limits.take_over({k: (_blocked[k] - now, at - since) for k, since in made.items()})
+    except HTTPException:  # silent-ok: still enforced here, and handed over with a later request
+        return {}
+    for k, since in made.items():
+        if _unshared.get(k) == since:  # not one made again meanwhile
+            del _unshared[k]
+            if not left[k]:
+                _blocked.pop(k, None)
+    return left
 
 
 async def refuse(key: str, seconds: int, now: float) -> None:
     """Refuse this user or address for `seconds`, on every server."""
     block(key, seconds, now)
     if scale_store.enabled():
+        made = time.monotonic()
         try:
             await shared_limits.block(key, seconds)
-            _unshared.discard(key)
+            _unshared.pop(key, None)
         except HTTPException:
-            _unshared.add(key)  # never lost because the shared list didn't answer
+            _unshared[key] = made  # never lost because the shared list didn't answer
             raise
 
 
 async def release(key: str) -> None:
     """Stop refusing this user or address, on every server."""
     _blocked.pop(key, None)
-    _unshared.discard(key)
+    _unshared.pop(key, None)
     if scale_store.enabled():
         await shared_limits.unblock(key)
 
@@ -187,17 +217,19 @@ async def keep_block(db, ip: str, until: float | None, now: float) -> None:
 
 
 async def load_blocks(db) -> None:
-    """At start-up: the addresses blocked by hand, for the time each has left."""
-    now = time.time()
+    """At start-up: the addresses blocked by hand, for the time each has left. One released on another server while this
+    one starts stays released (_hand_over)."""
+    now, made = time.time(), time.monotonic()
     try:
         kept = await _kept_blocks(db, now)
     except Exception:  # silent-ok: logged as an error; the server still starts, and an operator can block again
         return logger.exception("security: the addresses blocked by hand could not be loaded")
     for b in kept:
-        try:
-            await refuse(f"ip:{b['ip']}", max(1, int(b["until"] - now)), now)
-        except HTTPException:  # silent-ok: `refuse` keeps it on this server when the shared list doesn't answer
-            logger.warning("security: a block made by hand is enforced on this server only")
+        block(f"ip:{b['ip']}", b["until"] - now, now)
+        if scale_store.enabled():
+            _unshared[f"ip:{b['ip']}"] = made
+    if _unshared and not await _hand_over(now):
+        logger.warning("security: the blocks made by hand are enforced on this server only, until the shared list answers")
 
 
 async def blocked_addresses(db, now: float) -> list[tuple[str, float]]:

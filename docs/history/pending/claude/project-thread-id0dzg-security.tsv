@@ -26,3 +26,5 @@ docs/modules/noc-status.md	| 2026-12-23 | {version} | A handed-over incident and
 docs/modules/outside-sales.md	| 2026-12-23 | {version} | What the key check covers for external buyers (#1499). Only this step was checked. |
 docs/modules/ownership-hours.md	| 2026-12-23 | Saving the hours asks for a passkey or code in place (#1499). Only this step was checked. |
 docs/modules/security-noc.md	| 2026-12-23 | {version} | Blocks on every server, approvals that end with the sign-in, and the staff the scans watch (#1499). Only these parts were checked. |
+docs/architecture/bot-protection.md	| 2026-12-24 | A block made while the shared list didn't answer, and a release on another server (#1499, #1521 review). Only that paragraph was checked. |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | A block the shared list missed is handed over to it (#1499, #1521 review). Only that sentence was checked. |

@@ -237,16 +237,24 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         import time
         from fastapi import HTTPException
         from core import scale_store, shared_limits, threat
-        shared, answers = {}, [True]
+        shared, released, answers = {}, {}, [True]
 
         async def block(key, seconds):
             if not answers[0]:
                 raise HTTPException(503, "Temporarily unavailable. Please try again.")
             shared[key] = max(shared.get(key, 0), seconds)
 
-
         async def unblock(key):
             shared.pop(key, None)
+            released[key] = time.monotonic()
+
+        async def take_over(held):
+            if not answers[0]:
+                raise HTTPException(503, "Temporarily unavailable. Please try again.")
+            for key, (left, age) in held.items():
+                if time.monotonic() - age > released.get(key, 0):
+                    await block(key, left)
+            return await blocks_left(held)
 
         async def blocks_left(keys):
             return {k: shared.get(k, 0) for k in keys}
@@ -257,7 +265,7 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         async def allow(*args):
             return True
         for name, fake in (("block", block), ("unblock", unblock), ("blocks_left", blocks_left), ("signals", quiet),
-                           ("allow_event", allow)):
+                           ("allow_event", allow), ("take_over", take_over)):
             monkeypatch.setattr(shared_limits, name, fake)
         monkeypatch.setattr(scale_store, "enabled", lambda: True)
         url = "/api/operations/security/addresses/41.0.0.7/{}"
@@ -285,6 +293,27 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         answers[0] = False
         assert (await api.post(url.format("block"), headers=strong(), json=CONFIRM)).status_code == 503
         assert await threat.refused(time.time(), "ip:41.0.0.7") == [True]
+        # The operator tries again and reaches another server, which has its own memory, and releases it there too
+        # (#1521 review). Both servers and the console say it is free.
+        async def other(path):
+            with monkeypatch.context() as m:
+                for name in ("_blocked", "_unshared"):
+                    m.setattr(threat, name, {})
+                answer = await api.post(path, headers=strong(), json=CONFIRM)
+                return (answer.status_code, await threat.refused(time.time(), "ip:41.0.0.7"),
+                        listed((await api.get("/api/operations/security", headers=strong())).json()))
+        answers[0] = True
+        assert await other(url.format("block")) == (200, [True], ["41.0.0.7"])
+        assert await other(url.format("release")) == (200, [False], [])
+        assert "ip:41.0.0.7" in threat._unshared  # this server doesn't know yet: its next request asks
+        assert listed((await api.get("/api/operations/security", headers=strong())).json()) == []
+        assert await threat.refused(time.time(), "ip:41.0.0.7") == [False] and not threat._unshared
+        # Not released: the list takes it once it answers, so the other server and the console show it as well.
+        answers[0] = False
+        assert (await api.post(url.format("block"), headers=strong(), json=CONFIRM)).status_code == 503
+        answers[0] = True
+        assert listed((await api.get("/api/operations/security", headers=strong())).json()) == ["41.0.0.7"]
+        assert set(shared) == {"ip:41.0.0.7"} and not threat._unshared
 
     with_governance(monkeypatch, scenario)
 

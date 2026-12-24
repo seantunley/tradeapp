@@ -139,8 +139,42 @@ async def block(identity, seconds):
     """, ["blocked:" + digest(identity)], seconds)
 
 
+LONGEST_BLOCK_S = 24 * 3600  # one made by hand (routes/security_ops.BlockBody)
+
+
 async def unblock(identity):
-    return await _eval("return redis.call('DEL',KEYS[1])", ["blocked:" + digest(identity)])
+    """The time of the release is kept for as long as any block lasts: a server that made one this list didn't take asks
+    for it later (take_over)."""
+    return await _eval("""
+        local t = redis.call('TIME')
+        redis.call('SET', KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), 'EX', ARGV[1])
+        return redis.call('DEL', KEYS[1])
+    """, ["blocked:" + digest(identity), "released:" + digest(identity)], LONGEST_BLOCK_S)
+
+
+async def take_over(held):
+    """Take the blocks a server enforced on its own while this list didn't answer: {identity: (seconds it has left,
+    seconds since it was made)}. One released after it was made, on any server, stays released. Ages, as the clocks
+    of two servers differ: this list's own clock decides which came last. Answers as blocks_left does."""
+    left = await _eval("""
+        local t = redis.call('TIME')
+        local now = t[1] * 1000 + math.floor(t[2] / 1000)
+        local out = {}
+        for i = 1, #KEYS, 2 do
+            local left, made = tonumber(ARGV[i]), now - tonumber(ARGV[i + 1])
+            if made > tonumber(redis.call('GET', KEYS[i + 1]) or 0) and redis.call('PTTL', KEYS[i]) < left then
+                redis.call('SET', KEYS[i], '1', 'PX', left)
+            end
+            table.insert(out, redis.call('PTTL', KEYS[i]))
+        end
+        return out
+    """, [k for i in held for k in ("blocked:" + digest(i), "released:" + digest(i))],
+                       *(max(1, int(s * 1000)) for pair in held.values() for s in pair)) if held else []
+    return _seconds(held, left)
+
+
+def _seconds(identities, left):
+    return {i: max(0, math.ceil(int(ms) / 1000)) for i, ms in zip(identities, left)}
 
 
 async def blocks_left(identities):
@@ -149,7 +183,7 @@ async def blocks_left(identities):
     identities = list(identities)
     left = await _eval("local out = {} for i=1,#KEYS do out[i] = redis.call('PTTL',KEYS[i]) end return out",
                        ["blocked:" + digest(i) for i in identities]) if identities else []
-    return {i: max(0, math.ceil(int(ms) / 1000)) for i, ms in zip(identities, left)}
+    return _seconds(identities, left)
 
 
 async def first_decoy(identity, seconds):

@@ -211,6 +211,39 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await shared_limits.first_decoy("u", 60))
         self.assertFalse(await shared_limits.first_decoy("u", 60))
 
+    async def test_a_block_the_list_missed_is_handed_over_unless_it_was_released_since(self):
+        """#1521 review: the server whose write failed went on refusing an address that another server had released."""
+        from core import threat
+        first, second = [{"_blocked": {}, "_unshared": {}} for _ in range(2)]
+
+        async def on(server, call, *args, down=False):
+            lost = patch.object(shared_limits, "_eval", AsyncMock(side_effect=HTTPException(503)))
+            with patch.multiple(threat, **server), lost if down else contextlib.nullcontext():
+                return await call(*args)
+
+        async def both(*keys):
+            return [await on(server, threat.refused, time.time(), *keys) for server in (first, second)]
+
+        for key in ("ip:41.0.0.7", "ip:41.0.0.8", "ip:41.0.0.9"):
+            with self.assertRaises(HTTPException):
+                await on(first, threat.refuse, key, 3600, time.time(), down=True)
+        await asyncio.sleep(0.02)
+        await on(second, threat.refuse, "ip:41.0.0.7", 3600, time.time())  # tried again, on the other server
+        await on(second, threat.release, "ip:41.0.0.7")  # and released there
+        await on(second, threat.release, "ip:41.0.0.9")
+        # The list takes only what was not released. The second server refuses that too, for the time it had left.
+        self.assertEqual(await both("ip:41.0.0.7", "ip:41.0.0.8", "ip:41.0.0.9"), [[False, True, False]] * 2)
+        self.assertEqual((first["_unshared"], list(first["_blocked"])), ({}, ["ip:41.0.0.8"]))
+        self.assertAlmostEqual((await shared_limits.blocks_left(["ip:41.0.0.8"]))["ip:41.0.0.8"], 3600, delta=2)
+        # Blocked again after its release, and missed by the list again: newer than the release, so it counts.
+        await asyncio.sleep(0.02)
+        with self.assertRaises(HTTPException):
+            await on(first, threat.refuse, "ip:41.0.0.7", 60, time.time(), down=True)
+        with patch.object(shared_limits, "take_over", AsyncMock(side_effect=HTTPException(503))):
+            self.assertEqual(await both("ip:41.0.0.7"), [[True], [False]])  # not taken yet: enforced where it was made
+        self.assertEqual(await both("ip:41.0.0.7"), [[True]] * 2)
+        self.assertEqual(await shared_limits.take_over({}), {})
+
     async def test_scoped_publication_survives_client_replacement(self):
         user = {**_dealer("a"), "is_cover_agent": True, "dealership_ids": ["other", "branch"]}
         first = await live_changes.read_poll(user)
