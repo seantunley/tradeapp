@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-421 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+423 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -71,7 +71,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
 | GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724); a refe |
 | GET | `/api/admin/dealer-directory/car` | signed in | One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded. |
-| GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). |
+| GET | `/api/admin/dealer-directory/car-photos` | signed in | The small photos of the cars on screen, in the caller's scope (regional managers). |
+| GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
 | GET | `/api/admin/dealer-directory/team` | admin or regional manager (scoped) | Read the minimal team directory for one authorised dealership. |
 
@@ -409,6 +410,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
+| GET | `/api/cover/given/photos` | cover agent | The small photos of cars this agent gave a cover on, for the rows of their cover history on screen (#1444). |
 | GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
 | PUT | `/api/cover/preferences` | cover agent | Replace my picks. Empty means skipped or reset. Never accept a target user or dealership. |
 | PATCH | `/api/cover/preferences/make` | cover agent | A feed action changes just one make. Never overwrite other choices with a stale client snapshot. |
@@ -706,7 +708,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/submissions` | signed in |  |
-| GET | `/api/submissions/my` | signed in |  |
+| GET | `/api/submissions/my` | signed in | The dealership's own current cars. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/submissions/photos). |
 | GET | `/api/submissions/photos` | signed in | The small photos of a dealership's own cars on screen, for list rows sent without them (#1459). |
 | POST | `/api/submissions/{sid}/transfer-to-stock` | signed in | Create a new stock item from a fully-valued submission. |
 | POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
@@ -769,9 +771,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/trading-desk/access` | signed in |  |
-| GET | `/api/trading-desk/deadlines` | signed in |  |
-| GET | `/api/trading-desk/giving` | signed in |  |
-| GET | `/api/trading-desk/receiving` | signed in |  |
+| GET | `/api/trading-desk/deadlines` | signed in | The caller's covers at this dealership: those standing, or `all`. `pictures=0` as on Receiving, from /cover/given/photos. |
+| GET | `/api/trading-desk/giving` | signed in | Cars waiting for the caller's cover and those they covered. `pictures=0` as on Receiving, from /cover/thumbnails. |
+| GET | `/api/trading-desk/receiving` | signed in | The dealership's cars taking covers, latest activity first. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/subm |
 
 ## unregister-push
 

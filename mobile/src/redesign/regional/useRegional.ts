@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
 import { apiFetch } from "@/src/api";
+import { photosFrom } from "../ListPhoto";
 import type { Analytics, Metrics } from "@/src/features/dealers/useRegionalPerformance";
 
 export type Days = 30 | 60 | 90;
@@ -69,10 +70,15 @@ export type Car = { id: string; reference?: string; make_name?: string; model_na
   thumbnail?: string | null; tu_values_trade?: number; covers: number; highest_cover_zar?: number | null; outcome: Recorded };
 export type Cover = { dealership: string; price_zar: number | null; status: string; placed_at?: string | null; bought?: boolean };
 
+const PHOTOS = "/api/admin/dealer-directory/car-photos";
+
 /** A dealership's cars for the Overview's period, newest first, a page at a time. */
 export function useCars(id: string, days: Days, outcome: Outcome) {
-  const path = `/api/admin/dealer-directory/cars?dealership_id=${encodeURIComponent(id)}&days=${days}&outcome=${outcome}`;
-  const first = useRead<{ cars: Car[]; next_offset: number | null }>(useCallback((signal) => apiFetch(path, { signal }), [path]));
+  const path = `/api/admin/dealer-directory/cars?dealership_id=${encodeURIComponent(id)}&days=${days}&outcome=${outcome}&pictures=0`;
+  const first = useRead<{ cars: Car[]; next_offset: number | null }>(useCallback(async (signal) => {
+    const page = await apiFetch(path, { signal });
+    return { ...page, cars: photosFrom<Car>(PHOTOS, page.cars) };
+  }, [path]));
   const [more, setMore] = useState<{ after: unknown; cars: Car[]; next: number | null; error?: string; busy?: boolean }>();
   const later = more?.after === first.data ? more : undefined; // a fresh first page starts again
   const next = later ? later.next : first.data?.next_offset;
@@ -82,7 +88,7 @@ export function useCars(id: string, days: Days, outcome: Outcome) {
     setMore({ after, cars: had, next, busy: true });
     try {
       const r = await apiFetch(`${path}&offset=${next}`);
-      setMore((now) => (now?.after === after ? { after, cars: [...had, ...r.cars], next: r.next_offset } : now));
+      setMore((now) => (now?.after === after ? { after, cars: [...had, ...photosFrom<Car>(PHOTOS, r.cars)], next: r.next_offset } : now));
     } catch (e: any) {
       setMore((now) => (now?.after === after ? { after, cars: had, next, error: e?.message || "Couldn’t load more cars." } : now));
     }

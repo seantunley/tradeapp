@@ -756,6 +756,10 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 
 Statuses, the days in the feed, who may accept a cover and what each person may see are unchanged.
 
+## Photos for the rows on screen (#1444)
+
+On Valuation History, covers given, the trading desk, Get cover, Home, cover deadlines and a regional manager's cars, the rows and their figures appear first and the photos follow for the rows on screen. Nothing waits for a photo: a dealer can search, open a car or change a price straight away. If a photo can't be read, the row keeps an empty frame.
+
 ## Revision history
 
 | Date | Version | Change |

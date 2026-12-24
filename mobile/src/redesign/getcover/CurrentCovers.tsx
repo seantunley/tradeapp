@@ -6,6 +6,7 @@ import { readMyVehicles } from "../submissions/readMyVehicles";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { body } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
+import { listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
@@ -40,7 +41,6 @@ type Submission = VehicleListIdentity & {
   feed_until?: string | null;
 };
 
-const photo = (car: Submission) => car.front_photo || car.thumbnail;
 const description = (car: Submission) => [
   car.reference, car.mileage != null ? km(car.mileage).replace(/ /g, "\u00a0") : null,
 ].filter(Boolean).join(" · ");
@@ -69,7 +69,7 @@ export function CurrentCovers() {
 
   const columns: Col<Submission>[] = [
     { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 252 : 325, sortValue: titleOf, render: car => (
-      <CoverVehicle target="submissions" car={car} plate={car.license_number} photo={photo(car)} compact={compact}>
+      <CoverVehicle target="submissions" car={car} plate={car.license_number} photo={listPicture(car)} compact={compact}>
         {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
@@ -109,7 +109,7 @@ export function CurrentCovers() {
         <VehicleBlocks label="Current valuations" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
+            <VehicleBlock photo={listPicture(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[

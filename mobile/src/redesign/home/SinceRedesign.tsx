@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 
 import { feedLine } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
+import { ListPhoto, listPicture } from "../ListPhoto";
 import { ago, dayMonthTime, parseRand, rand } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
@@ -74,11 +75,12 @@ export function SinceRedesign() {
       <View>
         {groups.map(({ s: car, all, fresh }) => {
           const top = Math.max(...all.map((c) => c.price_zar));
-          const photo = car.front_photo ?? car.thumbnail;
           return (
             <View key={car.id} style={s.phone} testID={`since-${car.id}`}>
               <Pressable onPress={() => router.push(`/vehicle/${car.id}` as never)} accessibilityRole="link" style={s.head}>
-                <View style={s.thumb}>{photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}</View>
+                <View style={s.thumb}><ListPhoto photo={listPicture(car)}>
+                  {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+                </ListPhoto></View>
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <VehicleListName vehicle={car} small />
                   <Text style={sand}>{[car.reference, `${fresh.length} new of ${all.length}`, `highest ${rand(top)}`].filter(Boolean).join(" · ")}</Text>

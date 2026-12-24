@@ -35,6 +35,7 @@ jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src
 
 const { outcomeFigure, outcomeSummary } = require("@/src/redesign/history/DealOutcomes");
 const Route = require("@/app/(app)/deal-outcomes").default;
+const native = require("@react-native/jest-preset/jest/MockNativeMethods").default as { measureInWindow: jest.Mock };
 
 const car = (id: string, extra: object = {}) => ({ id, reference: `TA-${id}`, year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000, ...extra });
 const REPORT = {
@@ -85,6 +86,7 @@ describe("deal outcomes wording", () => {
 describe("Deal outcomes", () => {
   it.each([["phone", false], ["desktop", true]])("%s: rows show at once and ask for their photos after (#1459)", async (id, desk) => {
     mockDesk = desk as boolean;
+    native.measureInWindow.mockImplementation((answer: any) => answer(0, 0, 100, 60)); // every photo is on the screen
     const photo = "data:image/jpeg;base64,QQ==";
     let answer!: (value: unknown) => void;
     mockApi.mockImplementation(path => path.startsWith("/api/submissions/photos") ? new Promise(resolve => { answer = resolve; })

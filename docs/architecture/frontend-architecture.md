@@ -779,7 +779,7 @@ flowchart TD
 
 The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. On desktop, each valuation status button reserves room for a five-digit total before the response arrives. Counts remain blank until loaded. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In Progress page to include small photos when there are only one or two cars (#1474, in review). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
 
-- On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
+- On the web, `IntersectionObserver` says when a row is on screen. A phone build has none (#1444). There My Valuations, History's own cars and Deal Outcomes draw only the rows near the screen, so a drawn row counts. Every other list draws all its rows, so [Scroller](../../mobile/src/redesign/ScrollRegion.tsx) tells the waiting photos when their page moves or grows, and each asks for itself once its row is on screen or within half a screen of it.
 - The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
 - An imported car's https photo link is drawn here as in the admin queue. Give Cover draws image data only.
 - A row that came with its photo is drawn as it is, so the app works with a server from before this change.
@@ -994,6 +994,14 @@ The widget script is shared across mounts. A failed load releases the shared pro
 ## Fewer database round trips (#1444)
 
 The app needs no change. The [trading desk](../../backend/routes/trading_desk.py), the [Deal Log](../../backend/core/deal_log.py) and [Home's figures](../../backend/services/home_analytics.py) answer the same fields in the same order, read in fewer statements. The covers a dealer gave are ordered from the few fields that decide the order, and only the cars on the page are then read in full.
+
+## Photos for the rows on screen (#1444)
+
+Valuation History, covers given, the trading desk, Get cover, Home, cover deadlines, a regional manager's cars and the admin queue now work like My Valuations: rows first, then the photos of the rows on screen. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does it for all of them. A row can name the address its photo comes from (`photo_path`), because another dealership's car, a covered car and a regional manager's car each have their own access check.
+
+- The app draws an https photo link only for the dealership's own cars. For another dealership's car it draws image data only, as before.
+- A row that arrives with its photo is drawn as it is, so the app works with an older server.
+- A photo is asked for once per visit and kept while `thumbnail_rev` stays the same. Home's worklist rows carry it as well, so a photo that is replaced is read again there and the others are not.
 
 ## Revision history
 

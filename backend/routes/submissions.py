@@ -576,7 +576,9 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              worklist: bool = False,
                              outcome: Outcome = "all",
                              accept: Optional[str] = Header(None),
-                             dashboard: bool = False, totals: bool = False):
+                             dashboard: bool = False, totals: bool = False, pictures: bool = True):
+    """The dealership's own current cars. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the
+    photos on screen (/submissions/photos)."""
     from services.kredo_support import PLATE_INPUT_FIELDS
     # Scope by dealership so ALL users of a dealership see the same list.
     version = await live_changes.read_version(current)
@@ -628,6 +630,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         # Retain the scope on the second read and limit the SQL cursor, not just the buffered results.
         within = {"$and": [query, {"id": {"$in": shown}}]}
         fields = {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields}
+        if not pictures:
+            del fields["thumbnail"]
         if shown and len(shown) <= page_size and (worklist or not offset):  # one page: its covers come with it
             subs, found = await _rows_and_covers(within, fields, shown, order, activity=cover_activity)
         else:
@@ -638,6 +642,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
     visible = await _my_rows(subs, current, compact, cover_activity, accept, found)
+    for row in () if pictures or compact else visible:
+        row["thumbnail_pending"] = True
     if summary is not None:
         stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)
         return {"submissions": visible, "change_version": version, "truncated": not stable or counts["mine"] > len(ids),

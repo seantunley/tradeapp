@@ -260,6 +260,10 @@ A plain `http:` API call or a connection over TLS 1.0 or 1.1 is refused by the g
 
 Sign-in still does each step in the same order: the human check, the reservation of the attempt under its two locks, the account, the password hash, then the session and its audit event in one transaction. Only the number of statements fell, because a row and its audit entry are now stored together. No limit, lock, window or hash cost changed. The human check and the password hash are still the largest part of a sign-in.
 
+## Photos for the rows on screen (#1444)
+
+`GET /api/cover/given/photos` counts as a photo request, the same as `GET /api/submissions/photos`. A list opened with `pictures=0` still counts as one list read, and scrolling through 40 rows makes about four photo requests. Regional managers' car photos are not budgeted, like their other reads, and are limited to 12 cars a request.
+
 ## Revision history
 
 | Date | Change |

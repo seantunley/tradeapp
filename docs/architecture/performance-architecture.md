@@ -262,7 +262,22 @@ Measured on one machine on 23 December 2026, before and after this work. "Trips"
 
 Two independent reads are also made at the same time, but only when a second connection is already open and idle, as while a screen makes several calls. The table has one connection open. With three (`--open 3`) the alert list goes from 6 trips to 2, the trading desk page of covers given from 15 to 4, and second factors and outside covers from 3 to 2.
 
-A request can't take less than the one statement that checks its session, about 18 ms here. A sign-in is mostly the password hash. The trading desk's covers given, the covers history and the admin list still take over 200 ms, because they carry their pictures inside the answer: 1.6 to 2.5 MB after compression.
+A request can't take less than the one statement that checks its session, about 18 ms here. A sign-in is mostly the password hash. The trading desk's covers given, the covers history and the admin list took over 200 ms here, because they carried their pictures inside the answer: 1.6 to 2.5 MB after compression. They no longer do ([below](#photos-for-the-rows-on-screen-1444)).
+
+## Photos for the rows on screen (#1444)
+
+Two builds were opened turn by turn against one local server with the hosted distances added (about 190 ms per API call, 9 ms per database round trip) and 300 made-up cars. Medians of three to five openings on 23 December 2026. The time is until every row and photo on screen is there; for Valuation History it is until the covers given are counted.
+
+| Screen | Before | After | Data before | Data after |
+| --- | ---: | ---: | ---: | ---: |
+| Valuation History, computer | 2,016 ms | 758 ms | 2,302 KB | 242 KB |
+| Valuation History, phone | 3,829 ms | 1,286 ms | 2,147 KB | 87 KB |
+| Trading desk | 2,378 ms | 1,427 ms | 2,017 KB | 325 KB |
+| Get cover, computer | 1,088 ms | 891 ms | 556 KB | 199 KB |
+| Admin submissions, first visit | 1,345 ms | 504 ms | 1,572 KB | 393 KB |
+| Admin submissions, again | 1,258 ms | 436 ms | 1,573 KB | 6 KB |
+
+Home and Get cover on a phone were the same as before within a few per cent. Since then Home also waits with the photos of other dealers' cars until their rows are on screen, and a phone build asks only for photos within half a screen; neither was timed. The cost is one more small request for each screenful of rows. A row on screen shows its frame for about 0.2 s before its photo.
 
 ## Revision history
 

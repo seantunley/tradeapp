@@ -86,6 +86,7 @@ All routes below are prefixed by `/api`.
 | GET /admin/dealer-directory/team | Admin/regional: required dealership_id, name, job title and status; out-of-scope = 404 |
 | GET /admin/dealer-directory/analytics | Admin/regional: aggregates, days = 30/60/90 |
 | GET /admin/dealer-directory/cars | Regional managers only: a page of an assigned dealership's cars for 30, 60 or 90 days, by outcome (#1054) |
+| GET /admin/dealer-directory/car-photos | Regional managers only: the small photos of 12 cars at most, in assigned dealerships (#1444) |
 | GET /admin/dealer-directory/car | Regional managers only: one car of an assigned dealership, view only, with its covers; recorded in the audit trail (#1054) |
 | GET /admin/dealer-directory/applications | Admin only: new/pending/under_review application contact projection; no drafts or encrypted fields |
 | GET /admin/regional-managers | Admin only: paginated regional accounts and assignments |
