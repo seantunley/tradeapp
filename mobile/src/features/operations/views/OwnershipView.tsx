@@ -5,9 +5,8 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { formatDateTime, parseTime } from "../model";
 import { useInsight } from "../noc/useInsight";
-import { offered } from "../remediation";
+import { FixForm, NEEDS, offered, remediate } from "../remediation";
 import { Button, Card, DesktopBadge, useOpsStyles } from "../ui";
-import { FixForm, NEEDS, remediate } from "../remediation";
 
 const PATH = "/api/operations/ownership";
 const DAYS = [["weekdays", "Monday to Friday"], ["saturday", "Saturday"], ["sunday", "Sunday"]] as const;
@@ -146,11 +145,11 @@ function UnresolvedCards() {
   const [open, setOpen] = useState<string | null>(null);
   if (!data) return <Card title={failing ? "Unconfirmed orders unavailable" : "Loading unconfirmed orders…"}
     right={failing ? <Button label="Retry" onPress={reload} /> : undefined} />;
-  const act = (path: string, body: object) => (reason: string) => remediate(PATH + path, { ...body, reason });
+  const act = (path: string, body: object) => (reason: string, generation: number) =>
+    remediate(PATH + path, { ...body, reason }, generation);
   const done = () => { setOpen(null); reload(); };
   const cancel = () => setOpen(null);
-  // An operator whose last passkey or code is too old still gets the buttons: the server asks for it on the change.
-  const canAct = data.can_change || data.change_needs === "mfa";
+  const canAct = offered(data.can_change, data.change_needs);
   const start = (key: string, label: string) => canAct && open !== key
     ? <Button label={label} testID={"own-" + key} onPress={() => setOpen(key)} /> : null;
   const block = { ...s.row, flexDirection: "column" as const, alignItems: "stretch" as const, gap: 6 };
