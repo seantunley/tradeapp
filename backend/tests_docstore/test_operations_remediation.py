@@ -314,6 +314,15 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         answers[0] = True
         assert listed((await api.get("/api/operations/security", headers=strong())).json()) == ["41.0.0.7"]
         assert set(shared) == {"ip:41.0.0.7"} and not threat._unshared
+        # More wait than one request hands over: the console still shows every one.
+        monkeypatch.setattr(threat, "HAND_OVER", 1)
+        answers[0] = False
+        for n in (10, 11, 12):
+            assert (await api.post(url.format("block").replace("41.0.0.7", f"41.0.0.{n}"), headers=strong(),
+                                   json=CONFIRM)).status_code == 503
+        answers[0] = True
+        assert listed((await api.get("/api/operations/security", headers=strong())).json()) == [
+            "41.0.0.10", "41.0.0.11", "41.0.0.12", "41.0.0.7"]
 
     with_governance(monkeypatch, scenario)
 

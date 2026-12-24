@@ -42,6 +42,7 @@ Operations console with the actions to lock, release or sign the user out everyw
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 import re
 import time
@@ -152,20 +153,23 @@ async def refused(now: float, *keys: str) -> list[bool]:
     alike, in one call. A second one hands over what this server blocked while the list didn't answer."""
     if not scale_store.enabled():
         return [blocked(k, now) for k in keys]
+    held = [k for k in keys if k in _unshared]  # now: another request may hand them over while this one asks
     left = await shared_limits.blocks_left(keys)
     if _unshared:
-        left |= await _hand_over(now)
-    return [bool(left[k]) or (k in _unshared and blocked(k, now)) for k in keys]
+        left |= await _hand_over(now, keys)
+    return [bool(left[k]) or ((k in held or k in _unshared) and blocked(k, now)) for k in keys]
 
 
-async def _hand_over(now: float) -> dict[str, int]:
+async def _hand_over(now: float, first: tuple = ()) -> dict[str, int]:
     """Give the shared list the blocks it didn't take when they were made, now that it answers again. It keeps each for
     the time it has left, unless the address or person was released since, on any server; from then on it alone
-    decides, here too. Returns the seconds each is still refused for; {} while it doesn't take them, and this server
-    goes on enforcing them."""
+    decides, here too. HAND_OVER at a time, with `first` (whom the request is about) before the rest, so nobody is
+    refused for a block that was released, however many wait. Returns the seconds each is still refused for; {} while
+    it doesn't take them, and this server goes on enforcing them."""
     for k in [k for k in _unshared if not blocked(k, now)]:
         del _unshared[k]  # its time is over
-    made, at = dict(list(_unshared.items())[:HAND_OVER]), time.monotonic()
+    turn = dict.fromkeys([*(k for k in first if k in _unshared), *itertools.islice(_unshared, HAND_OVER)])
+    made, at = {k: _unshared[k] for k in itertools.islice(turn, HAND_OVER)}, time.monotonic()
     if not made:
         return {}
     try:
@@ -239,6 +243,8 @@ async def blocked_addresses(db, now: float) -> list[tuple[str, float]]:
     if not scale_store.enabled():
         return [(k[3:], t) for k, t in _blocked.items() if k.startswith("ip:") and t > now]
     import governance
+    while _unshared and await _hand_over(now):  # all of them, so the list below knows every block this server enforces
+        pass
     since = datetime.fromtimestamp(now - ADDRESS_BLOCK_S, timezone.utc)
     found = await db[EVENTS].find({"at": {"$gte": since}, "user_id": None}, {"_id": 0, "ip": 1}).limit(1000).to_list(1000)
     keys = {k for k in _blocked if k.startswith("ip:")} | {f"ip:{b['ip']}" for b in await _kept_blocks(db, now)}
