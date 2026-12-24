@@ -339,6 +339,10 @@ Accident, ownership, service and spec are still charged by `capture.report` at t
 
 Reusing a report the Trust Report already includes charges nothing. The Trust Report fee is unchanged: once per car at the first build.
 
+## The same VIN report twice in a day (#1510)
+
+A second order for the same report on the same VIN, by the same person at the same dealership within a day, returns the first order. It is one order with one charge, so neither TradeAPP nor the dealer pays twice for a double press or a retry. A different report, VIN, person or dealership is its own order. An order that failed because the supplier couldn't answer is tried again, and a "no records" answer is given again without a charge.
+
 ## Revision history
 
 | Date | Change | Scope |

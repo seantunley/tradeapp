@@ -43,7 +43,7 @@ def test_report_on_the_vin_reports_page_has_no_price():
 @pytest.mark.skipif("unused" in os.environ["DATABASE_URL"], reason="needs a database (run via `npm run test:backend`)")
 def test_an_older_order_never_shows_its_supplier_cost_to_the_dealer(monkeypatch):
     """Orders placed before 23 Dec 2026 hold what TradeAPP paid the supplier: not in the Trust Report, which goes to
-    customers, nor in anything the car's page or its report list is answered; the catalogue has no costs either."""
+    customers, nor in anything the car's page or its report list is answered."""
     from test_api_core import RECENT, auth, run
 
     async def scenario(api, tokens, db):
@@ -56,10 +56,9 @@ def test_an_older_order_never_shows_its_supplier_cost_to_the_dealer(monkeypatch)
             "result_data": {"status": "ok", "options": [{"code": "S403", "description": "Glass roof"}]}})
         a = auth(tokens["a"])
         got = [await api.get(p, headers=a) for p in ("/api/submissions/sub-c", "/api/submissions/sub-c/reports",
-                                                     "/api/reports/catalog?submission_id=sub-c",
                                                      "/api/submissions/sub-c/valuation.pdf")]
-        assert [r.status_code for r in got] == [200] * 4
-        return [r.text for r in got[:3]], text(got[3].content)
+        assert [r.status_code for r in got] == [200] * 3
+        return [r.text for r in got[:2]], text(got[2].content)
 
     answers, pdf = run(monkeypatch, scenario)
     assert "BMW Factory Options" in pdf and "ORDERED REPORTS" in pdf

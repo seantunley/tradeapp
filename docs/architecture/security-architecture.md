@@ -633,6 +633,18 @@ The [gateway](../../infrastructure/cloudflare/worker.mjs) and the [buyer-confirm
 
 Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. The change takes effect only once both workers are released. Tests: `worker.test.mjs` for each.
 
+## Small gaps closed by the endpoint sweep (#1510)
+
+The sweep (#1502) called every endpoint as each kind of person and found no way to reach another dealership's records. It did find smaller gaps, now closed:
+
+- **Invoice details.** The dealership's address, email and invoice notes are printed on its invoice details. Only a manager can change them now, as with the bank details (#159). Managers sign in with a second factor and other dealers don't, so a borrowed session can't alter what a customer is told to pay or where to write.
+- **Fields for the form only.** The dealership record also holds TradeAPP's own notes, documents and contacts. [account.py](../../backend/routes/account.py) now answers from a fixed list of fields, so a field added to the record later stays private until someone lists it.
+- **Less to attack.** Six endpoints nothing used are gone. Five of them reached a supplier for any signed-in person. The vehicle catalogue needs a sign-in.
+- **Signatures compared as bytes.** `hmac.compare_digest` raises on text outside ASCII, so a crafted signature got a 500 instead of a refusal. Nothing was let in.
+- **Text in PDFs.** Markup that ReportLab's parser can't read is printed as plain characters, including the kind that raised `IndexError`.
+
+[test_endpoint_small_gaps.py](../../backend/tests_docstore/test_endpoint_small_gaps.py) holds each of these.
+
 ## Revision history
 
 | Date | Version | Change |

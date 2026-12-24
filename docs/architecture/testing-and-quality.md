@@ -52,7 +52,7 @@ parents by 11 January 2027. Passing the tests does not establish that upstream a
 | Area | Backend test files (under tests_docstore) | Mobile test files (under __tests__) |
 | --- | --- | --- |
 | Auth/MFA | test_mfa_races, test_passkeys_mfa, test_sec05_sessions, test_session_binding | secondStep, sessionCookie, sessionDispatch, securitySettings |
-| Tenancy | test_tenancy, test_dealer_groups, test_admin_staff | dealerGroups, redesignProfileScope, adminUsers |
+| Tenancy | test_endpoint_access_matrix, test_tenancy, test_dealer_groups, test_admin_staff | dealerGroups, redesignProfileScope, adminUsers |
 | DB compatibility | test_docstore, test_raw_only, test_pushdown, test_projection_pushdown, test_query_indexes | — |
 | Submission/cover/deal | test_api_core, test_deal_expiry, test_buy_in_lock, test_no_profit, test_cover_decline | redesignSubmit, redesignGiveWorkflow, redesignDealOutcomes, tuQuote |
 | Media/PDF | test_r2_storage, test_photo_uploads, test_stored_documents_bounds, test_trust_report_seal | photoUploads, submitPhotoPreviews, authedPdf, vinReportPdfGuard |
@@ -613,6 +613,14 @@ The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rot
 Only the exact-hit assertions substitute a stable snapshot identifier. Direct writes, scope changes, rollback and expiry have separate checks. The capacity test requires zero SQL reads for 20 consecutive single-instance polls, checks that rollback preserves the version and rejects it after revocation. Session tests advance time past access expiry and compare new requests, admitted reports and open streams.
 
 On a simulated 390 × 844 Chromium phone with 90 ms latency, 3× CPU slowdown and a synthetic two-minute credential, five paired focus-only returns gave median tap to detail request of 257 ms before and 126 ms after. First full photo paint took 801 ms and 698 ms. A visibility event already triggered an exchange in both builds (125 ms and 128 ms to dispatch). These are local web measurements, with service workers off and a tap about 300 ms after returning.
+
+## Who may call each endpoint (#1502)
+
+[test_endpoint_access_matrix.py](../../backend/tests_docstore/test_endpoint_access_matrix.py) lists every route of the real app, with billing and the optional modules switched on, under the people who may call it (`ACCESS`). A new endpoint fails the test until it is added to that table.
+
+The second test calls every route as 18 kinds of caller, using records that belong to one dealership. The callers cover no session, invalid, expired and revoked sessions, switched-off accounts, dealers, managers, regional, helpdesk and admin roles, and an operator whose second factor is no longer fresh. A caller who is not listed must be refused, must change nothing and must cause no outbound call. It needs PostgreSQL only and takes about 80 seconds locally.
+
+When you add an endpoint, put it in the `ACCESS` group that may call it, and add a sample body or required query value if it needs one to get past validation.
 
 ## Revision history
 

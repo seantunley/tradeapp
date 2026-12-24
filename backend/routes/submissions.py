@@ -55,7 +55,7 @@ async def create_submission(
     if idempotency_key:
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         if prior:
-            return {"submission": prior, "id": prior["id"], "duplicate": True}
+            return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
     if current.get("active") is False:
         raise HTTPException(
             403,
@@ -127,7 +127,7 @@ async def create_submission(
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
-        return {"submission": prior, "id": prior["id"], "duplicate": True}
+        return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
     committed = time.monotonic()
     # Only counts, flags and elapsed times. The sweep lock lasts through the outer write_guard commit.
     logger.info("submission saved manual=%s uploads=%d blobs=%d blob_bytes=%d panels=%s recon=%s "
@@ -990,7 +990,8 @@ async def submission_history(
     if since:
         # Every car's date is read first (small); a car whose date can't be read, or is missing, is always kept, so the
         # app decides on it as before: nothing goes missing for a date in an odd form (review of #574).
-        at = (since if since.tzinfo else since.replace(tzinfo=timezone.utc)) - timedelta(days=1)
+        at = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
+        at = max(at, datetime(1970, 1, 1, tzinfo=timezone.utc)) - timedelta(days=1)  # year 1 has no day before it
         dates = [(d, _when(d.get("created_at")))
                  for d in await db.submissions.find(query, {"_id": 0, "id": 1, "created_at": 1}).to_list(None)]
         known = [w for _, w in dates if w]

@@ -766,6 +766,10 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 - Both Cloudflare Workers changed. They take effect only when each is next released by hand, and the API's own limits do not wait for them.
 - Rollback: redeploy the previous build. An older API ignores the short-lived VIN claims and reads a remembered "no data" as unknown.
 
+## Releasing the endpoint sweep's small fixes (#1510)
+
+No setting, table or index changes, and no order between the server and the app: the current app calls none of the six removed endpoints and already signs in before it reads the vehicle catalogue. After the release, a dealer who isn't a manager can no longer save a new address, email or invoice notes on Profile. Anyone calling the removed addresses directly gets a 404. To go back, redeploy the previous commit; nothing stored needs undoing.
+
 ## Development NOC review and rollout (#1287)
 
 The example configuration leaves BACKUP_COPY_FUNCTION empty and BACKUP_REPAIR_REQUESTS off. Before enabling manual capture, drain outstanding manual tasks. The completion rule matches the deployed task revision. Update the development [recovery stack](../../infrastructure/recovery/stack.yaml) with the matching worker digest and preserve schedule and retention settings. Verify the copy-only and verify-only roles, the scoped stop rule and the recovery log group before granting optional invoke permission. An authorised rehearsal should show both launch records and both worker outcomes for the same request. Remove the optional permission and unset the settings to roll back. Leave the completion rule in place until the last active copy and verification finish.
