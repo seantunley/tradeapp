@@ -121,7 +121,7 @@ sequenceDiagram
 
 Move: lock all matching rows via find_locked, append auto media manifests and explicit related rows, then hold sweep lock for photo/PDF holders; transfer references under same lock so GC cannot see half moved. Insert full bundle, delete originals, audit trash.moved with counts in same transaction; rollback leaves live state. Summary excludes bundle/_id. Admin preview route is sensitive, sanitized preview not public restore data.
 
-Restore: lock trash row, hold sweep lock if media references, check original IDs absent, insert full docs with original IDs; DuplicateKeyError -> RestoreConflict and entire transaction rollback; unique fields (email etc) also conflict. For stored_documents acquire TOTAL_LOCK, prune per submission and check total footprint; overcapacity restoration logs error, new copies not stored until room, rather than refusing restore. Delete trash entry and record trash.restored in transaction. Concurrent restore/purge waits on locked trash row; second sees absent.
+Restore: lock trash row, hold sweep lock if media references, check original IDs absent, insert full docs with original IDs; DuplicateKeyError -> RestoreConflict and entire transaction rollback; unique fields (email etc) also conflict. An advertising slot has no unique index, so a restore takes that slot's lock and refuses when the slot holds another advert (#1499). For stored_documents acquire TOTAL_LOCK, prune per submission and check total footprint; overcapacity restoration logs error, new copies not stored until room, rather than refusing restore. Delete trash entry and record trash.restored in transaction. Concurrent restore/purge waits on locked trash row; second sees absent.
 
 Purge: lock trash row, delete it and record trash.purged with reason/counts atomically. Does not by itself establish physical object deletion, backup expiry or supplier removal; unreferenced media reclaimed according to sweep/ref rules. Daily retention loop only while days >0, selects deleted_at older cutoff, purges under named job, counts remaining backlog, retries next day after error; economy schedule may align shared wake. No hidden legal-hold capability asserted. Before purge assess record obligations, related media, retention, proof and approved authority.
 
@@ -219,7 +219,8 @@ price, inspection revision and editor. Managers can read the vehicle log under i
 dealership scope. The confirmation discloses only the number of active covers and a fingerprint
 of their versions. Notices use the individual covering account's email and device routing.
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
-accounts that have moved from the recorded dealership.
+accounts that no longer act for the recorded dealership. A group manager who covered for a branch
+still does, and is told (#1499, in review).
 
 An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
 "vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
@@ -302,6 +303,12 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 The [audit hook](../../backend/governance.py) builds the same entries as before. [docstore](../../backend/docstore/__init__.py) stores them in the same SQL statement as the change, so neither can exist without the other. An update written only when the record is still the version that was read records exactly that version as the old value. If nothing changed, no entry is stored.
 
 A change to more than 50 records is written in parts inside one transaction. It is still one act in the trail: one summary with the count and the ids, and one entry per record tied to it by `bulk_id`. A bulk insert that meets a duplicate keeps one summary of what was stored. A named event joins the transaction of its change without a savepoint, because its failure already rolls the change back. [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py) covers the bulk cases.
+
+## Automatic closes and removed accounts (#1499, in review)
+
+A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
+
+Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
 ## Revision history
 

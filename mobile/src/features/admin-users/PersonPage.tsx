@@ -118,7 +118,9 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const active = !!dealer && !archived && dealer.active !== false;
   const manager = !!(dealer?.is_manager ?? dealer?.is_pricing_agent);
   const cover = !!(dealer?.is_cover_agent ?? dealer?.is_pricing_agent);
-  const status: Person["status"] = !dealer ? person.status : archived ? "archived" : !active ? "suspended" : person.status === "invited" ? "invited" : "active";
+  // Sign-in looks at the dealership too: nobody at one that is switched off can sign in, whatever their own state (#1499).
+  const siteOff = dealer?.dealership?.active === false;
+  const status: Person["status"] = !dealer ? person.status : archived ? "archived" : !active || siteOff ? "suspended" : person.status === "invited" ? "invited" : "active";
   const subs = dealer?.submission_count ?? 0;
 
   const permission = (key: "is_manager" | "is_cover_agent", next: boolean) =>
@@ -151,7 +153,9 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
     const asked = authGeneration();
     const post = (path: string) => (generation: number) => apiFetch(`/api/admin/dealers/${person.id}/${path}`, { method: "POST", generation });
     if (archived) {
-      if (!(await dlg.confirm({ title: "Restore " + name + "?", message: "They go back on the dealership's list and can sign in again.", confirmLabel: "Restore" }))) return;
+      if (!(await dlg.confirm({ title: "Restore " + name + "?", message: siteOff
+        ? "They go back on the dealership's list. Their dealership is switched off, so they can't sign in until it is switched on again."
+        : "They go back on the dealership's list and can sign in again.", confirmLabel: "Restore" }))) return;
       await run("archive", asked, post("restore"), name + " is restored");
       return;
     }
@@ -221,7 +225,8 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
           <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived || busy !== null} onPress={() => setFactors(authGeneration())} />
           <Text style={muted}>For a lost phone or passkey. They set it up again at their next sign-in.</Text>
           <Button label={active ? "Suspend sign-in" : "Allow sign-in"} variant={active ? "danger" : "secondary"} testID="person-active"
-            loading={busy === "active"} disabled={!dealer || archived || (busy !== null && busy !== "active")} onPress={() => void signIn()} />
+            loading={busy === "active"} disabled={!dealer || archived || (!active && siteOff) || (busy !== null && busy !== "active")} onPress={() => void signIn()} />
+          {siteOff ? <Text style={muted}>Their dealership is switched off, so nobody there can sign in. Switch it on under Accounts first.</Text> : null}
         </View>
       </Card>
       <Card title={archived ? "Archived" : "Remove"} description={archived ? "Archived people keep their history and can't sign in."

@@ -134,3 +134,20 @@ def test_shared_header_keeps_full_colour_and_alpha_across_documents(tmp_path):
     assert original[0] != original[1]
     assert raster(True) == original
     assert raster(True) == original
+
+
+def test_the_recon_sheet_says_which_panel(monkeypatch):
+    """Review L40 (#1499). A line made from a marked panel printed "Bodywork" only, so a repairer couldn't tell where the
+    work was. The sheet names the panel, as the Trust Report does."""
+    from models.submission import panel_recon_lines
+    from pdf_documents.reconditioning import _build_reconditioning_pdf
+    lines = list(panel_recon_lines([{"panel": "front_bumper", "recon_zar": 1500}, {"panel": "body_other", "other": "Tow bar &amp; R&D", "recon_zar": 900}]))
+    assert len(lines) == 2, lines
+
+    async def scenario(_api, _tokens, _db):
+        return await _build_reconditioning_pdf({**BASE, "reconditioning_items": [*BASE["reconditioning_items"], *lines]})
+
+    got = _text(run(monkeypatch, scenario))
+    for line in lines:
+        assert f"{line['category']} · {line['area']}" in got, got
+    assert "\nTyres " in got  # a line that isn't a panel's keeps its own words

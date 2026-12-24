@@ -1,7 +1,6 @@
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
-import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
 import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
@@ -30,7 +29,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     setConfirmReport,
     setDeclineModal,
     declining,
-    setAssignSuppliersOpen,
     liveListingsOpen,
     liveListingsBrand,
     coverMeta,
@@ -53,8 +51,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     submitReportOrder,
     viewingReport,
     handleOpenReportPdf,
-    assignSuppliersOpen,
-    setSub,
   } = view;
   return (
     <>
@@ -202,33 +198,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
         onOpenPdf={handleOpenReportPdf}
         colors={colors}
         styles={styles}
-      />
-
-      {/* Assign Suppliers modal — managerial users assigning suppliers
-          to reconditioning line items. Refreshes `sub` on any change so
-          the pill button's assigned/total counter updates instantly and
-          the recon PDF picks up the new supplier snapshot. */}
-      <AssignSuppliersModal
-        visible={assignSuppliersOpen}
-        onClose={() => setAssignSuppliersOpen(false)}
-        submissionId={sub?.id || ""}
-        conditionRevision={sub?.condition_revision}
-        reconItems={(sub?.reconditioning_items || []).map(
-          (r: any, i: number) => ({
-            index: i,
-            category: r?.category,
-            label: r?.label,
-            amount_zar: r?.amount_zar,
-            supplier: r?.supplier || null,
-          }),
-        )}
-        colors={colors}
-        onAssignmentsChanged={async () => {
-          try {
-            const fresh = await apiFetch(`/api/submissions/${sub!.id}`);
-            setSub(fresh.submission ?? fresh);
-          } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
-        }}
       />
     </>
   );

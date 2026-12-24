@@ -153,13 +153,18 @@ def set_actor(user: Optional[dict], actor_type: str = "user") -> None:
                         "dealership_id": user.get("dealership_id")}
 
 
-def system_actor(name: str):
-    """Attribute work done outside a request, e.g. `with system_actor("trash-retention"): ...`."""
+def system_actor(name: str, *, in_request: bool = False):
+    """Attribute work done outside a request, e.g. `with system_actor("trash-retention"): ...`. `in_request`: also when a
+    request happens to set the work off (a car's automatic close, when somebody opens a screen): it is recorded as the
+    system's, without that person, their address or their device (#1499)."""
     class _Scope:
         def __enter__(self):
             self._token = _system_actor.set(name)
+            self._request = _request.set(None) if in_request else None
 
         def __exit__(self, *exc):
+            if self._request is not None:
+                _request.reset(self._request)
             _system_actor.reset(self._token)
     return _Scope()
 

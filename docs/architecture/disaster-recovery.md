@@ -335,6 +335,12 @@ A draft save that brings no new photo bytes no longer waits for the photo store'
 
 The admin's Home totals, the outcome counts and the [reward balances](../../backend/routes/rewards.py) are added up from the records on every read. No total is stored, so a restored database needs no summary rebuilt and can't show a total that disagrees with its records. They do rely on the indexes the owner job builds. Without them the answers are the same but slower.
 
+## Restored covers and first reports (#1499, in review)
+
+[Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.
+
+Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them.
+
 ## Revision history
 
 | Date | Version | Change |

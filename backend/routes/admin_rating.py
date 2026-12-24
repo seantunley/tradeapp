@@ -83,7 +83,7 @@ async def shadow_scores(now: datetime | None = None) -> dict:
         sort=[("at", 1), ("id", 1)], limit=MAX_ROWS + 1).to_list(None)  # same-time events in a fixed order
     cars = await db.submissions.find(
         {"created_at": {"$gte": since, "$lte": until}},
-        {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1, "created_at": 1, "cover_relisted_at": 1,
+        {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1, "deal.auto_expired": 1, "created_at": 1, "cover_relisted_at": 1,
          "feed_days": 1}, limit=MAX_ROWS + 1).to_list(None)
     truncated = len(moves) > MAX_ROWS or len(cars) > MAX_ROWS
     moves, cars = moves[:MAX_ROWS], cars[:MAX_ROWS]
@@ -114,7 +114,8 @@ async def shadow_scores(now: datetime | None = None) -> dict:
         ends = feed_until(car)  # until then no outcome is expected (#454, #1063)
         if did and car.get("retracted") is not True and ends and datetime.fromisoformat(ends) <= now:
             due[did] = due.get(did, 0) + 1
-            recorded[did] = recorded.get(did, 0) + ((car.get("deal") or {}).get("done") is not None)
+            deal = car.get("deal") or {}  # a car that closed by itself has no recorded outcome (#1499)
+            recorded[did] = recorded.get(did, 0) + (deal.get("done") is not None and deal.get("auto_expired") is not True)
 
     ids = sorted(set(given) | set(due))
     names = {d["id"]: d.get("name") for d in await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})

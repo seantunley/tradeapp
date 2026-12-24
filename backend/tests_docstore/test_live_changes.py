@@ -237,7 +237,9 @@ def test_other_dealers_lists_reload_only_for_what_they_can_see():
     assert reads - shown == {"_id", "deal", "updated_at"}  # the last only names a photo (photo_later)
     source = inspect.getsource(cover_browse)  # what its search, filters and order read
     asked = set(re.findall(r"doc ?->>? ?'(\w+)'", source)) | set(re.findall(r"_(?:label|code)\(\"(\w+)\"", source))
-    other_tables = {"submission_id", "agent_user_id", "user_id", "price_zar", "declined_at", "province", "audience", "kind"}
+    other_tables = {"submission_id", "agent_user_id", "user_id", "price_zar", "declined_at", "province", "audience", "kind",
+                    "updated_at"}
+    assert source.count("'updated_at'") == 1  # when the agent's own cover was last priced, never the car's
     assert asked - shown - other_tables == set() and "make_name" in asked
     car = {"id": "s", "dealership_id": "DB", "status": "priced", "created_at": RECENT, "mileage": 9, "deal": {"dealer_offer_zar": 1}}
     scopes = live_changes.scopes_of_write

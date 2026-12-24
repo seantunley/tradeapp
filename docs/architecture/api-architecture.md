@@ -437,15 +437,15 @@ Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy 
 | --- | --- |
 | GET /api/partner/v1/health | {ok,service,version}; no session |
 | GET /api/partner/v1/vin-lookup/{vin} | Clean VIN, length 11–25, key required; {vin,data,source,cached,call_id} on success. `data` never holds the supplier's untouched answer or our remaining credits (#1459, in review) |
-| GET /api/partner/v1/usage/current-month | Client-scoped UTC month summary, lookup counts and amount_zar |
+| GET /api/partner/v1/usage/current-month | Client-scoped summary of the calendar month in South African time (#1499), the month TradeAPP invoices: lookup counts and amount_zar |
 | GET /api/partner-api/docs.pdf | Public guide |
 | POST /api/admin/partner-clients | Admin create |
-| POST /api/admin/partner-clients/{client_id}/rotate-key | Admin key rotation |
+| POST /api/admin/partner-clients/{client_id}/rotate-key | Admin key rotation; 409 for a revoked client. With `restore: true` a revoked client is switched on again by the same write that replaces its key, and 409 for one that is on (#1499) |
 | POST /api/admin/partner-clients/{client_id}/revoke | Admin revoke |
-| PATCH /api/admin/partner-clients/{client_id} | Admin update |
+| PATCH /api/admin/partner-clients/{client_id} | Admin update. The Partner API screen's Edit uses it and sends only what changed. `active: true` is refused (409): the revoked key would work again (#1499) |
 | GET /api/admin/partner-clients/{client_id}/usage | Admin month report |
 
-Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. IMPORTANT implementation discrepancy: runtime uses int(client.get("rate_limit_per_min") or 30), so configured zero falls back to 30 although model describes zero disables; do not document zero as working. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively, in lists too. Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Errors carry fixed wording only: the supplier's name and text stay in our log (#1459, in review). Requests for one VIN at the same moment share one paid call; the others wait up to 60 s, then get 503. A lookup is charged only once its answer is ready to send. A request dropped before that, while it waits for another one's answer or for the supplier, is recorded as 499 at no cost and releases only its own claim; both writes run in a task of their own, because a dropped request is cancelled again at every await. A definite "no data" is remembered for 7 days. An outage is 502 and is never remembered. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
+Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. `rate_limit_per_min` 0 is no limit; a client without the field has 30. Before #1499 a stored 0 fell back to 30. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively, in lists too. Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Errors carry fixed wording only: the supplier's name and text stay in our log (#1459, in review). Requests for one VIN at the same moment share one paid call; the others wait up to 60 s, then get 503. A lookup is charged only once its answer is ready to send. A request dropped before that, while it waits for another one's answer or for the supplier, is recorded as 499 at no cost and releases only its own claim; both writes run in a task of their own, because a dropped request is cancelled again at every await. A definite "no data" is remembered for 7 days. An outage is 502 and is never remembered. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
 
 ### CarTrust callback
 
@@ -595,7 +595,7 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 
 - Generated reference header points to /docs rather than /api/docs.
 - Minimum access labels are not complete endpoint authorization evidence; manually checked /changes may be labeled no session.
-- Partner zero-rate setting mismatch, exception detail exposure, and best-effort usage ledger noted in code inspection; not fixed in docs-only PR.
+- Best-effort partner usage ledger noted in code inspection; not fixed in docs-only PR. The unlimited rate setting works since #1499.
 - Submission duplicate return scope and different-content key reuse require focused tests.
 - API response cache policy differs between origin's reviewed private exceptions and edge's blanket no-store.
 - No live contract probe, CI execution, OpenAPI schema extraction, complete per-endpoint payload review or load test in this pass. Future change must test against actual deployed revision.
@@ -1032,6 +1032,13 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 - `GET /api/admin/audit/events` lists retired events (`submission.priced`, `submission.repriced`, `cover.expired`) after the live ones in their group, with `retired: true` (#638).
 - `GET /api/notifications/preferences` no longer offers `vehicle_priced`, which had no sender (#1075).
 
+## Cockpit writes and month labels (#1499)
+
+- [`PATCH /api/admin/dealerships/{id}`](../../backend/routes/admin_dealers.py): an empty string clears `company_reg_no`, `vat_no` and the accounts contact's name, phone and email. `null`, or leaving a field out, still means "not changed", so an older form can't wipe a dealership's details. The cockpit sends only the boxes that changed.
+- [`PATCH /api/admin/makes-catalogue`](../../backend/routes/vehicles.py) takes `changes`, a list of `{make, model?, enabled}`; without `model` it is the whole make. The server applies them to the stored settings under one lock, so two admins or two quick ticks never undo each other. The answer holds everything hidden now. Without `changes` the complete `disabled_makes` and `disabled_models` still replace the stored ones, for an older cockpit.
+- `GET /api/admin/partner-clients/{id}/usage` and [`GET /api/admin/stats/home-mtd`](../../backend/routes/stats.py) name the South African month in `month`. The counted period always started at midnight SAST; the label was a month behind because that instant is still the month before in UTC.
+- `POST /api/admin/trash/{id}/restore` answers 409 for an advert whose slot has been booked again.
+
 ## Named events commit with their change (#326)
 
 The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
@@ -1206,6 +1213,17 @@ Every list of cars can now send its rows first. With `pictures=0` a row has no p
 | `GET /api/admin/submissions?limit=...&omit_images=1` | `GET /api/admin/submissions/photos` (as before; the queue now asks for it) |
 
 Both new reads answer `submissions`, each with `id` and `thumbnail`. A car outside the caller's reach is left out of the answer, with no error. So is an ID that legacy records leave unclear: one kept in a list, or shared by two cars. `GET /api/cover/submissions?window=...` and `GET /api/cover/mine?window=...`, which Home's worklist reads, send `thumbnail_rev` too for a row whose photo is still to come. For another dealership's car `thumbnail_rev` is a keyed code, not the time the record changed.
+
+## Cover, sharing and stock answers (#1499, in review)
+
+No route or field was added. These answers changed:
+
+- `GET /api/cover/submissions` and `GET /api/cover/declined-submissions` leave out the cars of a dealership that is switched off. `GET /api/cover/submissions/{id}` answers such a car only to a dealer with a cover on it, with `can_place_cover` false. `POST /api/submissions/{id}/covers` answers 409, as for a car that has left the feed. `GET /api/share/status` and the shared page answer 410.
+- `company_name` on a car is the present name of the car's dealership ([dealerships](../../backend/core/dealerships.py) `name_cars`). The stored copy is used only when the dealership has no row or no name. The cover lists for the owner name the dealership each cover was given for.
+- `PATCH /api/submissions/{id}/deal` gives a new `sold_at` and `purchased_at` to a sale recorded after the deal was opened again. An unset or a no deal returns them as null.
+- `POST /api/stock/{id}/mark-sold` answers 400 when `sold_at` isn't a date, and stores the time in UTC. `GET /api/admin/covers` answers 400 when `from` or `to` isn't a full date; it used to fail with 500, or list nothing.
+- `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
+- `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
 
 ## Revision history
 

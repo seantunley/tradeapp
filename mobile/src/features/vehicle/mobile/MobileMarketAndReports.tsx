@@ -113,11 +113,8 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
               2) Market Values    — Kredo trade / retail / new-list
               3) VIN-Linked Rep.  — on-demand vendor reports
               4) Advertising Blurb — gated behind Deal Done
-              5) Deal Outcome     — two-button toggle (Deal Done / No Deal)
-            `effectiveDealDone` combines the server-persisted
-            `sub.deal.done` with the optimistic override set by the
-            Deal toggle so the Advertising Blurb lock reacts in the
-            same frame as the toggle tap. =========================== */}
+              5) Deal Outcome     — what the dealership recorded (read-only)
+            =========================== */}
         {(() => { return null; })()}
 
         {/* ---------- 0. Check Live Listings (Feb 2027 Change 13) ----------

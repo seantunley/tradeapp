@@ -243,3 +243,25 @@ def test_one_cutover_and_one_way_back_for_every_holder(monkeypatch):
     assert after["car"] == before["car"] and after["ad"]["image_base64"] == AD and "image_ref" not in after["ad"]
     assert bundles["submission_drafts"]["data"] == before["draft"] and bundles["advertising_slots"]["image_base64"] == AD2
     assert broken["failed"] == ["ad:1"] and broken["uncovered"] == ["ad:1"]  # fails closed
+
+
+def test_a_cleared_advert_is_not_restored_into_a_slot_booked_again(monkeypatch):
+    """#1499: the slot would hold two adverts. The entry stays in the trash and goes back once the slot is empty."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        await _book(api, tokens, 3, AD)
+        await api.delete("/api/admin/ads/3", headers=adm)
+        entry = await db.trash.find_one({"collection": "advertising_slots"}, {"_id": 0, "id": 1})
+        await _book(api, tokens, 3, AD2, "DA")
+        refused = await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)
+        rows = await db.advertising_slots.find({"slot_number": 3}, {"_id": 0, "dealership_id": 1}).to_list(None)
+        kept = await db.trash.count_documents({"id": entry["id"]})
+        await api.delete("/api/admin/ads/3", headers=adm)
+        restored = await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)
+        now = await db.advertising_slots.find({"slot_number": 3}, {"_id": 0, "dealership_id": 1}).to_list(None)
+        return refused, rows, kept, restored.status_code, now
+
+    refused, rows, kept, restored, now = run(monkeypatch, scenario)
+    assert refused.status_code == 409 and "slot 3 holds another advert" in refused.json()["detail"]
+    assert rows == [{"dealership_id": "DA"}] and kept == 1
+    assert restored == 200 and now == [{"dealership_id": "DB"}]

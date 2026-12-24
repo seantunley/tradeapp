@@ -1071,3 +1071,31 @@ def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeyp
     assert logged and all(SECRET not in line and "Kredo" not in line for line in logged), logged
     assert any("op=ownership_order status=503 ref=sub-b" in line for line in logged), logged
     assert any("op=tu_values_refused status=7 ref=sub-b" in line for line in logged), logged
+
+
+@pytest.mark.parametrize("undone", [{"done": None}, {"done": False, "no_deal_reason": "Covers too low"}, "before the fix"])
+def test_a_sale_recorded_again_after_it_was_undone_has_the_new_date(monkeypatch, undone):
+    """Review M20 (#1499). Reopening an outcome kept its sale date, so the sale recorded weeks later stood under the old
+    one: on the car, on Home and in the weekly summary. Correcting a standing sale still keeps its date."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+
+        async def patch(**body):
+            saved = await api.patch("/api/submissions/sub-b/deal", headers=auth(tokens["b"]), json=body)
+            assert saved.status_code == 200, saved.text
+            return saved.json()["deal"]
+        sale = {"done": True, "sold": True, "sale_price_zar": 100000, "buyer": {"kind": "stock"}}
+        await patch(**sale)
+        old = {"sold_at": "2026-11-01T08:00:00+00:00", "purchased_at": "2026-11-01T08:00:00+00:00"}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {f"deal.{k}": v for k, v in old.items()}})
+        dates = lambda deal: {k: deal.get(k) for k in old}  # noqa: E731
+        corrected = dates(await patch(**{**sale, "sale_price_zar": 110000}))
+        open_ = dates(await patch(**(undone if isinstance(undone, dict) else {"done": None})))
+        if not isinstance(undone, dict):  # reopened by the older server, which left the dates
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {f"deal.{k}": v for k, v in old.items()}})
+        return old, corrected, open_, dates(await patch(**sale))
+
+    old, corrected, open_, again = run(monkeypatch, scenario)
+    assert corrected == old
+    assert open_ == {"sold_at": None, "purchased_at": None}
+    assert min(again.values()) > "2026-12" and again["sold_at"] == again["purchased_at"]

@@ -953,8 +953,10 @@ async def delete_my_account(
     # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
     # tokens) and TradeAPP can restore it from Data Governance → Trash.
     import trash
+    from core import notify_outbox
+    from routes.submission_edits import close_covers_of
     reason = (payload.reason or "").strip()
-    await docstore.prepare(db, ("users", "trash"))
+    await docstore.prepare(db, ("users", "trash", "cover_offers", "submissions", notify_outbox.COLL))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         # Last-active-user-of-dealership guard.
         dealership_id = fresh.get("dealership_id")
@@ -981,6 +983,7 @@ async def delete_my_account(
                 )
         await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
                                   reason="Deleted by the user" + (f": {reason}" if reason else ""))
+        await close_covers_of(fresh["id"])  # their open covers close and the cars' owners are told (#1499)
         await business_events.emit("account.deleted", "User deleted their own account (moved to the trash)", "users",
                                    fresh.get("id"), dealership_id=fresh.get("dealership_id"), reason_given=bool(reason))
     logger.info("User %s deleted their account (moved to trash)", fresh.get("id"))

@@ -231,6 +231,10 @@ Quiet renewal preserves the signed URL inside its existing expiry period by usin
 
 [Report tiles](../../backend/pdf_valuation/vehicle.py) process up to two photos concurrently within the existing bounded report pool. Results retain slot order and admission failures abort the grid. JPEG decoder targets account for EXIF rotation before cropping. Original media, access rechecks, fingerprints and signing requirements remain in force.
 
+## Photo position in the full-screen viewer (#1499)
+
+The [full-screen viewer](../../mobile/src/components/PhotoCarousel.tsx) names the photo and counts its position. Phones report the end of a swipe; browsers don't, so there the position is read once the slides have been still for a tenth of a second. The arrows' own scroll never counts the photos it passes. No picture is read again. A person's Photos window in the cockpit reads their stored pictures once per person opened, not each time the cockpit draws itself.
+
 ## Dealer gallery requests (#1444)
 
 For ordinary home dealership display galleries, [the account lookup](../../backend/core/auth.py) projects the vehicle and its display descriptors together. The media route rechecks readability and signs the permitted links. Original photos, agent views and legacy inline pictures keep their ordinary reads. Compare metadata latency separately from the bytes downloaded from storage and the time to paint an image.
@@ -244,6 +248,10 @@ Opening a car reads its recordings and the list of its recon photos in the same 
 ## Photos for the rows on screen (#1444)
 
 The small list photo is made, checked and stored as before. The lists named in the [API document](api-architecture.md#photos-for-the-rows-on-screen-1444) no longer read it from the database with their rows. It is read for 12 cars at most, when their rows come on screen, and passes the same [card checks](../../backend/core/cover_view.py) as before.
+
+## First report and saved searches (#1499, in review)
+
+[Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car queues one saved-search scan in the same transaction. The scan reads the car's fields, never the PDF or a photo, and stored versions, limits and object names are unchanged. A covering dealer's copy and the reconditioning sheet queue nothing.
 
 ## Revision history
 

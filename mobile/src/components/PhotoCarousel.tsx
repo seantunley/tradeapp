@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Pressable, TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, Modal, Image, ScrollView, useWindowDimensions, Platform } from "react-native";
+import { View, Text, StyleSheet, Modal, Image, ScrollView, useWindowDimensions, Platform, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -65,6 +65,20 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
     };
   }, [visible, onClose]);
 
+  // A browser never sends onMomentumScrollEnd, so there the photo is read once the slides stop moving (as WheelPicker
+  // does). Not while they move: an arrow's own scroll passes the photos in between (#1499).
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, [visible]);
+  const landed = (x: number) => {
+    const i = Math.max(0, Math.min(photos.length - 1, Math.round(x / width)));
+    if (i !== index) setIndex(i);
+  };
+  const onWebScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => landed(x), 100);
+  };
+
   const goTo = (i: number) => {
     // Modulo wrap so prev at 0 → last, next at last → 0.
     const len = photos.length;
@@ -118,10 +132,9 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={(e) => {
-            const i = Math.round(e.nativeEvent.contentOffset.x / width);
-            if (i !== index) setIndex(i);
-          }}
+          onMomentumScrollEnd={(e) => landed(e.nativeEvent.contentOffset.x)}
+          onScroll={Platform.OS === "web" ? onWebScroll : undefined}
+          scrollEventThrottle={16}
           style={{ flex: 1 }}
         >
           {photos.map((p, i) => (

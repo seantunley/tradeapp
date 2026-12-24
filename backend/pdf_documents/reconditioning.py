@@ -6,6 +6,7 @@ from core.sast import sast_date  # every time shown is SAST (#671)
 from core.media_execution import reports as report_pool
 from datetime import datetime, timezone
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from fastapi import HTTPException
 from core.config import logger
@@ -183,6 +184,8 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
                                     fontSize=10, textColor=INK, leading=13)
         for r in recon:
             heading = r.get("category") or r.get("label") or "Reconditioning"
+            if r.get("body_panel") and r.get("area"):  # which panel, as on the Trust Report (#1499)
+                heading += f" · {escape(r['area'])}"
             amount = _fmt_zar(r.get("amount_zar") or 0)
             # Photos: prefer `photos` list, fall back to legacy `photo`.
             raw_photos: list = []
