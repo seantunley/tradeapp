@@ -1,0 +1,66 @@
+/** Advertising in the cockpit: one slot's advert can't be saved over another's, and closing the file window is no upload (#1499). */
+import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
+
+const mockFetch = jest.fn<(path: string, o?: any) => Promise<any>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, o?: any) => mockFetch(path, o), listImageUri: () => null }));
+jest.mock("@/src/components/brand/TradeAppLoading", () => ({ TradeAppLoading: () => null }));
+
+const slot = (n: number, d: string) => ({ slot_number: n, dealership_id: d, dealership_name: d, active: true, has_image: true,
+  image_base64: "data:image/png;base64," + d, duration_months: 1 });
+const answers: Record<number, () => void> = {};
+const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+const before = Platform.OS;
+const open = async () => {
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await screen.findByTestId("ads-slot-3");
+};
+
+beforeEach(() => {
+  Object.defineProperty(Platform, "OS", { value: "web", configurable: true, writable: true });
+  mockFetch.mockReset().mockImplementation(async (path, o) => {
+    if (path === "/api/admin/ads?light=1") return { slots: [slot(3, "d3"), slot(4, "d4")] };
+    if (path.startsWith("/api/admin/dealerships")) return { dealerships: [{ id: "d3", name: "Three Motors" }, { id: "d4", name: "Four Motors" }] };
+    if (o?.method === "PUT") return {};
+    const n = Number(path.split("/").pop());
+    return new Promise((r) => { answers[n] = () => r({ slot: slot(n, "d" + n) }); });
+  });
+});
+afterEach(() => { Object.defineProperty(Platform, "OS", { value: before, configurable: true, writable: true }); });
+
+test("two quick presses open the last slot pressed, whichever answer comes first", async () => {
+  await open();
+  await fireEvent.press(screen.getByLabelText("Edit slot 3"));
+  await fireEvent.press(screen.getByLabelText("Edit slot 4"));
+  expect(screen.getByLabelText("Edit slot 4").props.accessibilityState).toMatchObject({ disabled: true }); // busy
+  await act(async () => { answers[4](); });
+  await wait();
+  await act(async () => { answers[3](); });
+  await wait();
+  await fireEvent.press(screen.getByText(/^(Extend|Save) placement$/));
+  await wait();
+  const [path, options] = mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
+  expect(path).toBe("/api/admin/ads/4");
+  expect(JSON.parse(options.body)).toMatchObject({ dealership_id: "d4", image_base64: "data:image/png;base64,d4" });
+});
+
+test("closing the file window without a file leaves the upload button ready", async () => {
+  const input: any = { click: jest.fn() };
+  (globalThis as any).document = { createElement: () => input };
+  try {
+    await open();
+    await fireEvent.press(screen.getByLabelText("Edit slot 3"));
+    await act(async () => { answers[3](); });
+    await fireEvent.press(screen.getByText("Replace image"));
+    await wait();
+    expect(input.click).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Replace image")).toBeTruthy(); // not the loading sign, also in a browser that never says "cancel"
+    input.oncancel?.();
+    await wait();
+    expect(screen.getByText("Replace image")).toBeTruthy();
+  } finally {
+    delete (globalThis as any).document;
+  }
+});

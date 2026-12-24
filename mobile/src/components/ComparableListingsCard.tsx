@@ -105,34 +105,6 @@ function derivativeKeywords(derivative?: string, model?: string): string[] {
     .filter((t) => t && !stripPatterns.some((re) => re.test(t)));
 }
 
-// Once a MODEL is selected from the picker we don't want the derivative
-// keywords to leak into the URL — see the reasoning in
-// `buildAutoTraderUrl`. Kept as a helper for callers that still want
-// the "trim-only" token list (e.g. a future "narrow further" affordance),
-// but the main URL builder no longer uses it.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function trimKeywords(
-  derivative: string | undefined,
-  model: string | undefined,
-  resolvedModel: string | null,
-): string[] {
-  const all = derivativeKeywords(derivative, model);
-  if (!resolvedModel) return all;
-  const modelTokens = new Set(
-    resolvedModel
-      .toLowerCase()
-      .split(/[-\s]+/)
-      .filter(Boolean),
-  );
-  return all.filter((t) => {
-    const tl = t.toLowerCase();
-    if (modelTokens.has(tl)) return false;
-    // Also drop pure-numeric tokens that match the model (e.g. "3"
-    // when model is "3 Series").
-    return true;
-  });
-}
-
 // Resolve the year range to feed into AutoTrader's `year=X-to-Y` filter.
 function resolveYearRange(p: Props): { from: number; to: number } | null {
   const from = p.yearFrom != null ? Number(p.yearFrom) : null;

@@ -114,7 +114,7 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 `stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
 
-`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change.
+`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction.
 
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 

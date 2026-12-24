@@ -16,7 +16,7 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import PlusCircle from "lucide-react-native/icons/plus-circle";
-import { AdminPage, Button, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
+import { AdminPage, Button, Card, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
 import { sastLocaleString } from "@/src/utils/sast";
 
 type Redemption = {
@@ -133,11 +133,16 @@ export default function AdminRewardsScreen() {
     }
     return { redemptions: res.redemptions || [], pending };
   }, [filter]);
+  const [failed, setFailed] = useState(false); // the list isn't known: never shown as "all caught up" (#1499)
   const apply = useCallback((r: { redemptions: any[]; pending: number | null }) => {
+    setFailed(false);
     setRedemptions(r.redemptions);
     if (r.pending != null) setPendingCount(r.pending);
   }, []);
-  const fail = useCallback((e: any) => toast.error("Couldn't load redemption requests", e), []);
+  const fail = useCallback((e: any) => {
+    console.warn("voucher requests load:", e?.message);
+    setFailed(true);
+  }, []);
   const opening = useLoadOnOpen(request, { apply, fail });
   const load = useCallback(async () => {
     setLoading(true);
@@ -171,9 +176,10 @@ export default function AdminRewardsScreen() {
   };
   const submitGrant = async () => {
     if (!grantSelected) return;
-    const pts = parseInt(grantPoints, 10);
-    if (!pts || Number.isNaN(pts)) {
-      toast.warning("Invalid points", "Enter a non-zero whole number (use a negative to debit).");
+    // Digits only: "1,000" or "1 000" would otherwise be read as 1.
+    const pts = /^[+-]?\d+$/.test(grantPoints.trim()) ? Number(grantPoints.trim()) : 0;
+    if (!pts) {
+      toast.warning("Invalid points", "Enter a whole number that is not 0, with no spaces or commas, such as 1000. Start with - to take points off.");
       return;
     }
     if (!grantReason.trim()) {
@@ -317,6 +323,13 @@ export default function AdminRewardsScreen() {
           incoming request is visible above the fold. */}
       {loading ? (
         <TradeAppLoading style={{ marginTop: spacing.xl }} color={colors.primary} />
+      ) : failed ? (
+        <Card>
+          <View accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text style={{ flex: 1, color: colors.text }}>Couldn’t load the voucher requests.</Text>
+            <Button label="Retry" onPress={() => { void load(); }} testID="rewards-retry" />
+          </View>
+        </Card>
       ) : redemptions.length === 0 ? (
         <View style={styles.emptyBox}>
           <Ionicons name="checkmark-done-outline" size={24} color={colors.textDisabled} />

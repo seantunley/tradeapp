@@ -23,28 +23,14 @@ export type VehicleDetailVM = ReturnType<typeof useVehicleDetail>;
 export function deriveVehicleDetailView(vm: VehicleDetailVM & { sub: NonNullable<VehicleDetailVM["sub"]> }) {
   const {
     sub,
-    dealDoneOptimistic,
     isAdmin,
     isOwningDealer,
     user,
     parseMoneyInput,
     dealOfferInput,
   } = vm;
-  // Effective deal-outcome boolean. The optimistic override lets the
-  // Deal toggle buttons and the Advertising Blurb lock react in the
-  // same frame as the user's tap, even before the PATCH /deal round-
-  // trip returns. When no override is active we fall through to the
-  // server-persisted value on `sub.deal.done`.
   const rawDealDone = sub?.deal?.done;
-
-  const effectiveDealDone: boolean | null =
-    dealDoneOptimistic !== undefined
-      ? dealDoneOptimistic
-      : rawDealDone === true
-        ? true
-        : rawDealDone === false
-          ? false
-          : null;
+  const effectiveDealDone: boolean | null = rawDealDone === true ? true : rawDealDone === false ? false : null;
     const dealerOfferAmount = sub?.deal?.dealer_offer_zar as
     | number
     | null

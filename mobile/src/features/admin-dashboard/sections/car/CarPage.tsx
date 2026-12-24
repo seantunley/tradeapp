@@ -77,11 +77,12 @@ export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
   );
   // After "Look up again": the car's TransUnion fields and the estimate dealers see, both from the lookup's answer
   // (tuLookupPatch; the server sends `value_estimate` with it, null included), so the car isn't read again. The
-  // lookups and history are read again if their tabs were opened.
+  // lookups and history are read again if their tabs were opened, and the queue with its counts, which show the value.
   const lookedUp = (patch: Car) => {
-    screen.setSelected({ ...selected, ...patch });
+    screen.patchSelected(selected.id, patch);
     records.reload();
     audit.reload();
+    screen.loadList();
   };
   const rail = (
     <ValuesPanel car={car} records={records} onWantRecords={() => setLookupsFor(selected.id)} onHistory={() => go("history")} onLookedUp={lookedUp} />

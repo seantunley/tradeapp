@@ -12,6 +12,8 @@
 import { useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Redirect } from "expo-router";
+import { useAuth } from "@/src/context/AuthContext";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { deferScreen } from "@/src/features/admin-shell/deferScreen";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -20,7 +22,14 @@ import { spacing, fonts } from "@/src/theme";
 // A static import here would put the panel back in every web launch.
 const AdminPartnerApiScreen = deferScreen(() => import("@/src/components/AdminPartnerApiScreen").then(module => module.default));
 
+/** Admins only, like Accounts: the server refuses everyone else's requests, so anyone else goes home (#1499). */
 export default function PartnerApiRoute() {
+  const { user } = useAuth();
+  if (!user) return null; // still loading after a reload: decide once the account is known
+  return user.role === "admin" ? <PartnerApi /> : <Redirect href="/" />;
+}
+
+function PartnerApi() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 

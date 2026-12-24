@@ -116,6 +116,19 @@ their own handling. At most 64 deadlines are kept in memory, cleared when
 The helper never schedules a replay. Tests cover expiry and account changes in
 [sessionDispatch.test.tsx](../../mobile/__tests__/sessionDispatch.test.tsx).
 
+### The administrator's phone pages (#1499)
+
+A phone, or a browser window under 1024 px, gives an administrator the tab pages instead of the cockpit.
+
+- A read that fails says so with **Try again** and never looks like an empty list: History, Deal outcomes, Reports, a report order and [Submissions](../../mobile/app/(app)/submissions.tsx), through [LoadFailed](../../mobile/src/components/admin/LoadFailed.tsx). A failed refresh keeps the last good answer and says that it may be out of date. "Order not found." shows only for a 404.
+- A car's covers use the cockpit's own status words ([model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts)), and the top figure is the highest open cover. The outcome is shown, never set: the server takes it from the submitting dealership only. Choosing suppliers is gone from the page for the same reason.
+- A report still being prepared is read again by pulling down or with **Check again**. Nothing is read on its own. Reports lists no prices; they live in Billing.
+- History sends one search after each pause in typing, and an answer to an older search is dropped.
+- [Partner API](../../mobile/app/(app)/partner-api.tsx) and the other administration addresses send anyone else home. `/rewards` gives an administrator the voucher requests ([rewards](rewards-architecture.md)).
+- The submissions page holds only what an administrator can open there. The dealer's branches, the web table and the wide row were unreachable and are removed: dealers have the Car Feed board, and a wide window has the cockpit's queue.
+
+Tests: [adminPhoneReads](../../mobile/__tests__/adminPhoneReads.test.tsx), [adminPhoneCar](../../mobile/__tests__/adminPhoneCar.test.tsx), [adminRoutes](../../mobile/__tests__/adminRoutes.test.tsx).
+
 ### Deferred administration modules (#989)
 
 The desktop administration shell keeps navigation in place while the dashboard module loads. Operations and governance also use independent imports on web. Simultaneous mounts share one load, a rejected load clears the pending promise, and only the current mount renders with its current props. Native builds import the existing components directly. The dealer Home route has no added code request.
@@ -735,6 +748,14 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 [Activity](../../mobile/src/features/admin-overview/Activity.tsx) uses the SAST start instant from [home-mtd](../../backend/routes/stats.py). The “Cover offers” count and “Value of cover offers” aggregate cover offers, so multiple offers on one vehicle contribute independently. The report chart uses the first three report types in server order and groups the remainder by count. Missing or failed month responses show unavailable figures. The CSV action still exports submissions through the existing handler.
 
 [Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
+
+### Cockpit forms and lists that keep their place (#1499)
+
+The cockpit draws itself again whenever its badge is read, about once a minute. [Edit dealership details](../../mobile/src/components/EditDealershipDetailsModal.tsx) and a person's [Photos](../../mobile/src/components/DealerPhotosModal.tsx) go by the record's id, so what an administrator typed or picked stays until another record is opened. Emptying VAT number, registration number or an accounts contact box clears it.
+
+On a car page each action's answer is added to the car as it is at that moment, and only while that car is open ([useAdminDashboardData](../../mobile/src/features/admin-dashboard/hooks/useAdminDashboardData.tsx)), so two that overlap both stay. Look up again also reads the queue once, for its "needs attention" count.
+
+[Make catalogue](../../mobile/src/components/AdminCatalogueScreen.tsx) saves only what was switched, one save after another. **Hide these** and **Offer these** change exactly what the list shows and ask first, with the names. [Partner API](../../mobile/src/components/AdminPartnerApiScreen.tsx) has Edit and Switch on again (which shows the partner's new key once), refuses a rate that isn't whole rands above 0, and names the month its figures are for. These screens and Advertising open only in the web cockpit, except Partner API, which a phone opens too.
 
 ## Web startup through the bound origin (#1196)
 

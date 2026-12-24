@@ -23,8 +23,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
-import { useDealers } from "@/src/features/dealers/useDealers";
-import { emptyDealershipForm } from "@/src/features/dealers/hooks/useDealersData";
+import { emptyDealershipForm, useDealers } from "@/src/features/dealers/useDealers";
 import { CreateDealershipModal } from "@/src/features/dealers/sections/CreateDealershipModal";
 import { InviteUserModal } from "@/src/features/dealers/sections/InviteUserModal";
 import { DealerGroupsModal } from "@/src/features/dealers/sections/DealerGroupsModal";
@@ -124,8 +123,7 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const narrow = (width || windowWidth) < 945;
   const stacked = (width || windowWidth) < 710;
   const changed = useCallback(() => refresh(n => n + 1), []);
-  // The create and invite forms only: nothing is read for them (enabled false); a change re-reads this page's lists.
-  const forms = useDealers(undefined, false, false, changed);
+  const forms = useDealers(changed); // a new dealership or person re-reads this page's lists
   // Kept on while a person, their reporting or "Add a person" is open: those pages use the dealership list, and an
   // unchanged address is not read again.
   const listing = tab === "network" && (!page || ["add", "person", "reporting"].includes(page.kind));

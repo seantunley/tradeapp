@@ -1,0 +1,15 @@
+docs/architecture/advertising-architecture.md	| 2026-12-23 | {version} | Dealers don't see adverts yet; one advert a slot, also after a restore (#1499). Only these statements were checked. |
+docs/architecture/ai-processing-architecture.md	| 2026-12-23 | {version} | Whose requests the ChatGPT subscription serves, as the settings screen now says (#1499). Only this statement was checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Partner month and limit, clearing a dealership's details, catalogue changes and the restore of an advert (#1499). |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | A cleared advert is not restored into a slot booked again (#1499). Only this statement was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-24 | {version} | catalogue_settings in TX_COLLECTIONS (#1499). Only that line was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The app's `reset-project` command is removed (#1499). Only this statement was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The administrator's phone pages and the cockpit forms that keep their place (#1499). |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | The photo named in the full-screen viewer in a browser (#1499). Only this section was checked. |
+docs/architecture/rewards-architecture.md	| 2026-12-23 | {version} | `/rewards` for an administrator and the alert that opens it (#1499). Only this paragraph was checked. |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Switching a revoked partner on again needs a fresh sign-in (#1499). Only that table was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | What the person page says at a switched-off dealership (#1499). Only this section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Cockpit and administrator phone checks (#1499). The file list gained the new tests only. |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Partners, adverts, the catalogue and voucher requests in the cockpit (#1499). Only this section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | catalogue_settings in TX_COLLECTIONS (#1499). Only that statement was checked. |
+docs/modules/recon-estimates.md	| 2026-12-24 | {version} | Why the review tests load the running costs first (#1499). Only that paragraph was checked. |
