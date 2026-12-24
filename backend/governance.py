@@ -850,6 +850,7 @@ async def flush(timeout: float = 5.0) -> None:
     say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
+    await asyncio.sleep(0)  # a line logged just now is queued on the loop's next turn: join() must see it
     try:
         await asyncio.wait_for(_handler.queue.join(), timeout)
     except asyncio.TimeoutError:

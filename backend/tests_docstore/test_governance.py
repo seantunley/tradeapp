@@ -183,6 +183,13 @@ def test_anonymous_refusals_get_one_row_a_minute(monkeypatch, refusal_minute):
             monotonic = staticmethod(real_time.monotonic)
 
         monkeypatch.setattr(governance, "time", Clock)
+        store = governance._store_log_lines
+
+        async def slow_store():  # flush waits for the count however long the database takes
+            await asyncio.sleep(0.2)
+            return await store()
+
+        monkeypatch.setattr(governance, "_store_log_lines", slow_store)
         r = APIRouter()
 
         @r.post("/api/_test_refuse/{code}")
@@ -195,6 +202,7 @@ def test_anonymous_refusals_get_one_row_a_minute(monkeypatch, refusal_minute):
         codes = [(await api.post(f"/api/_test_refuse/{c}")).status_code for c in (401, 401, 401, 429, 429, 400)]
         await api.aclose()
         scheduled = governance._anon["timer"] is not None  # a minute that counted something says it at its end
+        await governance._handler.queue.join()  # so the count is all that flush has to wait for
         await governance.flush()  # shutdown with no further request: the count is still said, naming its minute
         await governance.flush()  # and only once
         rows = await db.audit_events.find({"event": "api.request"}, {"_id": 0}).to_list(None)
