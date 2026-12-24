@@ -12,12 +12,12 @@ from models.submission import VehicleSubmission
 
 from core.config import COVER_FEED_DAYS, logger
 from core.db import db
-from core.cover_view import without_vendor_report
 from core.dealerships import _get_user_dealership_id
 from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
+from core.cover_view import without_vendor_report
 from core.vin import vin_unknown
 
 
