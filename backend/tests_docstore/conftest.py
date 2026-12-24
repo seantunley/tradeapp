@@ -42,11 +42,12 @@ def fresh_anonymous_refusal_minute():
 
 def use_test_db(monkeypatch, db):
     """Point the whole app at the test database: every module that holds the app's `db` (server, core, routes,
-    pdf modules). Patching module by module misses code that has moved."""
+    pdf modules). Patching module by module misses code that has moved. A module first loaded inside an earlier test
+    holds that test's database, so any of the kind is replaced, not only the app's own."""
     import server
     app_db = server.db
     for mod in list(sys.modules.values()):
-        if getattr(mod, "db", None) is app_db:
+        if isinstance(getattr(mod, "db", None), type(app_db)):
             monkeypatch.setattr(mod, "db", db)
 
 

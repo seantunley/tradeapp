@@ -2,9 +2,17 @@
 
 The repository contains proposed changes beyond the deployed gateway. Verify Cloudflare deployment history and bindings before every release.
 
+## Https only (24 December 2026, #1503)
+
+The active development gateway is v18 (`11f755af-87da-4387-9e74-b4d1df8f0094`). It is the live v17 code (`1908165e-8fe8-4433-9a38-710fa754475a`, dealer timing, #1303) plus the https-only rule from [worker.mjs](worker.mjs), word for word. The buyer gateway `tradeapp-outside-dev` is v3 (`662e3064-20fc-4009-9a0a-2c4671acd2fb`), the merged source as it is, so it also counts IPv6 visitors by their network (#1459).
+
+Still not released on `tradeapp-test`: the Vercel route removal (#1265), the IPv6 limit (#1459), the limiter checks and their separate error events, the `proxy_missing` and `ip_missing` labels, and standby reads (#1158).
+
+Both versions were staged at 0% of traffic and tested there with the `Cloudflare-Workers-Version-Overrides` header before they took the traffic. A new deployment took about a minute to reach every request. Bindings, limits, query redaction, trace sampling and preview settings are unchanged. To undo it, redeploy v17, or v2 of the buyer gateway (`0071baec-4d77-41bb-9275-ac59d1657749`).
+
 ## Development image revalidation (16 December 2026, #1201)
 
-The active development gateway is v16 (`452c000f-4811-47d0-8edd-ec61f8baf99a`). Version 15 added only the repository's private image exception and shared-cache prohibitions to v14. Version 16 preserves Origin variance alongside Accept-Encoding. Both keep v14's seven bindings, limiter ceilings, logging redaction and runtime settings. The other proposals in worker.mjs were not published.
+Version 16 (`452c000f-4811-47d0-8edd-ec61f8baf99a`) was the active development gateway from 16 December. Version 15 added only the repository's private image exception and shared-cache prohibitions to v14. Version 16 preserves Origin variance alongside Accept-Encoding. Both keep v14's seven bindings, limiter ceilings, logging redaction and runtime settings. The other proposals in worker.mjs were not published.
 
 The deployed source matched the tested candidate. Sign-in rendered and the liveness and readiness endpoints passed. The authenticated image flow was checked with isolated test data. Still confirm reuse and revocation on an actual signed-in device. If this change needs rollback while v16 is current, restore the v14 version below and verify its bindings, login, readiness and no-store for all API responses. Preserve intervening changes on later versions.
 
