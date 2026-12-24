@@ -1,23 +1,3 @@
-
-
-// Resolve the M&M catalogue code for an admin list row.
-export function _resolveSubMmCode(s: {
-  mm_code?: string | null;
-  tu_values_mm_code?: string | null;
-}): string | null {
-  const stored = s.mm_code;
-  if (stored && String(stored).toUpperCase() !== "FREETEXT") {
-    const t = String(stored).trim();
-    if (t) return t;
-  }
-  const tu = s.tu_values_mm_code;
-  if (tu) {
-    const t = String(tu).trim();
-    if (t) return t;
-  }
-  return null;
-}
-
 export const PHOTO_ORDER: { key: string; fallback?: string; label: string }[] = [
   { key: "front_quarter", label: "Front Quarter" },
   { key: "front", label: "Front" },

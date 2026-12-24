@@ -1,6 +1,7 @@
 """Month totals must match document semantics. Outcome images are opt-in and scoped."""
 from datetime import datetime, timedelta, timezone
 
+from core.util import SAST
 from test_api_core import auth, pytestmark, run  # noqa: F401
 
 
@@ -40,7 +41,10 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
         assert await stats._month_totals(stamp) is None
         assert (await stats._month_documents(start))[4] == 1022
         assert (await api.get("/api/admin/stats/home-mtd", headers=auth(tokens["a"]))).status_code == 403
-        assert (await api.get("/api/admin/stats/home-mtd", headers=auth(tokens["admin"]))).status_code == 200
+        mtd = await api.get("/api/admin/stats/home-mtd", headers=auth(tokens["admin"]))
+        period = mtd.json()["period"]  # labelled with the South African month it covers, not the one before (#1499)
+        assert mtd.status_code == 200
+        assert period["month"] == datetime.fromisoformat(period["start"]).astimezone(SAST).strftime("%Y-%m")
 
     run(monkeypatch, scenario)
 

@@ -142,6 +142,8 @@ Inspect app operator status, provider breaker and quota, job lease/attempts/last
 
 ## Admin sign-in link failures (#323)
 
+The settings screen says whose requests the ChatGPT subscription serves: every user's, on the connected administrator's plan, for testing. It used to say that administrator's own requests only. A refresh that fails says that the settings shown may be out of date (#1499).
+
 On the admin AI settings screen, the sign-in page link that fails to open from a tap is reported. The automatic open after starting sign-in stays silent: a blocked tab is expected and the page shows the link.
 
 ## Reading current results (#1302)

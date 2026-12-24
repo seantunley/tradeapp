@@ -46,7 +46,7 @@ from core import business_events
 from core.auth import require_admin
 from core.config import logger
 from core.db import db
-from core.util import now_utc
+from core.util import SAST, month_bounds, now_utc
 from core.vin import clean_vin
 from routes.security_operators import step_up
 
@@ -210,10 +210,11 @@ async def partner_vin_lookup(
     # -----------------------------------------------------------------
     # Rate limit — sliding 60-second window keyed by client. Default 30
     # req/min (matches the published docs); configurable per client via
-    # `rate_limit_per_min`. Rejected requests return 429 and are NOT
+    # `rate_limit_per_min`, where 0 is no limit (#1499). Rejected requests return 429 and are NOT
     # billed. Bots hitting the limit hard don't burn Outvin credits.
     # -----------------------------------------------------------------
-    limit_per_min = int(client.get("rate_limit_per_min") or 30)
+    limit = client.get("rate_limit_per_min")
+    limit_per_min = 30 if limit is None else int(limit)
     if limit_per_min > 0:
         # Reserve a slot first, then count (RTE-17): counting before recording let a burst of simultaneous
         # requests all see room under the limit. A rejected request gives its slot back, so throttled calls
@@ -375,10 +376,10 @@ async def partner_vin_lookup(
 async def partner_usage_current_month(
     client: dict = Depends(_resolve_partner_client),
 ):
-    now = datetime.now(timezone.utc)
-    start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    now = datetime.now(SAST)  # the calendar month in South Africa, as TradeAPP invoices it (#1499)
+    start, _ = month_bounds(now.year, now.month)
     pipeline = [
-        {"$match": {"client_id": client["id"], "started_at": {"$gte": start.isoformat()}}},
+        {"$match": {"client_id": client["id"], "started_at": {"$gte": start.astimezone(timezone.utc).isoformat()}}},
         {"$group": {
             "_id": None,
             "successful_lookups": {"$sum": {"$cond": [{"$eq": ["$status_code", 200]}, 1, 0]}},
@@ -459,29 +460,43 @@ async def admin_list_partner_clients(current: dict = Depends(require_admin)):
     return {"clients": rows}
 
 
+class PartnerKeyRotate(BaseModel):
+    restore: bool = False  # for a revoked partner: switch it on again, with this new key only
+
+
 @router.post("/admin/partner-clients/{client_id}/rotate-key")
 async def admin_rotate_partner_key(
     client_id: str,
     request: Request,
+    payload: Optional[PartnerKeyRotate] = None,
     current: dict = Depends(require_admin),
 ):
+    """A new key, shown once; the old one stops working. With `restore`, a revoked partner is switched on again by the
+    same write that replaces its key, so the revoked key never works again, not even for a moment (#1499)."""
     if (ask := step_up(request)) is not None:
         return ask
-    client = await db.partner_api_clients.find_one({"id": client_id})
-    if not client:
+    restore = bool(payload and payload.restore)
+    if not await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "Client not found")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
-        await db.partner_api_clients.update_one(
-            {"id": client_id},
+        r = await db.partner_api_clients.update_one(
+            {"id": client_id, "active": False if restore else {"$ne": False}},
             {"$set": {
                 "api_key_hash": _hash_key(raw_key),
                 "api_key_prefix": raw_key[:8] + "…" + raw_key[-4:],
                 "key_rotated_at": now_utc(),
+                **({"active": True} if restore else {}),
             }},
         )
-        await business_events.emit("partner.key_rotated", "Partner API key replaced; the old key stopped working",
-                                   "partner_api_clients", client_id)
+        if not r.matched_count:
+            raise HTTPException(409, "This partner is already switched on. If its new key was lost, rotate the key." if restore else
+                                "This partner is revoked, so a new key wouldn't work. Switch it on again, which gives it a new key.")
+        await business_events.emit("partner.key_rotated", "Partner API client switched on again with a new key" if restore else
+                                   "Partner API key replaced; the old key stopped working", "partner_api_clients", client_id)
+        if restore:
+            await business_events.emit("partner.client_changed", "Partner API client changed: active", "partner_api_clients",
+                                       client_id, fields=["active"])
     return {
         "client_id": client_id,
         "api_key": raw_key,
@@ -526,6 +541,8 @@ async def admin_update_partner_client(
     payload: PartnerClientUpdate,
     current: dict = Depends(require_admin),
 ):
+    if payload.active:  # the revoked key would work again (#1499): a partner comes back with a new one, in one step
+        raise HTTPException(409, "Switching a partner on again gives it a new key. Use Switch on again on the Partner API page.")
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update.")
@@ -555,17 +572,14 @@ async def admin_partner_usage(
     if month:
         try:
             y, m = month.split("-")
-            y, m = int(y), int(m)
+            first, end = month_bounds(int(y), int(m))
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        from core.util import SAST
         local = datetime.now(SAST)
-        y, m = local.year, local.month
+        first, end = month_bounds(local.year, local.month)
     # The month runs 00:00 SAST on the 1st to the next 1st (RTE-18).
-    from core.util import month_bounds
-    start, end = month_bounds(y, m)
-    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    start, end = first.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
     pipeline = [
@@ -594,7 +608,7 @@ async def admin_partner_usage(
             "name": client.get("name"),
             "cost_zar_per_lookup": client.get("cost_zar_per_lookup"),
         },
-        "month": start.strftime("%Y-%m"),
+        "month": first.strftime("%Y-%m"),
         "stats": stats,
         "recent_calls": recent,
     }

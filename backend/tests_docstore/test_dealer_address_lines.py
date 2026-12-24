@@ -52,3 +52,27 @@ def test_one_line_address_update_replaces_the_lines(monkeypatch):
     moved, unrelated, kept, long_address = run(monkeypatch, scenario)
     assert moved["address"] == "9 New Street, Sandton" and "address_lines" not in moved
     assert unrelated == 200 and kept["address"] == long_address and len(long_address) > 120
+
+
+def test_an_emptied_box_clears_the_vat_number_registration_and_accounts_contact(monkeypatch):
+    """#1499: an emptied box ("") clears what was saved, so invoices stop using it. A null still changes nothing: an
+    older form sends null for every box its read left blank."""
+    contact = {"accounts_contact_name": "Jane", "accounts_contact_phone": "082", "accounts_contact_email": "jane@old.example"}
+
+    async def scenario(api, tokens, db):
+        adm, url = auth(tokens["admin"]), "/api/admin/dealerships/DA"
+
+        async def saved(body):
+            assert (await api.patch(url, headers=adm, json=body)).status_code == 200
+            return await db.dealerships.find_one({"id": "DA"}, {"_id": 0, "vat_no": 1, "company_reg_no": 1, "accounts_contact": 1})
+
+        filled = await saved({"vat_no": "4520123456", "company_reg_no": "2020/1", **contact})
+        nulls = await saved({"name": "A Motors", "vat_no": None, "company_reg_no": None, **dict.fromkeys(contact)})
+        email = await saved({"accounts_contact_email": ""})
+        cleared = await saved({"vat_no": " ", "company_reg_no": "", **dict.fromkeys(contact, "")})
+        return filled, nulls, email, cleared
+
+    filled, nulls, email, cleared = run(monkeypatch, scenario)
+    assert nulls == filled and filled["vat_no"] == "4520123456"
+    assert email["accounts_contact"] == {"name": "Jane", "phone": "082", "email": None}
+    assert cleared == {"vat_no": None, "company_reg_no": None, "accounts_contact": {"name": None, "phone": None, "email": None}}

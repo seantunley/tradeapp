@@ -101,7 +101,10 @@ describe("desktop admin workspace", () => {
       await render(<Ads />);
       expect(await screen.findByTestId("ads-slot-3")).toBeTruthy();
       expect(screen.getByText("Beta")).toBeTruthy();
-      await fireEvent.press(screen.getByLabelText("Live, no image, 1"));
+      // No dealer screen shows adverts, so nothing here says that one is live (#1499).
+      expect(screen.getByText("Dealers don't see adverts yet")).toBeTruthy();
+      expect(screen.queryByText(/\bLive\b/)).toBeNull();
+      await fireEvent.press(screen.getByLabelText("Booked, no image, 1"));
       expect(screen.getByTestId("ads-slot-1")).toBeTruthy();
       expect(screen.queryByTestId("ads-slot-2")).toBeNull();
       expect(screen.queryByTestId("ads-slot-3")).toBeNull();

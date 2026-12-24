@@ -36,10 +36,11 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [media, setMedia] = useState<{ key: typeof selection; value: any } | null>(null);
   const selected = useMemo(() => record?.key === selection && record.value
     ? mergeAdminVehicle(record.value, media?.key === selection ? media.value : null) : null, [record, media, selection]);
-  // Existing action handlers can update a car, but a late action cannot replace another selection.
-  const setSelected = useCallback((value: SubmissionFull | null) => {
-    if (activeSelection.current === selection) setRecord({ key: selection, value });
-  }, [selection]);
+  // An action's answer is added to the car as it is now, never to a copy from when the button was pressed: a slow
+  // answer can't take another one's result off the page, and one for a car that is no longer open changes nothing.
+  const patchSelected = useCallback((id: string, patch: Partial<SubmissionFull>) => {
+    setRecord((now) => now?.value?.id === id ? { key: now.key, value: { ...now.value, ...patch } } : now);
+  }, []);
   // ---- Earlier valuations of the same VIN -----------------------------------
   // Loaded with the car; the compare card on the car page opens only when the admin asks (#1126), and closing it
   // keeps the car open.
@@ -153,7 +154,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     selectionLoading: !!selectedId && recordOpening && !selected,
     setSelectedId,
     selected,
-    setSelected,
+    patchSelected,
     vinMatches,
     setVinMatches,
     vinCompareOpen,

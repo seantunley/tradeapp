@@ -1,17 +1,7 @@
 // -----------------------------------------------------------------------------
-// CoverOffersReceivedCard — collapsible list of binding cover offers
-// placed on this submission by pricing agents. Visible to the owning
-// dealer + admins only (backend returns [] to everyone else).
-//
-// Feb 2027 refresh (Dave): renamed to "Trade Covers" on the dealer's
-// Vehicle Detail screen, repositioned directly under My Offer, status
-// badge added, WhatsApp CTA removed (read-only per spec). The old
-// "Cover Offers Received" title is retained in the admin cockpit
-// (CoverOffersReceivedCard is a shared component — the title is
-// hard-coded here and both consumers use the same copy).
-//
-// Extracted from `/app/frontend/app/(app)/vehicle/[id].tsx` during the
-// P3 modularization pass — Round C (Aug 2026).
+// CoverOffersReceivedCard — collapsible, read-only list of the covers
+// placed on this car, on an admin's phone or narrow window. Dealers
+// have their own covers screen (#622).
 // -----------------------------------------------------------------------------
 import React from "react";
 import { View, Text, Image } from "react-native";
@@ -20,6 +10,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { Submission } from "@/src/types/vehicle";
 import { photoUri } from "@/src/utils/vehicle-detail";
 import { sastLocaleString } from "@/src/utils/sast";
+import { coverStatus, isOpenCover } from "@/src/features/admin-dashboard/sections/car/model";
 
 // Format ZAR amount with space thousand-separators per the Feb 2027
 // Vehicle Detail styleguide (e.g. "180 000" not "180,000").
@@ -27,17 +18,11 @@ function formatZarSpaced(n: number): string {
   return n.toLocaleString("fr-FR").replace(/\u202F|\u00A0/g, " ");
 }
 
-// Status-badge palette. Keep this permissive — the backend `status`
-// field is a free-form string today (`pending` / `accepted` /
-// `expired` / `withdrawn` are the observed values); unknown values
-// fall through to the neutral chip so new statuses never break the
-// render.
-function statusChip(status: string | undefined, danger: string, text: string) {
-  const s = (status || "pending").toLowerCase();
-  if (s === "accepted") return { label: "Accepted", tint: "#16A34A" };
-  if (s === "expired") return { label: "Expired", tint: text + "88" };
-  if (s === "withdrawn") return { label: "Withdrawn", tint: danger };
-  return { label: "Pending", tint: "#F59E0B" };
+// The cockpit's words for a cover's state, so a phone and the cockpit never disagree (#1499).
+function statusChip(status: string | undefined, colors: any) {
+  const { label, tone } = coverStatus({ status });
+  const tint = { ok: "#16A34A", danger: colors.danger || "#DC2626", warn: "#B45309", info: colors.primary, neutral: colors.textSecondary }[tone];
+  return { label, tint };
 }
 
 export type CoverOffer = {
@@ -73,6 +58,8 @@ export function CoverOffersReceivedCard({
   styles,
 }: CoverOffersReceivedCardProps) {
   if (!(coverOffers.length > 0 && !isCoverMode)) return null;
+  // The highest of the covers still open: a declined or closed one is never the figure to go by.
+  const top = coverOffers.filter(isOpenCover).reduce<CoverOffer | null>((best, c) => (best && best.price_zar >= c.price_zar ? best : c), null);
 
   return (
     <View style={styles.coverOffersBox} testID="cover-offers-received">
@@ -88,14 +75,16 @@ export function CoverOffersReceivedCard({
           <Text style={styles.coverOffersTitle} testID="trade-covers-title">
             Trade Covers ({coverOffers.length})
           </Text>
-          {!open && coverOffers[0] ? (
-            <Text style={styles.coverOffersPeek} numberOfLines={1}>
+          {open ? null : top ? (
+            <Text style={styles.coverOffersPeek} numberOfLines={1} testID="trade-covers-top">
               Top: <Text style={{ color: colors.text, fontWeight: "800" }}>
-                R {formatZarSpaced(coverOffers[0].price_zar)}
+                R {formatZarSpaced(top.price_zar)}
               </Text>
-              {coverOffers[0].agent_name ? ` · ${coverOffers[0].agent_name}` : ""}
+              {top.agent_name ? ` · ${top.agent_name}` : ""}
             </Text>
-          ) : null}
+          ) : (
+            <Text style={styles.coverOffersPeek} numberOfLines={1} testID="trade-covers-top">No open covers</Text>
+          )}
         </View>
         <Ionicons
           name={open ? "chevron-up" : "chevron-down"}
@@ -109,7 +98,7 @@ export function CoverOffersReceivedCard({
             Offers from other dealers on this vehicle.
           </Text>
           {coverOffers.map((c, idx) => {
-            const chip = statusChip(c.status, colors.danger || "#DC2626", colors.text);
+            const chip = statusChip(c.status, colors);
             const displayName =
               (c.agent_name && c.agent_name.trim()) ||
               (c.agent_dealership_name && c.agent_dealership_name.trim()) ||

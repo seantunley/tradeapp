@@ -2,8 +2,10 @@
 however many ask at the same moment, a definite "no data" is remembered, and an outage is not taken for one."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from core import business_events
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 VIN = "WVGZZZ5NZJW402485"
@@ -89,7 +91,6 @@ def test_an_outage_is_a_plain_502_and_is_not_remembered(monkeypatch):
 
 
 def test_a_request_waiting_on_one_that_stopped_takes_over_when_its_claim_runs_out(monkeypatch):
-    from datetime import datetime, timedelta, timezone
 
     async def scenario(look, db):
         from routes import partner_api
@@ -192,3 +193,95 @@ def test_a_cancelled_owner_is_not_charged_and_hands_its_claim_on(monkeypatch):
     (dropped, claims, after, rows, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
     assert dropped and claims == 0 and after.status_code == 200 and len(calls) == 2
     assert [(r["status_code"], r["cost_billed_zar"]) for r in rows] == [(499, 0), (200, 10)]
+
+
+def test_a_limit_of_zero_is_unlimited_and_no_limit_saved_is_thirty_a_minute(monkeypatch):
+    """#1499: 0 is what the cockpit saves for "Unlimited"; it was read as 30."""
+    async def scenario(look, db):
+        await db.outvin_vin_cache.insert_one({"vin": VIN, "payload": {"model": "Touareg III"}})
+        await db.partner_api_clients.update_one({"name": "Valuer Co"}, {"$set": {"rate_limit_per_min": 0}})
+        unlimited = [(await look()).status_code for _ in range(32)]
+        await db.partner_api_rate.delete_many({})
+        await db.partner_api_clients.update_one({"name": "Valuer Co"}, {"$unset": {"rate_limit_per_min": ""}})
+        default = [(await look()).status_code for _ in range(31)]
+        return unlimited, default
+
+    (unlimited, default), calls = with_partner(monkeypatch, [SPEC], scenario)
+    assert unlimited == [200] * 32 and default == [200] * 30 + [429] and calls == []
+
+
+def test_the_partner_and_the_admin_see_the_same_south_african_month(monkeypatch):
+    """#1499: a call at 00:30 on the 1st in South Africa is in that month for both, although it is still the last day
+    of the month before in UTC, and the admin's answer is labelled with the month it is for."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 22, 45, tzinfo=timezone.utc).astimezone(tz)
+
+    async def scenario(api, tokens, db):
+        from routes import partner_api
+        admin = auth(tokens["admin"])
+        made = (await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Kay"})).json()
+        monkeypatch.setattr(partner_api, "datetime", Clock)
+        await db.partner_api_calls.insert_many([
+            {"id": at, "client_id": made["client_id"], "status_code": 200, "cost_billed_zar": cost, "started_at": at}
+            for at, cost in (("2026-11-30T21:30:00+00:00", 7), ("2026-11-30T22:30:00+00:00", 10))])
+        theirs = (await api.get("/api/partner/v1/usage/current-month", headers=auth(made["api_key"]))).json()
+        url = f"/api/admin/partner-clients/{made['client_id']}/usage"
+        ours = [(await api.get(url + query, headers=admin)).json() for query in ("", "?month=2026-12", "?month=2026-11")]
+        bad = [(await api.get(f"{url}?month={month}", headers=admin)).status_code for month in ("2026-13", "0000-01", "2026", "x-y")]
+        return theirs, ours, bad
+
+    theirs, ours, bad = run(monkeypatch, scenario)
+    assert (theirs["month"], theirs["amount_zar"], theirs["successful_lookups"]) == ("2026-12", 10, 1)
+    assert [(o["month"], o["stats"]["amount_zar"]) for o in ours] == [("2026-12", 10), ("2026-12", 10), ("2026-11", 7)]
+    assert bad == [400] * 4
+
+
+def test_a_revoked_partner_comes_back_only_with_a_new_key(monkeypatch):
+    """#1499: a rotation for a revoked partner gave out a key that answered 401, and switching it on again made the
+    revoked key work until somebody replaced it."""
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await db.outvin_vin_cache.insert_one({"vin": VIN, "payload": {"model": "Touareg III"}})
+        made = (await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Kay"})).json()
+        url = f"/api/admin/partner-clients/{made['client_id']}"
+
+        async def look(key):
+            return (await api.get(f"/api/partner/v1/vin-lookup/{VIN}", headers=auth(key))).status_code
+
+        async def stored():
+            return await db.partner_api_clients.find_one({"id": made["client_id"]}, {"_id": 0, "active": 1, "api_key_hash": 1})
+        await api.post(url + "/revoke", headers=admin)
+        before, old = await stored(), []
+        refused = [await api.post(url + "/rotate-key", headers=admin), await api.patch(url, headers=admin, json={"active": True})]
+        old.append(await look(made["api_key"]))
+
+        # The event can't be recorded: nothing of the change stays, and no key is given out.
+        real = business_events.emit
+
+        async def broken(name, *a, **k):
+            if name == "partner.client_changed":
+                raise RuntimeError("no trail")
+            return await real(name, *a, **k)
+        monkeypatch.setattr(business_events, "emit", broken)
+        try:
+            failed = (await api.post(url + "/rotate-key", headers=admin, json={"restore": True})).text
+        except RuntimeError as e:
+            failed = str(e)
+        monkeypatch.setattr(business_events, "emit", real)
+        kept = await stored() == before
+        old.append(await look(made["api_key"]))
+
+        back = await api.post(url + "/rotate-key", headers=admin, json={"restore": True})
+        old.append(await look(made["api_key"]))
+        twice = await api.post(url + "/rotate-key", headers=admin, json={"restore": True})
+        shown = (await api.get("/api/admin/partner-clients", headers=admin)).text
+        new = back.json()["api_key"]
+        return refused, failed, kept, old, await look(new), twice, new in shown
+
+    refused, failed, kept, old, new, twice, shown = run(monkeypatch, scenario)
+    assert [r.status_code for r in refused] == [409, 409] and not any("api_key" in r.text for r in refused)
+    assert "fbp_" not in failed and kept
+    assert old == [401, 401, 401] and new == 200
+    assert twice.status_code == 409 and "api_key" not in twice.text and not shown

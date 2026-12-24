@@ -57,7 +57,7 @@ const covers = [
 ];
 const book = (over: Record<string, unknown> = {}) => ({ status: "ready", rows: covers, counts: { open: 1, all: 2 }, reload: jest.fn(), ...over });
 const vm = (over: Record<string, unknown> = {}) => ({
-  selected, isWideGrid: true, coverBook: book(), vinMatches: [], vinCompareOpen: false, setVinCompareOpen: jest.fn(), setSelected: jest.fn(),
+  selected, isWideGrid: true, coverBook: book(), vinMatches: [], vinCompareOpen: false, setVinCompareOpen: jest.fn(), patchSelected: jest.fn(), loadList: jest.fn(),
   handleDelete: jest.fn(), deleting: false, setSelectedId: jest.fn(), setView: jest.fn(),
   analysing: false, handleAnalyse: jest.fn(), estimatingTyres: false, handleTyreEstimate: jest.fn(), ...over,
 }) as any;
@@ -137,8 +137,8 @@ describe("the car page", () => {
   });
 
   test("Look up again asks first, uses the guarded lookup, and shows the new figures", async () => {
-    const setSelected = jest.fn();
-    await render(<CarPage screen={vm({ setSelected })} />);
+    const patchSelected = jest.fn(), loadList = jest.fn();
+    await render(<CarPage screen={vm({ patchSelected, loadList })} />);
     mockConfirm.mockResolvedValueOnce(false);
     await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
     await act(async () => {});
@@ -147,7 +147,7 @@ describe("the car page", () => {
     await act(async () => {});
     expect(mockConfirm).toHaveBeenCalledTimes(2);
     expect(mockCalls).toEqual(["/api/kredo/tu-values"]);  // the car isn't read again: the answer carries the estimate
-    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "S1", tu_values_trade: 661000, tu_values_retail: 744000 }));
+    expect(patchSelected).toHaveBeenCalledWith("S1", expect.objectContaining({ tu_values_trade: 661000, tu_values_retail: 744000 }));
   });
 
   test.each([
@@ -157,12 +157,13 @@ describe("the car page", () => {
     ["no car and no current guide: no estimate", { trade: null, retail: null, result_code: "MSG039", key: "K", last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: null }, null],
   ])("Look up again takes the estimate dealers see from the answer: %s", async (_name, answer, estimate) => {
     mockLookup = answer;
-    const setSelected = jest.fn();
-    await render(<CarPage screen={vm({ setSelected, selected: { ...vm().selected, value_estimate: { trade: 1, retail: 1 } } })} />);
+    const patchSelected = jest.fn(), loadList = jest.fn();
+    await render(<CarPage screen={vm({ patchSelected, loadList, selected: { ...vm().selected, value_estimate: { trade: 1, retail: 1 } } })} />);
     await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
     await act(async () => {});
     expect(mockCalls).toEqual(["/api/kredo/tu-values"]);  // one lookup; no other read that could fetch the guide
-    expect(setSelected).toHaveBeenLastCalledWith(expect.objectContaining({ id: "S1", value_estimate: estimate }));
+    expect(patchSelected).toHaveBeenLastCalledWith("S1", expect.objectContaining({ value_estimate: estimate }));
+    expect(loadList).toHaveBeenCalledTimes(1);  // the queue shows this value and counts cars without one (#1499)
     mockLookup = PRICED;
   });
 

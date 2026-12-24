@@ -255,6 +255,9 @@ export default function AdminAiScreen() {
     <AdminPage scroll testID="admin-ai">
       <PageHeader title="AI" description="The provider and model behind market analysis, tyre estimates, vehicle insights and advert copy."
         actions={<Button icon={RefreshCw} label="Refresh" onPress={ai.load} />} />
+      {ai.status && ai.loadError ? (
+        <Message tone="danger" testID="ai-stale" text={`Couldn't refresh these settings, so they may be out of date. ${ai.loadError}`} />
+      ) : null}
       {ai.error ? <Message tone="danger" text={ai.error} testID="ai-error" /> : null}
       {ai.notice ? <Message tone="ok" text={ai.notice} testID="ai-notice" /> : null}
       {!ai.status ? (
@@ -270,7 +273,6 @@ export default function AdminAiScreen() {
             actions={<Badge label={ai.status.inspection_api?.configured ? "Key present" : "Key not set"} tone={ai.status.inspection_api?.configured ? "ok" : "neutral"} />}>
             <Line label="Variable" value="OPENAI_INSPECTION_API_KEY" />
             <Line label="Storage" value="Railway backend service" />
-            <Line label="Connection" value="Not yet tested" />
             <Line label="Scope" value="Development inspection only; subscription selection unchanged" />
           </Card>
           <AnthropicKeyCard ai={ai} />

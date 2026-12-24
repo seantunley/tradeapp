@@ -68,7 +68,7 @@ export type ConfirmAsk = { title: string; message: string; confirmLabel: string;
 
 export const PROVIDER_LABEL: Record<AiProvider, string> = {
   openai_api: "OpenAI API key",
-  chatgpt: "ChatGPT subscription (your own requests, testing)",
+  chatgpt: "ChatGPT subscription (every user's requests, testing)",
   anthropic_api: "Anthropic API key (Claude)",
 };
 

@@ -299,6 +299,8 @@ def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_
                         (await api.post("/api/submissions/sub-b/transfer-to-stock", headers=b, json={"stock_number": "S-2", "target_sell_price_zar": 99000})).status_code,
                         (await api.post("/api/submissions/sub-b/untransfer-from-stock", headers=b)).status_code]
         # the change and its event are one: when the event can't be written, the key is not replaced either
+        back = await api.post(f"/api/admin/partner-clients/{cid}/rotate-key", headers=admin, json={"restore": True})  # on again, with a new key (#1499)
+        out["codes"].append(back.status_code)
         hash_before = (await db.partner_api_clients.find_one({"id": cid}))["api_key_hash"]
         real = business_events.emit
 
@@ -314,14 +316,15 @@ def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_
         return out
 
     out = run(monkeypatch, _with_trail(scenario))
-    assert out["codes"] == [200, 200, 200, 200, 200, 404, 200, 400], out["codes"]
+    assert out["codes"] == [200, 200, 200, 200, 200, 404, 200, 400, 200], out["codes"]
     assert out["stock"][0] == 200, out["stock"]
     assert out["stock"][2:] == [400, 200]
     names = [e["event"] for e in out["named"]]
     assert names == ["partner.client_created", "partner.key_rotated", "partner.client_changed", "partner.client_revoked",
-                     "rewards.granted", "stock.transferred", "trash.moved", "stock.returned"]  # each once: none for a repeat or a refusal
+                     "rewards.granted", "stock.transferred", "trash.moved", "stock.returned",
+                     "partner.key_rotated", "partner.client_changed"]  # each once: none for a repeat or a refusal
     by = {e["event"]: e for e in out["named"]}
-    assert by["partner.client_changed"]["details"]["fields"] == ["notes"] and by["partner.client_created"]["actor_id"] == "adm"
+    assert [e["details"]["fields"] for e in out["named"] if e["event"] == "partner.client_changed"] == [["notes"], ["active"]] and by["partner.client_created"]["actor_id"] == "adm"
     assert (by["rewards.granted"]["details"]["delta"], by["rewards.granted"]["details"]["balance"]) == (3, 3)
     assert by["stock.transferred"]["details"]["submission_id"] == "sub-b" and by["stock.transferred"]["dealership_id"] == "DB"
     assert "api_key" not in str(by["partner.key_rotated"]["details"])  # the key itself is never on the trail
