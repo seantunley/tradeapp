@@ -669,6 +669,14 @@ Both workers (`tradeapp-test` v18 and `tradeapp-outside-dev` v3) were released o
 
 The documentation map now covers [bench_routes](../../backend/scripts/bench_routes.py). It is a developer tool for a local database: no build, release or pre-deploy step runs it, and it refuses any other host. The work it measures changes no table, index or setting, so it needs no owner job and can be rolled back by deploying the earlier build.
 
+## Releasing the report order fixes (#1499, in review)
+
+No table, index, setting or secret is added, so there is no owner job. New fields sit inside stored records, and records without them are read as before. The API can go out before the web app: older app versions keep working. An older version sends no year with a TransUnion lookup, so it is asked for one when the VIN can't settle it, and its user needs the update to give it.
+
+After the release, open Operations, Ownership History once. Reports that matched no order before this change are listed there without a file, because none was kept then. Dismiss each one, or ask the supplier to send it again.
+
+If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way. It also doesn't use an answer kept on an order that couldn't be saved. A VIN report or an accident lookup would then be paid for again, and a car's factory options or service history order in that state can't be placed again until the API is updated.
+
 ## Revision history
 
 | Date | Version | Change |

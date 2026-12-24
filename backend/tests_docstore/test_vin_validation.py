@@ -109,7 +109,7 @@ def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monk
         async def car(sub_id, vin, **extra):
             await db.submissions.insert_one({"id": sub_id, "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
                                              "vin": vin, "make_name": "BMW", "license_plate": "CA123456",
-                                             "created_at": RECENT, **extra})
+                                             "year": 2020, "created_at": RECENT, **extra})
 
         async def paid(vin, tag):
             """Every paid route for a car stored with this VIN: the status codes."""

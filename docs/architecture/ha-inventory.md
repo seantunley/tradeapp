@@ -244,7 +244,7 @@ distribution: every instance and provider needs the same `JWT_SECRET`, and rotat
 - Cover agents can read other dealerships' submissions; the response is sanitised downstream
   (`backend/core/dealerships.py:99-103`).
 - Client-supplied tenant ids: every `dealership_id` taken from a request parameter or body that I found is on an
-  admin-only route (`backend/routes/ads.py:124-128,166`, `backend/routes/admin_report_orders.py:72-76`,
+  admin-only route (`backend/routes/ads.py:124-128,166`,
   `backend/routes/governance.py:67-73`, the billing `/admin/dealerships/{dealership_id}/...` routes). I found no
   dealer-facing endpoint that trusts a client-supplied `dealership_id`.
 - The CarTrust callback matches only by its own `client_guid` and quarantines anything unmatched (R32-1;

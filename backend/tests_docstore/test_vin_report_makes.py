@@ -88,3 +88,15 @@ def test_porsche_and_ferrari_keep_their_decoders(monkeypatch):
     assert sum(m.upper() == "PORSCHE" for m in makes) == 1 and sum(m.upper() == "FERRARI" for m in makes) == 1
     assert all("porsche_vin" in offered[m] for m in ("PORSCHE", "Porsche"))
     assert all("ferrari_vin" in offered[m] for m in ("FERRARI", "Ferrari"))
+
+
+def test_a_porsche_model_year_falls_in_the_years_the_model_was_built():
+    """L8 (#1499): a 2011 or 2012 model 911 (997), Boxster or Cayman (987) was given as 1981 or 1982."""
+    from services.porsche_vin import decode_porsche_vin
+    year = lambda vin: (decode_porsche_vin(vin)["model_year"], decode_porsche_vin(vin)["warnings"])  # noqa: E731
+    assert [year(f"WP0ZZZ{code}Z{letter}S7{serial}") for code, letter, serial in (
+        ("99", "B", "01234"), ("99", "C", "01234"), ("98", "B", "01234"), ("98", "C", "01234"))] == [
+        (2011, []), (2012, []), (2011, []), (2012, [])]
+    # The rest is as before: the same models earlier, and an older 911 whose B and C really are 1981 and 1982.
+    assert [year(v)[0] for v in ("WP0ZZZ99Z5S701234", "WP0ZZZ99Z9S701234", "WP0ZZZ99ZAS701234", "WP0ZZZ91ZBS101234",
+                                 "WP0ZZZ91ZCS101234", "WP0ZZZ99ZDS101234")] == [2005, 2009, 2010, 1981, 1982, 2013]

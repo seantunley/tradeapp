@@ -323,7 +323,7 @@ After restoring media, check a standard display photo with its submission and ma
 
 ## Ownership service hours (#1449, in review)
 
-Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Reconcile the original attempt before any further action. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
+Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Operations, Ownership History lists those orders with their references (#1499). Ask the supplier about each one before releasing it, because a restored database may lack an order or a report that did arrive. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Support recovery (#1472, in review)
 

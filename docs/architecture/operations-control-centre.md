@@ -614,6 +614,8 @@ Blocking an IPv6 address blocks its whole /64 network, which is one home, phone 
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
+Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499, in review). Every admin can read them. The actions Release order, Attach and Dismiss use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review).
+
 ## Verification recovery and monitoring (#1470)
 
 The Turnstile panel includes Sign-in assistance for the signed-out helpdesk form. If this row alone shows repeated failures, first check that the form and API both use the support_request action. Check the login row separately before reporting a sign-in outage. A ticket receipt does not run a new check.

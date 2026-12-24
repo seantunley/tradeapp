@@ -747,3 +747,19 @@ describe("Condition & recon panel (#1330)", () => {
     expect(screen.queryByTestId("view-body-panels")).toBeNull();
   });
 });
+
+it("offers the ownership report again once the server takes a new order for it (M5, #1499)", async () => {
+  const { renderHook } = require("@testing-library/react-native");
+  const { useVehicleScreen } = require("@/src/redesign/vehicle/useVehicleScreen");
+  const row = async (cartrust: object) => {
+    const v = { ...view(), canOrderReports: true, setConfirmReport: jest.fn(), cartrustArriving: false, cartrustLoading: false, REPORT_CATALOG: { kredo_cartrust: { name: "Ownership report" } }, cartrust };
+    Object.assign(v.sub, { vin: "WDD2050422R214104" });
+    const hook = await renderHook(() => useVehicleScreen(v));
+    return { v, row: hook.result.current.reportRows.find((r: { key: string }) => r.key === "kredo_cartrust") };
+  };
+  expect((await row({ status: "pending" })).row).toMatchObject({ cta: "Ordered", disabled: true });
+  const late = await row({ status: "pending", can_reorder: true });
+  expect(late.row).toMatchObject({ cta: "Order again", disabled: false, sub: "The ownership report never arrived. You can order it again." });
+  late.row.onPress();
+  expect(late.v.setConfirmReport).toHaveBeenCalledWith({ type: "kredo_cartrust", name: "Ownership report" });
+});

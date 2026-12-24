@@ -174,7 +174,8 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     {rows.map(r => <React.Fragment key={r.code}>
       <View style={s.divider} />
       <Option name={r.label} testID={"trust-report-section-" + r.code} saving={ordering || saving}
-        detail={r.state === "included" || r.state === "arriving" ? SECTION_NOTE[r.state] : r.reason || r.detail}
+        detail={r.state === "included" ? SECTION_NOTE.included
+          : r.reason || (r.state === "arriving" ? SECTION_NOTE.arriving : r.detail)}
         reason={r.state === "unavailable" ? r.reason || "This report isn’t available for this car." : undefined}
         locked={r.state === "included" || r.state === "arriving"}
         checked={r.state === "included" || r.state === "arriving" || picks.includes(r.code)}

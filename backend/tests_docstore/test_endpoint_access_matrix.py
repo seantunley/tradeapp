@@ -445,7 +445,6 @@ ACCESS = {
         GET /api/admin/regional-managers
         POST /api/admin/regional-managers/preview
         GET /api/admin/regional-managers/{user_id}
-        GET /api/admin/report-orders
         GET /api/admin/reports
         GET /api/admin/reports/{name}
         GET /api/admin/reports/{name}/export.csv
@@ -499,6 +498,7 @@ ACCESS = {
         GET /api/operations/incidents/{incident_id}/actions
         GET /api/operations/operator-actions/{action_id}
         GET /api/operations/ownership
+        GET /api/operations/ownership/unresolved
         GET /api/operations/panels
         POST /api/operations/panels/test-alert
         GET /api/operations/remediation
@@ -560,6 +560,9 @@ ACCESS = {
         POST /api/operations/incidents/close-retired
         POST /api/operations/incidents/retire-stopped
         PATCH /api/operations/ownership
+        POST /api/operations/ownership/orders/release
+        POST /api/operations/ownership/reports/{report_id}/attach
+        POST /api/operations/ownership/reports/{report_id}/dismiss
         POST /api/operations/queries/{pid}/stop
         POST /api/operations/security/addresses/{ip}/block
         POST /api/operations/security/addresses/{ip}/release

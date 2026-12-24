@@ -2,7 +2,7 @@
  *  and only a VIN that passes is ordered, sent as typedVin(raw). Rendered on the real VIN reports screen. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useVinReports } from "@/src/redesign/vin/useVinReports";
 import React from "react";
 
@@ -13,6 +13,7 @@ let mockCalls: Call[] = [];
 let failMakeList = false;
 let mockSchedule: object = {};
 let mockStatus: string | null = null;
+let mockWidth = 390;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
   mockCalls.push({ path, init });
   if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus, ...mockSchedule }] : [] };
@@ -25,6 +26,9 @@ const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body
   throw new Error(`unexpected ${path}`);
 });
 
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true, default: () => ({ width: mockWidth, height: 900, scale: 1, fontScale: 1 }),
+}));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init as never) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
@@ -88,6 +92,33 @@ it("waits for the scheduled opening before refreshing the VIN list without placi
     jest.useRealTimers();
   }
 });
+
+it("says in the list that an ownership order was sent but isn't confirmed (M6, #1499)", async () => {
+  mockStatus = "pending";
+  mockSchedule = { ownership_unconfirmed: true, make: "Volkswagen", vin: "WVWZZZ6RZEY000321", report_label: "NaTIS Ownership History" };
+  await render(<VinReportsRedesign />);
+  await waitFor(() => expect(screen.getAllByText(/Your order isn't confirmed yet/).length).toBeGreaterThan(0));
+});
+
+it.each<["phone" | "desktop", "ios" | "web", number]>([["phone", "ios", 390], ["desktop", "web", 1440]])(
+  "says on the %s that a report couldn't be saved and can be ordered again (#1499)", async (_where, os, width) => {
+    const native = Platform.OS;
+    const notSaved = "The report came back but couldn't be saved. Please order it again: it won't be charged twice.";
+    try {
+      Platform.OS = os;
+      mockWidth = width;
+      mockStatus = "failed";
+      mockSchedule = { make: "Volkswagen", vin: "WVWZZZ6RZEY000321", report_label: "Service History", error: notSaved };
+      await render(<VinReportsRedesign />);
+      await waitFor(() => expect(screen.getAllByText(notSaved).length).toBeGreaterThan(0));
+      expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Processing")).toBeNull();
+      expect(screen.queryByTestId("vin-pdf-o1")).toBeNull();
+    } finally {
+      Platform.OS = native;
+      mockWidth = 390;
+    }
+  });
 
 it("rechecks a pending summary, stops when ready and never orders again", async () => {
   jest.useFakeTimers();

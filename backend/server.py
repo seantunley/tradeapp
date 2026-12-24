@@ -231,7 +231,6 @@ from routes.passkeys import router as passkeys_router
 from routes.public_valuation import router as public_valuation_router
 from routes.suppliers import router as suppliers_router
 from routes.stock import router as stock_router
-from routes.admin_report_orders import router as admin_report_orders_router
 from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 from routes.admin_ai import router as admin_ai_router
@@ -302,7 +301,6 @@ api_router.include_router(public_valuation_router)
 api_router.include_router(suppliers_router)
 api_router.include_router(stock_router)
 api_router.include_router(vin_reports_router)
-api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 api_router.include_router(admin_ai_router)
 from routes.admin_rating import router as admin_rating_router  # noqa: E402  (#584: admin-only shadow trial)

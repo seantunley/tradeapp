@@ -7,6 +7,7 @@ import { formatDateTime, parseTime } from "../model";
 import { useInsight } from "../noc/useInsight";
 import { offered } from "../remediation";
 import { Button, Card, DesktopBadge, useOpsStyles } from "../ui";
+import { FixForm, NEEDS, remediate } from "../remediation";
 
 const PATH = "/api/operations/ownership";
 const DAYS = [["weekdays", "Monday to Friday"], ["saturday", "Saturday"], ["sunday", "Sunday"]] as const;
@@ -127,6 +128,76 @@ function Schedule({ data, failing, reload }: { data: Reading; failing: boolean; 
   </Card>;
 }
 
+/** GET /api/operations/ownership/unresolved (#1499): what the system may not settle on its own. */
+type Order = { kind: "car" | "vin"; id: string; reference: string | null; vin: string | null; dealership: string | null;
+  status: string; ordered_at: string | null; client_guid: string | null };
+type KeptReport = { id: string; received_at: string; reason: string; vin: string | null; client_guid: string | null;
+  has_report: boolean; fetch_error?: string | null; orders: Order[] };
+type Unresolved = { orders: Order[]; reports: KeptReport[]; can_change: boolean; change_needs: "operator" | "mfa" | null };
+
+const when = (iso?: string | null) => formatDateTime(parseTime(iso ?? undefined)) + " SAST";
+const orderName = (o: Order) => (o.reference ?? "VIN report") + (o.dealership ? " · " + o.dealership : "");
+
+/** Orders the supplier never confirmed, and reports that matched no order. Read when the screen opens, after each
+ *  action and on Refresh: never polled. */
+function UnresolvedCards() {
+  const { s } = useOpsStyles();
+  const { data, failing, reload } = useInsight<Unresolved>(PATH + "/unresolved", null);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!data) return <Card title={failing ? "Unconfirmed orders unavailable" : "Loading unconfirmed orders…"}
+    right={failing ? <Button label="Retry" onPress={reload} /> : undefined} />;
+  const act = (path: string, body: object) => (reason: string) => remediate(PATH + path, { ...body, reason });
+  const done = () => { setOpen(null); reload(); };
+  const cancel = () => setOpen(null);
+  // An operator whose last passkey or code is too old still gets the buttons: the server asks for it on the change.
+  const canAct = data.can_change || data.change_needs === "mfa";
+  const start = (key: string, label: string) => canAct && open !== key
+    ? <Button label={label} testID={"own-" + key} onPress={() => setOpen(key)} /> : null;
+  const block = { ...s.row, flexDirection: "column" as const, alignItems: "stretch" as const, gap: 6 };
+  return <>
+    <Card title="Orders not confirmed" right={<Button label="Refresh" onPress={reload} />}
+      hint="Sent to the supplier and never answered. They are never sent again on their own.">
+      {data.orders.map(o => {
+        const key = "release-" + o.id;
+        return <View key={o.id} style={block}>
+          <Text style={s.bodyStrong}>{orderName(o)}</Text>
+          <Text style={s.meta}>VIN {o.vin ?? "unknown"} · Ordered {when(o.ordered_at)}</Text>
+          <Text style={s.meta} selectable>Order reference {o.client_guid ?? "not kept"}</Text>
+          <View style={{ flexDirection: "row" }}>{start(key, "Release order")}</View>
+          {open === key && <FixForm testID={"own-" + key}
+            intro="Release it only when the supplier says it has no such order. The dealer can then order the report again, and it is paid for again."
+            placeholder="For example: the supplier has no order with this reference"
+            actions={[{ label: "Release order", primary: true, run: act("/orders/release", { kind: o.kind, order_id: o.id }) }]}
+            onDone={done} onCancel={cancel} />}
+        </View>;
+      })}
+      {!data.orders.length && <Text style={s.body}>None. Every order was answered.</Text>}
+      {!canAct && !!(data.orders.length || data.reports.length) && <Text style={s.hint}>{NEEDS.operator}</Text>}
+    </Card>
+    <Card title="Reports without an order"
+      hint="The supplier sent these with a reference we don't know. Put each one on the order it belongs to, or dismiss it.">
+      {data.reports.map(r => <View key={r.id} style={block}>
+        <Text style={s.bodyStrong}>VIN {r.vin || "unknown"}</Text>
+        <Text style={s.meta}>Received {when(r.received_at)} · {r.reason}</Text>
+        <Text style={s.meta} selectable>Order reference {r.client_guid ?? "none"}</Text>
+        {!r.has_report && <Text style={s.meta}>No copy of this report was kept. {r.fetch_error ?? "Ask the supplier to send it again."}</Text>}
+        {r.has_report && !r.orders.length && <Text style={s.meta}>No order for this VIN is waiting for a report.</Text>}
+        {open !== r.id && <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {start(r.id, r.orders.length ? "Attach or dismiss" : "Dismiss")}</View>}
+        {open === r.id && <FixForm testID={"own-" + r.id}
+          intro="Attaching completes that order, and the dealer is charged for it as usual. Only orders for this VIN are offered."
+          placeholder="For example: confirmed with the supplier"
+          actions={[
+            ...r.orders.map(o => ({ label: "Attach to " + orderName(o) + ", " + when(o.ordered_at), primary: r.orders.length === 1,
+              run: act("/reports/" + r.id + "/attach", { kind: o.kind, order_id: o.id }) })),
+            { label: "Dismiss", run: act("/reports/" + r.id + "/dismiss", {}) }]}
+          onDone={done} onCancel={cancel} />}
+      </View>)}
+      {!data.reports.length && <Text style={s.body}>None. Every report found its order.</Text>}
+    </Card>
+  </>;
+}
+
 export function OwnershipView() {
   const { c, s } = useOpsStyles();
   const { data, failing, reload } = useInsight<Reading>(PATH, 60000);
@@ -153,6 +224,7 @@ export function OwnershipView() {
       </View>
       <Text style={s.hint}>Processing time includes overnight waits for reports received today. Success counts settled reorders placed today. A dash means no samples.</Text>
     </Card>
+    <UnresolvedCards />
     <Schedule data={data} failing={failing} reload={reload} />
   </View>;
 }

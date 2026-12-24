@@ -46,7 +46,7 @@ def _valid(source, make, model, criteria):
     return (source in ll.SOURCES and source not in ll.LINK_ONLY and label(make) and label(model)
             and type(criteria.year_from) is int and type(criteria.year_to) is int
             and 1950 <= criteria.year_from <= criteria.year_to <= date.today().year + 1
-            and criteria.year_to - criteria.year_from <= 15
+            and criteria.year_to - criteria.year_from <= ll.MAX_YEARS
             and criteria.fuel in (None, "Petrol", "Diesel", "Hybrid", "Electric")
             and criteria.transmission in (None, "Automatic", "Manual"))
 

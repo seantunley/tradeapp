@@ -54,6 +54,7 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core.vehicle_page import DeadlinePage, deadline_ids
 from core.list_thumbnails import reuse_thumbnails
+from core.report_catalog import shown_orders
 from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes, user_photos
 import docstore
 from docstore.query import NUL_ROWS, string_key
@@ -1163,12 +1164,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     else:
         manifests = None
         reports = await db.report_orders.find(
-            {"submission_id": sub_id}, {**cover_view.COVER_ORDER_FIELDS, "submission_id": 1}
+            shown_orders(sub_id), {**cover_view.COVER_ORDER_FIELDS, "submission_id": 1}
         ).to_list(50)
         has_report = sub_id in await submissions_with_trust_report([sub_id])
     # The store also matches an array containing the key. Only an exact scalar
-    # binding may contribute a report to this vehicle.
-    reports = [r for r in reports if r.get("submission_id") == sub_id]
+    # binding may contribute a report to this vehicle. Not one that was cut off or couldn't be saved (#1499): checked
+    # here, because the one statement above can't take that filter.
+    shown = shown_orders(sub_id)
+    reports = [r for r in reports if r.get("submission_id") == sub_id and docstore._match(r, shown)]
     sub, links = await photo_store.cover_media(
         sub, lambda p: sign_photo_grant(p, current.get("_session") or {}, current), manifests=manifests)
     from core.deals import feed_until

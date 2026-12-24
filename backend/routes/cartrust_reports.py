@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
-from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bounded,
+from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, can_reorder, derive_bounded,
                                          history_arriving, submission_report_arriving, needs_ownership, ownership_progress,
                                          ownership_fields, source_fingerprint)
 
@@ -78,6 +78,8 @@ async def kredo_cartrust_status(
     arriving = submission_report_arriving(*args, hold=hold)
     enriching = report.get("status") == "completed" and history_arriving(*args, hold=hold)
     extra = ownership_progress(report)
+    if can_reorder(report):
+        extra["can_reorder"] = True
     if enriching and extra.get("ownership_stage") != "scheduled":
         extra["ownership_arriving"] = True
     if current.get("role") == "admin":
@@ -92,7 +94,7 @@ _POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
 _POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
     "status", "sections", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
     "ownership_summary", "ownership_derivation", "hold.open", "hold.due_at", "hold.deadline_at",
-    "hold.resumes_at", "ownership_received_at")}}
+    "hold.resumes_at", "ownership_received_at", "reconcile.at", "dispatched_at")}}  # the last two: is it confirmed?
 
 
 def _poll_fields(user: dict) -> dict:

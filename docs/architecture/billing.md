@@ -68,7 +68,7 @@ The billing wall labels the vin_report fee category VIN reports to distinguish i
 |---|---|---|
 | A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`). An accident history asked for again within a day is the stored one, with no charge (#1509) |
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
-| The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
+| The first Trust Report for a car's own dealership | `trust:<car id>`, the same for every version of an edited car (see below) | `routes/submission_pdfs.py` |
 | The finance history section, item `finance_history` | `finance:<car id>` | Target: the Trust Report pick list of #1479 (in progress) calls `capture.record`. Today nothing records it. |
 | The tyres and recall analysis section, item `tyres_recall` | `tyres:<car id>` | Target: the Trust Report pick list of #1479 (in progress). Today nothing records it. |
 
@@ -348,6 +348,14 @@ A second order for the same report on the same VIN, by the same person at the sa
 The [client list](../../backend/billing/routes.py) reads the groups, the dealerships and the billing records in one statement, with the same order and limits. The [item prices](../../backend/billing/items.py) and the subscription price are read together. The billing status reads its last reconciliation and its charge counts at the same time, on two connections when two are free. Charges, holds, prices and the Trust Report's once-per-car rule are unchanged. The Trust Report [pick list](../../backend/routes/submission_pdfs.py) reads the car and its reports in one statement.
 
 The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and reads only the newest invoices up to its limit, so its cost no longer grows with every invoice ever issued. Overdue invoices, holds and balances have no fixed limit on the number of payers ([dunning](../../backend/billing/dunning.py)): a payer past an old limit could have been left out without anyone being told. The billing wall groups its reads as described in [its own page](../modules/billing-noc.md#reading-the-ledger-in-fewer-trips-1444).
+
+## One charge for an order that was repeated, interrupted or moved (#1499, in review)
+
+- **An edited car.** While the VIN is unchanged, the bought reports and their orders move to the new version ([report_carry.py](../../backend/core/report_carry.py)). `report_car_id` keeps the ID of the version they were first bought on. `charge_id` uses it in the `trust:`, `finance:` and `tyres:` keys, so an edit never charges them again. With another VIN nothing moves, and the new version's reports are new purchases.
+- **An interrupted order.** A factory options or service history order on a car, or any VIN Reports order except ownership, that was cut off keeps its order ID when the next request takes it over, so its `report:<order id>` key can be charged once. An answer that was paid for and couldn't be stored is kept uncharged, and is charged when it is delivered.
+- **An ownership order without an answer** is charged when its report arrives, under our own reference, and never if none comes. A report that staff attach to its order takes the same path. A dealer who orders again after 24 hours is charged for the report that is delivered. TradeAPP may then have paid the supplier twice.
+- **A VIN Reports order asked for again** within a day, under any key, is the order already there: no supplier call and no charge. After the day a new press is a new purchase, but a key that was already answered with the earlier order still returns that one.
+- **Accident and claims.** A repeated order returns the stored answer, with no supplier call and no charge. Only a refresh that names the answer it replaces, a day old or more, is a new purchase. An answer that couldn't be stored on the car is kept uncharged on the car's order, and is charged under that order's ID when the next request delivers it. A refresh's key ends in the time the supplier answered, so delivering it later can't charge it twice.
 
 ## Revision history
 

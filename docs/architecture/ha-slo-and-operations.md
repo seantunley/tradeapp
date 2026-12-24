@@ -245,6 +245,8 @@ The remediation operator list now requests a bounded page of 50 matches. A faile
 
 A closure moves waiting submissions into the scheduled count. During an open window, overdue counts active checks whose due time has passed. Compare that count to processing volume. Average time includes overnight waits, so a longer average after a weekend can coincide with zero overdue checks. See the [service calendar and checks](../modules/ownership-hours.md).
 
+Two findings ask for a person (#1499, in review). `ownership_order_unknown` means that an ownership order was sent and never answered, so a dealer is waiting and can't order it again. `ownership_report_unmatched` means that a paid report arrived for no known order. Each is raised once, with one email to support, and is settled under [Ownership History](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review). Several unknown orders within minutes point to a supplier or network fault, not to single orders.
+
 ## Support queue signals (#1472, in review)
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).

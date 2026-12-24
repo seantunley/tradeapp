@@ -45,7 +45,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     }
     // Kredo VIN accident / claim history — uses a dedicated live-lookup
     // endpoint (POST /kredo/vin-history) instead of the standard reports
-    // POST. `fetchKredoHistory(true)` runs a fresh Kredo call, writes the
+    // POST. `fetchKredoHistory()` runs the lookup unless the car already has its answer, writes the
     // report row into `report_orders`, and updates the cache. We then
     // refetch the submission so `sub.report_orders` includes the new row
     // and the card flips from "Order" to "View" instantly.
@@ -53,7 +53,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       setConfirmReport(null);
       setOrderingReportType("kredo_vin_history");
       try {
-        await fetchKredoHistory(true);
+        await fetchKredoHistory();
         // Refetch submission so the unified report list shows the new row.
         try {
           const fresh = await apiFetch(`/api/submissions/${id}`);

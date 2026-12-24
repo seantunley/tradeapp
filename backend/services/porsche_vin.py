@@ -71,6 +71,10 @@ _MODEL_YEAR_CYCLE_2: dict[str, int] = {
     "6": 2036, "7": 2037, "8": 2038, "9": 2039,
 }
 
+# Older families still built after 2009: the last model year each has on the second cycle (their codes B and C are 2011
+# and 2012, never 1981 and 1982, #1499).
+_BUILT_UNTIL: dict[str, int] = {"997": 2012, "987": 2012, "9PA": 2010, "97": 2012, "99": 2012, "PA": 2010}
+
 # Factory code → plant. Codes are stable across Porsche's modern range.
 _FACTORY_CODES: dict[str, str] = {
     "S": "Stuttgart-Zuffenhausen, Germany",
@@ -321,7 +325,7 @@ def decode_porsche_vin(vin: str) -> dict[str, Any]:
         elif p7 == "9" and cycle1_year is not None:
             year = cycle1_year
     if year is None:
-        if model_code in modern_families and cycle2_year is not None:
+        if (model_code in modern_families and cycle2_year is not None) or (cycle2_year or 9999) <= _BUILT_UNTIL.get(model_code, 0):
             year = cycle2_year
         elif model_code in older_families and cycle1_year is not None:
             year = cycle1_year

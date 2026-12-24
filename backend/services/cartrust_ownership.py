@@ -236,8 +236,34 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
 
 
+CALL_OVER = timedelta(minutes=5)  # an order's call to the supplier has ended by then (its client gives up after a minute)
+
+
+def order_unconfirmed(report: dict, now: datetime) -> bool:
+    """The order was sent and its answer never came: it may or may not have been accepted (#1499)."""
+    at = parse_iso(report.get("ordered_at"))
+    return report.get("status") == "ordering" and bool(
+        report.get("reconcile") or (report.get("dispatched_at") and at and now - at > CALL_OVER))
+
+
+REORDER_AFTER = timedelta(hours=24)
+
+
+def can_reorder(report: Optional[dict], now: Optional[datetime] = None) -> bool:
+    """An accepted order the supplier never delivered may be ordered again, by the dealer: the same rule as the claim in
+    routes/cartrust.order_ownership, so the app offers it exactly when the server takes it (#1499)."""
+    report, now = report or {}, now or datetime.now(timezone.utc)
+    if report.get("status") != "pending" or report.get("reconcile"):
+        return False
+    deadline = parse_iso((report.get("hold") or {}).get("deadline_at"))
+    at = parse_iso(report.get("ordered_at"))
+    return bool(at and now - at > REORDER_AFTER and not (deadline and deadline > now))
+
+
 def ownership_progress(report: dict, now: Optional[datetime] = None) -> dict:
-    """Only service times and the stage may leave the internal job record."""
+    """Only service times, the stage and whether the order is confirmed may leave the internal job record."""
+    if order_unconfirmed(report, now or datetime.now(timezone.utc)):
+        return {"ownership_unconfirmed": True}
     hold = report.get("hold") or {}
     if report.get("ownership_status") == "populated":
         return {"ownership_stage": "received"} if report.get("ownership_received_at") or hold.get("deadline_at") else {}

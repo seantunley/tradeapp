@@ -145,7 +145,7 @@ const columns = (v: VinReports): Col<Order>[] => [
   { key: "report", label: "Report", flex: 1.1, sortValue: reportOf, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text style={[TYPE.textSm, { color: C.white }]}>{reportOf(o)}</Text>
-      {o.ownership_stage ? <Text style={sand}>{ownershipMessage(o)}</Text> : null}
+      {ownershipMessage(o) ? <Text style={sand}>{ownershipMessage(o)}</Text> : null}
       {o.ordered_at ? <Text style={sand}>{`Ordered ${dayMonthYear(o.ordered_at)}`}</Text> : null}
       {failText(o) ? <Text style={[TYPE.textSm, { color: C.red }]}>{failText(o)}</Text> : null}
     </View>
@@ -166,7 +166,7 @@ function Card({ o, v }: { o: Order; v: VinReports }) {
         </View>
       </View>
       <Text style={p.small}>{[reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
-      {o.ownership_stage ? <Text style={p.meta}>{ownershipMessage(o)}</Text> : null}
+      {ownershipMessage(o) ? <Text style={p.meta}>{ownershipMessage(o)}</Text> : null}
       {failText(o) ? <Text style={[p.small, { color: C.red }]}>{failText(o)}</Text> : null}
       <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
         <Tag {...statusOf(o)} />

@@ -41,9 +41,9 @@ export function afterScan(form: LookupForm, disc: { vin?: string; plate?: string
   if (!disc) return form;
   const vin = disc.vin || "", plate = disc.plate || "";
   const keep = same(vin, form.vin) || same(plate, form.plate);
-  const empty = !form.vin && !form.plate;  // the mileage belongs to the car typed in: kept for that car, or a blank form (#1400 review)
+  const empty = !form.vin && !form.plate;  // the mileage and year belong to the car typed in: kept for that car, or a blank form (#1400 review)
   const otherCar = !!vin && !!form.vin && !same(vin, form.vin);  // two VINs decide it, whatever the plate says
-  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : ""), ...(form.km && !otherCar && (keep || empty) ? { km: form.km } : {}) };
+  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : ""), ...(!otherCar && (keep || empty) ? { ...(form.km ? { km: form.km } : {}), ...(form.year ? { year: form.year } : {}) } : {}) };
 }
 const mint = C.green;
 const metrics = [
