@@ -250,6 +250,10 @@ The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits f
 
 The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
 
+### Refused before the limits (#1503)
+
+A plain `http:` API call or a connection over TLS 1.0 or 1.1 is refused by the gateway before its rate limits are counted. Each refusal is logged as `edge_request_blocked` (`plain_http` or `old_tls`) and counted with the other screened requests. See the [security architecture](security-architecture.md).
+
 ## Deleting an account closes its covers (#1499, in review)
 
 `DELETE /api/auth/me` ([auth](../../backend/routes/auth.py)) keeps its password check and its limit of five tries in 15 minutes, counted together with Change password. A refused try changes nothing. Only after the password is accepted does the removal transaction also close the dealer's open covers and queue the notices to the cars' owners, so a guessing attempt can't close a cover or send a message.

@@ -448,3 +448,31 @@ test('a failed development counter does not interrupt WEB_DEV or change API rout
   assert.equal(attempts, 2);
   assert.equal(calls.fetch.length, 1);
 });
+
+test('plain http is never served: pages go to https, API calls are refused before the origin (#1503)', async t => {
+  const { calls, env } = setup(t);
+  const ask = (url, init = {}) => worker.fetch(new Request(url, {
+    ...init, headers: { 'CF-Connecting-IP': '203.0.113.7', ...(init.headers || {}) } }), env);
+  const page = await ask('http://tradeapp.example/give?tab=waiting');
+  assert.equal(page.status, 308);
+  assert.equal(page.headers.get('Location'), 'https://tradeapp.example/give?tab=waiting');
+  assert.equal(page.headers.get('Cache-Control'), 'no-store');
+  for (const [path, method] of [['/api/auth/me', 'GET'], ['/API/auth/login', 'POST'], ['/api', 'GET'], ['/', 'POST']]) {
+    const r = await ask('http://tradeapp.example' + path, { method, headers: { Authorization: 'Bearer x' } });
+    assert.equal(r.status, 403, method + ' ' + path);
+    assert.equal(r.headers.get('Location'), null);
+  }
+  assert.equal(calls.fetch.length, 0);
+});
+
+test('TLS older than 1.2 is refused, newer and unknown versions are served (#1503)', async t => {
+  const { calls, env } = setup(t);
+  const over = tlsVersion => {
+    const request = new Request(base + '/api/auth/me', { headers: { 'CF-Connecting-IP': '203.0.113.7' } });
+    if (tlsVersion) Object.defineProperty(request, 'cf', { value: { tlsVersion } });
+    return worker.fetch(request, env);
+  };
+  for (const old of ['TLSv1', 'TLSv1.1']) assert.equal((await over(old)).status, 403, old);
+  assert.equal(calls.fetch.length, 0);
+  for (const ok of ['TLSv1.2', 'TLSv1.3', undefined]) assert.equal((await over(ok)).status, 200, String(ok));
+});

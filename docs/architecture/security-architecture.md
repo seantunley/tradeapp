@@ -621,6 +621,12 @@ The diagnostic store uses a fixed ring of 900 one-second slots per process. Each
 - A failed panel read logs the class of the error only.
 - The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
 
+### Nothing over plain http or old TLS (#1503)
+
+The [gateway](../../infrastructure/cloudflare/worker.mjs) and the [buyer-confirmation worker](../../infrastructure/cloudflare/outside-guest/worker.mjs) check the connection before anything else. A page asked for over `http:` gets a 308 to the same address over https. On the buyer worker the only such page is the confirmation page with its two fonts. Any other `http:` request, including every other `/api` call, gets a 403 and never reaches the API, so a client that sends its session in the clear is noticed. A connection over TLS 1.0 or 1.1 (`request.cf.tlsVersion`) gets a 403. The workers do this themselves because a `workers.dev` address has no such settings. On the production domain, also set the zone's minimum TLS version to 1.2 and turn on Always Use HTTPS, which refuse earlier.
+
+Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. The change takes effect only once both workers are released. Tests: `worker.test.mjs` for each.
+
 ## Switched-off dealerships and removed accounts (#1499, in review)
 
 [Tenancy](../../backend/core/tenancy.py) `off_dealerships` answers which dealerships are switched off, archived or deleted. The cover lists, the car's cover page, the photo read, the shared link and the saved-search alerts ask it. Placing a cover asks it again inside the write, under the car's lock. A dealership without a record counts as open, as it did before, so old cars aren't lost; that grants no access, because reach is decided elsewhere.
