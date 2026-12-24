@@ -11,12 +11,14 @@ import httpx
 import pytest
 
 import docstore
+import governance
 from billing import capture, clients, credits, dunning, invoice_docs, invoices, items, suspension, sync
+from billing import balances  # noqa: F401 (loaded now, so a test never leaves its own database in it)
 from billing import client as lago_client
 from test_api_core import URL, auth
 from test_billing_core import bill
 from test_billing_invoice_docs import SELLER
-from test_billing_payments import Lago, outbox, with_app
+from test_billing_payments import Lago, open_invoice, outbox, with_app
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 UA = {"id": "ua"}
@@ -123,10 +125,12 @@ def test_credits_pay_first_only_in_whole_and_never_reach_lago_or_the_invoice(mon
             await sync.run_pass(lago)
         out["charges"], out["ledger"] = await rows(db, capture.CHARGES), await rows(db, credits.LEDGER)
         now = datetime.now(timezone.utc)
-        inv = {"id": "inv-m", "number": "T-1", "payer": "dlr-DA", "type": "subscription", "state": "open",
+        inv = {"id": "inv-m", "number": "T-1", "payer": "dlr-DA", "type": "subscription", "state": "open", "check": "pending",
                "period_from": _z(now - timedelta(hours=1)), "period_to": _z(now + timedelta(hours=1)),
                "lines": [{"type": "charge", "code": "vin_report", "units": 1}, {"type": "charge", "code": "trust_report", "units": 1}]}
-        out["missed"] = await invoices.check_missed(inv)
+        await db.billing_invoices.insert_one(inv)
+        out["missed"] = await invoices.check_missed("inv-m")
+        out["check"] = (await db.billing_invoices.find_one({"id": "inv-m"}))["check"]
         return out
 
     out = with_app(monkeypatch, scenario)
@@ -139,7 +143,7 @@ def test_credits_pay_first_only_in_whole_and_never_reach_lago_or_the_invoice(mon
     assert {k: (r["kind"], r["delta"], r["balance"]) for k, r in out["ledger"].items()} == {
         "adjust:seed": ("adjust", 3, 3), "use:report:a": ("use", -2, 1), "use:finance:s1": ("use", -1, 0)}
     assert out["ledger"]["use:report:a"]["ref"] == "report:a" and out["ledger"]["use:report:a"]["by"] == "ua"
-    assert out["missed"] == {}  # the invoice rightly lacks what credits paid
+    assert (out["missed"], out["check"]) == ({}, "done")  # the invoice rightly lacks what credits paid
 
 
 def test_charges_at_once_never_overspend_and_a_failed_action_keeps_the_credits(monkeypatch):
@@ -238,6 +242,34 @@ def test_a_manager_buys_a_bundle_by_invoice_and_gets_the_credits_once_it_is_paid
     assert out["admin"]["balances"][0]["payer"] == "dlr-DA" and out["admin"]["balances"][0]["balance"] == 10
 
 
+def test_the_same_ask_sent_again_is_one_request_and_one_invoice(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        admin, a = auth(tokens["admin"]), auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        big, small = [b["id"] for b in (await api.put("/api/admin/billing/credits/bundles", headers=admin, json={"bundles": [
+            {"name": "Big", "credits": 100, "price_cents": 400000}, {"name": "Small", "credits": 1, "price_cents": 5000}]})).json()["bundles"]]
+        ask = lambda bundle, **h: api.post("/api/billing/credits/requests", headers={**a, **h}, json={"bundle_id": bundle})  # noqa: E731
+        key = {"Idempotency-Key": "attempt-0001"}
+        first = [r.json()["request"]["id"] for r in await asyncio.gather(*(ask(big, **key) for _ in range(4)))]
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        again = (await ask(big, **key)).json()["request"]["id"]  # after its invoice was issued too
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        issued = len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")])
+        other = (await ask(small, **key)).json()["request"]["id"]  # another bundle is another ask, even with that key
+        plain = (await ask(small)).json()["request"]["id"]  # an older app sends no key
+        full, repeated = await ask(small), await ask(big, **key)  # at the limit: a new ask is refused, a repeat is not
+        return first, again, issued, other, plain, full.status_code, repeated.status_code, await db[credits.REQUESTS].count_documents({})
+
+    first, again, issued, other, plain, full, repeated, n = with_app(monkeypatch, scenario)
+    assert len({*first, again}) == 1 and issued == 1
+    assert len({again, other, plain}) == 3 and n == 3 and (full, repeated) == (409, 200)
+
+
 def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_credits(monkeypatch):
     fake = CreditLago()
 
@@ -261,14 +293,29 @@ def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_cr
             async with docstore.transaction(db):
                 await invoices.apply("invoice.payment_status_updated", {**fake.invoices[inv["id"]], "payment_status": "succeeded",
                                                                         "updated_at": "2026-12-24T08:00:00Z"})
+        await dunning.run_checks()  # what the loop does first with a new invoice
+        pending = [await dunning.pending_lago()]
+        await db.billing_clients.update_one({"id": "dlr-DB"}, {"$set": {"synced": ["dlr-DB"]}})  # the sync set it up
+        pending.append(await dunning.pending_lago())
         return (fake, await rows(db, credits.REQUESTS), mine, waits, await credits.balance("dlr-DA"),
-                await rows(db, credits.LEDGER), await dunning.pending_lago())
+                await rows(db, credits.LEDGER), pending)
 
     fake, reqs, mine, waits, balance, ledger, pending = with_app(monkeypatch, scenario)
     assert [p for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")] == ["/invoices"]  # created once
     assert len(fake.invoices) == 1 and reqs[mine["id"]]["state"] == "paid"
-    assert reqs[waits["id"]]["state"] == "requested" and pending is True  # waits for the sync, then is issued
+    # The other waits for the sync without waking the loop every RETRY_S; once Lago knows its payer it is due.
+    assert reqs[waits["id"]]["state"] == "requested" and pending == [False, True]
     assert balance == 10 and [k for k, r in ledger.items() if r["kind"] == "purchase"] == [f"purchase:{reqs[mine['id']]['invoice_id']}"]
+
+
+def test_an_unpaid_credit_invoice_is_owed_but_not_overdue_in_balances(monkeypatch):
+    async def scenario(api, tokens, db):
+        await open_invoice(db, "bundle", due="2026-12-08", total=2000, credit_request="cr-1", credits=10)
+        await open_invoice(db, "usual", due="2026-12-08")
+        return (await api.get("/api/admin/billing/balances", headers=auth(tokens["admin"]))).json()["payers"][0]
+
+    row = with_app(monkeypatch, scenario)
+    assert (row["payer"], row["open_invoices"], row["unpaid_cents"], row["overdue_cents"]) == ("dlr-DA", 2, 13500, 11500)
 
 
 @pytest.mark.parametrize("linked_first", [False, True])
@@ -379,6 +426,63 @@ def test_requests_that_cannot_go_ahead_never_hold_up_a_later_one(monkeypatch):
     ready, blocked = with_app(monkeypatch, scenario)
     assert ready == "invoiced" and blocked == {"requested"}
     assert len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")]) == 1  # Lago isn't asked for the others
+
+
+def test_only_a_request_nothing_will_invoice_can_be_cancelled(monkeypatch):
+    """Its client was stopped before Lago knew the payer. One still to be invoiced, or perhaps invoiced, stays."""
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        await bill(db, "dlr-DA", active=False, synced=[])  # started and stopped before its first sync
+        await bill(db, "dlr-DB")
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        await bill(db, "dlr-DC", synced=[], sync_pending=True)  # started, not in Lago yet
+        await docstore.prepare(db, credits.TABLES)
+        bundle = {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}
+        ask = {k: (await credits.request(p, bundle, "u"))["id"] for k, p in
+               (("stopped", "dlr-DA"), ("asked Lago", "dlr-DA"), ("in Lago", "dlr-DB"), ("starting", "dlr-DC"))}
+        await db[credits.REQUESTS].update_one({"id": ask["asked Lago"]}, {"$set": {"attempted_at": "2026-12-20T10:00:00+00:00"}})
+        listed = (await api.get("/api/admin/billing/credits", headers=a)).json()["requests"]
+        cancel = lambda rid, h=a: api.post(f"/api/admin/billing/credits/requests/{rid}/cancel", headers=h)  # noqa: E731
+        got = {k: (await cancel(ask[k])).status_code for k in ("asked Lago", "in Lago", "starting")}
+        got["dealer"] = (await cancel(ask["stopped"], auth(tokens["a"]))).status_code
+        got["stopped"], got["twice"], got["unknown"] = [(await cancel(r)).status_code for r in (ask["stopped"], ask["stopped"], "cr-none")]
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": True, "synced": ["dlr-DA"]}})  # started again
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        reqs = await rows(db, credits.REQUESTS)
+        left = [r["id"] for r in (await api.get("/api/admin/billing/credits", headers=a)).json()["requests"]]
+        return ask, {r["id"]: (r["cancellable"], "attempted_at" in r) for r in listed}, got, reqs[ask["stopped"]], left
+
+    ask, listed, got, req, left = with_app(monkeypatch, scenario)
+    assert listed == {ask["stopped"]: (True, False), ask["asked Lago"]: (False, False), ask["in Lago"]: (False, False),
+                      ask["starting"]: (False, False)}
+    assert got == {"asked Lago": 409, "in Lago": 409, "starting": 409, "dealer": 403, "stopped": 200, "twice": 409, "unknown": 404}
+    assert (req["state"], req["cancelled_by"], "invoice_id" in req) == ("cancelled", "adm", False) and ask["stopped"] not in left
+    assert ask["stopped"] not in {i.get("purchase_order_number") for i in fake.invoices.values()}
+    assert credits.REQUESTS not in governance.NOT_AUDITED  # so the change, and who made it, is on the audit trail
+
+
+def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
+        async with fake.lago() as lago:
+            find = lago.find
+
+            async def cancelled_meanwhile(*args):
+                assert await credits.cancel(r, "adm")
+                return await find(*args)
+            lago.find = cancelled_meanwhile
+            await dunning.issue_credit_invoices(lago)
+        return (await rows(db, credits.REQUESTS))[r["id"]]
+
+    req = with_app(monkeypatch, scenario)
+    assert req["state"] == "cancelled" and "attempted_at" not in req and fake.invoices == {}
 
 
 def test_a_refused_credit_invoice_is_kept_and_the_owner_told(monkeypatch):

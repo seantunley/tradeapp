@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
+import { newAttemptKey } from "@/src/utils/moneyAttempt";
 import { useScopedLoad } from "../useScopedLoad";
 import { canSeeBilling, type Account, type Credits, type Invoice, type InvoiceDetail } from "./model";
 
@@ -83,8 +84,14 @@ export function useCredits() {
     );
     return () => { live = false; };
   }, [attempt]);
+  // One key per ask, sent again until the server has answered it, so a lost answer never becomes a second invoice.
+  const keys = useRef<Record<string, string>>({});
   const request = useCallback(async (bundleId: string) => {
-    await apiFetch("/api/billing/credits/requests", { method: "POST", body: JSON.stringify({ bundle_id: bundleId }) });
+    keys.current[bundleId] ??= newAttemptKey();
+    await apiFetch("/api/billing/credits/requests", {
+      method: "POST", headers: { "Idempotency-Key": keys.current[bundleId] }, body: JSON.stringify({ bundle_id: bundleId }),
+    });
+    delete keys.current[bundleId];
     setAttempt((n) => n + 1);
   }, []);
   return { ...state, request, retry: useCallback(() => setAttempt((n) => n + 1), []) };

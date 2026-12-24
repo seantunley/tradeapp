@@ -1,0 +1,12 @@
+docs/architecture/billing.md	| 2026-12-23 | #1499 | Billing follows a dealer group's changes; refused charges go on the next invoice; voiding lifts a hold; part payments in reminders; credits left with an old payer and moving them; repeated credit requests; failed reads; a group's billing address; emptied details at Lago; a client stopped before its first sync; two invoices settled at once; charges invoiced by hand; cancelled credit requests; a deleted group's name (sections 1, 4, 5, 7, 9, 11 and 12). Only these places were checked (#1499). |
+docs/modules/billing-noc.md	| 2026-12-23 | {version} | Credit bundles raise no hold warning; credit-paid and carried-over charges have their own counts, and one invoiced by hand has none (#1499). Only the data model table was checked. |
+docs/modules/helpdesk.md	| 2026-12-23 | A repeated ticket request returns the first ticket (#1499). Only the endpoint table was checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Which endpoints take an Idempotency-Key, and the billing notes on dealer group changes (#1499). |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | Restoring a dealer group brings its billing in line (#1499). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Failed reads and payer names in the cockpit's Billing, one key per attempt, and billing notes on dealer group changes (#1499). |
+docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Credit bundles and credit-paid charges on the Billing NOC (#1499). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Invoices stay with their payer when a dealer group changes; only an added dealership has to be active (#1499). |
+docs/architecture/database-architecture.md	| 2026-12-23 | {version} | A dealer group's billing address (#1499). Only the field table was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Cancelled credit requests, charges invoiced by hand, and billing_clients in TX_COLLECTIONS (#1499). Only the billing paragraph was checked. |
+docs/architecture/billing.md	| 2026-12-24 | {version} | The month-end check carries every missing charge, in pages (#1499, #1518 review). Only that paragraph was checked. |
+docs/architecture/billing.md	| 2026-12-24 | {version} | Two servers checking one invoice at month end never carry a billed charge (#1499, #1518 review). Only that paragraph was checked. |

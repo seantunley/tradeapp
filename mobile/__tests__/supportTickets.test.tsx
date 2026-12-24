@@ -68,6 +68,34 @@ describe("Support tickets", () => {
     expect(await screen.findByText("Please try again.")).toBeTruthy();
   });
 
+  it("sends the same draft again as the same ticket, and a changed or later one as a new one", async () => {
+    const empty = { tickets: [], more: false };
+    mockFetch.mockResolvedValueOnce(empty).mockRejectedValueOnce(new Error("Network request failed"))
+      .mockRejectedValueOnce(new Error("Network request failed")).mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce(empty).mockResolvedValue(ticket);
+    await render(<HelpCentre hours="" wide={false} tickets="dealer" contact={null} />);
+    const write = async (subject: string) => {
+      await fireEvent.changeText(screen.getByTestId("ticket-subject"), subject);
+      await fireEvent.changeText(screen.getByTestId("ticket-message"), "Photo order changes");
+      await fireEvent.press(screen.getByTestId("ticket-submit"));
+    };
+    await fireEvent.press(screen.getByTestId("help-my-tickets"));
+    await fireEvent.press(await screen.findByText("New ticket"));
+    await write("Photos");
+    expect(await screen.findByText("Network request failed")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    await write("Photos on my phone");
+    await fireEvent.press((await screen.findAllByText("My tickets")).at(-1)!);
+    await fireEvent.press(await screen.findByText("New ticket"));
+    await write("Photos on my phone");
+    const keys = mockFetch.mock.calls.filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => (init?.headers as Record<string, string>)["Idempotency-Key"]);
+    expect(keys).toHaveLength(4);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(new Set(keys.slice(1)).size).toBe(3);
+  });
+
   it("keeps the draft when changing the category and updates the prompt", async () => {
     await render(<SupportContent embedded />);
     await fireEvent.press(screen.getByText("Report a bug"));

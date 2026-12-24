@@ -64,7 +64,7 @@ All paths below are relative to `/api/helpdesk`. The [request models](../../back
 | Operation | Caller and result |
 | --- | --- |
 | POST /public | Anonymous access, password or MFA assistance only. Generic confirmation, no account lookup or ticket read permission. |
-| POST /tickets | Dealer ticket creation. Send text as JSON. With an image, both creation and replies use multipart fields named `fields` (JSON) and `screenshot` (binary). |
+| POST /tickets | Dealer ticket creation. An optional `Idempotency-Key` header (up to 100 characters) makes a repeat safe: the ticket's id is made from the dealer, the key and the message, so the same message sent again returns the ticket already opened, also at the daily limit (#1499). The app keeps one key per draft until it gets an answer. Send text as JSON. With an image, both creation and replies use multipart fields named `fields` (JSON) and `screenshot` (binary). |
 | GET /tickets | Own branch and requester, or staff queue. View filter, offset and 30 rows per page with counts. |
 | GET /updates and /agents | Staff receive a last-change timestamp or available assignees. |
 | GET or POST /tickets/{id} | Authorised thread read or versioned change. A conflict returns 409. A different dealer sees 404. |

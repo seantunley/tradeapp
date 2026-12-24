@@ -2,14 +2,19 @@
  *  estimate of this month so far from what Lago has received (the subscription's days so far and each charged item, with
  *  VAT). A month that couldn't be read is never shown as a zero: its total shows as unknown and the totals say how many
  *  clients they leave out. Picking a row shows the month's lines. Lago's figures are kept a few minutes on the server;
- *  "Read Lago again" asks for fresh ones. */
+ *  "Read Lago again" asks for fresh ones. Charges the owner had to invoice by hand are listed on the row, and leave the
+ *  counts once an admin says they were (#1499). */
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import Wallet from "lucide-react-native/icons/wallet";
+import { toast } from "@/src/components/feedback/toast";
+import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
-import { useBillingRead, type Balance, type Balances } from "./api";
+import { Field } from "@/src/features/admin-users/Field";
+import { send, useBillingRead, type Balance, type Balances } from "./api";
 import { day, formatCents, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 const MONTH_LABEL: Record<string, string> = {
   loading: "Reading Lago…",
@@ -67,7 +72,50 @@ function Notes({ r }: { r: Balance }) {
   ) : null;
 }
 
-function BalancePanel({ r }: { r: Balance }) {
+const chargesText = (n: number) => `${n} charge${n === 1 ? "" : "s"}`;
+const SHOWN = 20; // charges listed on the row; the button is for all of them
+
+/** What Lago can't bill any more: the owner invoices it outside Lago, then says so here. */
+function ByHand({ r, onDone }: { r: Balance; onDone: () => Promise<unknown> }) {
+  const { c, s } = useAdminUi();
+  const [asking, setAsking] = useState<string[] | null>(null); // the charges on screen when it was pressed
+  const [reference, setReference] = useState("");
+  const list = r.by_hand ?? [];
+  const close = () => { setAsking(null); setReference(""); };
+  if (!list.length) return null;
+  return (
+    <View testID="billing-by-hand" style={{ gap: 6 }}>
+      <Text style={s.cardTitle}>To invoice by hand</Text>
+      <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+        {`Lago can't bill ${list.length === 1 ? "this charge" : "these charges"}, so no invoice will have ${list.length === 1 ? "it" : "them"}.`}
+      </Text>
+      {list.slice(0, SHOWN).map((ch) => (
+        <View key={ch.id} style={[s.tr, { minHeight: 36, paddingHorizontal: 0 }]}>
+          <Text style={[s.td, { flex: 3 }]}>{ch.name}</Text>
+          <Text style={[s.td, { flex: 1.4, textAlign: "right" }]}>{day(ch.at)}</Text>
+        </View>
+      ))}
+      {list.length > SHOWN ? <Text style={{ color: c.textSecondary, fontSize: 13 }}>{`and ${list.length - SHOWN} more`}</Text> : null}
+      <View style={{ flexDirection: "row" }}>
+        <Button testID="billing-by-hand-open" size="small" label="Invoiced by hand" onPress={() => setAsking(list.map((ch) => ch.id))} />
+      </View>
+      <ActionDialog visible={!!asking} testPrefix="billing-by-hand" onClose={close} confirmLabel="Mark as invoiced"
+        title={`Mark ${chargesText(asking?.length ?? 0)} of ${r.name} as invoiced by hand?`}
+        message="Only once you have invoiced them yourself: they leave the counts for good. No invoice is made or changed, and the client isn't told."
+        confirmDisabled={reference.trim().length < 3}
+        run={async () => {
+          if (!asking) return;
+          await send(`/payers/${encodeURIComponent(r.payer)}/charges/by-hand`, "POST", { ids: asking, reference: reference.trim() });
+          toast.success("Marked as invoiced by hand", `${chargesText(asking.length)} of ${r.name}`);
+          await onDone();
+        }}>
+        <Field label="Your invoice number, or a note" value={reference} onChangeText={setReference} maxLength={120} testID="billing-by-hand-reference" />
+      </ActionDialog>
+    </View>
+  );
+}
+
+function BalancePanel({ r, onChanged }: { r: Balance; onChanged: () => Promise<unknown> }) {
   const { c, s } = useAdminUi();
   const m = r.month;
   return (
@@ -93,6 +141,7 @@ function BalancePanel({ r }: { r: Balance }) {
           <Text testID="billing-balance-month-note" style={{ color: c.textSecondary, fontSize: 13 }}>{MONTH_DETAIL[m.state]}</Text>
         )}
         <Notes r={r} />
+        <ByHand r={r} onDone={onChanged} />
         <View style={{ alignSelf: "flex-end", minWidth: 300 }}>
           {m.state === "ok" ? (
             <>
@@ -114,7 +163,8 @@ export function BalancesTab() {
   const { c, s } = useAdminUi();
   const [fresh, setFresh] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const { data, error, loading, reload } = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances?defer=true", attempt);
+  const read = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances?defer=true", attempt);
+  const { data, error, loading, reload } = read;
   const pending = data?.refreshing;
   useEffect(() => {
     if (!pending || loading || error || fresh || attempt >= 4) return;
@@ -158,6 +208,7 @@ export function BalancesTab() {
           <Button testID="billing-balances-refresh" icon={RefreshCw} size="small" label="Read Lago again" loading={loading}
             onPress={() => (fresh ? reload() : setFresh(true))} />
         </View>
+        {pending ? null : <ReadFailed read={read} />}
         <View style={{ gap: 4, marginTop: 10 }}>
           {pending ? (
             <Text style={{ color: c.warn, fontSize: 13 }}>
@@ -193,7 +244,7 @@ export function BalancesTab() {
           ) : <EmptyState icon={Wallet} title="Nobody owes anything" detail="Clients show here once billing starts for them." />}
         </Card>
         <View style={{ flex: 2, minWidth: 380 }}>
-          {picked ? <BalancePanel r={picked} /> : (
+          {picked ? <BalancePanel key={picked.payer} r={picked} onChanged={reload} /> : (
             <Card><EmptyState icon={Wallet} title="Select a client" detail="Pick one to see this month's lines so far." /></Card>
           )}
         </View>

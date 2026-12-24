@@ -10,6 +10,7 @@ import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admi
 import { Field } from "@/src/features/admin-users/Field";
 import { send, useBillingRead, type Items } from "./api";
 import { MAX_CENTS, centsToInput, creditsOf, formatCents, randsToCents, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 type Draft = { subscription: string; items: Record<string, { price: string; credits: string; enabled: boolean }> };
 
@@ -44,7 +45,8 @@ export function pricesChange(data: Items, draft: Draft): { body: object | null; 
 
 export function PricesTab() {
   const { c, s } = useAdminUi();
-  const { data, error, reload } = useBillingRead<Items>("/items");
+  const read = useBillingRead<Items>("/items");
+  const { data, error } = read;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   if (!data) {
@@ -59,9 +61,8 @@ export function PricesTab() {
     if (!body) return;
     setSaving(true);
     try {
-      await send("/items", "PUT", body);
+      read.show((await send("/items", "PUT", body)) as Items); // the answer is the saved prices
       toast.success("Prices saved", "They are sent to Lago with the next sync.");
-      await reload();
       setDraft(null);
     } catch (e) {
       toast.error("Couldn't save the prices", e);
@@ -72,6 +73,7 @@ export function PricesTab() {
 
   return (
     <View style={{ gap: 16 }}>
+      <ReadFailed read={read} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <Card title="Monthly subscription" description={`Charged to each payer every month, excluding VAT${data.vat_percent != null ? ` (VAT ${data.vat_percent}%)` : ""}.`}
           style={{ flex: 1, minWidth: 280 }}>

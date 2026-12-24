@@ -7,9 +7,12 @@ Admins (require_admin):
     POST  /api/admin/billing/invoices/{id}/payments      record a payment: amount_cents, paid_on (YYYY-MM-DD), reference
     GET   /api/admin/billing/overdue                     open invoices past their due date, with each payer's hold
     POST  /api/admin/billing/payers/{payer}/suspend|reinstate
+    POST  /api/admin/billing/payers/{payer}/charges/by-hand   charges Lago can't bill any more were invoiced by hand: ids, reference
     GET   /api/admin/billing/credits                     bundles, every payer's credit balance, requests not yet invoiced
     PUT   /api/admin/billing/credits/bundles             replace the bundles: [{id?, name, credits, price_cents, enabled}]
     POST  /api/admin/billing/credits/{payer}/adjust      add or take away credits: credits (+/-), reason, key (once only)
+    POST  /api/admin/billing/credits/requests/{id}/cancel     a request nothing will invoice any more (its client was stopped)
+    POST  /api/admin/billing/credits/{payer}/move        move credits this payer can no longer use to who pays now: to, credits, key
 Dealers (their own only):
     GET   /api/billing/invoices                          the dealership's invoices (and its group's, for a group manager)
     GET   /api/billing/invoices/{id}
@@ -22,14 +25,15 @@ import re
 from datetime import date
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import docstore
+import governance
 from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
-from billing import clients, config, credits, invoice_docs, invoices, items, notices, suspension
+from billing import capture, clients, config, credits, invoice_docs, invoices, items, notices, suspension
 from billing.dunning import today_sast
 
 router = APIRouter(prefix="/api", tags=["billing"])
@@ -53,6 +57,11 @@ class HoldIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
 
 
+class ByHandIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    reference: str = Field(min_length=3, max_length=120)
+
+
 class BundleIn(BaseModel):
     id: Optional[str] = Field(default=None, max_length=40)
     name: str = Field(min_length=1, max_length=60)
@@ -71,11 +80,26 @@ class AdjustIn(BaseModel):
     key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")  # made by the screen when the form opens: a double press is one
 
 
+class MoveIn(BaseModel):
+    to: str = Field(max_length=70)
+    credits: int = Field(ge=1, le=items.MAX_CREDITS)
+    key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
 class CreditRequestIn(BaseModel):
     bundle_id: str = Field(min_length=1, max_length=40)
 
 
 # ---------------------------------------------------------------- admin
+
+async def _named(rows: list[dict], key: str = "payer") -> list[dict]:
+    """These rows with a group payer's name on them: a deleted group is on no list the app has (#1499)."""
+    names = await clients.names({r[key] for r in rows if r[key].startswith("grp-")})
+    for r in rows:
+        if names.get(r[key]):
+            r["payer_name"] = names[r[key]]
+    return rows
+
 
 @router.get("/admin/billing/invoices")
 async def list_invoices(response: Response, payer: Optional[str] = None, state: Optional[Literal["open", "paid", "void"]] = None,
@@ -91,7 +115,7 @@ async def list_invoices(response: Response, payer: Optional[str] = None, state: 
     if issued_from or issued_to:
         flt["issuing_date"] = {**({"$gte": issued_from} if issued_from else {}), **({"$lte": issued_to} if issued_to else {})}
     rows = await db[invoices.COLL].find(flt, invoices.LIST_FIELDS).sort("issuing_date", -1).limit(limit).to_list(None)
-    return {"invoices": [invoices.dated(r) for r in rows]}  # the period as Lago billed it (#1207)
+    return {"invoices": [invoices.dated(r) for r in await _named(rows)]}  # the period as Lago billed it (#1207)
 
 
 @router.get("/admin/billing/invoices/{invoice_id}")
@@ -100,6 +124,7 @@ async def get_invoice(invoice_id: str, response: Response, current: dict = Depen
     inv = await db[invoices.COLL].find_one({"id": invoice_id}, {"_id": 0, "lago_updated_at": 0, "lago_mark_until": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
+    await _named([inv])
     pays = await db[invoices.PAYMENTS].find({"invoice_id": invoice_id}, {"_id": 0}).sort("at", 1).to_list(200)
     return {"invoice": invoices.dated(inv), "payments": pays, "hold": await suspension.state(inv["payer"])}
 
@@ -141,7 +166,7 @@ async def overdue(response: Response, current: dict = Depends(require_admin)):
         r["days_overdue"] = (date.fromisoformat(today) - date.fromisoformat(r["due_date"])).days
         r["hold_on"] = invoices.hold_date(r)
         r["on_hold"] = r["payer"] in held
-    return {"invoices": rows, "holds": list(held.values())}
+    return {"invoices": await _named(rows), "holds": await _named(list(held.values()), "id")}
 
 
 async def _payer_known(payer: str) -> None:
@@ -177,6 +202,21 @@ async def reinstate(payer: str, response: Response, current: dict = Depends(requ
     return {"ok": True}
 
 
+@router.post("/admin/billing/payers/{payer}/charges/by-hand")
+async def charges_by_hand(payer: str, payload: ByHandIn, response: Response, current: dict = Depends(require_admin)):
+    """The charges the owner was told to invoice by hand have been: they leave the counts. Nothing is billed here."""
+    _no_store(response)
+    if not PAYER.match(payer):
+        raise HTTPException(400, "A payer is grp-<group id> or dlr-<dealership id>.")
+    if len(payload.reference.strip()) < 3:
+        raise HTTPException(400, "Enter the number of the invoice you made, or a note.")
+    await docstore.prepare(db, (capture.CHARGES, governance.AUDIT_COLLECTION))
+    async with docstore.transaction(db):
+        if not await capture.by_hand(payer, set(payload.ids), payload.reference.strip(), current.get("id") or "admin"):
+            raise HTTPException(409, "Some of these charges are no longer waiting to be invoiced by hand. Reopen Balances and try again.")
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- credits (#1479), admin
 
 @router.get("/admin/billing/credits")
@@ -185,10 +225,14 @@ async def admin_credits(response: Response, current: dict = Depends(require_admi
     balances = await db[credits.BALANCES].find({}, {"_id": 0, "id": 1, "balance": 1, "updated_at": 1}).to_list(None)
     asked = await db[credits.REQUESTS].find({"state": {"$in": [*credits.WAITING, "refused"]}},
                                             {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
-                                             "state": 1, "error": 1}).sort("at", -1).to_list(200)
+                                             "state": 1, "error": 1, "attempted_at": 1}).sort("at", -1).to_list(200)
+    for r in asked:
+        r["cancellable"] = await credits.cancellable(r)
+        r.pop("attempted_at", None)
+    left = {r["payer"]: {"name": r["name"], "move_to": r["move_to"]} for r in await credits.left_behind()}
     return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
-                                                              "updated_at": b.get("updated_at")} for b in balances],
-            "requests": asked}
+                                                              "updated_at": b.get("updated_at"), **left.get(b["id"], {})} for b in balances],
+            "requests": await _named(asked)}
 
 
 @router.put("/admin/billing/credits/bundles")
@@ -218,6 +262,38 @@ async def adjust_credits(payer: str, payload: AdjustIn, response: Response, curr
     if got is None:
         raise HTTPException(409, "This adjustment is already recorded.")
     return {"payer": payer, "balance": got}
+
+
+@router.post("/admin/billing/credits/requests/{request_id}/cancel")
+async def cancel_credit_request(request_id: str, response: Response, current: dict = Depends(require_admin)):
+    """A credit request nothing will invoice any more, because its client was stopped before that. On the audit trail."""
+    _no_store(response)
+    await docstore.prepare(db, credits.TABLES)
+    async with clients.changing():  # billing can't be started for it meanwhile
+        r = await db[credits.REQUESTS].find_one({"id": request_id}, {"_id": 0})
+        if not r:
+            raise HTTPException(404, "Request not found")
+        if not await credits.cancellable(r) or not await credits.cancel(r, current.get("id") or "admin"):
+            raise HTTPException(409, "This request can't be cancelled: it is still going to be invoiced, or it may already have an invoice.")
+    return {"ok": True}
+
+
+@router.post("/admin/billing/credits/{payer}/move")
+async def move_credits(payer: str, payload: MoveIn, response: Response, current: dict = Depends(require_admin)):
+    """Credits left with a payer that no longer pays for any dealership, moved to one that pays for them now. Only an admin
+    moves them, only there, and once per key; both sides are on the ledger."""
+    _no_store(response)
+    await docstore.prepare(db, (*credits.TABLES, governance.TRASH_COLLECTION))
+    async with clients.changing():  # who pays can't change meanwhile
+        if payload.to not in (await clients.replaced([payer])).get(payer, []):
+            raise HTTPException(409, "These credits can only go to who pays now for the same dealerships. Reopen Credits to see who that is.")
+        try:
+            got = await credits.move(payer, payload.to, payload.credits, payload.key, current.get("id") or "admin")
+        except credits.Short:
+            raise HTTPException(400, "That is more than the credits it has.")
+    if got is None:
+        raise HTTPException(409, "Another move is already recorded with this key. Reopen Credits and try again.")
+    return {"payer": payer, "balance": got[0], "to": payload.to, "to_balance": got[1]}
 
 
 # ---------------------------------------------------------------- dealers
@@ -297,19 +373,26 @@ async def my_credits(response: Response, current: dict = Depends(get_current_use
 
 
 @router.post("/billing/credits/requests")
-async def request_credits(payload: CreditRequestIn, response: Response, current: dict = Depends(get_current_user)):
+async def request_credits(payload: CreditRequestIn, response: Response,
+                          idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
+                          current: dict = Depends(get_current_user)):
     """A manager asks for a bundle. The tax invoice is issued by the billing jobs loop, off this request (no Lago call
-    here), and shows in their invoices once it is ready. Credits are added when an admin records its payment."""
+    here), and shows in their invoices once it is ready. Credits are added when an admin records its payment.
+    The app sends the same Idempotency-Key when it asks again after a lost answer, and gets its first request back."""
     _no_store(response)
     payer = await _credit_payer(current)
     if not payer:
         raise HTTPException(409, "Billing has not started for your dealership yet.")
+    rid = credits.request_id(payer, payload.bundle_id, current.get("id"), idempotency_key)
+    before = await credits.asked(rid) if idempotency_key else None
+    if before:
+        return {"request": before}
     bundle = next((b for b in await credits.bundles(True) if b["id"] == payload.bundle_id), None)
     if not bundle:
         raise HTTPException(404, "This bundle is no longer offered.")
     # ponytail: counted, then written: two presses at the same instant could both pass; the cap only stops a pile-up
     if await credits.open_count(payer, invoices.COLL) >= credits.MAX_OPEN:
         raise HTTPException(409, f"You already have {credits.MAX_OPEN} credit invoices waiting. Pay one first.")
-    row = await credits.request(payer, bundle, current.get("id"))
+    row = await credits.request(payer, bundle, current.get("id"), rid)
     invoices._wake()  # the jobs loop issues it now, not at its next daily pass
     return {"request": row}
