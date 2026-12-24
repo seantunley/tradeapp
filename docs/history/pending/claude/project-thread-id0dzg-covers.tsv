@@ -1,0 +1,19 @@
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Covers that stand, and the cars in Give Cover (#1499, in review). Only this section and the sale dates were checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Cover, sharing and stock answers (#1499, in review). Only this section was checked. |
+docs/architecture/background-processing.md	| 2026-12-23 | {version} | A second saved-search scan with the first report (#1499, in review). Only this section was checked. |
+docs/architecture/bot-protection.md	| 2026-12-23 | Deleting an account closes its covers only after the password is accepted (#1499, in review). Only this section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | Dealership names and switched-off dealerships need no setting (#1499, in review). Only this section was checked. |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | Automatic closes, removed accounts and who is told of a cancelled cover (#1499, in review). Only these passages were checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-23 | {version} | Restored covers and first reports (#1499, in review). Only this section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | What the app shows after the cover corrections (#1499, in review). Only this section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | The dealership name on a new valuation (#1499, in review). Only this section was checked. |
+docs/architecture/media-architecture.md	| 2026-12-23 | {version} | First report and saved searches (#1499, in review). Only this section was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | Names and dates on the printed documents (#1499, in review). Only this section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Switched-off dealerships and removed accounts (#1499, in review). Only this section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Switching a dealership off, and a user's own switch (#1499, in review). Only this section was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | The notice that a cover closed with the dealer's account (in review). Only this change was checked. | #1499 |
+docs/architecture/audit-and-logging.md	| 2026-12-23 | {version} | Work the system does during a request (#1499, in review). Only this section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Fields on the covers of a deleted account (#1499, in review). Only this passage was checked. |
+docs/modules/cover-picks.md	| 2026-12-23 | Which cars are candidates (#1499, in review). Only this section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | A connection whose statement was cut off is cleaned before it is reused (#1499). Only that paragraph was checked. |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | The same, in the pooled connections section (#1499). Only that paragraph was checked. |

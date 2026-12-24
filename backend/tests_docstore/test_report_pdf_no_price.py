@@ -62,6 +62,7 @@ def test_an_older_order_never_shows_its_supplier_cost_to_the_dealer(monkeypatch)
 
     answers, pdf = run(monkeypatch, scenario)
     assert "BMW Factory Options" in pdf and "ORDERED REPORTS" in pdf
-    assert "777" not in pdf and not re.search(r"\bcost\b", pdf, re.I)
+    cost = re.compile(r"(?<!\d)777(?!\d)")  # the number itself: a time stamp may hold the same three digits
+    assert not cost.search(pdf) and not re.search(r"\bcost\b", pdf, re.I)
     for body in answers:
-        assert "bmw_options" in body and "777" not in body and "cost_zar" not in body
+        assert "bmw_options" in body and not cost.search(body) and "cost_zar" not in body

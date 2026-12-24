@@ -41,10 +41,11 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [stored, setStored] = useState<{ profile_pic: string | null; cover_photo: string | null } | null>(null);
 
-  // Sync local state whenever a new dealer is opened.
-  const [seenDealer, setSeenDealer] = useState<typeof dealer | undefined>(undefined);
-  if (dealer !== seenDealer) {
-    setSeenDealer(dealer);
+  // Sync local state whenever another dealer is opened. The parent passes a new object each time it redraws (the
+  // cockpit does about once a minute), and that must not drop a picked photo (#1499).
+  const [opened, setOpened] = useState<typeof dealer>(null);
+  if (dealer?.id !== opened?.id) {
+    setOpened(dealer);
     if (dealer) {
       setProfilePic(dealer.profile_pic ?? null);
       setCoverPhoto(dealer.cover_photo ?? null);
@@ -56,22 +57,22 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   // The dealer list no longer carries the pictures (#585: they live in the photo store); the editor reads them as
   // uploaded from the dealer's record, and shows them unless the admin has already picked a new one.
   useEffect(() => {
-    if (!dealer?.id) return;
+    if (!opened) return;
     let live = true;
-    apiFetch(`/api/admin/dealers/${dealer.id}`).then(
+    apiFetch(`/api/admin/dealers/${opened.id}`).then(
       (r: any) => {
         if (!live || !r?.dealer) return;
         const s = { profile_pic: r.dealer.profile_pic ?? null, cover_photo: r.dealer.cover_photo ?? null };
         setStored(s);
-        setProfilePic((p) => (p === (dealer.profile_pic ?? null) ? s.profile_pic : p));
-        setCoverPhoto((c) => (c === (dealer.cover_photo ?? null) ? s.cover_photo : c));
+        setProfilePic((p) => (p === (opened.profile_pic ?? null) ? s.profile_pic : p));
+        setCoverPhoto((c) => (c === (opened.cover_photo ?? null) ? s.cover_photo : c));
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [dealer]);
+  }, [opened]);
 
   const pick = async (kind: "profile" | "cover") => {
     try {

@@ -137,7 +137,7 @@ def _status(doc: dict, me: Optional[dict] = None) -> dict:
             "connected_at": conn.get("connected_at"), "refreshed_at": conn.get("refreshed_at"),
             "expires_at": conn.get("expires_at"), "expired_at": conn.get("expired_at"),
             "login": login,
-            "serves": conn.get("connected_by_email"),  # the only account whose own AI requests use the subscription
+            "serves": conn.get("connected_by_email"),  # whose plan every user's AI requests run on, where it is allowed
             "revoke_pending": len(chatgpt_auth.backlog(doc)),
         },
         "config": {"can_store_tokens": ai_settings.encryption_ready(),

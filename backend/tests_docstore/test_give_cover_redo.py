@@ -108,3 +108,61 @@ def test_the_cover_history_comes_a_page_at_a_time(monkeypatch):
     assert sorted(seen) == sorted({(f"h-{k}", k) for k in ["accepted", "closed", "expired", "declined", "active"]})
     assert seen[:2] == [("h-active", "active"), ("h-declined", "declined")]  # newest first
     assert bad == 422  # a page is at most 200
+
+
+def test_a_swipe_counts_only_until_the_dealer_covers_the_car(monkeypatch):
+    """Review S8 (#1499). A car swiped away, then covered, used to leave every tab once the owner declined the cover or a
+    condition change cancelled it: the old swipe still hid it. Covering clears the swipe, a row left behind by an
+    earlier cover hides nothing, and a swipe made after the owner's decline puts the car under Declined."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+
+        async def tabs():
+            out = {}
+            for name, path in {"waiting": "submissions?worklist=1&personal=1&window=40", "declined": "declined-submissions?window=40",
+                               "given": "mine?window=40", "home": "submissions?worklist=1&dashboard=1&totals=1&window=8",
+                               "old waiting": "submissions", "old declined": "declined-submissions",
+                               "next": "submissions?queue_only=1"}.items():
+                body = (await api.get("/api/cover/" + path, headers=a)).json()
+                out[name] = sorted(body["ids"] if name == "next" else [s["id"] for s in body["submissions"]])
+            return out
+
+        r = {}
+        await api.post("/api/cover/submissions/sub-b/decline", headers=a)
+        r["swiped"] = await tabs()
+        cover = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})).json()["cover"]
+        r["swipe kept"] = await db.cover_declines.count_documents({})
+        r["covered"] = await tabs()
+        await api.post(f"/api/submissions/sub-b/covers/{cover['id']}/decline", headers=b,
+                       json={"expected_version": cover["updated_at"]})
+        r["owner declined"] = await tabs()
+        await api.post("/api/cover/submissions/sub-b/decline", headers=a)
+        r["swiped again"] = await tabs()
+        # Rows left behind before this fix: a swipe older than the cover that followed it.
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"done": False}}})
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "pending", "make_name": "VW", "model_name": "Polo",
+               "created_at": RECENT}
+        old, new = "2026-12-01T08:00:00+00:00", "2026-12-01T09:00:00+00:00"
+        await db.submissions.insert_many([{**car, "id": f"left-{k}", "reference": f"TA-{k}"} for k in ("declined", "cancelled", "active")])
+        await db.cover_offers.insert_many([{"id": f"c-{k}", "submission_id": f"left-{k}", "agent_user_id": "ua", "price_zar": 1000,
+                                            "status": k, "created_at": new, "updated_at": new} for k in ("declined", "cancelled", "active")])
+        await db.cover_declines.insert_many([{"agent_user_id": "ua", "submission_id": f"left-{k}", "declined_at": old}
+                                             for k in ("declined", "cancelled", "active")])
+        r["left behind"] = await tabs()
+        return r
+
+    r = run(monkeypatch, scenario)
+
+    def where(state):
+        got = r[state]
+        assert got["waiting"] == got["home"] == got["old waiting"] == got["next"], state  # every list agrees
+        assert got["declined"] == got["old declined"], state
+        return got["waiting"], got["declined"], got["given"]
+
+    assert where("swiped") == ([], ["sub-b"], [])
+    assert where("covered") == ([], [], ["sub-b"]) and r["swipe kept"] == 0
+    assert where("owner declined") == (["sub-b"], [], [])
+    assert where("swiped again") == ([], ["sub-b"], [])
+    assert where("left behind") == (["left-cancelled", "left-declined"], [], ["left-active"])

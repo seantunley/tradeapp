@@ -90,6 +90,29 @@ def test_each_dropdown_step_and_what_an_admin_hides(monkeypatch):
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_catalogue_changes_add_to_what_others_hid(monkeypatch):
+    """#1499: every tick sent the complete hidden list, so an admin's page opened earlier put back what another admin,
+    or their own last tick, had hidden. The complete list beside `changes` is for an older server and is ignored."""
+    async def scenario(api, tokens, db):
+        await db.vehicle_specs.insert_many([dict(r) for r in SPECS])
+
+        async def save(*changes, **stale):
+            r = await api.patch("/api/admin/makes-catalogue", headers=auth(tokens["admin"]), json={
+                "changes": [dict(zip(("make", "model", "enabled"), c)) for c in changes], **stale})
+            return r.json()["disabled_makes"], r.json()["disabled_models"]
+        await save(("Saab", None, False))
+        second = await save(("Volkswagen", "POLO", False), ("Gone", None, False), disabled_makes=[], disabled_models={})
+        both = await asyncio.gather(save(("Volkswagen", "GOLF", False)), save(("Volkswagen", None, False)))
+        offered = await save(("Saab", None, True), ("Volkswagen", "GOLF", True))
+        return second, both, offered
+
+    second, both, offered = run(monkeypatch, scenario)
+    assert second == (["Saab"], {"Volkswagen": ["POLO"]})
+    assert (["Saab", "Volkswagen"], {"Volkswagen": ["GOLF", "POLO"]}) in both
+    assert offered == (["Volkswagen"], {"Volkswagen": ["POLO"]})
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 def test_an_answer_read_before_a_change_is_not_kept_after_it(monkeypatch):
     """#1021 review: the read is held while the hidden list is saved, and while the catalogue is replaced."""
     import docstore

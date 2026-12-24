@@ -14,7 +14,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     countsTruncated,
     setSelectedId,
     selected,
-    setSelected,
+    patchSelected,
     setAnalysing,
     setEstimatingTyres,
     setDeleting,
@@ -28,7 +28,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       const data = await apiFetch(`/api/submissions/${selected.id}/market-analysis`, {
         method: "POST",
       });
-      setSelected({ ...selected, market_analysis: data });
+      patchSelected(selected.id, { market_analysis: data });
     } catch (e: any) {
       toast.error("Couldn't run the market analysis", e);
     } finally {
@@ -42,7 +42,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       const data = await apiFetch(`/api/submissions/${selected.id}/tyre-estimate`, {
         method: "POST",
       });
-      setSelected({ ...selected, tyre_estimate: data });
+      patchSelected(selected.id, { tyre_estimate: data });
     } catch (e: any) {
       toast.error("Couldn't estimate the tyres", e);
     } finally {
@@ -57,8 +57,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     setDeleting(true);
     try {
       await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE", generation });
-      setSelectedId(null);
-      setSelected(null);
+      setSelectedId((open) => (open === selected.id ? null : open)); // a car opened since then stays open
       toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
       loadList();
     } catch (e: any) {

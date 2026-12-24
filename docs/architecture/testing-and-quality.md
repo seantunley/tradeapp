@@ -239,10 +239,18 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 
 ### Mobile test files
 
+- [accountsForms.test.tsx](../../mobile/__tests__/accountsForms.test.tsx)
+- [adminAdvertising.test.tsx](../../mobile/__tests__/adminAdvertising.test.tsx)
 - [adminAi.test.tsx](../../mobile/__tests__/adminAi.test.tsx)
+- [adminCatalogue.test.tsx](../../mobile/__tests__/adminCatalogue.test.tsx)
 - [adminLayout.test.tsx](../../mobile/__tests__/adminLayout.test.tsx)
 - [adminOwnershipReport.test.tsx](../../mobile/__tests__/adminOwnershipReport.test.tsx)
+- [adminPartnerApi.test.tsx](../../mobile/__tests__/adminPartnerApi.test.tsx)
+- [adminPhoneCar.test.tsx](../../mobile/__tests__/adminPhoneCar.test.tsx)
+- [adminPhoneReads.test.tsx](../../mobile/__tests__/adminPhoneReads.test.tsx)
 - [adminRating.test.tsx](../../mobile/__tests__/adminRating.test.tsx)
+- [adminRewards.test.tsx](../../mobile/__tests__/adminRewards.test.tsx)
+- [adminRoutes.test.tsx](../../mobile/__tests__/adminRoutes.test.tsx)
 - [adminUsers.test.tsx](../../mobile/__tests__/adminUsers.test.tsx)
 - [adminVinReportsOpen.test.tsx](../../mobile/__tests__/adminVinReportsOpen.test.tsx)
 - [appVisible.test.tsx](../../mobile/__tests__/appVisible.test.tsx)
@@ -585,6 +593,17 @@ For sign-in, distinguish password verification from database waits and the time 
 | `test_partner_vin` | Four requests for one VIN pay once; "no data" is remembered, an outage is not; no answer names the supplier |
 | `test_account_guesses` | Wrong passwords on account deletion are counted and limited; forgot password answers before it looks |
 | `adminStepUp.test.tsx` | The cockpit asks, sends once more under the new session, and cancelling changes nothing |
+
+## Cockpit and administrator phone checks (#1499)
+
+| Test | What it proves |
+| --- | --- |
+| `test_partner_vin`, `test_dealer_address_lines`, `test_ad_images`, `test_vehicle_options` | A partner month and limit, a cleared dealership field, an advert's own slot and overlapping catalogue saves, on the server |
+| `accountsForms`, `adminPartnerApi`, `adminCatalogue`, `adminAdvertising` | Forms keep what was typed, and a save sends only what changed |
+| `adminPhoneReads`, `adminPhoneCar`, `adminRoutes`, `adminRewards` | A failed read never looks empty, a car's covers and outcome read as the cockpit's, and other people are sent home |
+| `photoCarouselWeb` | In a browser's DOM the photo named is the one on screen after a swipe |
+
+The two advert tests press the cockpit's table, because the phone layout they pressed before could not be opened and is removed. The tests of the deleted people list are gone with it; `adminUsers` covers the live page.
 
 ## List, dashboard and replay checks (#1444)
 

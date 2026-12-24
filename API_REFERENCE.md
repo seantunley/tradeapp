@@ -101,10 +101,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealers/{dealer_id}` | admin |  |
 | PATCH | `/api/admin/dealers/{dealer_id}` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/active` | admin |  |
-| POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. |
+| POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. Any covers they still have open close, and each car's owner is told, as when the account  |
 | POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
-| POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. |
+| POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. Covers that closed with the archive stay closed: their owners were told so. One an outcome had settled follo |
 | GET | `/api/admin/dealers/{dealer_id}/summary` | admin | One dealer for the Accounts person page (#1086): the fields of one row of GET /admin/dealers, read by id. |
 
 ## admin/dealerships
@@ -140,7 +140,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/makes-catalogue` | admin | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
-| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Replaces the disabled makes / models sets. |
+| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Switches makes and models on or off for dealers, and answers with everything hidden now. |
 
 ## admin/notifications
 
@@ -184,7 +184,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/partner-clients` | admin |  |
 | PATCH | `/api/admin/partner-clients/{client_id}` | admin |  |
 | POST | `/api/admin/partner-clients/{client_id}/revoke` | admin |  |
-| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin | A new key, shown once; the old one stops working. With `restore`, a revoked partner is switched on again by the same write that replaces its key, so the revoked |
 | GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
 
 ## admin/people

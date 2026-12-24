@@ -6,6 +6,7 @@
  * documented in `/app/backend/routes/partner_api.py`:
  *   • GET  /api/admin/partner-clients
  *   • POST /api/admin/partner-clients
+ *   • PATCH /api/admin/partner-clients/{id}
  *   • POST /api/admin/partner-clients/{id}/rotate-key
  *   • POST /api/admin/partner-clients/{id}/revoke
  *   • GET  /api/admin/partner-clients/{id}/usage?month=YYYY-MM
@@ -17,8 +18,9 @@
  *   3. Modal for creating a new client (returns the one-time raw key)
  *   4. Modal for viewing a client's monthly usage with a month picker
  */
-import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { parseTime, sastDate, sastDay, sastLocaleDateString, sastParts } from "@/src/utils/sast";
+import * as Clipboard from "expo-clipboard";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, TextInput, Modal, Platform, Linking } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
@@ -35,7 +37,7 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import Plus from "lucide-react-native/icons/plus";
-import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
+import { AdminPage, Button, Card, PageHeader } from "@/src/features/admin-shell/ui";
 
 // -----------------------------------------------------------------------------
 // Batch C4a — Web admin cockpit charcoal palette.
@@ -45,12 +47,6 @@ import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
 //     tile and wrapped by partner-api.tsx)
 //   • Web admin cockpit (rendered inside WebAdminDashboard when
 //     `view === "partner-api"`)
-//
-// Native path MUST stay byte-identical. We therefore use the C2a
-// Platform.OS === "web" ternary idiom: on web the three component
-// functions alias colors to COCKPIT_PALETTE (charcoal); on native, colors
-// continues to point at the theme palette. Token values are identical to
-// the C2a/C2b/C3a COCKPIT_PALETTE for cross-file consistency.
 
 
 type PartnerClient = {
@@ -89,10 +85,13 @@ type UsageResp = {
   }>;
 };
 
+/** This month in South Africa, as the server counts it (YYYY-MM). */
 function currentMonthKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return sastDate(new Date()).slice(0, 7);
 }
+
+/** The month an answer is for, as the server labels it: "2026-10" is "October 2026". */
+const monthName = (key: string) => sastLocaleDateString(`${key}-01`, "en-ZA", { month: "long", year: "numeric" }) || key;
 
 export default function AdminPartnerApiScreen() {
   const _themeColors = useCockpitColors();
@@ -106,6 +105,7 @@ export default function AdminPartnerApiScreen() {
   const [clients, setClients] = useState<PartnerClient[]>([]);
   const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<PartnerClient | null>(null);
   const [newKeyOverlay, setNewKeyOverlay] = useState<{ key: string; name: string } | null>(null);
   const [usageOpen, setUsageOpen] = useState<PartnerClient | null>(null);
   const [usage, setUsage] = useState<UsageResp | null>(null);
@@ -116,34 +116,48 @@ export default function AdminPartnerApiScreen() {
     const r = await apiFetch("/api/admin/partner-clients");
     return Array.isArray(r?.clients) ? (r.clients as PartnerClient[]) : [];
   }, []);
-  const fail = useCallback((e: any) => console.warn("partner clients load:", e), []);
-  const opening = useLoadOnOpen(request, { apply: setClients, fail });
+  const [failed, setFailed] = useState(false);
+  const apply = useCallback((rows: PartnerClient[]) => { setClients(rows); setFailed(false); }, []);
+  const fail = useCallback((e: any) => { console.warn("partner clients load:", e); setFailed(true); }, []);
+  const opening = useLoadOnOpen(request, { apply, fail });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setClients(await request());
+      apply(await request());
     } catch (e) {
       fail(e);
     } finally {
       setLoading(false);
     }
-  }, [request, fail]);
+  }, [request, apply, fail]);
   const loading = refreshing || opening;
 
+  // The latest partner and month asked for: an answer for anything else, or after closing, is dropped (#1499).
+  const asked = useRef(0);
   const openUsage = useCallback(async (client: PartnerClient, monthKey: string) => {
+    const mine = ++asked.current;
     setUsageOpen(client);
+    setMonth(monthKey);
     setUsageLoading(true);
     setUsage(null);
     try {
-      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${monthKey}`);
-      setUsage(r);
+      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${encodeURIComponent(monthKey.trim())}`);
+      if (mine === asked.current) setUsage(r);
     } catch (e) {
-      toast.error("Couldn't load API usage", e);
+      if (mine === asked.current) toast.error("Couldn't load API usage", e);
     } finally {
-      setUsageLoading(false);
+      if (mine === asked.current) setUsageLoading(false);
     }
   }, []);
+  const closeUsage = () => { asked.current++; setUsageOpen(null); };
+
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const copyKey = async (key: string) => {
+    const ok = await Clipboard.setStringAsync(key).catch(() => false);  // silent-ok: shown: the button says the copy failed
+    setCopied(ok ? "yes" : "failed");
+  };
+  const showKey = (key: string, name: string) => { setCopied(null); setNewKeyOverlay({ key, name }); };
 
   const rotate = useCallback(async (client: PartnerClient) => {
     const generation = authGeneration(); // the change goes out under this session or not at all
@@ -154,7 +168,7 @@ export default function AdminPartnerApiScreen() {
       const r = await send(generation, (session) =>
         apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation: session }));
       if (!r) return; // the sign-in check was cancelled: the old key still works
-      if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
+      if (r?.api_key) showKey(r.api_key, client.name);
       toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
@@ -175,6 +189,23 @@ export default function AdminPartnerApiScreen() {
       toast.error("Couldn't revoke the API key", e);
     }
   }, [load, dlg]);
+
+  const switchOn = useCallback(async (client: PartnerClient) => {
+    const generation = authGeneration();
+    const confirmed = await dlg.confirm({ title: `Switch ${client.name} on again?`,
+      message: "They get a new key, shown once. The key they had before stays off.", confirmLabel: "Switch on" });
+    if (!confirmed) return;
+    try {
+      const r = await send(generation, (session) =>
+        apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", body: JSON.stringify({ restore: true }), generation: session }));
+      if (!r) return; // the sign-in check was cancelled: still revoked
+      if (r?.api_key) showKey(r.api_key, client.name);
+      toast.success("API access is back on", `${client.name} can call the API again with the new key.`);
+      await load();
+    } catch (e) {
+      toast.error("Couldn't switch the partner on", e);
+    }
+  }, [load, dlg, send]);
 
   // ---------------------------------------------------------------------
   // Render
@@ -235,9 +266,19 @@ export default function AdminPartnerApiScreen() {
         </TouchableOpacity>
       </View>
 
+      {failed && !loading ? (
+        <Card style={{ marginBottom: spacing.md }}>
+          <View testID="partner-failed" accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text style={{ flex: 1, color: colors.text }}>
+              {clients.length ? "Couldn't refresh the partners. This is what was loaded last." : "Couldn't load the partners."}
+            </Text>
+            <Button label="Retry" onPress={() => { void load(); }} testID="partner-retry" />
+          </View>
+        </Card>
+      ) : null}
       {loading ? (
         <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
-      ) : clients.length === 0 ? (
+      ) : failed && clients.length === 0 ? null : clients.length === 0 ? (
         <View style={[styles.emptyBox, { borderColor: colors.border }]}>
           <Ionicons name="cube-outline" size={30} color={colors.textDisabled} />
           <Text style={{ color: colors.text, fontSize: 15, fontWeight: "800", marginTop: 6 }}>
@@ -272,9 +313,7 @@ export default function AdminPartnerApiScreen() {
               <View style={styles.kv}>
                 <Text style={styles.kvLabel}>Rate limit</Text>
                 <Text style={styles.kvValue}>
-                  {c.rate_limit_per_min && c.rate_limit_per_min > 0
-                    ? `${c.rate_limit_per_min} req/min`
-                    : "Unlimited"}
+                  {c.rate_limit_per_min === 0 ? "Unlimited" : `${c.rate_limit_per_min ?? 30} req/min`}
                 </Text>
               </View>
               {c.contact_email ? (
@@ -299,14 +338,23 @@ export default function AdminPartnerApiScreen() {
                   <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Usage & Billing</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.actionBtnGhost, { borderColor: colors.warning }]}
-                  onPress={() => rotate(c)}
+                  style={[styles.actionBtnGhost, { borderColor: colors.primary }]}
+                  onPress={() => setEditing(c)}
                   activeOpacity={0.85}
+                  accessibilityLabel={`Edit ${c.name}`}
                 >
-                  <Ionicons name="refresh" size={14} color={colors.warning} />
-                  <Text style={[styles.actionBtnTxt, { color: colors.warning }]}>Rotate Key</Text>
+                  <Ionicons name="create-outline" size={14} color={colors.primary} />
+                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Edit</Text>
                 </TouchableOpacity>
-                {c.active !== false ? (
+                {c.active !== false ? (<>
+                  <TouchableOpacity
+                    style={[styles.actionBtnGhost, { borderColor: colors.warning }]}
+                    onPress={() => rotate(c)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="refresh" size={14} color={colors.warning} />
+                    <Text style={[styles.actionBtnTxt, { color: colors.warning }]}>Rotate Key</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.actionBtnGhost, { borderColor: colors.danger }]}
                     onPress={() => revoke(c)}
@@ -315,7 +363,16 @@ export default function AdminPartnerApiScreen() {
                     <Ionicons name="close-circle" size={14} color={colors.danger} />
                     <Text style={[styles.actionBtnTxt, { color: colors.danger }]}>Revoke</Text>
                   </TouchableOpacity>
-                ) : null}
+                </>) : (
+                  <TouchableOpacity
+                    style={[styles.actionBtnGhost, { borderColor: colors.primary }]}
+                    onPress={() => switchOn(c)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="play" size={14} color={colors.primary} />
+                    <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Switch on again</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           ))}
@@ -323,11 +380,15 @@ export default function AdminPartnerApiScreen() {
       )}
 
       {/* ----- Create partner modal ----- */}
-      <CreatePartnerModal
+      {editing ? (
+        <PartnerModal key={editing.id} client={editing} visible onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }} />
+      ) : null}
+      <PartnerModal
         visible={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={(key, name) => {
-          setNewKeyOverlay({ key, name });
+          showKey(key, name);
           setCreateOpen(false);
           load();
         }}
@@ -354,16 +415,18 @@ export default function AdminPartnerApiScreen() {
               <View style={styles.keyBox}>
                 <Text style={styles.keyText} selectable>{newKeyOverlay.key}</Text>
               </View>
+              {copied === "failed" ? (
+                <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12, marginTop: 8 }}>
+                  Couldn&apos;t copy the key. Select it above and copy it yourself before you press Done.
+                </Text>
+              ) : null}
               <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
                 <TouchableOpacity
                   style={[styles.actionBtnGhost, { borderColor: colors.primary, flex: 1 }]}
-                  onPress={() => {
-                    if (Platform.OS === "web") (navigator as any).clipboard?.writeText?.(newKeyOverlay.key);
-                    toast.success("Copied", "API key copied to clipboard.");
-                  }}
+                  onPress={() => copyKey(newKeyOverlay.key)}
                 >
-                  <Ionicons name="copy-outline" size={14} color={colors.primary} />
-                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>Copy</Text>
+                  <Ionicons name={copied === "yes" ? "checkmark" : "copy-outline"} size={14} color={colors.primary} />
+                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>{copied === "yes" ? "Copied" : "Copy"}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]}
@@ -379,7 +442,7 @@ export default function AdminPartnerApiScreen() {
 
       {/* ----- Usage modal ----- */}
       {usageOpen ? (
-        <PopupModal transparent visible onRequestClose={() => setUsageOpen(null)}>
+        <PopupModal transparent visible onRequestClose={closeUsage}>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -395,7 +458,7 @@ export default function AdminPartnerApiScreen() {
                     Rate: R{usageOpen.cost_zar_per_lookup} per successful lookup
                   </Text>
                 </View>
-                <TouchableOpacity onPress={() => setUsageOpen(null)} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
+                <TouchableOpacity onPress={closeUsage} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
                   <Ionicons name="close" size={20} color={colors.text} />
                 </TouchableOpacity>
               </View>
@@ -423,6 +486,7 @@ export default function AdminPartnerApiScreen() {
                   <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
                 ) : usage ? (
                   <>
+                    <Text style={[styles.h3, { marginBottom: spacing.sm }]}>{monthName(usage.month)}</Text>
                     <View style={styles.statGrid}>
                       <StatTile label="Successful" value={String(usage.stats.successful_lookups)} tint={colors.success} />
                       <StatTile label="Failed" value={String(usage.stats.failed_lookups)} tint={colors.danger} />
@@ -473,25 +537,35 @@ export default function AdminPartnerApiScreen() {
   );
 }
 
+/** "10" or "R10" as a whole number; null for anything else ("12.50", nothing), which is never saved as a guess (#1499). */
+const whole = (text: string) => {
+  const digits = /^r?\s*(\d{1,6})$/i.exec(text.trim());
+  return digits ? Number(digits[1]) : null;
+};
+
 // ---------------------------------------------------------------------------
-// Create partner modal
+// Add partner, or edit the one given
 // ---------------------------------------------------------------------------
-function CreatePartnerModal({
-  visible, onClose, onCreated,
+function PartnerModal({
+  client, visible, onClose, onCreated, onSaved,
 }: {
+  client?: PartnerClient;
   visible: boolean;
   onClose: () => void;
-  onCreated: (key: string, name: string) => void;
+  onCreated?: (key: string, name: string) => void;
+  onSaved?: () => void;
 }) {
   const _themeColors = useCockpitColors();
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [name, setName] = useState("");
-  const [rate, setRate] = useState("10");
-  const [rateLimit, setRateLimit] = useState("30");
-  const [contact, setContact] = useState("");
-  const [ips, setIps] = useState("");
-  const [notes, setNotes] = useState("");
+  const saved = { rate: String(client?.cost_zar_per_lookup ?? 10), limit: String(client?.rate_limit_per_min ?? 30),
+    contact: client?.contact_email ?? "", ips: (client?.ip_allowlist ?? []).join(", "), notes: client?.notes ?? "" };
+  const [name, setName] = useState(client?.name ?? "");
+  const [rate, setRate] = useState(saved.rate);
+  const [rateLimit, setRateLimit] = useState(saved.limit);
+  const [contact, setContact] = useState(saved.contact);
+  const [ips, setIps] = useState(saved.ips);
+  const [notes, setNotes] = useState(saved.notes);
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
 
@@ -499,6 +573,36 @@ function CreatePartnerModal({
 
   const submit = async () => {
     if (!name.trim()) { toast.warning("Name required", "Give the API client a name."); return; }
+    const cost_zar_per_lookup = whole(rate), rate_limit_per_min = whole(rateLimit);
+    if ((!client || rate !== saved.rate) && !cost_zar_per_lookup) {
+      toast.warning("Check the rate", "Enter whole rands above 0, for example 10.");
+      return;
+    }
+    if (rate_limit_per_min === null) {
+      toast.warning("Check the rate limit", "Enter a whole number of requests a minute, or 0 for no limit.");
+      return;
+    }
+    const ip_allowlist = ips.split(",").map((s) => s.trim()).filter(Boolean);
+    if (client) {
+      const changes = {
+        ...(rate !== saved.rate ? { cost_zar_per_lookup } : {}),
+        ...(rateLimit !== saved.limit ? { rate_limit_per_min } : {}),
+        ...(ips !== saved.ips ? { ip_allowlist } : {}),
+        ...(contact !== saved.contact ? { contact_email: contact.trim() } : {}),
+        ...(notes !== saved.notes ? { notes: notes.trim() } : {}),
+      };
+      if (!Object.keys(changes).length) { onClose(); return; }
+      setBusy(true);
+      try {
+        await apiFetch(`/api/admin/partner-clients/${client.id}`, { method: "PATCH", body: JSON.stringify(changes) });
+        toast.success("Partner saved", `${client.name}'s details are updated.`);
+        onSaved?.();
+      } catch (e) {
+        toast.error("Couldn't save the partner", e);
+        setBusy(false);
+      }
+      return;
+    }
     setBusy(true);
     try {
       const r = await stepUp.send(authGeneration(), (generation) => apiFetch("/api/admin/partner-clients", {
@@ -506,15 +610,15 @@ function CreatePartnerModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          cost_zar_per_lookup: parseInt(rate, 10) || 0,
-          rate_limit_per_min: parseInt(rateLimit, 10) || 0,
-          ip_allowlist: ips.split(",").map((s) => s.trim()).filter(Boolean),
+          cost_zar_per_lookup,
+          rate_limit_per_min,
+          ip_allowlist,
           contact_email: contact.trim() || undefined,
           notes: notes.trim() || undefined,
         }),
       }));
       if (r?.api_key) {
-        onCreated(r.api_key, name.trim());
+        onCreated?.(r.api_key, name.trim());
         reset();
       }
     } catch (e) {
@@ -534,13 +638,15 @@ function CreatePartnerModal({
             Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
-          <Text style={styles.cardTitle}>Add partner</Text>
-          <Text style={styles.formLbl}>Name *</Text>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Kredo" placeholderTextColor={colors.textDisabled} />
-          <Text style={styles.formLbl}>Rate (R per lookup) *</Text>
-          <TextInput style={styles.input} value={rate} onChangeText={setRate} keyboardType="number-pad" />
+          <Text style={styles.cardTitle}>{client ? `Edit ${client.name}` : "Add partner"}</Text>
+          {client ? null : (<>
+            <Text style={styles.formLbl}>Name *</Text>
+            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Kredo" placeholderTextColor={colors.textDisabled} />
+          </>)}
+          <Text style={styles.formLbl}>{client ? "Rate (R per lookup) *, for lookups from now on" : "Rate (R per lookup) *"}</Text>
+          <TextInput testID="partner-rate" style={styles.input} value={rate} onChangeText={setRate} keyboardType="number-pad" />
           <Text style={styles.formLbl}>Rate limit (requests / minute — 0 = unlimited)</Text>
-          <TextInput style={styles.input} value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" placeholderTextColor={colors.textDisabled} />
+          <TextInput testID="partner-rate-limit" style={styles.input} value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" placeholderTextColor={colors.textDisabled} />
           <Text style={styles.formLbl}>Contact email</Text>
           <TextInput style={styles.input} value={contact} onChangeText={setContact} placeholder="integrations@partner.com" placeholderTextColor={colors.textDisabled} autoCapitalize="none" />
           <Text style={styles.formLbl}>IP allowlist (comma-separated, optional)</Text>
@@ -553,7 +659,7 @@ function CreatePartnerModal({
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]} onPress={submit} disabled={busy}>
               {busy ? <TradeAppLoading color={colors.onPrimary} /> : (
-                <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Create & Generate Key</Text>
+                <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>{client ? "Save" : "Create & Generate Key"}</Text>
               )}
             </TouchableOpacity>
           </View>

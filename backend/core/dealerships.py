@@ -38,6 +38,23 @@ async def next_reference_number() -> str:
             return ref
 
 
+async def live_names(ids) -> dict[str, str]:
+    """What these dealerships are called now. A name copied onto a car or a person goes stale at a rename, and a
+    group manager's own copy names their home dealership, so whatever is shown looks the name up by id (#1499)."""
+    ids = [i for i in dict.fromkeys(ids) if isinstance(i, str) and i]
+    rows = await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids)) if ids else []
+    return {d["id"]: d["name"] for d in rows if (d.get("name") or "").strip()}
+
+
+async def name_cars(cars: list) -> None:
+    """Each car's dealership as it is called now, in place of the copy made when the car was loaded. A car without a
+    known dealership keeps its copy."""
+    names = await live_names(c.get("dealership_id") for c in cars)
+    for car in cars:
+        if name := names.get(car.get("dealership_id")):
+            car["company_name"] = name
+
+
 # The users' record-bound identity fields re-sealed when a legacy dealer gets a dealership (#363).
 IDENTITY_PATHS = tuple(field + "_enc" for owner, field, _ in field_crypto.FIELDS if owner == "users")
 

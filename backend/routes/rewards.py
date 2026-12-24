@@ -252,7 +252,7 @@ async def _tell_admins(doc: dict, current: dict) -> None:
                 data={
                     "title": "New Voucher Request",
                     "message": f"{doc['user_name'] or current.get('email')} redeemed for a R{REWARD_VOUCHER_VALUE_ZAR} {REWARD_VOUCHER_PROVIDER} voucher.",
-                    "action_url": "/admin/rewards",
+                    "action_url": "/rewards",  # an admin gets the voucher requests there, on a phone and in the cockpit
                     "personal": True,  # staff news, not a dealership's trading (push_direct.send)
                 },
             )
