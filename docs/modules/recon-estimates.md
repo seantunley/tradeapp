@@ -155,7 +155,7 @@ Follow #1103 for owner preparation and the restricted database role check before
 
 ## Testing
 
-Use a throwaway PostgreSQL database for [manager access and invoice tests](../../backend/tests_docstore/test_recon_costs.py). Check [pricing](../../backend/tests_docstore/test_recon_pricing.py), [review and cache behaviour](../../backend/tests_docstore/test_recon_research.py) and [photo handling](../../backend/tests_docstore/test_recon_photos.py). Run the client suites for [acceptance](../../mobile/__tests__/reconSuggestions.test.tsx), [manager tools](../../mobile/__tests__/reconManagement.test.tsx) and [admin decisions](../../mobile/__tests__/adminReconReview.test.tsx). Keep live billing and device verification separate.
+Use a throwaway PostgreSQL database for [manager access and invoice tests](../../backend/tests_docstore/test_recon_costs.py). Check [pricing](../../backend/tests_docstore/test_recon_pricing.py), [review and cache behaviour](../../backend/tests_docstore/test_recon_research.py) and [photo handling](../../backend/tests_docstore/test_recon_photos.py). The review tests point every server module at their own database with the shared `use_test_db`, so a module first loaded during one of them does not keep that database for the tests after it. Run the client suites for [acceptance](../../mobile/__tests__/reconSuggestions.test.tsx), [manager tools](../../mobile/__tests__/reconManagement.test.tsx) and [admin decisions](../../mobile/__tests__/adminReconReview.test.tsx). Keep live billing and device verification separate.
 
 ## Known limitations and decisions
 
