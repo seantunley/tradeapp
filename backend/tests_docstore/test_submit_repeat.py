@@ -82,3 +82,30 @@ def test_an_edit_whose_answer_was_lost_gets_the_version_it_made(monkeypatch):
         assert (await edit(red, key="e2")).status_code == 409
 
     run(monkeypatch, scenario)
+
+
+def test_a_repeated_edit_is_compared_with_the_days_the_original_was_listed_for(monkeypatch):
+    """An edit that doesn't say how long keeps the original's own days, so those are what its repeat is held against."""
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _dealer(db)
+        edit = lambda on, key, **change: api.post(  # noqa: E731
+            f"/api/submissions/{on}/resubmit", headers={**a, "Idempotency-Key": key}, json={**CAR_A, "colour": "Red", **change})
+        # First sent without the days, then with the original's seven: the same car on the same listing either way.
+        for n, first in enumerate(({}, {"feed_days": 7})):
+            car = {**CAR_A, "feed_days": 7, "vin": f"WVWZZZ6RZEY00010{n}", "license_number": f"CCC 11{n} GP"}
+            own = {"vin": car["vin"], "license_number": car["license_number"]}
+            sid = (await api.post("/api/submissions", headers=a, json=car)).json()["id"]
+            saved = await edit(sid, f"d{n}", **own, **first)
+            assert saved.status_code == 200, saved.text
+            version = saved.json()["id"]
+            assert (await db.submissions.find_one({"id": version}))["feed_days"] == 7
+            for same in ({}, {"feed_days": 7}):
+                again = await edit(sid, f"d{n}", **own, **same)
+                assert again.status_code == 200, again.text
+                assert again.json()["duplicate"] is True and again.json()["id"] == version
+            longer = await edit(sid, f"d{n}", **own, feed_days=14)  # a real change: seven days are saved
+            assert longer.status_code == 409, longer.text
+            assert longer.json()["detail"]["code"] == "already_submitted" and longer.json()["detail"]["id"] == version
+
+    run(monkeypatch, scenario)

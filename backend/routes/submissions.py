@@ -403,9 +403,10 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc = await _build_submission_doc(
         payload, current, sub_id=new_id, reference=new_ref,
     )
+    days = feed_days(original)
     if idempotency_key:
-        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload))
-    doc["feed_days"] = payload.feed_days or feed_days(original)  # not sent: as the original was loaded (#1063)
+        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload, days))
+    doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
     doc["original_ref"] = base_ref

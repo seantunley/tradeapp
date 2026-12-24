@@ -28,14 +28,16 @@ _NOT_DETAILS = {"photos", "panel_photos", "license_disk_photo", "license_disk_da
                 "variant_manufacture_range", "registered_after_discontinued"}
 
 
-def details_mark(payload: VehicleSubmission) -> str:
+def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str:
     """A short fingerprint of the vehicle's details as sent, kept beside the Idempotency-Key (#1499): the same key with
-    other details is not a repeat. Fields left at their default don't count, so adding one later changes no mark."""
+    other details is not a repeat. Fields left at their default don't count, so adding one later changes no mark.
+    `days` is how long the car is listed when the form doesn't say: the usual number for a new car, the original's own
+    for an edit. It stands in front of the fingerprint, so a repeat is compared without reading the original again."""
     sent = payload.model_dump(exclude=_NOT_DETAILS, exclude_defaults=True)
-    sent["feed_days"] = payload.feed_days or COVER_FEED_DAYS
+    sent["feed_days"] = payload.feed_days or days
     sent["reconditioning_items"] = [{k: v for k, v in row.items() if k not in ("photos", "photo")}
                                     for row in payload.reconditioning_items]
-    return hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest()
+    return f"{days}:{hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest()}"
 
 
 def _other_vehicle(prior: dict, payload: VehicleSubmission) -> bool:
@@ -59,7 +61,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
-    if mark and (mark != details_mark(payload) or prior.get("replaces_id") != replaces_id
+    if mark and (mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id
                  or prior.get("dealership_id") != await _get_user_dealership_id(current)):
         other, ref = _other_vehicle(prior, payload), prior.get("reference") or ""
         raise HTTPException(409, {
