@@ -4,7 +4,7 @@
  * (with the passkey/code step-up on a 403 step_up), and the server's refusal shown in the dialog. Backend mocked.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 const ADMINS = () => ({
   usable_operators: 1,
@@ -22,6 +22,8 @@ let mockStepUpNeeded = false;
 let mockRefuse: string | null = null;
 let mockDealerActive = true;
 let mockConfirm = true;
+const mockAsked: { title: string; message?: string }[] = [];
+let mockDealer: object = {}; // what the one-person read says differently
 /** How the one-person read answers (#1086): as the dealer, moved to another dealership, removed, from a server
  *  without the route (an older API mid-rollout), or with a server error. */
 let mockSummary: "ok" | "moved" | "removed" | "no-route" | "error" = "ok";
@@ -66,9 +68,10 @@ jest.mock("@/src/api", () => ({
       is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z",
       dealership_id: mockSummary === "moved" ? "elsewhere" : "a",
       dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
-      company_info: { company_name: "A Motors", company_address: "" } } };
+      company_info: { company_name: "A Motors", company_address: "" }, ...mockDealer } };
     if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
     if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
+    if (path === "/api/admin/dealers/d1/archive" || path === "/api/admin/dealers/d1/restore") return {};
     if (path === "/api/admin/users/d1/regional-scope") return { scope_version: 1 };
     if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
     if (method !== "GET" && mockStepUpNeeded) {
@@ -93,7 +96,7 @@ jest.mock("@/src/api", () => ({
 
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
 jest.mock("@/src/components/feedback/dialog", () => {
-  const confirm = async () => mockConfirm;
+  const confirm = async (question: { title: string; message?: string }) => { mockAsked.push(question); return mockConfirm; };
   return { useDialog: () => ({ confirm }), dialog: { confirm } };
 });
 // The admin's own sign-in card (#1081) is its own screens' concern; here only that it is on the admins tab.
@@ -137,6 +140,7 @@ describe("cockpit Accounts", () => {
     mockSummary = "ok";
     mockGate = null;
     mockCalls.length = 0;
+    mockDealer = {};
   });
 
   test("Applications and Performance are tabs beside the dealer network (#1290)", async () => {
@@ -259,6 +263,26 @@ describe("cockpit Accounts", () => {
     await fireEvent.press(screen.getByTestId("person-active"));
     await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.body).toEqual({ active: false }));
     expect(await screen.findByText("Allow sign-in")).toBeTruthy();
+  });
+
+  test("nobody at a switched-off dealership is said to be able to sign in (#1499)", async () => {
+    mockDealer = { active: true, dealership: { id: "a", name: "A Motors", active: false } };
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    expect(within(screen.getByTestId("person-status")).getByText("Suspended")).toBeTruthy(); // not "Active"
+    expect(screen.getByText(/Their dealership is switched off, so nobody there can sign in/)).toBeTruthy();
+
+    mockDealer = { ...mockDealer, active: false };
+    await fireEvent.press(screen.getByTestId("person-active")); // any change reads the person again
+    expect(await screen.findByText("Allow sign-in")).toBeTruthy();
+    expect(screen.getByTestId("person-active").props.accessibilityState).toMatchObject({ disabled: true });
+
+    mockDealer = { ...mockDealer, archived_at: "2026-12-01T00:00:00Z" };
+    await fireEvent.press(screen.getByTestId("person-archive"));
+    expect(await screen.findByText("Restore")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("person-archive"));
+    expect(mockAsked.at(-1)?.message).toMatch(/they can't sign in until it is switched on again/);
   });
 
   test("one permission change at a time: a second switch waits until the first has answered", async () => {

@@ -59,7 +59,7 @@ from core import business_events, cover_activity, cover_browse, cover_pages, cov
 import docstore
 from docstore.query import NUL_ROWS, string_key
 import notifications
-from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
+from core.tenancy import LIVE_FIELDS, OFF_SQL, dealership_scope, in_scope, live, off_dealerships, owns, visible_dealerships, write_guard
 from core.dealerships import ALL_REFUSED
 from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
@@ -225,7 +225,7 @@ async def _list_cards(subs: list, *, viewer=None) -> dict:
     reads = [("dealerships", {"id": {"$in": ids}}),
              ("stored_documents", {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)},
                                    "audience": "owner"})]
-    projections = [{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}]
+    projections = [_SELLER_FIELDS, {"_id": 0, "submission_id": 1}]
     if viewer:
         # Only a single dealership can use the primary-key read. Group requests
         # keep the bounded, user-scoped query in _viewed.
@@ -249,12 +249,13 @@ async def _render_cards(subs, dealers, reports, opened, viewer):
 
     ids = {s["dealership_id"] for s in subs if s.get("dealership_id")}
     province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
+    off = {d["id"] for d in dealers if not live(d)}
     with_report = {row["submission_id"] for row in reports}
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
     cards = await cover_view.list_cards(card_inputs)
     return {s["id"]: {**card, **({"viewed_before": s["id"] in opened} if viewer else {}),
-                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s),
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s) and s.get("dealership_id") not in off,
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 
@@ -365,26 +366,27 @@ async def _window_data(current, ids, tab, scope, *, pictures=False, first_pictur
     seller_ids = {s["dealership_id"] for s in visible if s.get("dealership_id")}
     dealers = [d for d in dealer_rows if isinstance(d.get("id"), str) and d["id"] in seller_ids]
     if detailed and any("\x00" in sid for sid in seller_ids):
-        dealers = await db.dealerships.find({"id": {"$in": list(seller_ids)}}, _PROVINCE_FIELDS).to_list(len(seller_ids))
+        dealers = await db.dealerships.find({"id": {"$in": list(seller_ids)}}, _SELLER_FIELDS).to_list(len(seller_ids))
     if None in standing:
         standing = await _standing_counts([s["id"] for s in visible]) if visible else {}
     opened = {r["submission_id"] for r in results.get("cover_vehicle_views", ())}
     return visible, extras, standing, opened, dealers, results.get("stored_documents", [])
 
 
-_PROVINCE_FIELDS = {"_id": 0, "id": 1, "province": 1}
+_SELLER_FIELDS = {"_id": 0, "id": 1, "name": 1, "province": 1, **LIVE_FIELDS}
 
 
 async def _read_window(ids, fields, preview, reads, detailed, counts, read=None):
-    tables = ["submissions", *(name for name, _, _ in reads)]
-    if detailed:
-        tables.append("dealerships")
+    tables = ["submissions", "dealerships", *(name for name, _, _ in reads)]
     await docstore.prepare(db, tables)
     w = docstore._Where()
     w.arg(ids)
     stock = _car_sql(fields, preview, w.args)
     prefix = f"WITH stock AS MATERIALIZED ({stock}) "
-    parts = ["SELECT 0 AS part, seq, raw FROM stock"]
+    # -4: a car whose dealership is switched off.
+    off = (f"EXISTS (SELECT 1 FROM {db.dealerships._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' "
+           f"AND doc #>> '{{id}}' = seller AND {OFF_SQL})")
+    parts = [f"SELECT CASE WHEN {off} THEN -4 ELSE 0 END AS part, seq, raw FROM stock"]
     active_args = active_sql = None
     for part, (name, match, projection) in enumerate(reads, 1):
         if read and name == "stored_documents":
@@ -403,7 +405,7 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
         active_args = w.args.copy()
     if detailed:
         dealer = db.dealerships
-        col = docstore._read_col(_PROVINCE_FIELDS, {"id": None}, None, w.args, dealer._flags_tbl)
+        col = docstore._read_col(_SELLER_FIELDS, {"id": None}, None, w.args, dealer._flags_tbl)
         parts.append(f"SELECT -1 AS part, seq, {col} FROM {dealer._tbl} "
                      "WHERE jsonb_typeof(doc #> '{id}') = 'string' AND doc #>> '{id}' IN (SELECT seller FROM stock)")
     if counts:
@@ -423,12 +425,14 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
     # reapply every projection before an agent-specific value leaves this read.
     results = {name: [] for name, _, _ in reads}
     filters = [docstore._for_recheck(match) for _, match, _ in reads]
-    standing, dealer_rows, car_rows = {}, [], []
+    standing, dealer_rows, car_rows, off_cars = {}, [], [], set()
     same_snapshot = False
     for row in rows:
         part = row["part"]
-        if part == 0:
+        if part in (0, -4):
             car_rows.append(row)
+            if part == -4:
+                off_cars.add(docstore._load(row["raw"]).get("id"))
         elif part == -1:
             dealer_rows.append(docstore._load(row["raw"]))
         elif part == -2:
@@ -444,7 +448,8 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
                 results[name].append(raw)
     for name, _, projection in reads:
         results[name] = docstore._project_many(results[name], projection)
-    dealers = docstore._project_many(dealer_rows, _PROVINCE_FIELDS)
+    results["off"] = off_cars
+    dealers = docstore._project_many(dealer_rows, _SELLER_FIELDS)
     if hit:
         dealers, standing, reports = facts
         results["stored_documents"] = reports
@@ -455,6 +460,14 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
                for d in dealers):
             read.remember(active_sql, active_args, [dealers, standing, results.get("stored_documents", [])])
     return _project_cars(car_rows, set(ids), fields, preview), results, dealers, standing
+
+
+def _swipe_stands(declined_at, offer: Optional[dict]) -> bool:
+    """Does the agent's swipe still hide the car? Until they cover it: a swipe older than their cover's price is spent,
+    so the car comes back when the owner declines that cover or a condition change cancels it. The feed query
+    (core/cover_browse) has the same rule."""
+    covered_at = (offer or {}).get("updated_at") or (offer or {}).get("created_at")
+    return not covered_at or str(declined_at or "") > str(covered_at)
 
 
 def _visible_members(ids, cars, results, scope, tab):
@@ -470,15 +483,13 @@ def _visible_members(ids, cars, results, scope, tab):
         offer = offers.get(sid)
         if offer and offer.get("status") in (None, "active"):
             group, extra = "given", {"my_cover": offer}
-        elif not open_for_cover(car) or car.get("status") not in ("pending", "priced"):
+        elif not open_for_cover(car) or car.get("status") not in ("pending", "priced") or sid in results["off"]:
             continue
-        elif sid in hidden:
-            if offer:
-                continue
+        elif offer and offer.get("status") not in ("declined", "cancelled"):
+            continue
+        elif sid in hidden and _swipe_stands(hidden[sid], offer):
             group, extra = "declined", {"declined_at": hidden[sid]}
         else:
-            if offer and offer.get("status") not in ("declined", "cancelled"):
-                continue
             group = "waiting"
             extra = {"my_cover": offer if offer and offer["status"] == "declined" else None}
             if offer:
@@ -647,9 +658,8 @@ async def list_declined_cover_submissions(
       - Filtered to only include submissions that are still live
         (status in {pending, priced}) — a decline on an archived sub is
         auto-hidden here because it can never be actioned again
-      - Excluded when the agent has since covered them (shouldn't happen
-        because the list endpoint auto-clears the decline, but we belt-
-        and-braces filter here too)
+      - Excluded when the agent has since covered them: that spends the
+        swipe (_swipe_stands)
     """
     version = await live_changes.read_version(current)
     if window:
@@ -659,7 +669,8 @@ async def list_declined_cover_submissions(
                              probe=read.probe if read else None)
         page["change_version"] = version
         return _page_response(page) if request else page
-    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    # A group never covers its own cars, and a switched-off dealership can't answer a cover.
+    left_out = [*(await dealership_scope(current) or []), *await off_dealerships()]
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
@@ -673,19 +684,18 @@ async def list_declined_cover_submissions(
     declined_at_by_id = {d["submission_id"]: d.get("declined_at") for d in declines}
 
     subs = await db.submissions.find(
-        {"id": {"$in": sub_ids}, **_open_for_cover_query(my_dealerships)},
+        {"id": {"$in": sub_ids}, **_open_for_cover_query(left_out)},
         _LIST_FIELDS,
     ).to_list(2000)
     subs = [s for s in subs if open_for_cover(s)]
-    # Exclude subs the agent has now covered (edge case — the auto-clear
-    # in list_cover_submissions would normally have already removed the
-    # decline record).
-    my_covers = await db.cover_offers.find(
+    # Exclude cars the agent covered after the swipe. A cover the owner declined, or a change cancelled, doesn't
+    # take a later swipe away.
+    my_covers = {c["submission_id"]: c for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": [s["id"] for s in subs]}},
-        {"_id": 0, "submission_id": 1},
-    ).to_list(2000) if subs else []
-    covered_ids = {c["submission_id"] for c in my_covers}
-    subs = [s for s in subs if s["id"] not in covered_ids]
+        {"_id": 0, "submission_id": 1, "status": 1, "created_at": 1, "updated_at": 1},
+    ).to_list(2000)} if subs else {}
+    subs = [s for s in subs if _swipe_stands(declined_at_by_id.get(s["id"]), offer := my_covers.get(s["id"]))
+            and (not offer or offer.get("status") in ("declined", "cancelled"))]
     cards = await _list_cards(subs)
 
     # Attach thumbnails + decline timestamps, and preserve the
@@ -874,8 +884,8 @@ async def _available_cover_submissions(visit: bool, current: dict):
     """Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
     submissions this agent has explicitly declined (via swipe-to-decline)
-    are also hidden — unless they've placed a cover on it since (in
-    which case the decline is auto-cleared server-side).
+    are also hidden — unless they've placed a cover on it since
+    (placing one clears the decline).
     """
     return await cover_queue(current, visit=visit)
 
@@ -906,12 +916,13 @@ async def waiting_ids(current: dict, scope: list, browse=None) -> tuple[list, bo
 
 async def cover_queue(current: dict, *, visit: bool = False, picks: Optional[dict] = None, learned: Optional[dict] = None,
                       mark_redo: bool = False, version: str | None = None):
-    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
-    query = _open_for_cover_query(my_dealerships)
+    # A group never covers its own cars, and a switched-off dealership can't answer a cover.
+    left_out = [*(await dealership_scope(current) or []), *await off_dealerships()]
+    query = _open_for_cover_query(left_out)
     fields = _WINDOW_FIELDS
     if picks is not None:
         subs = await cover_picks.ranked_window(db, query, fields, picks, learned, WAITING_CAP + 1, current["id"],
-                                               scope=my_dealerships, version=version)
+                                               scope=left_out, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort([("created_at", -1)])
         subs = await cursor.limit(WAITING_CAP + 1).to_text_page()
@@ -925,16 +936,15 @@ async def cover_queue(current: dict, *, visit: bool = False, picks: Optional[dic
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
-            {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(my_dealerships)},
+            {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(left_out)},
             fields).to_list(len(redo_ids))
     subs = [s for s in subs if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
     # This agent's declines and covers on these cars only, so no separate cap can hide one.
     declined_docs = await db.cover_declines.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1},
+        {"_id": 0, "submission_id": 1, "declined_at": 1},
     ).to_list(len(ids)) if ids else []
-    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
     offer_fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1}
@@ -943,6 +953,8 @@ async def cover_queue(current: dict, *, visit: bool = False, picks: Optional[dic
         offer_fields,
     ).to_list(len(ids)) if ids else []
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
+    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")
+                    and _swipe_stands(d.get("declined_at"), covers_by_sub.get(d["submission_id"]))}
     filtered: list = []
     redo: list = []  # cars whose owner declined this agent's cover: listed first, to give another price (#460)
     for s in subs:
@@ -962,15 +974,6 @@ async def cover_queue(current: dict, *, visit: bool = False, picks: Optional[dic
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids:
-                # Auto-clear a lingering decline for a now-covered sub.
-                try:
-                    await db.cover_declines.delete_one(
-                        {"agent_user_id": current["id"], "submission_id": sid}
-                    )
-                except Exception:
-                    logger.warning("list_cover_submissions: handled failure, continuing with: pass", exc_info=True)
-                    pass
             continue
         # If the agent has previously declined this sub (and has NOT
         # since covered it — that branch is handled above), keep it
@@ -1011,8 +1014,8 @@ async def decline_cover_submission(
     """Pricing agent swipes-to-decline a submission → it no longer
     appears in their `available to cover` list. This is a personal
     filter — the submission remains fully available to every other
-    pricing agent. Placing a cover later automatically clears the
-    decline (see list_cover_submissions above)."""
+    pricing agent. Placing a cover later clears the decline
+    (place_cover_offer)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
         raise HTTPException(404, "Valuation not found")
@@ -1059,7 +1062,8 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):
         raise HTTPException(403, "You cannot cover your own stock.")
-    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+    open_ = open_for_cover(sub) and not await off_dealerships([sub.get("dealership_id")])
+    if not open_ and not await db.cover_offers.find_one(
             {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
@@ -1096,8 +1100,14 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
         source, left_out = table._source(match)
         col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False, left_out=left_out)
         parts.append(f"ARRAY(SELECT {col} FROM {source} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
-    async with docstore.read_connection(db, [r[0] for r in reads], overlap_reset=True) as conn:
-        row = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
+        if name == "submissions":  # whose car it is: the dealership's present name, and whether it is switched off
+            seller = f"SELECT doc->>'dealership_id' FROM {table._light_tbl} WHERE {predicate}"
+    dealers = db.dealerships
+    col = docstore._read_col(_SELLER_FIELDS, {"id": None}, None, where.args, dealers._flags_tbl)
+    parts.append(f"ARRAY(SELECT {col} FROM {dealers._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' "
+                 f"AND doc #>> '{{id}}' IN ({seller}) LIMIT 1)")
+    async with docstore.read_connection(db, [*(r[0] for r in reads), "dealerships"], overlap_reset=True) as conn:
+        *row, sellers = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
 
     # Recheck the lossless filter inputs before projection. If a SQL candidate
     # consumed a slot in error, the normal cursors can refill it correctly.
@@ -1108,7 +1118,7 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
         if any(not docstore._match(d, check) for d in docs):
             return None
         result.append(docstore._project_many(docs, projection))
-    return result
+    return [*result, docstore._project_many([docstore._load(d) for d in sellers], _SELLER_FIELDS)]
 
 
 @router.get("/cover/submissions/{sub_id}")
@@ -1131,7 +1141,10 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Valuation not found")
     my_cover = offers[0] if offers else None
     # Out of the live feed (#454): only a dealer who covered it still opens it, to see their cover; no one else does.
-    can_place = open_for_cover(sub)
+    sellers = snapshot[-1] if snapshot is not None else await db.dealerships.find(
+        {"id": sub.get("dealership_id")}, _SELLER_FIELDS).to_list(1)
+    seller = sellers[0] if sellers and sellers[0].get("id") == sub.get("dealership_id") else {}
+    can_place = open_for_cover(sub) and live(seller)  # a switched-off dealership can't answer a cover
     if not can_place and not my_cover:
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     can_download_certificate = eligible_cover(current, sub, my_cover)
@@ -1146,7 +1159,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core.auth import sign_photo_grant
     sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
     if snapshot is not None:
-        manifests, reports, markers = snapshot[2:]
+        manifests, reports, markers = snapshot[2:-1]
         has_report = any(row.get("submission_id") == sub_id for row in markers)
     else:
         manifests = None
@@ -1164,6 +1177,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core.deals import feed_until
     from services.cartrust_ownership import submission_report_arriving, ownership_progress
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    sub["company_name"] = seller.get("name") or sub.get("company_name")  # as it is called now
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
@@ -1191,7 +1205,7 @@ async def coverable_car(current: dict, sub_id: str, *, projection: Optional[dict
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK if projection is None else projection)
     if not sub or await in_scope(current, sub):
         return None
-    if open_for_cover(sub):
+    if open_for_cover(sub) and not await off_dealerships([sub.get("dealership_id")]):
         return sub
     mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
     return sub if mine else None
@@ -1276,21 +1290,33 @@ async def place_cover_offer(
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, (*notifications.TABLES, "alerts"))  # the owner's news is queued with the cover (#1130 review)
+    # The owner's news is queued with the cover (#1130 review), and the agent's own swipe is cleared with it.
+    await docstore.prepare(db, (*notifications.TABLES, "alerts", "cover_declines"))
     news = None  # what the owner is told: (its key, title, message, kind)
     try:
         async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
             await docstore.lock(cover_state_lock(sub_id))
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
-            cars, mine = await docstore.read_together(db, [
+            # With it, whether its dealership is switched off, and which dealership the cover is for: the owner is told
+            # the one it's stored under, by its present name (#1499). And the agent's own swipe, if there is one.
+            cars, mine, sellers, acting, swipes = await docstore.read_together(db, [
                 ("submissions", {"id": sub_id}),
-                ("cover_offers", {"submission_id": sub_id, "agent_user_id": current["id"]})], projections=[_CAR_CHECK, None])
+                ("cover_offers", {"submission_id": sub_id, "agent_user_id": current["id"]}),
+                ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
+                ("dealerships", {"id": current.get("dealership_id")}),
+                ("cover_declines", {"agent_user_id": current["id"], "submission_id": sub_id})],
+                projections=[_CAR_CHECK, None, {"_id": 0, **LIVE_FIELDS}, {"_id": 0, "name": 1}, {"_id": 0, "submission_id": 1}])
             car, existing = cars[0] if cars else None, mine[0] if mine else None
-            if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
+            who = _agent_label(current, acting[0].get("name") if acting else None)
+            # Gone, decided, withdrawn or out of the live feed (#454), or its dealership is switched off (#1499).
+            if not open_for_cover(car) or not all(map(live, sellers)):
                 raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")
+            # They want the car after all: a swipe left behind would hide it once this cover is declined or cancelled.
+            if swipes:
+                await db.cover_declines.delete_many({"agent_user_id": current["id"], "submission_id": sub_id}, join_transaction=True)
             # Stamp the version in the locked write order, even when requests waited for the lock.
             now_iso = now_utc()
             if existing:
@@ -1326,8 +1352,9 @@ async def place_cover_offer(
                         activity["last_price_change"] = previous_change
                 if had_price and price != was_price:
                     activity["last_price_change"] = {"at": now_iso, "previous": was_price, "amount": price}
+                # The dealership it is given for now: a group manager may price again for another branch (#1499).
                 changed = {"price_zar": price, "note": note, "status": "active", "updated_at": now_iso,
-                           "history": prev_history, **activity}
+                           "agent_dealership_id": current.get("dealership_id"), "history": prev_history, **activity}
                 # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
                 over = dict.fromkeys(("expired_at", "declined_at", "declined_by", "cancelled_at", "cancelled_reason"), "")
                 res = await db.cover_offers.update_one(
@@ -1348,7 +1375,7 @@ async def place_cover_offer(
                 if was_declined or was_cancelled:  # a new price after the owner's decline (#442)
                     news = (f"cover-repriced:{existing['id']}:{now_iso}",
                             "New cover after a condition change" if was_cancelled else "New price on a cover you declined",
-                            f"{_agent_label(current)} gave a new cover of R{price:,} on {about}", "cover")
+                            f"{who} gave a new cover of R{price:,} on {about}", "cover")
                 elif had_price and price != was_price:
                     # Every price change is told (#1130 part C). A binding cover that drops is news too (#161): the
                     # owner may be relying on the higher figure.
@@ -1362,13 +1389,13 @@ async def place_cover_offer(
                     await notifications.email("cover_offer_received", user_id=car.get("dealer_id"),
                                               dealership_id=car.get("dealership_id"),
                                               key=f"cover-repriced:{existing['id']}:{now_iso}",
-                                              data={"who": _agent_label(current), "amount": f"R{price:,}",
+                                              data={"who": who, "amount": f"R{price:,}",
                                                     "car": _car_title(car), "path": f"/vehicle/{sub_id}"})
                 elif had_price and price != was_price:
                     await notifications.email("cover_changed", user_id=car.get("dealer_id"),
                                               dealership_id=car.get("dealership_id"),
                                               key=f"cover-changed:{existing['id']}:{now_iso}",
-                                              data={"who": _agent_label(current), "was": f"R{was_price:,}",
+                                              data={"who": who, "was": f"R{was_price:,}",
                                                     "amount": f"R{price:,}", "car": _car_title(car),
                                                     "direction": "raised" if price > was_price else "reduced",
                                                     "path": f"/vehicle/{sub_id}"})
@@ -1400,10 +1427,10 @@ async def place_cover_offer(
                     owner_dealership_id=sub.get("dealership_id"), price_now=price)
                 await notifications.email("cover_offer_received", user_id=car.get("dealer_id"),
                                           dealership_id=car.get("dealership_id"), key=f"cover-new:{cover_id}",
-                                          data={"who": _agent_label(current), "amount": f"R{price:,}",
+                                          data={"who": who, "amount": f"R{price:,}",
                                                 "car": _car_title(car), "path": f"/vehicle/{sub_id}"})
                 news = (f"cover-new:{cover_id}", "New Cover Offer",
-                        f"{_agent_label(current)} placed a cover of R{price:,} on {car.get('reference') or 'your vehicle'}", "cover")
+                        f"{who} placed a cover of R{price:,} on {car.get('reference') or 'your vehicle'}", "cover")
             if news and car.get("dealer_id"):
                 # Queued with the change (#443 review, review of #1522): the alert is stored with the cover, the push
                 # is sent once by the outbox, and the owner's "cover offers" switch applies when it is sent.
@@ -1420,10 +1447,10 @@ async def place_cover_offer(
     return {"ok": True, "cover": offer}
 
 
-def _agent_label(agent: dict) -> str:
+def _agent_label(agent: dict, dealership: Optional[str]) -> str:
     """"Thabo · Sandton Motors": the covering dealer, as the car's owner sees them (covers are not blind to the owner)."""
     first = (agent.get("dealer_info") or {}).get("first_name") or "A dealer"
-    company = (agent.get("company_info") or {}).get("company_name") or ""
+    company = dealership or (agent.get("company_info") or {}).get("company_name") or ""
     return first + (f" · {company}" if company else "")
 
 
@@ -1650,7 +1677,7 @@ async def cards_of(ids: list, fields: dict, keep) -> dict:
     subs, dealers, reports = await docstore.read_together(db, [
         ("submissions", {"id": {"$in": ids}}), ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
         ("stored_documents", {"submission_id": {"$in": ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)}, "audience": "owner"})],
-        projections=[fields, _PROVINCE_FIELDS, {"_id": 0, "submission_id": 1}])
+        projections=[fields, _SELLER_FIELDS, {"_id": 0, "submission_id": 1}])
     copies = Counter(s["id"] for s in subs if isinstance(s["id"], str))
     subs = [s for s in subs if isinstance(s["id"], str) and copies[s["id"]] == 1 and keep(s)]
     sellers = {s.get("dealership_id") for s in subs}
@@ -1736,7 +1763,8 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         if payload.expected_version != version:
             raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
         res = await db.cover_offers.update_one(
-            {"id": cover_id, "status": "active", "updated_at": cover.get("updated_at")},
+            # An old cover has no status and is open too (#1499).
+            {"id": cover_id, "status": cover.get("status"), "updated_at": cover.get("updated_at")},
             {"$set": {"status": "declined", "declined_at": now.isoformat(), "declined_by": current["id"]}})
         if not res.modified_count:
             raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
@@ -1774,7 +1802,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     # access check below.
     cars, book, *people = await docstore.read_together(db, [
         ("submissions", {"id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
-        *_people_reads(docstore.Via(1, "agent_user_id"), 2)],
+        *_people_reads(docstore.Via(1, "agent_user_id"), docstore.Via(1, "agent_dealership_id"), 2)],
         projections=[{"_id": 0, "dealership_id": 1}, {"_id": 0}, *_PEOPLE_FIELDS], pages={1: (None, 101)})
     if not cars:
         raise HTTPException(404, "Valuation not found")
@@ -1793,11 +1821,13 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         async with docstore.transaction(db, isolation="repeatable_read") if activity else nullcontext():
             covers, counts, activity_summary = await _cover_book(sub_id, activity)
         people = await docstore.read_together(
-            db, _people_reads({"$in": list({c["agent_user_id"] for c in covers})}, 0), projections=_PEOPLE_FIELDS)
+            db, _people_reads(*_named_in(covers), 0), projections=_PEOPLE_FIELDS)
     else:
         covers, counts, activity_summary = await _cover_book(sub_id, activity, book)
     # Enrich with agent name + WhatsApp phone from the user record.
-    users, dealerships, pictures = people
+    users, theirs, given, pictures = people
+    # Each cover names the dealership it was given for; one from before that was stored, the dealer's own (#1499).
+    given_for = lambda c: c.get("agent_dealership_id") or agents.get(c["agent_user_id"], {}).get("dealership_id")  # noqa: E731
     agents = {}
     for u in users:
         info = u.get("dealer_info") or {}
@@ -1814,10 +1844,10 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             # older records still use it.
             "profile_pic": u.get("profile_pic") or info.get("profile_photo") or None,
         }
-    dship_map: dict[str, dict] = {d["id"]: d for d in dealerships}
+    dship_map: dict[str, dict] = {d["id"]: d for d in [*theirs, *given]}
     for c in covers:
         a = agents.get(c["agent_user_id"], {})
-        d = dship_map.get(a.get("dealership_id") or "") or {}
+        d = dship_map.get(given_for(c)) or {}
         c["agent_name"] = a.get("name")
         c["agent_phone"] = a.get("phone")
         c["agent_dealership_name"] = d.get("name") or ""
@@ -1838,14 +1868,21 @@ _PEOPLE_FIELDS = [
     {"_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
      "dealer_info.phone": 1, "dealer_info.profile_photo": 1, "profile_pic": 1},
     {"_id": 0, "id": 1, "name": 1, "province": 1},
+    {"_id": 0, "id": 1, "name": 1, "province": 1},
     user_photos.PROFILE_FIELDS,
 ]
 
 
-def _people_reads(agents, part: int) -> list:
-    """read_together's reads, from number `part` on, of the covering agents, their dealerships and their pictures."""
+def _people_reads(agents, given_for, part: int) -> list:
+    """read_together's reads, from number `part` on, of the covering agents, their own dealerships, the dealerships
+    their covers were given for (a group manager acts for a branch, a dealer may have moved: #1499) and their pictures."""
     return [("users", {"id": agents}), ("dealerships", {"id": docstore.Via(part, "dealership_id")}),
-            (user_photos.COLL, {"id": agents})]
+            ("dealerships", {"id": given_for}), (user_photos.COLL, {"id": agents})]
+
+
+def _named_in(covers: list) -> tuple:
+    """The agents and the dealerships these covers name, for _people_reads."""
+    return tuple({"$in": list({c.get(field) for c in covers} - {None, ""})} for field in ("agent_user_id", "agent_dealership_id"))
 
 
 async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
@@ -1910,13 +1947,13 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
     if any(not sid or len(sid) > 128 for sid in ids):
         raise HTTPException(422, "Invalid submission id")
     scope = await my_submissions_scope(current)
-    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
+    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
     people_fields = [{"_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1},
-                     _PEOPLE_FIELDS[1]]
+                     *_PEOPLE_FIELDS[1:3]]
     # The cars this dealer owns, their offers and who made them, in one statement.
     cars, offers, *people = await docstore.read_together(db, [
         ("submissions", {**scope, "id": {"$in": ids}}), ("cover_offers", {"submission_id": docstore.Via(0, "id")}),
-        *_people_reads(docstore.Via(1, "agent_user_id"), 2)[:2]],
+        *_people_reads(docstore.Via(1, "agent_user_id"), docstore.Via(1, "agent_dealership_id"), 2)[:3]],
         projections=[{"_id": 0, "id": 1}, {**fields, "submission_id": 1}, *people_fields], pages={1: (None, 101)})
     result = {car["id"]: [] for car in cars}
     if not result:
@@ -1936,14 +1973,16 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
                 logger.exception("Could not read received covers for a Home vehicle")
                 del result[sid]
                 failed.append(sid)
-        agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
-        people = await docstore.read_together(db, _people_reads({"$in": list(agent_ids)}, 0)[:2], projections=people_fields)
-    agents, dealers = ({row["id"]: row for row in rows} for rows in people)
+        covers = [c for rows in result.values() for c in rows]
+        people = await docstore.read_together(db, _people_reads(*_named_in(covers), 0)[:3], projections=people_fields)
+    users, *homes = people
+    agents, dealers = {row["id"]: row for row in users}, {row["id"]: row for rows in homes for row in rows}
     for rows in result.values():
         for cover in rows:
             user = agents.get(cover.pop("agent_user_id", None), {})
             info = user.get("dealer_info") or {}
-            dealer = dealers.get(user.get("dealership_id"), {})
+            # The dealership a cover was given for, or the dealer's own on a cover from before that was stored (#1499).
+            dealer = dealers.get(cover.pop("agent_dealership_id", None) or user.get("dealership_id"), {})
             cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
                          agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
     return {"covers": result, **({"failed": failed} if failed else {})}
@@ -2026,6 +2065,12 @@ async def admin_list_covers(
     q: dict[str, Any] = {}
     if from_ or to:
         rng: dict[str, Any] = {}
+        try:  # text that isn't a date failed the whole page, or quietly listed nothing (#1499)
+            for value in (from_, to):
+                if value:
+                    datetime.fromisoformat(value) + timedelta(days=1)
+        except (ValueError, OverflowError):
+            raise HTTPException(400, "Use a date such as 2026-12-31.") from None
         if from_:
             rng["$gte"] = from_
         if to:

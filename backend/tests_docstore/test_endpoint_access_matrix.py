@@ -884,7 +884,9 @@ def test_only_those_listed_get_in(monkeypatch):
         for route in sorted(ROUTES, key=lambda r: "GET POST PATCH PUT DELETE".index(r.split()[0])):  # then those it is for
             for who in ROUTES[route] if route not in NOTHING_HERE else ():
                 r = await world.call(route, who)
-                if who in OUTSIDERS and MARK in r.text:
+                # SD-7: a cover agent sees whose car it is, by the dealership's present name (#1499). Nothing else.
+                text = r.text.replace(f'"company_name":"{MARK} Motors"', "") if who == "cover agent" else r.text
+                if who in OUTSIDERS and MARK in text:
                     wrong.append(f"{route}: {who} is shown a record of dealership B")
                 if r.status in (401, 403, 500) or (r.status in (404, 410) and who not in ADMINS):  # an admin is let in by role alone
                     wrong.append(f"{route}: {who} should get in: {r.status} {r.text[:120]}")

@@ -550,10 +550,10 @@ An admin session can stay open for hours. A stolen or forgotten one could make i
 | Change the email a dealer signs in with (its other details save without the check) | `PATCH /api/admin/dealers/{id}` |
 | Add a person, or accept an application | `POST /api/admin/dealerships/{id}/users`, `POST /api/admin/onboarding/{id}/accept` |
 | Manager, Give Cover and group manager rights | `PATCH /api/admin/users/{id}/permissions`, `PATCH .../pricing-agent`, `PUT .../dealer-group` |
-| Create or replace a partner key | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key` |
+| Create or replace a partner key, or switch a revoked partner on again (#1499) | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key`, with `restore: true` for a revoked one |
 | Delete a record for good | `POST /api/admin/trash/{id}/purge` |
 
-Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
+Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. A revoked partner is switched on again and given its new key in one write, so the old key stays off throughout; its other settings save without the check. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
 
 ## Limits that count networks on IPv6 (#1459, in review)
 
@@ -573,7 +573,7 @@ Reading aggregate queue data requires an administrator. Calendar writes require 
 
 ## Pooled connections and queue photos (#1459, in review)
 
-A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
+A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, a statement that was cut off is followed by the clean-up query, so it leaves no table locked (#1499), and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
 
 `GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
 
@@ -661,6 +661,14 @@ Each photo read checks access itself and never relies on the list that named the
 - `GET /api/admin/dealer-directory/car-photos` is for regional managers and answers only for dealerships assigned to them, leaving out drafts and deleted cars. It is on the fixed list of requests a regional manager may make.
 - Both take 12 IDs at most and answer with the ID and the small photo only. An ID out of reach is left out, so the answer does not say whether such a car exists.
 - A covering dealer or regional manager gets a keyed code in place of the time a car last changed. The key is derived from the server's signing secret under its own label, so every server process gives the same code.
+
+## Switched-off dealerships and removed accounts (#1499, in review)
+
+[Tenancy](../../backend/core/tenancy.py) `off_dealerships` answers which dealerships are switched off, archived or deleted. The cover lists, the car's cover page, the photo read, the shared link and the saved-search alerts ask it. Placing a cover asks it again inside the write, under the car's lock. A dealership without a record counts as open, as it did before, so old cars aren't lost; that grants no access, because reach is decided elsewhere.
+
+Admin removal and a dealer's own deletion close the dealer's covers in the removal transaction. The user row is changed first, so a cover being placed at that moment is either seen and closed or refused.
+
+The dealer's [invoice details PDF](../../backend/routes/account.py) treats every typed value as text, never as layout markup, and its file name holds only letters and digits.
 
 ## Revision history
 

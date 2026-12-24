@@ -270,6 +270,18 @@ Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 
 
 **To repeat it.** From `backend`, against a local database: `python scripts/bench_routes.py --cars 10000 --dealerships 300 --keep big --out after.json --compare before.json`.
 
+### The first page of the feed with switched-off dealerships left out (#1499, in review)
+
+[The page query](../../backend/core/cover_browse.py) now reads each dealership's switch in the pass that already read its province, and compares a swipe's time with the cover's. It is still one statement. Measured on 23 December 2026 on one machine shared with other work, with 1,000 cars in the feed, 1,000 older cars, 300 dealerships and 4,300 covers, the median of repeated reads:
+
+| First page | Time before | Time after | Buffers before | Buffers after | Bytes |
+| --- | --- | --- | --- | --- | --- |
+| Waiting | 43.5 ms | 42 to 48 ms | 50,650 | 51,700 to 53,700 | 2,703, unchanged |
+| Declined | 44.6 ms | 44 to 48 ms | 39,160 | 41,700 | 2,705, unchanged |
+| Given | 36.0 ms | 34 to 45 ms | 33,921 | 34,300 | 2,595, unchanged |
+
+The differences in time are within the spread between runs. Part of the extra buffers comes from the 30 cars that a spent swipe used to hide: the Waiting total went from 471 to 501 on the same data. Taking a dealership's cars out needs no write to the cars.
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

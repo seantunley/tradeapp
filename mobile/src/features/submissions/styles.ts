@@ -27,13 +27,6 @@ export const v2Styles = StyleSheet.create({
   },
   headerTitle: { color: "#F6F6F4", fontSize: 24, fontWeight: "700", letterSpacing: -0.3 },
   headerSub: { color: "#B9B9B9", fontSize: 13, marginTop: 2 },
-  newBtn: {
-    flexDirection: "row", alignItems: "center", gap: 4,
-    backgroundColor: "#F4F4F0",
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: 20,
-  },
-  newBtnTxt: { color: "#111111", fontSize: 13, fontWeight: "700" },
 
   // Slim flat tabs
   tabsRow: {

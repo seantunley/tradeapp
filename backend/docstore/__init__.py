@@ -109,7 +109,15 @@ def _timed_query(method):
     @wraps(method)
     async def measured(*args, **kwargs):
         # Resolve at call time so the local query benchmarks can still instrument the driver.
-        return await ops_telemetry.database.wait("query", getattr(asyncpg.Connection, name)(*args, **kwargs))
+        try:
+            return await ops_telemetry.database.wait("query", getattr(asyncpg.Connection, name)(*args, **kwargs))
+        except asyncpg.PostgresError:
+            raise  # the server answered, so the statement is over
+        except BaseException:
+            # Cut off, perhaps after the statement was prepared and before it ran. The server then waits for the rest with
+            # its locks held, and the driver sees no transaction to roll back: only a query ends it (#1499).
+            args[0]._plain = False
+            raise
     return measured
 
 
@@ -141,8 +149,9 @@ async def _clean_session(conn: _MeasuredConnection) -> None:
     """Run by the pool on every release, after the driver has rolled back any open transaction. The driver's clean-up
     query (settings, session locks, listeners, open cursors) is a database trip of its own, on every request (#1459).
     A checkout through _checkout changes none of those, so it skips the query: it uses SET LOCAL and transaction locks
-    only, which end with the transaction (test_session_reset.py checks the source for it). Code that needs a session
-    setting or a session lock takes its connection with pool.acquire(), which is always cleaned."""
+    only, which end with the transaction (test_session_reset.py checks the source for it). A checkout whose statement was
+    cut off is cleaned too. Code that needs a session setting or a session lock takes its connection with pool.acquire(),
+    which is always cleaned."""
     if conn._plain:
         conn._plain = False
     elif query := conn.get_reset_query():

@@ -16,6 +16,7 @@ from core.auth import require_admin
 from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS, logger, rewards_enabled
 from core.db import db
+from core.dealerships import name_cars
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
@@ -331,6 +332,7 @@ async def admin_list_submissions(
     truncated, ids = len(ids) > page_size, ids[:page_size]
     by_id = {row["id"]: row for row in await db.submissions.find({"id": {"$in": ids}}, fields).to_list(None)} if ids else {}
     subs = [by_id[sid] for sid in ids if sid in by_id]
+    await name_cars(subs)
     for sub in subs:
         without_vendor_report(sub)
         _classify(sub)
@@ -551,12 +553,17 @@ async def admin_submission_vin_history(
     }
     from core import photo_store
     from core.auth import sign_photo_grant
-    matches, manifests, offers = await docstore.read_together(db, [
+    matches, manifests, offers, homes = await docstore.read_together(db, [
         ("submissions", {"vin": vin_regex, "id": {"$in": ids}}), (photo_store.MEDIA, {"id": {"$in": ids}}),
         ("cover_offers", {"submission_id": {"$in": ids}, "status": {"$nin": ["declined", "cancelled"]}}),
-    ], projections=[projection, {"_id": 0, "id": 1, "photos": 1}, {"_id": 0, "submission_id": 1, "price_zar": 1}])
+        ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
+    ], projections=[projection, {"_id": 0, "id": 1, "photos": 1}, {"_id": 0, "submission_id": 1, "price_zar": 1},
+                    {"_id": 0, "id": 1, "name": 1}])
     matches = docstore._sorted(matches, [("created_at", -1)])[:50]
     _highest_covers(matches, offers)
+    names = {h["id"]: h["name"] for h in homes if (h.get("name") or "").strip()}
+    for m in matches:  # each dealership as it is called now (core.dealerships.name_cars, in the read above)
+        m["company_name"] = names.get(m.get("dealership_id")) or m.get("company_name")
     manifests = {m["id"]: m for m in manifests}
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
@@ -608,7 +615,7 @@ async def _record_documents(sub: dict) -> list:
     agents = [a[6:] for _, a in groups if isinstance(a, str) and a.startswith("agent:")]
     user_dealership = {u["id"]: u.get("dealership_id") for u in await db.users.find(
         {"id": {"$in": agents}}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(len(agents) or 1)} if agents else {}
-    dealerships = await _names("dealerships", user_dealership.values())
+    dealerships = await _names("dealerships", [*user_dealership.values(), sub.get("dealership_id")])
     out = []
     for (kind, audience), versions in groups.items():
         latest = max(versions, key=lambda r: r.get("version") or 0)
@@ -616,7 +623,7 @@ async def _record_documents(sub: dict) -> list:
         if audience and audience.startswith("agent:"):
             for_name = dealerships.get(user_dealership.get(audience[6:]))
         else:
-            for_name = sub.get("company_name")
+            for_name = dealerships.get(sub.get("dealership_id")) or sub.get("company_name")
         out.append({"kind": base, "edition": (edition or "standard") if base == "valuation" else (edition or None),
                     "audience": "agent" if (audience or "").startswith("agent:") else "owner", "for_name": for_name,
                     "version": latest.get("version"), "versions": len(versions), "created_at": _text(latest.get("created_at")),

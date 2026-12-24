@@ -125,7 +125,7 @@ describe("the sign-in check on powerful admin changes", () => {
     const { InviteUserModal } = require("@/src/features/dealers/sections/InviteUserModal");
     const { Pressable } = require("react-native");
     const Forms = () => {
-      const forms = useDealers(undefined, false, false);
+      const forms = useDealers();
       return <><Pressable testID="open" onPress={() => forms.setInvitingDealership({ id: "a", name: "A Motors" })} /><InviteUserModal view={forms} /></>;
     };
     await render(<Forms />);

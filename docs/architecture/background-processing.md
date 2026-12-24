@@ -233,6 +233,14 @@ A pass writes nothing while the open red problems stay the same. When one starts
 
 A new, raised, reduced or re-priced cover queues the owner's push in the cover's own transaction, and the alert is stored with it. The outbox worker reads the owner's switches and calls the push provider after the answer, and tries again if the provider fails. The key names the cover and its version, so a repeated request tells the owner once.
 
+## A second saved-search scan with the first report (#1499, in review)
+
+A car is loaded before it has a Trust Report, so a saved search for cars with one could never match at the first scan. [Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car now queues one more `saved_search_scan` row in the same transaction, keyed `saved-search-scan:<car>:report`. The key is the same for every edition of the report, so a car gets at most one such scan. It reads only the searches that ask for a report, and a dealer already alerted to the car isn't alerted again. Nothing polls for reports. The scan happens only where stored PDFs are on (`STORED_DOCUMENTS_ENABLED`).
+
+[The scan](../../backend/core/saved_searches.py) sends nothing for a car whose dealership is switched off, and checks that again just before each message goes. It works out the condition word from the average of the scores in the same way as the Give Cover filter.
+
+The automatic close of cars without an outcome is still not a scheduled job: it runs when a list of outcomes is read. It is now recorded as the system actor `outcome-expiry`.
+
 ## Revision history
 
 | Date | Version | Change |

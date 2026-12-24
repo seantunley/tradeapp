@@ -120,10 +120,12 @@ DOWNLOADS = {
     "reconditioning.pdf": "Downloaded the recon sheet",
 }
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
+AUTO_CLOSED = "Closed automatically, no outcome recorded"  # core.deals.auto_expire_pending_deal_outcomes
 
 _PROJECTION = {
     "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1, "details.reason": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
+    "request_id": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.amount": 1, "document.kind": 1, "document.status": 1, "document.type": 1,
     "document.state": 1, "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
     # Values only for fields shown with a value: photos, reports and other bodies stay in Postgres.
@@ -259,6 +261,8 @@ def _deal_lines(old: dict, new: dict, names: _Names) -> list[tuple[str, Optional
                   else "sold to a dealer outside TradeAPP" if buyer.get("kind") == "outside"
                   else "kept for stock" if buyer.get("kind") == "stock" else None)
             lines.append(("Recorded the outcome: Deal Done", to))
+        elif new.get("done") is False and new.get("auto_expired") is True:
+            lines.append((AUTO_CLOSED, None))
         elif new.get("done") is False:
             lines.append(("Recorded the outcome: No Deal Done", new.get("no_deal_reason") or None))
         else:
@@ -396,6 +400,14 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     return []
 
 
+def _auto_closed(entry: dict) -> bool:
+    if entry.get("collection") != "submissions" or "deal" not in (entry.get("changes") or {}):
+        return False
+    old, new = _pair(entry["changes"]["deal"])
+    old, new = (d if isinstance(d, dict) else {} for d in (old, new))
+    return new.get("done") is False and new.get("auto_expired") is True and old.get("done") is None
+
+
 async def deal_log(sub: dict) -> dict:
     """Every entry for this car, oldest first: {at, who, dealership, what, detail, kind, device}."""
     sub_id = sub["id"]
@@ -417,8 +429,12 @@ async def deal_log(sub: dict) -> dict:
     names = await _names(covers, entries)
     names.external = external
     out = []
+    # A car's automatic close used to be recorded under whoever's screen set it off, with the covers it closed (#1499).
+    # Those entries share that person's request: they are shown as TradeAPP's, as the newer ones are recorded.
+    closed_itself = {e["request_id"] for e in entries if e.get("request_id") and _auto_closed(e)}
     for entry in entries:
-        who, dealership = _who(entry, names)
+        automatic = entry.get("request_id") in closed_itself and (_auto_closed(entry) or entry.get("collection") == "cover_offers")
+        who, dealership = (TRADEAPP, None) if automatic else _who(entry, names)
         for what, detail, kind in _translate(entry, names):
             out.append({"at": entry.get("at"), "who": who, "dealership": dealership, "what": what, "detail": detail,
                         "kind": kind, "device": device(entry.get("user_agent")) if who != TRADEAPP else ""})

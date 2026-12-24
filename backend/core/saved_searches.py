@@ -40,12 +40,16 @@ def _trans(v: str) -> str:
 
 
 def _condition(sub: dict) -> Optional[str]:
+    """The word Give Cover shows and filters by (core/cover_browse._condition): the one the dealer picked, else from the
+    average of the scores (#1499)."""
+    if sub.get("overall_condition") in ("Excellent", "Very good", "Good", "Fair"):
+        return sub["overall_condition"]
     scores = [sub.get(k) for k in ("mechanical_condition", "cosmetic_condition", "interior_condition", "history_condition")]
-    scores = [s for s in scores if isinstance(s, (int, float))]
+    scores = [s for s in scores if isinstance(s, (int, float)) and not isinstance(s, bool) and 0 <= s <= 10]
     if not scores:
         return None
-    s = round(sum(scores) / len(scores))
-    return "Excellent" if s >= 9 else "Very good" if s >= 7 else "Good" if s >= 5 else "Fair" if s >= 3 else "Poor"
+    s = sum(scores) / len(scores)
+    return "Excellent" if s >= 8.5 else "Very good" if s >= 6.5 else "Good" if s >= 4.5 else "Fair" if s >= 2.5 else "Poor"
 
 
 def _band(sub: dict, now: Optional[datetime] = None) -> int:
@@ -107,7 +111,8 @@ async def _whatsapp(phone: str, name: str, car: str) -> bool:
 
 
 # ─── Alerts, through core/notify_outbox (review of #220, #235) ──
-# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py). The worker
+# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py), and one more
+# with its first stored Trust Report, for the searches that ask for one (core/stored_documents.py, #1499). The worker
 # runs the scan, which queues one row per dealer per channel (keyed car:dealer:channel, so several matching searches
 # send one alert). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
 # unlocked cover agent at a live dealership, outside the car's own dealership or group, who hasn't turned these
@@ -163,24 +168,28 @@ async def may_see(user: Optional[dict], sub: dict) -> bool:
     return sub.get("dealership_id") not in set(await dealership_scope(user) or [])
 
 
-async def queue_alerts(sub_id: str) -> int:
+async def queue_alerts(sub_id: str, reported: bool = False) -> int:
     """The scan: for each dealer whose saved search (alerts on) matches this car, keep an alert in their alert centre
-    and queue a message per channel if their switch is on. Returns how many messages."""
+    and queue a message per channel if their switch is on. Returns how many messages. `reported`: the car has just had
+    its first Trust Report, so only the searches that ask for one are run; a dealer already told isn't told again."""
     from core import alerts, notify_outbox
     from core.deals import open_for_cover
     from core.notifications import filter_recipients_by_pref
     from core.stored_documents import submissions_with_trust_report
+    from core.tenancy import LIVE_FIELDS, live
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub or not open_for_cover(sub):
         return 0
-    dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
+    dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1, **LIVE_FIELDS}) or {}
+    if not live(dship):  # switched off since: its cars take no covers
+        return 0
     queued = 0
     car = sub.get("original_id") or sub_id  # its first version: the same car however often it is edited
     key, link = f"search:{car}", f"/cover/{sub_id}"
     told: set = set()  # alerted about an earlier version: that alert opens this one now, and nothing is sent again
     covered = await _covered_before(sub)
     with_report = None
-    async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
+    async for s in db.saved_searches.find({"alerts": True, **({"filters.reports": "with"} if reported else {})}, {"_id": 0}):
         filters = s.get("filters") or {}
         if filters.get("reports") and with_report is None:
             with_report = bool(await submissions_with_trust_report([sub_id]))
@@ -228,6 +237,7 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
     import html
     from core import notify_outbox
     from core.deals import open_for_cover
+    from core.tenancy import off_dealerships
     sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
     if sub and sub.get("resubmit_in_progress"):
         raise notify_outbox.Retry("the car is being edited")
@@ -235,7 +245,7 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
         sub = await db.submissions.find_one({"id": sub["replaced_by_id"]}, {"_id": 0, "photos": 0})
     user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     # Checked again at every attempt: the car still open for cover, the dealer still allowed, and still asking.
-    if not sub or not open_for_cover(sub) or not await may_receive(user, sub):
+    if not sub or not open_for_cover(sub) or await off_dealerships([sub.get("dealership_id")]) or not await may_receive(user, sub):
         return True  # no longer theirs to hear about: nothing to send, nothing to retry
     name = await _still_wanted(user["id"], sub, channel)
     if not name:
@@ -265,8 +275,8 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
 def _register() -> None:
     from core import notify_outbox
 
-    async def scan(to, _payload):
-        await queue_alerts(str(to))
+    async def scan(to, payload):
+        await queue_alerts(str(to), reported=bool((payload or {}).get("reported")))
         return True
     notify_outbox.SENDERS["saved_search_scan"] = scan
     for ch in ("push", "email", "whatsapp"):

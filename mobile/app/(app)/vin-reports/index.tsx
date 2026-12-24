@@ -17,6 +17,7 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -65,14 +66,16 @@ function VinReportsScreen() {
   const [orders, setOrders] = useState<VinReportOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await apiFetch("/api/vin-reports/mine", { headers: { Accept: "application/json; view=summary" } });
       setOrders(Array.isArray(r?.orders) ? r.orders : []);
+      setFailed(false);
     } catch (e) {
-      // Non-fatal — show the empty state.
       console.warn("vin-reports load failed:", e);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -160,26 +163,26 @@ function VinReportsScreen() {
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#F97316" }]} />
             <Text style={styles.infoLabel}>Accident & Claim History</Text>
-            <Text style={styles.infoCost}>R100</Text>
           </View>
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#3B82F6" }]} />
             <Text style={styles.infoLabel}>BMW Factory Options · Mercedes-Benz Datacard</Text>
-            <Text style={styles.infoCost}>Free</Text>
           </View>
           <View style={styles.infoRow}>
             <View style={[styles.infoDot, { backgroundColor: "#22C55E" }]} />
             <Text style={styles.infoLabel}>OEM Spec Decode (30+ makes)</Text>
-            <Text style={styles.infoCost}>R20</Text>
           </View>
         </View>
 
         {/* Orders list */}
         <View style={{ marginTop: spacing.lg }}>
           <Text style={styles.sectionHead}>Your orders</Text>
+          {failed && !loading ? (
+            <LoadFailed testID="vin-reports-failed" stale={orders.length > 0} what="your reports" onRetry={() => { setLoading(true); void load(); }} />
+          ) : null}
           {loading ? (
             <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
-          ) : orders.length === 0 ? (
+          ) : failed && orders.length === 0 ? null : orders.length === 0 ? (
             <View style={[styles.emptyBox, { borderColor: colors.border }]}>
               <Ionicons name="document-text-outline" size={30} color={colors.textDisabled} />
               <Text style={[styles.emptyTitle, { color: colors.text }]}>No reports yet</Text>
@@ -253,11 +256,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: "600",
-  },
-  infoCost: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: "800",
   },
   sectionHead: {
     color: colors.textSecondary,

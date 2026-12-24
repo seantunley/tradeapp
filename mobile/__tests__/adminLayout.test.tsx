@@ -206,6 +206,12 @@ describe("wide web admin layout", () => {
     const { unmount } = await render(<Layout />);
     expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
     await unmount();
+    mockParams = {};
+    mockPath = "/rewards"; // what a voucher alert opens (#1499)
+    const alert = await render(<Layout />);
+    expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
+    await alert.unmount();
+    mockPath = "/";
     mockParams = { view: "../../etc" };
     await render(<Layout />);
     expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });

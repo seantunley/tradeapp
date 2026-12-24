@@ -212,6 +212,10 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 [Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
 
+### A person at a switched-off dealership (#1499)
+
+Sign-in checks the dealership as well as the person. The cockpit's [person page](../../mobile/src/features/admin-users/PersonPage.tsx) now says the same: such a person reads Suspended with the reason, **Allow sign-in** stays off until the dealership is switched on, and the question before a restore says they can't sign in until then. No server check changed. Test: [adminUsers.test.tsx](../../mobile/__tests__/adminUsers.test.tsx).
+
 ## Dealer management centre
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
@@ -339,6 +343,14 @@ Support accounts have no home dealership. [Ticket checks](../../backend/core/hel
 ## Photos for the rows on screen (#1444)
 
 The photo reads take car IDs from the request, so each applies its own scope: the agent's own covers, in the same statement, for `GET /api/cover/given/photos`, and the assigned dealerships, checked on each car read, for `GET /api/admin/dealer-directory/car-photos`. An agent, car or dealership ID kept in a list never matches, and an ID two cars share names neither. Another agent's cover, another region's car and a car that does not exist all give the same answer: nothing. See the [scope tests](../../backend/tests_docstore/test_list_photos_later.py).
+
+## Switching a dealership off, and a user's own switch (#1499, in review)
+
+A switched-off dealership already lost its sign-ins. Its cars now leave Give Cover too, until it is switched on again ([off_dealerships](../../backend/core/tenancy.py)). Open lists are told at once through the shared change signal. A cover given before that stays with the dealer who gave it.
+
+Switching a dealership off also switches off its users, each marked `disabled_by_dealership`, and switching it on releases only the marked ones. When an admin sets a user's own switch the mark is removed ([admin_dealers](../../backend/routes/admin_dealers.py)), so a user suspended on their own account stays suspended when the dealership returns.
+
+A cover is stored with the dealership it was given for (`agent_dealership_id`). The owner is shown that dealership, not the home dealership of a group manager. Covers saved before that field existed show the dealer's own dealership.
 
 ## Revision history
 

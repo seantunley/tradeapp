@@ -1,18 +1,12 @@
 import { queueCount, QUEUE_SCOPE } from "../queueCounts";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { apiFetch } from "@/src/api";
 import { type DealBucket } from "@/src/features/submissions/model";
 import type { DashboardScreenVM } from "@/src/features/submissions/useDashboardScreen";
-import { sastLocaleString } from "@/src/utils/sast";
 
 /** Header, tabs and deal filters (web). */
 export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
   const {
-    isAdmin,
-    items,
-    router,
     loading,
     bucket,
     styles,
@@ -23,35 +17,18 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
     dealCounts,
     setDealFilter,
     colors,
-    drafts,
-    setDraftsExpanded,
-    draftsExpanded,
-    setDrafts,
   } = view;
   return (
     <>
         <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting}>{isAdmin ? "TradeAPP Admin" : "My Submissions"}</Text>
+          <Text style={styles.greeting}>TradeAPP Admin</Text>
           <Text style={styles.subGreeting}>
-            {isAdmin
-              ? `${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`
-              : `${items.length} ${items.length === 1 ? "vehicle" : "vehicles"}`}
+            {`${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`}
           </Text>
         </View>
-        {!isAdmin ? (
-          <TouchableOpacity
-            testID="header-new-submission-button"
-            style={styles.newBtn}
-            onPress={() => router.push("/(app)/submit" as any)}
-          >
-            <Ionicons name="add" size={20} color={colors.onPrimary} />
-            <Text style={styles.newBtnText}>New</Text>
-          </TouchableOpacity>
-        ) : null}
       </View>
 
-      {isAdmin ? (
         <View style={styles.silosRow}>
           {(["incoming", "priced"] as const).map((b) => {
             const active = bucket === b;
@@ -73,15 +50,14 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
             );
           })}
         </View>
-      ) : null}
 
       {/* Deal-outcome filter tiles — three equal-flex tiles that
           collectively silo every submission into Pending / Deal Done
           / No Deal. The old "All" bucket was retired in Feb 2027 per
-          Dave's redesign; dealers now see Pending by default on
+          Dave's redesign; Pending is chosen by default on
           every screen mount (not persisted across sessions). Counts
           reflect the currently-scoped baseItems so the numbers
-          always add up to the dealer's total. */}
+          always add up to the stage's total. */}
       {!loading && baseItems.length > 0 ? (
         <View style={styles.dealFilterRow} testID="deal-filter-row">
           {([
@@ -106,12 +82,12 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
             },
           ] as { key: DealBucket; label: string; tint: string }[]).map((c) => {
             const active = dealFilter === c.key;
-            const n = queueCount(dealCounts[c.key] || 0, isAdmin && counts.partial);
+            const n = queueCount(dealCounts[c.key] || 0, counts.partial);
             // Persistent accent colouring per Change 12. The border +
             // label + count badge always take the tile's intrinsic
             // tint; selection just intensifies the stroke and adds a
             // soft fill. Unselected tiles keep a muted border so
-            // dealers can still read the colour code.
+            // the colour code still reads.
             const borderColor = active ? c.tint : c.tint + "99";
             const textColor = c.tint;
             const borderWidth = active ? 2.5 : 1.5;
@@ -151,66 +127,6 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
         </View>
       ) : null}
 
-      {/* Drafts card — shown to dealers with in-progress submissions. Sits
-          above both the empty-state and the list so it's always accessible. */}
-      {!isAdmin && drafts.length > 0 ? (
-        <View style={styles.draftsCardWrap}>
-          <View style={styles.draftsCard} testID="drafts-card">
-            <TouchableOpacity
-              style={styles.draftsHeader}
-              onPress={() => setDraftsExpanded((v) => !v)}
-              testID="drafts-toggle"
-              activeOpacity={0.75}
-            >
-              <View style={styles.draftsBadge}>
-                <Ionicons name="document-outline" size={16} color={colors.text} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.draftsTitle}>Drafts ({drafts.length})</Text>
-                <Text style={styles.draftsSub}>
-                  In-progress vehicle submissions
-                </Text>
-              </View>
-              <Ionicons
-                name={draftsExpanded ? "chevron-up" : "chevron-down"}
-                size={18}
-                color={colors.textSecondary}
-              />
-            </TouchableOpacity>
-
-            {draftsExpanded ? (
-              <View style={styles.draftsList}>
-                {drafts.map((d) => (
-                  <View key={d.id} style={styles.draftRow}>
-                    <TouchableOpacity
-                      style={{ flex: 1, paddingVertical: 4 }}
-                      onPress={() => router.push(`/(app)/submit?draft=${d.id}` as any)}
-                      testID={`resume-draft-${d.id}`}
-                    >
-                      <Text style={styles.draftLabel}>{d.label}</Text>
-                      <Text style={styles.draftMeta}>
-                        Updated {sastLocaleString(d.updated_at)}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.draftDeleteBtn}
-                      testID={`delete-draft-${d.id}`}
-                      onPress={async () => {
-                        try {
-                          await apiFetch(`/api/drafts/${d.id}`, { method: "DELETE" });
-                          setDrafts((prev) => prev.filter((x) => x.id !== d.id));
-                        } catch { /* silent-ok: apiFetch reports a failed request; the draft stays in the list, so the person sees it wasn't deleted */ }
-                      }}
-                    >
-                      <Ionicons name="trash-outline" size={16} color={colors.danger} />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
         </>
   );
 }

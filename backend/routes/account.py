@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Dict, Literal, Optional
 
 import docstore
@@ -417,13 +418,13 @@ async def my_dealership_invoice_details_pdf(
         pdf_bytes = await asyncio.to_thread(_build_dealership_invoice_details_pdf, d)
     except field_crypto.Unreadable:
         raise HTTPException(503, "Bank details could not be verified. Please contact support.") from None
+    # Letters and digits only: a header can't carry a curly apostrophe or a long dash (#1499). The app names its own copy.
+    filename = re.sub(r"[^A-Za-z0-9]+", "_", d.get("name") or "").strip("_") or "company"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": (
-                f'inline; filename="{(d.get("name") or "company").replace(" ", "_")}_invoice_details.pdf"'
-            ),
+            "Content-Disposition": f'inline; filename="{filename}_invoice_details.pdf"',
             "Cache-Control": "no-store",
         },
     )
@@ -444,6 +445,7 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     from reportlab.lib import colors as rl_colors
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     from io import BytesIO
+    from xml.sax.saxutils import escape
 
     # The dealer's own document: the full account number, opened only here (SEC-03).
     sealed = d.get("bank_account_no_enc")
@@ -464,6 +466,10 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
             if s:
                 return s
         return ""
+
+    def _t(*keys: str) -> str:
+        """The same value for a Paragraph, whose text is markup: "<" and "&" as typed, and its line breaks (#1499)."""
+        return escape(_v(*keys)).replace("\n", "<br/>")
 
     buf = BytesIO()
     doc = SimpleDocTemplate(
@@ -504,14 +510,14 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     story = []
 
     # ---- Header block: company name + optional strapline --------------
-    story.append(Paragraph(_v("name") or "Company", style_company))
+    story.append(Paragraph(_t("name") or "Company", style_company))
 
     # Strapline: use the first non-empty of website / contact_email so the
     # top of the sheet always has SOMETHING to identify the dealership by.
     strapline_bits = []
-    if _v("website"):        strapline_bits.append(_v("website"))
-    if _v("contact_email"):  strapline_bits.append(_v("contact_email"))
-    if _v("contact_phone"):  strapline_bits.append(_v("contact_phone"))
+    if _v("website"):        strapline_bits.append(_t("website"))
+    if _v("contact_email"):  strapline_bits.append(_t("contact_email"))
+    if _v("contact_phone"):  strapline_bits.append(_t("contact_phone"))
     if strapline_bits:
         story.append(Paragraph("  ·  ".join(strapline_bits), style_sub))
 
@@ -530,7 +536,7 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
         company_rows.append(["VAT Number", _v("vat_no")])
     if _v("address"):
         # Address may be multi-line — render as a Paragraph so line-breaks show.
-        company_rows.append(["Business Address", Paragraph(_v("address").replace("\n", "<br/>"), style_body)])
+        company_rows.append(["Business Address", Paragraph(_t("address"), style_body)])
     if company_rows:
         story.append(Paragraph("COMPANY DETAILS", style_section))
         tbl = Table(company_rows, colWidths=[55 * mm, 111 * mm])
@@ -593,7 +599,7 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     # ---- Optional notes ------------------------------------------------
     if _v("invoice_notes"):
         story.append(Paragraph("NOTES", style_section))
-        story.append(Paragraph(_v("invoice_notes").replace("\n", "<br/>"), style_body))
+        story.append(Paragraph(_t("invoice_notes"), style_body))
 
     # If nothing at all was populated (fresh dealership), leave a gentle
     # hint so the empty PDF isn't confusing.

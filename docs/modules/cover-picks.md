@@ -207,6 +207,10 @@ The trading desk's Giving side asks for its rows without photos and reads them f
 
 Give cover's Cover deadlines sheet reads `POST /api/cover/deadlines`, one page of the covers the agent gave. It takes no part in the ranking and reads no preferences. The sheet's search looks through every cover, not only the rows already loaded. Give cover's own lists of named cars (Cover given, Declined and Saved) and this sheet leave out a car whose ID another car shares, which only an older store can hold.
 
+## Which cars are candidates (#1499, in review)
+
+Two rules changed before ranking starts; the ranking itself didn't. A car whose dealership is switched off is no candidate. A car that the dealer covered after swiping it away is one again once that cover is declined or cancelled, and it stands with the cars that need another price unless the dealer swipes it away again.
+
 ## Revision history
 
 | Date | Change |

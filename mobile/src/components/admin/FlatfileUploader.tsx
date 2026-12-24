@@ -19,7 +19,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch } from "@/src/api";
 
-const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || "";
 
 export type Preview = {
   filename: string;
@@ -252,5 +251,3 @@ export default function FlatfileUploader({
     </View>
   );
 }
-
-export { BACKEND };

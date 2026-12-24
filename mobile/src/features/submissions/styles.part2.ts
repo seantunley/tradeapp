@@ -112,10 +112,6 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontStyle: "italic",
     letterSpacing: 0.3,
   },
-  // Legacy left-thumbnail layout styles — retained for any lingering
-  // references (admin stage silo list / older code paths) but the
-  // main list card now uses the hero styles above.
-  cardTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   thumbWrap: {
     width: 68,
     height: 52,
@@ -126,47 +122,8 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     borderColor: colors.border,
   },
   thumb: { width: "100%", height: "100%" },
-  thumbPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center" },
-  cardRef: { color: colors.text, fontSize: 14, fontWeight: "800", letterSpacing: 0.6, fontFamily: fonts.mono, marginBottom: 6 },
-  cardTitle: { color: colors.text, fontSize: 17, fontWeight: "700", letterSpacing: 0.1 },
-  // Lighter subtitle sitting directly under the bold title. Renders
-  // the derivative (or model, when no derivative). Keeps every list
-  // card in step with the grid layout's title/subtitle rhythm.
-  cardSubtitle: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.05,
-    marginTop: 2,
-  },
-  unseenPill: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  unseenPillText: {
-    color: colors.textSecondary,
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-  },
-  badgeText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.3 },
   metaRow: { flexDirection: "row", gap: spacing.md, marginTop: spacing.sm, flexWrap: "wrap" },
   metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  metaText: { color: colors.textSecondary, fontSize: 13, letterSpacing: 0.1 },
   dealerRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -177,17 +134,6 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     borderTopColor: colors.border,
   },
   dealerText: { color: colors.textSecondary, fontSize: 12 },
-  priceRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  priceLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: "600" },
-  priceValue: { color: colors.success, fontSize: 18, fontWeight: "800" },
   // ---- Unified offers panel (list card) ----
   // A single grouped container that holds TradeAPP Offer, Cover Offer
   // (highest external cover), and the dealer's own My Offer. Each
@@ -332,53 +278,5 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.4,
-  },
-  gridStatusBadge: {
-    position: "absolute" as any,
-    top: 8,
-    right: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  gridStatusBadgeText: {
-    color: "#fff",
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  // Deal-outcome pill — bottom-right of the photo. Mirrors the shape of
-  // the workflow status badge (top-right) but uses outcome colours
-  // (emerald / red / amber). Compact so it doesn't fight for space with
-  // the "SUBJECT TO VIEW" indicator (bottom-left).
-  gridDealBadge: {
-    position: "absolute" as any,
-    bottom: 8,
-    right: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  // Deal outcome pill for the LIST card metaRow. Softer than the grid
-  // overlay pill — uses translucent background + coloured border so it
-  // sits in-flow with the other meta chips without dominating.
-  dealPillList: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  dealPillListTxt: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.3,
   },
 });
