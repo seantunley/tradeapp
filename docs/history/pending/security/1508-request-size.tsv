@@ -4,3 +4,4 @@ docs/architecture/media-architecture.md	| 2026-12-23 | {version} | Which endpoin
 docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Large requests are refused before they are read (#1508). |
 docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | What to check after releasing the request limits (#1508). |
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Which tokens count as a session (#1508). Only that paragraph was checked. |
+docs/modules/recon-estimates.md	| 2026-12-24 | {version} | How the review tests keep to their own database (#1508). |
