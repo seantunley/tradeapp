@@ -303,6 +303,8 @@ A direct GET for a supported static route can start fetching its public route sc
 
 A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
 
+The same answer carries `start`: the features that are on, the dealer's trading desk access and the unread alert count. [The app](../../mobile/src/features/session/start.ts) keeps them in memory only, for the sign-in that asked, and drops them when the sign-in or the dealership changes. An older server sends no `start`, and the app asks for each as before.
+
 ## Installed apps and the cockpit's sign-in check (#1459, in review)
 
 An installed app that has not updated yet has no check to show. The server's refusal then appears as "Confirm with your passkey or authenticator code". Updating the app, or signing in again, gets past it. Nothing about the check is stored on the device or by the service worker.
@@ -320,6 +322,10 @@ Signed-in users can open tickets through Support or an authorised alert. A notif
 A NOC alert carries the path `/status`, which is now on the app's list of paths a notification may open. An administrator can open it while on the status page, the Operations console or the Backup panel, not only inside the main app. If the status page is already showing, no second copy is stacked. The page reads again when the app returns to the front, if its answer is more than 30 seconds old.
 
 On an iPhone the app must first be added to the Home Screen, as for every other push. The status page says so and offers **Turn on** where the browser allows it.
+
+### The app opens over https only (#1503)
+
+An address typed without https goes to https with a 308 from the gateway, path and query kept. The installed app and its service worker already ran on https only.
 
 ## Revision history
 

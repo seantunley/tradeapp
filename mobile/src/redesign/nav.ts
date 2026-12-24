@@ -1,5 +1,5 @@
 /** Dealer navigation (README §3): the desktop menu, the phone tab bar and the fallback More links. */
-import { Platform } from "react-native";
+import { canWarm, loadPage } from "@/src/navigation/pageCode";
 import type { IconName } from "./NavIcon";
 import type { Href, ImperativeRouter } from "expo-router";
 import { offline } from "@/src/utils/connection";
@@ -109,29 +109,16 @@ export function activeTab(pathname: string): NavKey | "" {
 }
 
 /** Start just the route module on intent. Do not mount a screen or read dealer data. */
-export async function warmDealerRoute(path: string): Promise<void> {
-  if (Platform.OS !== "web" || typeof window === "undefined") return;
-  const connection = (window.navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })?.connection;
-  if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
-  const route = path === "/" ? import("../../app/(app)/index")
-    : path === "/cover" ? import("../../app/(app)/cover")
-    : path === "/get-cover" ? import("../../app/(app)/get-cover")
-    : path === "/submissions" ? import("../../app/(app)/submissions")
-    : path === "/vehicle/[id]" ? import("../../app/(app)/vehicle/[id]")
-    : path === "/history" ? import("../../app/(app)/history")
-    : path === "/more" ? import("../../app/(app)/more")
-    : path === "/saved-drafts" ? import("../../app/(app)/saved-drafts")
-    : path === "/scan" ? import("../../app/(app)/scan")
-    : null;
-  await route?.catch(() => undefined); // silent-ok: navigation handles failures when the user opens the route
+export function warmDealerRoute(path: string) {
+  if (canWarm()) void loadPage(path);
 }
 
 const BESIDE_SUBMIT = ["/", "/get-cover", "/submissions", "/vehicle/[id]", "/cover", "/history", "/more", "/saved-drafts", "/scan"];
 /** With the Submit form open the main screens are fetched one after another, so they still open when the signal goes
- * (#1499). Code only; the browser keeps each file until the next web version. */
+ * (#1499). A page that is here already answers at once; the idle fetch after launch stops for good at its first failure. */
 export async function warmBesideSubmit(): Promise<void> {
   for (const path of BESIDE_SUBMIT) {
-    if (offline()) return;
-    await warmDealerRoute(path);
+    if (!canWarm() || offline()) return;
+    await loadPage(path);
   }
 }

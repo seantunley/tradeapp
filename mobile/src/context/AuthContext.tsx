@@ -7,6 +7,7 @@ import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken,
 import { authGeneration } from "./authGeneration";
 import { isHelpdesk, type DeskRole } from "@/src/navigation/helpdesk";
 import { launchRead } from "@/src/features/session/launch";
+import { applyStart, type Start } from "@/src/features/session/start";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
@@ -46,7 +47,7 @@ export type User = {
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
 export type SecondStep = { method: "totp" | "enrol"; ticket: string };
 /** A finished sign-in from the server. `passkey_offer`: this sign-in may be offered a passkey (#1308). */
-export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean };
+export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean; start?: Start };
 
 type AuthContextType = {
   user: User | null;
@@ -130,7 +131,7 @@ async function releaseKept(): Promise<boolean> {
   }
 }
 
-type Start = { user?: User; notice?: string | null; unreachable?: boolean };
+type Checked = { user?: User; notice?: string | null; unreachable?: boolean };
 /** No answer, or one that says nothing about the sign-in: the server is busy, restarting or in trouble. */
 const noAnswer = (status?: number) => !status || status === 408 || status === 429 || status >= 500;
 /** While the app waits for the server at its start it asks again after this long, then less and less often. */
@@ -167,7 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // The saved session, checked at launch. Only a rejected session (401) signs the user out. A network blip, timeout or
   // server restart is retried; after three tries the app says it can't reach the server and keeps trying (#1499).
-  const check = useCallback(async (waits: number[]): Promise<Start> => {
+  const check = useCallback(async (waits: number[]): Promise<Checked> => {
     const generation = authGeneration();
     const release = releasePendingPush();
     let unanswered = false;
@@ -182,6 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (generation !== authGeneration()) return {};
         if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
         else registerForPush();
+        applyStart(data.start, generation);
         return { user: data.user };
       } catch (e: any) {
         await release;
@@ -199,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { unreachable: !!kept && generation === authGeneration() };
   }, [registerForPush]);
   const bootstrap = useCallback(() => check([0, 1500, 4000]), [check]);
-  const applyBootstrap = useCallback((r: Start) => {
+  const applyBootstrap = useCallback((r: Checked) => {
     if (r.user) setUser(r.user);
     if (r.notice !== undefined) setNotice(r.notice);
     setUnreachable(!!r.unreachable);
@@ -259,6 +261,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUnreachable(false);
+    applyStart(data.start, authGeneration());
     setUser(data.user);
     if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
   }, [registerForPush]);

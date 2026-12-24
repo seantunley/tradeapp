@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -5,6 +6,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { isHelpdesk } from "@/src/navigation/helpdesk";
+import { warmDealerPages } from "@/src/navigation/pageCode";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
@@ -38,6 +40,7 @@ export default function AppLayout() {
   const t = useTokens();
   const regional = user?.role === "regional_manager";
   const fontsReady = useRedesignAssets(redesign || regional);
+  useEffect(() => (isDealer ? warmDealerPages() : undefined), [isDealer]); // the next page opens at once (#1444)
   useToastPill(redesign || regional); // the redesign's toast look while a dealer is in it
   const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
 

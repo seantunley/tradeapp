@@ -288,6 +288,10 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 The ownership report order, its automatic re-order and the accident and claim history lookup write `report.ordered` in the same transaction as the stored order or answer. The supplier call stays outside the transaction, so a slow supplier never holds a database connection. A re-order the record has moved past records no event, as before.
 
+## Which VIN the accident lookup uses (#1509)
+
+`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.
+
 ## Market tile comparison and reuse (#1302)
 
 After vehicle authorisation, the service overlaps catalogue drive lookup with the site search. Matching still waits for the catalogue result. The site cache retains the full rows for the interactive popup. With card_year the response contains counts by match quality, whole-rand median of exact prices, missing attributes and the range of other matching years. A cancelled consumer releases its lookup without cancelling work needed by another reader. Existing link-only sources, budgets and failure handling remain in force.
