@@ -11,3 +11,5 @@ docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Switching 
 docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | What the person page says at a switched-off dealership (#1499). Only this section was checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Cockpit and administrator phone checks (#1499). The file list gained the new tests only. |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Partners, adverts, the catalogue and voucher requests in the cockpit (#1499). Only this section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | catalogue_settings in TX_COLLECTIONS (#1499). Only that statement was checked. |
+docs/modules/recon-estimates.md	| 2026-12-24 | {version} | Why the review tests load the running costs first (#1499). Only that paragraph was checked. |
