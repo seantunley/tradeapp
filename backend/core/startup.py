@@ -306,6 +306,8 @@ async def _seed_and_migrate():
     scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
     from core import make_popularity
     make_popularity.start(db, _BACKGROUND)
+    from core import deals
+    deals.start(_BACKGROUND)  # #1499: cars whose time is over and that have no outcome are closed, daily
     from notifications import deliveries as notification_deliveries
     notification_deliveries.start(_BACKGROUND)  # #866: the delivery log past its 180 days, daily
 

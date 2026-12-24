@@ -232,7 +232,7 @@ async def backfill_list_until(batch: int = 200) -> int:
             done += res.modified_count
 
 
-async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) -> int:
+async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None, *, strict: bool = False) -> int:
     """Retroactively mark expired priced submissions as `no_deal`.
 
     Any submission that is:
@@ -242,9 +242,13 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     …gets `deal.done = false` written by "System (expired)". The dealer
     can still override the outcome later from the vehicle detail screen.
 
-    The sweep is idempotent (WHERE deal.done ∈ {null, missing}) and
-    executes on the read-path of the Deal Outcomes stats/list endpoints,
-    so no cron / background worker is required.
+    The sweep is idempotent (WHERE deal.done ∈ {null, missing}). A daily
+    job runs it for every car (`start`, #1499). The Deal Outcomes
+    stats/list endpoints also run it for their own cars, so their figures
+    are right between two passes.
+
+    `strict` (the job): a failure is raised, after the other cars, so
+    Operations shows it. A page is never refused for it.
 
     `scope_query` lets callers restrict the sweep to a particular
     dealership (dealer scope) — matches whatever WHERE the caller
@@ -303,19 +307,33 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
             import docstore
             await docstore.prepare(db, ["submissions", "cover_offers", "outside_sales"])
     except Exception as e:  # pragma: no cover — defensive; sweep is non-fatal
+        if strict:
+            raise
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)
         return 0
-    n = 0
+    n = failed = 0
     import governance
     with governance.system_actor("outcome-expiry", in_request=True):  # nobody's doing, whoever opened the screen (#1499)
         for sub_id in ids:
             try:
                 n += await _expire_one(sub_id, query, update)
             except Exception as e:  # this car is left as it was (rolled back) for the next sweep; the others go on
+                failed += 1
                 logging.warning("auto_expire_pending_deal_outcomes: %s not swept: %s", sub_id, e)
     if n:
         logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
+    if failed and strict:
+        raise RuntimeError(f"{failed} of {len(ids)} cars could not be closed")
     return n
+
+
+def start(background: set) -> None:
+    """Every car whose time is over is closed once a day, whether or not anybody opens a screen (#1499)."""
+    from core import job_loop
+
+    async def once():
+        await auto_expire_pending_deal_outcomes({"status": "priced"}, strict=True)
+    job_loop.start("outcome_expiry", 86400, once, background, logging.getLogger(__name__))
 
 
 async def _unanswered(scope: dict, cutoff_iso: str) -> list[str]:
