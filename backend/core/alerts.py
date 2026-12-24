@@ -18,7 +18,6 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-import docstore
 from pymongo.errors import DuplicateKeyError
 
 from core.db import db
@@ -54,8 +53,9 @@ def _mine(user_id: str, scope: Scope, before: Optional[str] = None) -> Optional[
     return query
 
 
-async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None) -> None:
+async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None, *, joined: bool = False) -> None:
     """Keep one alert per dealer. Inside a caller's transaction it is a savepoint: it commits with the change.
+    `joined`: the caller already holds a savepoint for this notice alone and drops it on DuplicateKeyError (the outbox).
     `data["dealership_id"]` names the dealership trading news is about. A personal alert (a reward) is marked
     `personal: True` by its sender and filed under each dealer's home dealership. Anything else without a dealership
     (an old cover without its agent's dealership, a payload from before the field existed) is not kept: it can't be
@@ -73,15 +73,15 @@ async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None)
     coll = await _coll()
     for uid in ids:
         aid = f"{uid}:{key}"
-        try:
-            async with docstore.transaction(db):
-                await coll.insert_one({
-                    "_id": aid, "id": aid, "user_id": uid, "dealership_id": about or homes.get(uid),
-                    "kind": data.get("kind") or "update", "title": title,
-                    "message": data.get("message") or data.get("body") or "", "action_url": data.get("action_url"),
-                    "created_at": now, "k": _stamp(now) + "|" + aid, "read": False})
+        try:  # one write: a savepoint of its own inside a transaction, and no transaction to open outside one
+            await coll.insert_one({
+                "_id": aid, "id": aid, "user_id": uid, "dealership_id": about or homes.get(uid),
+                "kind": data.get("kind") or "update", "title": title,
+                "message": data.get("message") or data.get("body") or "", "action_url": data.get("action_url"),
+                "created_at": now, "k": _stamp(now) + "|" + aid, "read": False}, join_transaction=joined)
         except DuplicateKeyError:
-            pass
+            if joined:
+                raise  # the savepoint is spent; the outbox answers that the notice was already queued
 
 
 async def unread(user_id: str, scope: Scope) -> int:

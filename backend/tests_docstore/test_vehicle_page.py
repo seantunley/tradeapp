@@ -86,7 +86,7 @@ def test_manager_scope_and_export(monkeypatch):
     with_group(monkeypatch, scenario)
 
 
-def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
+def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch, sent):
     """My Valuations, History and Deal outcomes ask for rows without photos, then for the photos on screen (#1459).
     An app from before this gets them in the list as it always did."""
     import docstore
@@ -103,6 +103,12 @@ def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
                 reads.append("thumbnail" in (projection or {"thumbnail": 1}))
             return find(self, flt, projection, *a, **k)
         monkeypatch.setattr(docstore.Collection, "find", spy)
+        together = docstore.read_together
+
+        async def both(db, asked, *, projections=None, **k):
+            reads.extend("thumbnail" in fields for (name, _), fields in zip(asked, projections) if name == "submissions")
+            return await together(db, asked, projections=projections, **k)
+        monkeypatch.setattr(docstore, "read_together", both)
         outcomes = "/api/stats/deal-outcomes/list?snapshot=1"
         mine = acting(tokens["a"], "DA")
 
@@ -120,7 +126,15 @@ def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
         async for rows in lists(pictures=False):
             assert [(r["id"], r["front_photo"], r["thumbnail_pending"], r["updated_at"]) for r in rows] == [
                 ("sub-a", None, True, RECENT)]
-        assert reads and not any(reads)  # the photos never left the database
+        assert len(reads) >= 3 and not any(reads)  # the photos never left the database
+
+        # Which cars, then the cars with their covers and who gave them (#1444), after a group manager's two for sign-in.
+        for call in (lambda: api.post("/api/vehicle-page", headers=mine, json={"pictures": False}),
+                     lambda: api.get("/api/history?worklist=1", headers=mine),
+                     lambda: api.get("/api/submissions/my?cover_activity=1", headers=mine)):
+            sent.clear()
+            assert (await call()).status_code == 200
+            assert len(sent) <= 4, sent
 
         url = "/api/submissions/photos?ids=sub-a&ids=sub-b&ids=sub-c&ids=gone"
 

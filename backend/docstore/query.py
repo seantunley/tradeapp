@@ -7,7 +7,7 @@ import json
 import math
 import re
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from bson import ObjectId
 from bson.decimal128 import Decimal128
@@ -250,6 +250,18 @@ def not_string(field: str) -> str:
     return f"(jsonb_typeof(doc -> '{field}') NOT IN ('string', 'null'))"
 
 
+class Via(NamedTuple):
+    """In a docstore.read_together() filter, instead of a value: any string that top-level `field` holds (alone or in a
+    list) in the documents of read number `part`, an earlier one of the same call. So a car, its covers, their agents
+    and the agents' dealerships are one read, not four that each wait for the one before."""
+    part: int
+    field: str
+
+    def strings(self, docs) -> list[str]:
+        held = (v for d in docs for v in _expand(_values(d, [self.field])))
+        return list(dict.fromkeys(v for v in held if isinstance(v, str)))
+
+
 class _Where:
     """Translate the parts of a filter SQL can narrow on. The SQL result is always a SUPERSET of the matches
     (rows are re-checked with _match in Python); `exact` stays True only while every clause was translated
@@ -263,6 +275,7 @@ class _Where:
         self.tbl = tbl  # the table whose raw_only flags derived() may use, when trustworthy (_read_whole_sql)
         self.indexed: frozenset = frozenset()  # fields with an index of their own (Collection._filter_sql)
         self.one_pass: frozenset = frozenset()  # fields whose lists are always one test, however short
+        self.nul = NUL_ROWS  # how the table being filtered tells such a row (Collection._nul)
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -310,8 +323,8 @@ class _Where:
         range (Mongo compares like with like), so the SQL keeps strings in range plus the rows it can't judge:
         other types (an array may hold a match) and NUL-bearing strings; the Python re-check decides those."""
         cond = " AND ".join(f"{string_key(field)} {_RANGE_SQL[op]} {self.arg(v)}" for op, v in ops.items())
-        self.odd.append(f"{not_string(field)} OR {NUL_ROWS}")
-        return f"(({cond}) OR {not_string(field)} OR {NUL_ROWS})"
+        self.odd.append(f"{not_string(field)} OR {self.nul}")
+        return f"(({cond}) OR {not_string(field)} OR {self.nul})"
 
     def string_in(self, field: str, values) -> str:
         """`$in` with strings on a plain field, as one test against an array (#933). One containment test per value
@@ -319,16 +332,30 @@ class _Where:
         to one of the values, or an array holding one, exactly but for rows holding NUL (jsonb dropped it), which a
         count checks in Python. Both halves are the expressions query_indexes.py indexes, so a field listed there is
         looked up in an index; any other field costs one pass over the rows the rest of the filter leaves."""
-        self.odd.append(NUL_ROWS)
+        self.odd.append(self.nul)
         return self.string_is(field, values)
 
     def string_is(self, field: str, values) -> str:
         """The field is one of these strings, or an array holding one."""
-        value, wanted = f"doc -> '{field}'", f"{self.arg(sorted(set(values)))}::text[]"
+        return self._string_among(field, f"{self.arg(sorted(set(values)))}::text[]")
+
+    def string_via(self, field: str, via) -> str:
+        """The field is, or holds, one of the strings an earlier read of this statement found (docstore.Via)."""
+        self.exact = False
+        held = f"doc -> '{via.field}'"
+        return self._string_among(field, (
+            f"ARRAY(SELECT v FROM r{via.part}, jsonb_array_elements_text(CASE jsonb_typeof({held}) WHEN 'array' THEN {held} "
+            f"WHEN 'string' THEN jsonb_build_array({held}) ELSE '[]' END) v)"))
+
+    @staticmethod
+    def _string_among(field: str, wanted: str) -> str:
+        value = f"doc -> '{field}'"
         return (f"(({string_key(field)} = ANY({wanted}) AND jsonb_typeof({value}) = 'string') OR "
                 f"({not_string(field)} AND jsonb_typeof({value}) = 'array' AND ({value}) ?| {wanted}))")
 
     def field(self, key: str, spec: Any) -> str | None:
+        if isinstance(spec, Via):
+            return self.string_via(key, spec)
         if not _is_ops(spec):
             return self.field_eq(key, spec)
         clauses = []
@@ -342,6 +369,13 @@ class _Where:
                 c = self.field_eq(key, arg)
             elif op == "$in" and isinstance(arg, (list, tuple)) and not arg:
                 c = "FALSE"  # one of nothing: no document matches, so no table is read (#1459)
+            elif (op == "$in" and isinstance(arg, (list, tuple)) and None in arg and plain_field(key)
+                  and all(a is None or isinstance(a, str) and "\x00" not in a for a in arg)):
+                # One of these strings, or not set. Only a string that is none of them is dropped; anything else (missing,
+                # null, an array) is re-checked. Left out, a list read every row the rest of the filter named (#1444).
+                listed = self.arg(sorted({a for a in arg if a is not None}))
+                c = f"({string_key(key)} = ANY({listed}::text[]) OR jsonb_typeof(doc -> '{key}') IS DISTINCT FROM 'string' OR {self.nul})"
+                self.exact = False
             elif op == "$in" and isinstance(arg, (list, tuple)) and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
                 if key == "_id":
                     c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
@@ -353,7 +387,7 @@ class _Where:
                     c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"
             elif op == "$not" and arg == {"$type": "string"} and plain_field(key):
                 # Not a string (missing, null or any other type): a superset, re-checked in Python like the rest.
-                c = f"(jsonb_typeof(doc -> '{key}') IS DISTINCT FROM 'string' OR {NUL_ROWS})"
+                c = f"(jsonb_typeof(doc -> '{key}') IS DISTINCT FROM 'string' OR {self.nul})"
                 self.exact = False
             elif op == "$ne" and (type(arg) is int or (type(arg) is float and math.isfinite(arg))) \
                     and key != "_id" and not any(p.isdigit() or p.startswith("$") for p in key.split(".")):
@@ -406,7 +440,11 @@ class _Where:
                 mark = len(self.args)
                 subs = [self.filter(f) for f in spec]
                 if subs and all(subs):
-                    clauses.append("(" + " OR ".join(subs) + ")")
+                    either = "(" + " OR ".join(subs) + ")"
+                    # Postgres unpacks the document again for every field a clause names, and `$derived` names some
+                    # forty: judged on one unpacked copy it costs a fifth (#1444). No index serves such an OR.
+                    clauses.append(f"(SELECT {either} FROM (SELECT doc || '{{}}'::jsonb AS doc OFFSET 0) unpacked)"
+                                   if any("$derived" in f for f in spec) else either)
                 else:
                     self.exact = False
                     del self.args[mark:]  # one branch can't be narrowed, so the OR can't be either

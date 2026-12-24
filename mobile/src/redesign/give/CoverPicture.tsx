@@ -8,10 +8,10 @@ type Request = { id: string; path: string; generation: number; deliver: (image: 
 const pending = new Set<Request>();
 const COVER = "/api/cover/thumbnails";
 
-/** Other dealers' cars show image data only. The lists of cars a person may open (their own, or an admin's) also show
- *  an imported car's photo link: the server sends one only for an image host it trusts. */
+/** Other dealers' cars show image data only. A dealer's own cars and an admin's list (both end in /submissions/photos)
+ *  also show an imported car's photo link: the server sends one only for an image host it trusts. */
 const usable = (image: unknown, path: string): image is string => typeof image === "string" &&
-  (image.startsWith("data:image/") || (path !== COVER && image.startsWith("https://")));
+  (image.startsWith("data:image/") || (path.endsWith("/submissions/photos") && image.startsWith("https://")));
 let running = 0;
 
 async function flush() {

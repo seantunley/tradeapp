@@ -142,6 +142,12 @@ The [response plan](../../mobile/src/features/operations/billingWall/evidence.ts
 
 The backlog aggregate also checks whether the optional webhook register exists. This saves a round trip even before the first delivery. An absent table still produces the initial empty state. Verify empty, rejected and pending rows alongside the first webhook.
 
+## Reading the ledger in fewer trips (#1444)
+
+Reads that don't depend on each other now travel as one statement ([store](../../backend/core/billing_wall_store.py)). The history, open invoices, item mix and receipts are one. The plan, clients and holds are one. The charges, backlog and mail are one. The wall takes 9 round trips instead of 16. The 1.5 second limit applies to each statement, so it now covers a whole group. The 4,000 row limit still applies to each result in it.
+
+The backlog reads only charges that were not sent, or were sent late, through the index on the charges. It no longer reads every charge ever made. With two years of made-up billing for 300 payers and 60,000 charges on a local PostgreSQL, the reads took about 73 ms instead of 130 ms, with the same figures. Payments, invoices and the mail outbox are still read in full, so those parts grow with the ledger.
+
 ## Read and display performance (#1444)
 
 The register builds CSV cells and lower-case search text once per snapshot and page. Changing the sort order sorts a copy. Typing filters that order and recomputes the total. Export includes every matching row even when the screen shows only the first 50.

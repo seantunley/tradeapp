@@ -10,6 +10,8 @@ import asyncio
 import contextvars
 import hashlib
 import json
+import random
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Response
@@ -99,6 +101,24 @@ async def _recheck(hub, authorization, claims):
     return await asyncio.shield(pending)
 
 
+CROWD_WAIT_S, CROWD_MAX_S = 0.1, 20  # per open stream, and at most
+
+
+async def _changed(dirty, crowd):
+    """Wait for a change, or 25 s. The caller's own dealership and covers are told at once. A change to another
+    dealer's car concerns everyone online: the more there are, the wider their list reloads are spread, and changes
+    that follow meanwhile are told once (#1444). The app gives a silent stream up after 35 s, so 30 s is the most."""
+    started = time.monotonic()
+    try:
+        await asyncio.wait_for(dirty.wait(), timeout=25)
+        await asyncio.sleep(0.025)  # coalesce after-commit notifications for the same transaction
+        if not dirty.own.is_set():
+            spread = random.uniform(0, min(CROWD_MAX_S, crowd * CROWD_WAIT_S))
+            await asyncio.wait_for(dirty.own.wait(), timeout=min(spread, 30 - (time.monotonic() - started)))
+    except asyncio.TimeoutError:
+        pass  # heartbeat also reconciles a lost notification
+
+
 async def _events(authorization, claims, scopes, current, topics):
     # Subscribe before reading. A commit during the read leaves the event set for the next pass.
     with live_changes.subscribe(topics) as (dirty, hub):
@@ -115,11 +135,7 @@ async def _events(authorization, claims, scopes, current, topics):
             yield "data: " + json.dumps(snapshot) + "\n\n"
             if not snapshot["version"]:
                 return
-            try:
-                await asyncio.wait_for(dirty.wait(), timeout=25)
-                await asyncio.sleep(0.025)  # coalesce after-commit notifications for the same transaction
-            except asyncio.TimeoutError:
-                pass  # heartbeat also reconciles a lost notification
+            await _changed(dirty, len(hub.listeners))
             try:
                 # Only the original, already admitted stream can continue.
                 # Recheck its signature (including key withdrawal) and the

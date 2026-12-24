@@ -85,7 +85,8 @@ async def _read_text(system: str, prompt: str, img_bytes: bytes, max_tokens: Opt
     if max_tokens:
         chat.with_max_tokens(max_tokens)
     try:
-        await asyncio.wait_for(_ai_slots.acquire(), DECODE_WAIT_S)
+        async with asyncio.timeout(DECODE_WAIT_S):  # wait_for here can swallow the caller's time limit on Python 3.11 (#1456)
+            await _ai_slots.acquire()
     except asyncio.TimeoutError:
         raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
     try:
@@ -112,7 +113,8 @@ async def _in_decoder(fn, *args):
         raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
     _waiting += 1
     try:
-        await asyncio.wait_for(_slots.acquire(), DECODE_WAIT_S)
+        async with asyncio.timeout(DECODE_WAIT_S):  # wait_for here can swallow the caller's time limit on Python 3.11 (#1456)
+            await _slots.acquire()
     except asyncio.TimeoutError:
         raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
     finally:

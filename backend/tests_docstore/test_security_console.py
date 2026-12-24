@@ -280,6 +280,56 @@ def test_overview_counts_are_exact_and_paging_skips_no_tied_findings(monkeypatch
     assert "no-store" in r.headers["cache-control"] and too_big == 422 and bad == 422
 
 
+def test_overview_answers_as_the_stored_documents_do(monkeypatch):
+    """The overview is written in SQL (#1444): its counts, page order, e-mails and restricted people are what the
+    documents themselves say, odd ones included."""
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        second = (now - timedelta(minutes=5)).replace(microsecond=0)
+        times = [second, second + timedelta(milliseconds=5), second + timedelta(milliseconds=50), second,
+                 second - timedelta(seconds=1), now - timedelta(minutes=50), now - timedelta(minutes=70),
+                 now - timedelta(days=3)]
+        await db.security_events.insert_many([
+            {"id": f"e{n}", "at": at, "signal": "rate", "severity": "medium", "status": "open" if n % 2 else "closed",
+             "path": "/api/x\x00" if n == 1 else "/api/x", "user_id": ("ua", "gone", None)[n % 3]}
+            for n, at in enumerate(times)])
+        await db.security_events.insert_many([{"id": "no-time", "status": "open"},
+                                              {"id": "text-time", "status": "open", "at": now.isoformat()}])
+        later, earlier = (now + timedelta(hours=1)).isoformat(), (now - timedelta(hours=1)).isoformat()
+        await db.users.insert_many([{"id": f"r{n}", "email": f"r{n}@example.com", "role": "dealer", "phone": "1", **fields}
+                                    for n, fields in enumerate([
+            {"security_locked_at": earlier}, {"security_locked_at": ""}, {"security_locked_at": None},
+            {"security_hold_until": later}, {"security_hold_until": earlier}, {"security_hold_until": 9e99},
+            {"security_locked_at": earlier, "security_hold_until": later, "dealership_id": "d\x001"}])])
+        await db.users.insert_one({"email": "no-id@example.com", "security_locked_at": earlier})
+        pages, cursor = [], ""
+        while cursor is not None:
+            r = await api.get("/api/operations/security", params={"hours": 1, "limit": 2, "cursor": cursor},
+                              headers=strong())
+            pages.append(r.json())
+            cursor = pages[-1]["next_cursor"]
+        return pages, await db.security_events.find({}, {"_id": 0}).to_list(None), await db.users.find(
+            {}, {"_id": 0}).to_list(None), now.replace(tzinfo=None)
+
+    pages, events, users, now = with_governance(monkeypatch, scenario)
+    window = [e for e in events if isinstance(e.get("at"), datetime) and e["at"] >= now - timedelta(hours=1)]
+    window.sort(key=lambda e: (e["at"], e["id"]), reverse=True)
+    seen = [e for p in pages for e in p["events"]]
+    assert [e["id"] for e in seen] == [e["id"] for e in window] == ["e2", "e1", "e3", "e0", "e4", "e5"]
+    emails = {u["id"]: u["email"] for u in users if "id" in u}
+    assert [(e["path"], e["email"]) for e in seen] == [(e["path"], emails.get(e["user_id"])) for e in window]
+    fields = ("id", "email", "role", "dealership_id", "security_locked_at", "security_hold_until")
+    people = [{k: u[k] for k in fields if k in u} for name in (None, "r0", "r3", "r6")
+              for u in users if u.get("id") == name]
+    assert len(people) == 4 and people[3]["dealership_id"] == "d\x001"
+    for page in pages:
+        assert page["restricted_users"] == people
+        assert {k: page["summary"][k] for k in ("events", "open", "locked_users", "held_users")} == {
+            "events": 6, "open": 3, "locked_users": 3, "held_users": 1}
+
+
 def test_concurrent_actions_and_stale_sessions(monkeypatch):
     async def scenario(api, tokens, db):
         session = strong()

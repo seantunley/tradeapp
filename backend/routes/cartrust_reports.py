@@ -188,6 +188,19 @@ SUB_VERSION = ("reports.kredo_cartrust.status", "reports.kredo_cartrust.complete
 ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_guid")
 
 
+async def _cars_due(last: str) -> list[dict]:
+    """The next page of cars whose completed ownership report isn't derived by this version. One JSON path, so the
+    car's index finds the completed reports and no other car is opened (#1444): the general filter reads every car in
+    full, photos included, 15 seconds for 10,000 cars at each start."""
+    cars = db.submissions
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        return [dict(r) for r in await conn.fetch(f"""
+            SELECT id FROM (SELECT (doc->>'id') COLLATE "C" AS id FROM {cars._tbl} WHERE doc @? $1::jsonpath) due
+             WHERE id > $2 ORDER BY id LIMIT $3""",
+            '$.reports.kredo_cartrust ? (@.status == "completed" && '
+            f'!(@.ownership_derivation.v == {OWNERSHIP_DERIVATION_VERSION}))', last, REDERIVE_PAGE)]
+
+
 async def rederive_stored_ownership() -> tuple[int, int]:
     """Every completed ownership report never derived by this version (needs_ownership: unstamped, or an older
     version), on cars and on VIN report orders, derived again (#467, #473 review). Only those are read: the filter
@@ -210,8 +223,9 @@ async def rederive_stored_ownership() -> tuple[int, int]:
         last = ""
         while True:
             # Ids only per page; each report is then read on its own, so at most one stored PDF is in memory.
-            ids = await coll.find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1}).sort("id", 1) \
-                .limit(REDERIVE_PAGE).to_list(None)
+            ids = await (_cars_due(last) if coll is db.submissions else
+                         coll.find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1}).sort("id", 1)
+                         .limit(REDERIVE_PAGE).to_list(None))
             if not ids:
                 break
             for row in ids:

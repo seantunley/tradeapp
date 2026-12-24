@@ -17,9 +17,11 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+import docstore
 import governance
 from core.auth import require_admin
 from core.db import db
+from core.read_pair import read_pair
 from core.util import now_utc
 from models.registration import AddressLines
 
@@ -118,11 +120,13 @@ async def _left_over(recs: dict, listed: set, names: dict) -> list:
 @router.get("/admin/billing/clients")
 async def list_clients(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    groups = await db.dealer_groups.find({}, {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "address_lines": 1}) \
-        .sort("name", 1).to_list(1000)
+    groups, dealerships, recs = await docstore.read_together(
+        db, [("dealer_groups", {}), ("dealerships", {}), (clients.COLL, {})],
+        projections=[{"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "address_lines": 1}, {"_id": 0, "id": 1, "name": 1},
+                     {"_id": 0, "lago_prices": 0}],
+        pages={0: ([("name", 1)], 1000), 1: ([("name", 1)], 5000), 2: (None, 6000)})
     addresses = {"grp-" + g["id"]: g.get("address_lines") for g in groups}
-    dealerships = await db.dealerships.find({}, {"_id": 0, "id": 1, "name": 1}).sort("name", 1).to_list(5000)
-    recs = {r["id"]: r for r in await db[clients.COLL].find({}, {"_id": 0, "lago_prices": 0}).to_list(6000)}
+    recs = {r["id"]: r for r in recs}
     names = {d["id"]: d.get("name") for d in dealerships}
     grouped = {i for g in groups for i in g.get("dealership_ids") or []}
     rows = [("grp-" + g["id"], "group", g.get("name"), [{"id": i, "name": names.get(i)} for i in g.get("dealership_ids") or []])
@@ -236,10 +240,15 @@ async def stop_client(client_id: str, response: Response, current: dict = Depend
 @router.get("/admin/billing/status")
 async def status(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    reconcile = await db[sync.STATE].find_one({"id": "reconcile"}, {"_id": 0, "at": 1}) or {}
-    return {"enabled": config.enabled(), **sync.STATUS, **await sync.counters(),
-            "pending": await db[capture.CHARGES].count_documents({"status": "pending"}),
-            "rejected_now": await db[capture.CHARGES].count_documents({"status": "rejected"}),
+    charges = db[capture.CHARGES].count_documents
+
+    async def state():
+        return await db[sync.STATE].find_one({"id": "reconcile"}, {"_id": 0, "at": 1}) or {}, await sync.counters()
+
+    async def waiting():
+        return await charges({"status": "pending"}), await charges({"status": "rejected"})
+    (reconcile, counters), (pending, rejected) = await read_pair(db, state, waiting)
+    return {"enabled": config.enabled(), **sync.STATUS, **counters, "pending": pending, "rejected_now": rejected,
             "last_reconciled_at": reconcile.get("at")}
 
 

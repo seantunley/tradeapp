@@ -52,6 +52,8 @@ class CreditLago(Lago):
             if m == "GET":
                 found = self.add_ons.get(path.removeprefix("/add_ons/"))
                 return httpx.Response(200, json={"add_on": found}) if found else httpx.Response(404, json={})
+            if body["add_on"]["amount_cents"] <= 0:  # as the real Lago answers (found on development, 23 Dec 2026)
+                return httpx.Response(422, json={"error_details": {"amount_cents": ["value_is_out_of_range"]}})
             self.add_ons[body["add_on"]["code"]] = body["add_on"]
             return httpx.Response(200, json={"add_on": body["add_on"]})
         if path == "/invoices":

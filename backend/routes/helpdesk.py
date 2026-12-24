@@ -17,6 +17,7 @@ import governance
 from core import helpdesk as desk, turnstile
 from core.auth import get_current_user
 from core.db import db
+from core.read_pair import read_pair
 from core.helpdesk_access import HELPDESK_ROLES
 
 
@@ -181,11 +182,15 @@ async def tickets(view: str = "all", offset: int = Query(0, ge=0, le=100000), us
         views.update(mine={"assignee_id": user["id"]}, unassigned={"assignee_id": None})
     if view not in views:
         raise HTTPException(400, "Unknown queue.")
-    watermark = await updates(user) if staff else {}
+    watermark = await updates(user) if staff else {}  # first: a ticket changed after it is newer, so the app asks again
     order = "updated_at" if staff else "visible_at"
-    rows = await db.helpdesk_tickets.find({**scope, **views[view]}).sort(
-        [(order, -1), ("id", -1)]).skip(offset).limit(PAGE + 1).to_text_page()
-    groups = await db.helpdesk_tickets.distinct_rows(["status", "category", "assignee_id"], scope)
+    listed = db.helpdesk_tickets.find({**scope, **views[view]}).sort(
+        [(order, -1), ("id", -1)]).skip(offset).limit(PAGE + 1).to_text_page
+
+    async def counted():
+        return (await db.helpdesk_tickets.distinct_rows(["status", "category", "assignee_id"], scope),
+                await db.helpdesk_tickets.count_documents({**scope, **views["overdue"]}))
+    rows, (groups, overdue) = await read_pair(db, listed, counted)
     counts = dict.fromkeys(views, 0)
     for group, n in groups:
         counts["all"] += n
@@ -196,7 +201,7 @@ async def tickets(view: str = "all", offset: int = Query(0, ge=0, le=100000), us
             counts["unassigned"] += n
         if staff and group.get("assignee_id") == user["id"]:
             counts["mine"] += n
-    counts["overdue"] = await db.helpdesk_tickets.count_documents({**scope, **views["overdue"]})
+    counts["overdue"] = overdue
     return {"tickets": [desk.summary(t, staff, listing=True) for t in rows[:PAGE]], "more": len(rows) > PAGE,
             "counts": counts, **watermark}
 

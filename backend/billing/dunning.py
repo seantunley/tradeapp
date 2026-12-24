@@ -195,7 +195,8 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
         try:
             await lago.ok("POST", "/add_ons", {"add_on": {
                 "name": credits.ADDON_NAME, "invoice_display_name": credits.ADDON_NAME, "code": credits.ADDON,
-                "amount_cents": 0, "amount_currency": config.CURRENCY, "tax_codes": [config.TAX_CODE],
+                "amount_cents": 1,  # Lago refuses 0 (422). Never charged: every credit invoice gives its bundle's price
+                "amount_currency": config.CURRENCY, "tax_codes": [config.TAX_CODE],
                 "description": "Prepaid credits for reports and the Trust Report fee."}})
         except LagoRefused:  # a retried create whose first answer was lost: the code is taken, by us
             if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:
@@ -318,7 +319,7 @@ async def daily(now: datetime | None = None) -> None:
     if now.astimezone(SAST).hour < DAILY_HOUR_UTC + 2:
         return
     for row in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
-                                            {"_id": 0, "id": 1}).to_list(5000):
+                                            {"_id": 0, "id": 1}).to_list(None):
         await _dun(row["id"], today)
     await _step(f"dun:summary:{today}", lambda: _summary(now))
 
@@ -367,12 +368,12 @@ async def _suspend(inv: dict) -> None:
 async def _summary(now: datetime) -> None:
     """The owner's summary of the last day, sent only when there is something in it."""
     since = (now - timedelta(days=1)).isoformat()
-    paid = await db[invoices.PAYMENTS].find({"at": {"$gte": since}}, {"_id": 0, "payer": 1, "amount_cents": 1}).to_list(500)
+    paid = await db[invoices.PAYMENTS].find({"at": {"$gte": since}}, {"_id": 0, "payer": 1, "amount_cents": 1}).to_list(None)
     paid_lago = await db[invoices.COLL].find({"paid_at": {"$gte": since}, "state": "paid"},
-                                             {"_id": 0, "payer": 1, "number": 1}).to_list(500)
+                                             {"_id": 0, "payer": 1, "number": 1}).to_list(None)
     late = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today_sast(now)}, **invoices.NOT_CREDITS},
-                                        {"_id": 0, "payer": 1, "number": 1, "total_cents": 1, "paid_cents": 1}).to_list(500)
-    held = await db[suspension.COLL].find({"active": True}, {"_id": 0, "id": 1, "since": 1}).to_list(500)
+                                        {"_id": 0, "payer": 1, "number": 1, "total_cents": 1, "paid_cents": 1}).to_list(None)
+    held = await db[suspension.COLL].find({"active": True}, {"_id": 0, "id": 1, "since": 1}).to_list(None)
     if not (paid or paid_lago or late or held):
         return
     lines = [f"Payments recorded: {len(paid)} ({notices.rands(sum(p['amount_cents'] for p in paid))}). "

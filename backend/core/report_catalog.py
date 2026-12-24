@@ -5,8 +5,8 @@ from core.pdf_support import _fmt_zar
 
 
 # Vehicle report catalogue — dealers may purchase these against a submission's
-# VIN after an offer has been received. `cost_zar` is what TradeAPP pays the vendor (not charged to dealers:
-# billing was removed in Dec 2026).
+# VIN after an offer has been received. What a dealer is charged is set in Billing
+# (billing/items.py); no price or supplier cost lives here (#848).
 #
 # Aug 2026: Lightstone Verification / Lightstone Repair / CarVertical
 # were removed from this catalogue because none of them were ever
@@ -39,16 +39,14 @@ REPORT_CATALOG = {
     # Front-end filters this out of the catalog for other brands.
     "bmw_options": {
         "name": "BMW Factory Options",
-        "cost_zar": 20.0,
         "supported_makes": ["BMW", "MINI"],
     },
     # Mercedes-family VIN-linked report — sourced live from mbtools.com
     # (the sanctioned developer API behind the mb.vin consumer front-end,
     # confirmed same operator as bimmer.work / Bimmervin). Free-tier key
-    # while we're piloting — cost mirrors bmw_options.
+    # while we're piloting.
     "mb_options": {
         "name": "Mercedes Factory Options",
-        "cost_zar": 20.0,
         "supported_makes": [
             "Mercedes-Benz", "Mercedes Benz", "Mercedes",
             "Mercedes-AMG", "Mercedes AMG", "AMG",
@@ -71,7 +69,6 @@ REPORT_CATALOG = {
     # for any UI that doesn't know the rewrite trick.
     "outvin_spec": {
         "name": "Factory Options",
-        "cost_zar": 20.0,
         "supported_makes": [
             "Mercedes-Benz", "BMW", "Mini", "MINI", "Lexus", "Toyota",
             "Volvo", "Opel", "Audi", "Volkswagen", "VW", "Skoda", "Renault",
@@ -88,7 +85,6 @@ REPORT_CATALOG = {
     # JLR-family submissions.
     "landrover_osh": {
         "name": "Land Rover / Jaguar Service History",
-        "cost_zar": 20.0,
         "supported_makes": [
             "LAND ROVER", "LAND-ROVER", "LANDROVER",
             "RANGE ROVER", "RANGE-ROVER",
@@ -101,7 +97,6 @@ REPORT_CATALOG = {
     # accepts it.
     "kredo_vin_history": {
         "name": "Accident / Claim History",
-        "cost_zar": 100.0,
     },
     # Porsche VIN Decode — 100% rule-based, no external vendor. Uses
     # the static tables in services/porsche_vin.py (WMI, ROW/NA
@@ -112,7 +107,6 @@ REPORT_CATALOG = {
     # Porsche publishes new codes.
     "porsche_vin": {
         "name": "Porsche VIN Decode",
-        "cost_zar": 20.0,
         "supported_makes": ["PORSCHE", "Porsche"],
     },
     # Ferrari VIN Decode — same rule-based approach as Porsche (no
@@ -121,7 +115,6 @@ REPORT_CATALOG = {
     # to hit — the value is the curated model / era / plant lookup.
     "ferrari_vin": {
         "name": "Ferrari VIN Decode",
-        "cost_zar": 20.0,
         "supported_makes": ["FERRARI", "Ferrari"],
     },
 }

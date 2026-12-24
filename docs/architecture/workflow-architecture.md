@@ -78,7 +78,7 @@ sequenceDiagram
   A-->>U: Authoritative submission result
 ```
 
-POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+POST /submissions requires dealer role; an idempotency key protects repeated submit attempts, and a repeat returns the stored car without its supplier report (#1510). Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
 
 ### Submission timings (#923, in review)
 
@@ -325,9 +325,11 @@ flowchart TD
   E -->|No| G["Show the complete filtered window"]
 ```
 
-Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. Recent activity can join the worklist's vehicle read while it is in flight.
 
 My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
+
+The menu learns which sides of the Trading desk a dealer may open from the session answer (#1444), decided by the same `desk_access` as `GET /api/trading-desk/access`. The app asks that route again when it comes back to the front, and every Trading desk request still checks access.
 
 ```mermaid
 flowchart TD
@@ -703,7 +705,7 @@ Direct links start fetching screen code during session resolution. Worklist and 
 
 ## Phone list navigation (#1444)
 
-My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes keeps the full selected bucket available as cards mount and unmount. Selecting a card still opens the vehicle by ID.
+My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes loads the selected bucket as it is scrolled; its figures and counts cover every car in the report. Selecting a card still opens the vehicle by ID.
 
 ## Loading and response times (#1444)
 
@@ -714,6 +716,8 @@ My Valuations and History keep their search and page controls inside the scrolli
 [Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
+
+Waiting starts from the cars that are still open, so it grows with them and not with every car ever loaded (#1444, in review). The sweep that expires deals left without an answer has PostgreSQL pick them out on the light copy ([`_unanswered`](../../backend/core/deals.py)), so cars that already have an answer are no longer sent to the API. Given, Declined and Saved start from the agent's own cars. When a car changes, other dealers' lists reload only if something they can see changed, and with many dealers online their reloads are spread over up to 20 seconds. The dealership that owns the car, and the agent whose cover it is, see it at once.
 
 ## Admin steps that ask who you are (#1459, in review)
 
@@ -739,9 +743,26 @@ A deploy between two billing passes sends nothing early: the [sync worker](../..
 
 ## Ordering an ownership report without a plate (#1459, in review)
 
-An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
+An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. Reading the photo has a time limit that always holds (#1456), so a slow read ends as no plate found instead of keeping the dealer waiting. See [the API contract](api-architecture.md).
 
 The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
+
+## Fewer database round trips (#1444)
+
+- **Opening a car** ([submissions](../../backend/routes/submissions.py)): the car first, then everything beside it in one statement. A covering dealer's view and the admin's take the same path with their own fields.
+- **Lists**: My Valuations, History and the paged vehicle list choose the cars, then read them with their covers and the covering dealers in one statement. The page never goes outside the caller's scope.
+- **Giving a cover** ([cover](../../backend/routes/cover.py)): the car and the agent's own cover are read together under the lock. The answer is the cover as written. The owner's alert is stored with it, and the worker sends the push.
+- **Long lists**: Current valuations, Deal outcomes and Cover deadlines read one page. PostgreSQL chooses, counts and sorts the cars, and only the page's cars are read. The rules for what is open, standing or closed are the ones the whole lists used.
+- **Covers given and the trading desk** ([trading desk](../../backend/routes/trading_desk.py)): waiting cars come from the statement Give cover opens with, so there is one set of rules for what is open.
+- **Drafts** ([drafts](../../backend/routes/drafts.py)): the revision check and the save share one transaction without a savepoint.
+- **Earlier valuations** ([admin](../../backend/routes/admin_submissions.py)): PostgreSQL finds the cars with the same VIN, whatever its case. Before, every car's listed fields were read to find them.
+- **Outcome counts and the admin's Home** ([stats](../../backend/routes/stats.py)): PostgreSQL counts the outcomes and adds up the covers. The same statement names the priced cars that have waited past the archive period with no outcome, and only those are looked at for closing. A car closed in that read counts as no deal in the same answer.
+
+Statuses, the days in the feed, who may accept a cover and what each person may see are unchanged.
+
+## Photos for the rows on screen (#1444)
+
+On Valuation History, covers given, the trading desk, Get cover, Home, cover deadlines and a regional manager's cars, the rows and their figures appear first and the photos follow for the rows on screen. Nothing waits for a photo: a dealer can search, open a car or change a price straight away. If a photo can't be read, the row keeps an empty frame.
 
 ## Revision history
 
@@ -831,3 +852,7 @@ A dealer can listen to a saved recording from the draft. Once the vehicle is sub
 ### Private TradeApp Cover Certificate (#1379)
 
 The certificate unlock follows a successful server-side cover placement, not a price typed into the form. Withdrawn, expired, declined, cancelled or invalid covers and closed/archived/retracted cars are refused. A standing cover is not itself expired merely because new covers are no longer accepted (#454). An amended active cover invalidates the earlier PDF fingerprint.
+
+### Ordering a report never records its cost (#1500)
+
+The report catalogue (`core/report_catalog.py`) holds each report's name and the makes it supports. It has no prices: what a dealer is charged is set in Billing (`billing/items.py`), and what TradeAPP pays its supplier isn't written on the car's report order.

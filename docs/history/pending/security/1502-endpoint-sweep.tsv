@@ -1,0 +1,10 @@
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | Every API endpoint is listed with who may call it, and called as each kind of person (#1502). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Six unused endpoints removed, the vehicle catalogue needs a sign-in, and smaller answers and limits after the endpoint sweep (#1510). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Invoice details are a manager's to change, a fixed list of dealership fields, and signatures compared as bytes (#1510). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | Unused supplier lookups removed; a repeated VIN report within a day calls the supplier once (#1510). |
+docs/architecture/billing.md	| 2026-12-23 | {version} | The same VIN report twice in a day is one order and one charge (#1510). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | No order or setting for the endpoint sweep's small fixes (#1510). |
+docs/architecture/public-valuation-architecture.md	| 2026-12-23 | {version} | A PDF token outside ASCII is refused, not an error (#1510). |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | Unreadable markup prints as text, the unused report catalogue is gone, and a repeated VIN report opens the stored one (#1510). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | A repeated submission returns the car without its supplier report (#1510). |
+docs/modules/cover-picks.md	| 2026-12-23 | {version} | The make list always reads the catalogue as a dealer (#1510). |

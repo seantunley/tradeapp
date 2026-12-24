@@ -59,6 +59,10 @@ Staged references use the existing upload expiry (`PHOTO_UPLOAD_HOURS`, default 
 
 Use [service regressions](../../backend/tests_docstore/test_inspection_recordings.py) to check the API. Before rollout, verify both modes on supported phones with permission granted and denied, pause/resume, recovery after upload failure, draft reopen, vehicle playback and dealership switching. Confirm with a second account that a covering dealer cannot read the clip even with the exact IDs. Review the recording notice, dealership access and retention settings before enabling wider capture. Live device checks remain outstanding.
 
+## Fewer database round trips (#1444)
+
+Opening a car reads its recordings with the rest of the car's page. [add_summaries](../../backend/routes/inspection_recordings.py) takes those rows when they are given and reads them itself otherwise. Only the owner's dealership gets a summary, as before.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -177,6 +177,14 @@ def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
                                    ("d", "dead", {})):
             await db.notify_outbox.insert_one({"id": "billing:due:" + key, "status": status,
                                                "created_at": "2026-10-01T08:00:00+00:00", **stamp})
+        late = {"state": "sent", "at": "2026-12-03T08:00:00+00:00"}
+        await db.billing_charges.insert_many([{"id": f"c{n}", "item": "vin_report", "at": "2026-12-02T08:00:00+00:00", **charge}
+                                              for n, charge in enumerate([
+            {"status": "sent"}, {"status": "sent", "late": None}, {"status": "paid_with_credits"}, {},
+            {"status": "pending", "at": "2024-01-01T00:00:00+00:00"}, {"status": "pending", "reason": "a\x00b"},
+            {"status": "rejected", "attempts": 1}, {"status": "rejected", "attempts": 9999},
+            {"status": "sent", "late": {"state": "pending"}}, {"status": "sent", "late": {"state": "refused"}},
+            {"status": "sent", "late": late}, {"status": "sent", "late": {**late, "at": "2026-11-03T08:00:00+00:00"}}])])
         now, first = datetime(2026, 12, 22, 14, tzinfo=SAST), date(2026, 12, 1)
         read = billing_wall_store.read
         result = summarise(await read(db, first, False, now), now.date(), first, False)
@@ -186,6 +194,10 @@ def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
             assert dict(body["payments"]) == {"2026-12-02": 1, "2026-12-05": 2}
             assert body["base"] == {"day": "2026-11-22", "gross": 15000, "collected": 1000 + 500 + 8000}
             assert (body["mail"]["failed"], body["mail"]["failed_older"]) == (2, 2)
+            assert body["backlog"] == {"pending": 2, "oldest": "2024-01-01T00:00:00+00:00", "rejected": 2,
+                                       "oldest_rejected": "2026-12-02T08:00:00+00:00", "exhausted": 1,
+                                       "late": 1, "late_failed": 1, "carried": 1}
+            assert body["charges"] == [{"code": "vin_report", "total": 11, "credits": 0, "sent": 6, "pending": 1, "rejected": 2}]
         assert sorted((r["day"], r["number"], r["payer"], r["amount"]) for r in detail["register"]["receipts"]) == [
             ("2026-12-02", "N-nov-part", "dlr-DA", 3500), ("2026-12-05", "N-dec", "dlr-DA", 400),
             ("2026-12-05", "N-oct", "dlr-DA", 300)]
@@ -298,7 +310,7 @@ def test_admin_route_on_real_store(monkeypatch, caplog):
         assert body["backlog"]["rejected"] == 1 and not body["charges"]
         assert "private-reason" not in res.text and "old-rejection" not in res.text
         assert body["payments"][today] == 1 and body["daily"][today] == 5
-        assert body["mix"][0]["code"] == "trust_report"
+        assert body["mix"][0]["code"] == "trust_report" and '"units":1.0' in res.text
         assert "register" not in body and "NOC-1" not in res.text and "A Motors" not in res.text
         assert body["hooks"]["available"] is False
         assert "has_register" not in body["backlog"]

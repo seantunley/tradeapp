@@ -164,3 +164,18 @@ def test_an_empty_one_of_filter_and_a_count_do_not_read_whole_records(monkeypatc
         assert await db.submissions.count_documents({"id": {"$in": [f"n{i}" for i in range(5)]}, "marked": {"$ne": True}}) == 5
 
     run(monkeypatch, scenario)
+
+
+@needs_database
+def test_a_long_statement_is_prepared_once(monkeypatch):
+    """The driver keeps no statement over 15 KB unless told to: the long lists were prepared, and planned, on every
+    call, which is one more round trip each (#1444)."""
+    async def scenario(api, tokens, db):
+        pool = await db.client._pool.get()
+        async with pool.acquire() as conn:
+            for _ in range(2):
+                await conn.fetchval("SELECT $1::int /* long statement " + "x" * 16_000 + " */", 1)
+            assert await conn.fetchval("SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%long statement%'"
+                                       " AND generic_plans + custom_plans = 2") == 1
+
+    run(monkeypatch, scenario)

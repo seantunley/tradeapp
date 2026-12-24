@@ -37,6 +37,15 @@ function publish(next: FeatureState) {
   listeners.forEach((l) => l());
 }
 
+const read = (features?: Record<string, boolean | undefined>): FeatureState => ({ rewards: features?.rewards === true,
+  tradingDesk: features?.trading_desk === true, feedDays: features?.feed_days === true, billingOff: features?.billing === false, loaded: true });
+
+/** The switches as they came with the session (#1444): a server answer like any other. */
+export function seedFeatures(features: Record<string, boolean | undefined>) {
+  answeredAt = Date.now();
+  publish(read(features));
+}
+
 /** Ask the server unless its last answer is younger than TTL_MS (`force`: ask anyway). */
 export function refreshFeatures(force = false): Promise<FeatureState> {
   if (!force && answeredAt && Date.now() - answeredAt < TTL_MS) return Promise.resolve(state);
@@ -44,8 +53,7 @@ export function refreshFeatures(force = false): Promise<FeatureState> {
     try {
       const cfg = await readAppConfig();
       answeredAt = Date.now();
-      publish({ rewards: cfg?.features?.rewards === true, tradingDesk: cfg?.features?.trading_desk === true,
-        feedDays: cfg?.features?.feed_days === true, billingOff: cfg?.features?.billing === false, loaded: true });
+      publish(read(cfg?.features));
     } catch {
       answeredAt = 0;
       publish({ rewards: false, tradingDesk: false, feedDays: state.feedDays, billingOff: false, loaded: true }); // fail closed

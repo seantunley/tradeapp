@@ -55,11 +55,12 @@ def _lock_key(group_id: str) -> str:
 
 @router.get("/admin/dealer-groups")
 async def list_groups(current: dict = Depends(require_admin)):
-    groups = await db.dealer_groups.find({}, {"_id": 0}).sort("name", 1).to_list(500)
-    names = {d["id"]: d.get("name") for d in await db.dealerships.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(5000)}
-    members = await db.users.find({"dealer_group_id": {"$in": [g["id"] for g in groups]}},
-                                  {"_id": 0, "id": 1, "email": 1, "dealer_info": 1, "dealer_group_id": 1,
-                                   "dealership_id": 1}).to_list(2000)
+    groups, dealerships, members = await docstore.read_together(
+        db, [("dealer_groups", {}), ("dealerships", {}), ("users", {"dealer_group_id": docstore.Via(0, "id")})],
+        projections=[{"_id": 0}, {"_id": 0, "id": 1, "name": 1},
+                     {"_id": 0, "id": 1, "email": 1, "dealer_info": 1, "dealer_group_id": 1, "dealership_id": 1}],
+        pages={0: ([("name", 1)], 500), 1: (None, 5000), 2: (None, 2000)})
+    names = {d["id"]: d.get("name") for d in dealerships}
     for g in groups:
         g["dealerships"] = [{"id": i, "name": names.get(i)} for i in g.get("dealership_ids") or []]
         g["managers"] = [m for m in members if m.get("dealer_group_id") == g["id"]]
