@@ -641,6 +641,19 @@ Release the API before the web app. This adds no table, index, setting or secret
 
 Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
 
+### Releasing the https-only gateway (#1503)
+
+This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`); a GitHub web publish doesn't include them. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
+
+| Request | `tradeapp-test` | `tradeapp-outside-dev` |
+| --- | --- | --- |
+| The page over `http:` | `GET /` gives 308 to https | `GET /api/outside-guest/` gives 308 to https |
+| A call over `http:` | `GET /api/auth/me` gives 403 | `GET` and `POST /api/outside-guest/sms` give 403 |
+| Over TLS 1.1 | `GET /` gives 403, or the connection is refused | `GET /api/outside-guest/` gives 403, or the connection is refused |
+| Over https | Sign-in works | `GET /api/outside-guest/` gives 200 |
+
+ To undo it, redeploy the previous worker version; there is no data to restore.
+
 ## Releasing the report order fixes (#1499, in review)
 
 No table, index, setting or secret is added, so there is no owner job. New fields sit inside stored records, and records without them are read as before. The API can go out before the web app: older app versions keep working. An older version sends no year with a TransUnion lookup, so it is asked for one when the VIN can't settle it, and its user needs the update to give it.

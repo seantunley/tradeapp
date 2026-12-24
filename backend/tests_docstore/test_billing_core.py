@@ -307,10 +307,12 @@ def test_not_charged_admin_failed_empty_off_or_unbilled(monkeypatch):
     assert out["rows"] == [] and out["orders"] == 4      # delivered all four times, charged none of them
 
 
-def test_accident_history_is_charged_when_something_is_found_and_again_on_a_refresh_only(monkeypatch):
+def test_accident_history_is_charged_when_something_is_found_and_again_on_a_later_refresh_only(monkeypatch):
     _on(monkeypatch)
     import routes.kredo_vin_history as kv
-    answers = [{"claim_count": 2, "claims": [{"x": 1}]}, {"claim_count": 0, "claims": []}, {"claim_count": 1, "claims": [{"x": 2}]}]
+    # The supplier's own shape. Replacing the function that reads it would also reach routes.vin_reports when this test
+    # is the first to import it, and break the VIN report tests after it (#1512 review).
+    answers = [{"claim-history": {"result": {"claim": [{"@id": i} for i in ids]}}} for ids in (("c1", "c2"), (), ("c3",))]
     calls = []
 
     class Kredo:
@@ -318,7 +320,6 @@ def test_accident_history_is_charged_when_something_is_found_and_again_on_a_refr
             calls.append(vin)
             return answers[len(calls) - 1]
     monkeypatch.setattr(kv, "get_kredo_client", lambda: Kredo())
-    monkeypatch.setattr(kv, "_normalise_vin_history", lambda raw: raw)
 
     async def scenario(api, tokens, db):
         await bill(db)
@@ -335,13 +336,23 @@ def test_accident_history_is_charged_when_something_is_found_and_again_on_a_refr
         for repeated in ({"seen": seen}, {}):
             out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]),
                                        json={**body, "refresh": True, **repeated})).json()["source"])
+        # Another car's VIN never reaches the supplier, and never replaces this car's history.
+        other = await api.post("/api/kredo/vin-history", headers=auth(tokens["a"]),
+                               json={**body, "vin": "WVWZZZ1KZAW000002", "refresh": True})
+        kept = await db.submissions.find_one({"id": "sub-a"}, {"_id": 0, "reports.kredo_vin_history.result": 1})
+        assert [c["id"] for c in kept["reports"]["kredo_vin_history"]["result"]["claims"]] == ["c3"]
+        out.append(other.status_code)
         # An admin is only ever shown what a dealer ordered.
         out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens["admin"]), json=body)).json()["source"])
+        # Without a car there is no stored answer to show, so nobody may ask: an admin would reach the supplier.
+        for who in ("admin", "a"):
+            out.append((await api.post("/api/kredo/vin-history", headers=auth(tokens[who]),
+                                       json={"vin": "WVWZZZ1KZAW000001"})).status_code)
         order = await db.report_orders.find_one({"submission_id": "sub-a"}, {"_id": 0, "id": 1})
         return out, await charges(db), order["id"]
 
     out, rows, oid = run(monkeypatch, scenario)
-    assert out == ["kredo", "cache", "kredo", "kredo", "cache", "cache", "cache"] and len(calls) == 3
+    assert out == ["kredo", "cache", "kredo", "kredo", "cache", "cache", 400, "cache", 400, 400] and len(calls) == 3
     # Paid twice with something in it (the clean answer between them is not charged), once per lookup.
     assert [r["id"] for r in rows][0] == f"report:{oid}" and len(rows) == 2 and {r["item"] for r in rows} == {"accident_report"}
 

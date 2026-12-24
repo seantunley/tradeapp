@@ -494,7 +494,9 @@ def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(mo
         a = auth(tokens["a"])
         await _car(db, "h1")
         ask = lambda **more: api.post("/api/kredo/vin-history", headers=a, json={  # noqa: E731
-            "vin": "WAUZZZ8V7GA012345", "submission_id": "h1", "refresh": True, **more})
+            "submission_id": "h1", "refresh": True, **more})
+        other = [(await ask(vin="WAUZZZ8V7GA012345", **more)).status_code for more in ({}, {"cache_only": True})]
+        assert other == [400, 400] and calls == []  # another car's VIN never reaches the supplier (#1509)
         both = await asyncio.gather(ask(), ask())
         retry = await ask()
         same_day = [await ask(seen=retry.json()["cached_at"]), await ask(seen=await _aged(db, "h1", hours=23, minutes=59))]

@@ -81,7 +81,8 @@ REFRESH_AFTER = timedelta(days=1)  # a stored answer younger than this is return
 
 
 class KredoVinHistoryRequest(BaseModel):
-    submission_id: Optional[str] = None  # required. A `vin` in the body is ignored: the car's own is looked up (#1499)
+    vin: Optional[str] = None  # may be left out: the car's own is looked up. Another car's is refused (#1509)
+    submission_id: Optional[str] = None  # required
     refresh: bool = False
     seen: Optional[str] = None  # with `refresh`: the `cached_at` of the answer to replace
     cache_only: bool = False
@@ -112,8 +113,8 @@ async def kredo_vin_history(
       only). When the stored answer is another one or is less than a day old, or `seen` isn't given, the stored answer
       is returned: a request repeated after its reply was lost never pays twice (#1499, #1509).
 
-    Every lookup belongs to a car, an admin's too, and the VIN asked for is always the car's own, so another car's
-    history never lands on it.
+    Every lookup belongs to a car, an admin's too, and is always for the car's own VIN: its history is what every
+    report on the car prints. A request that names another VIN is refused (#1509).
     """
     is_admin = current.get("role") == "admin"
     # Admins are hard-gated to cache-only: a fresh fetch would let admins see
@@ -134,6 +135,8 @@ async def kredo_vin_history(
     # what the owner already ordered on the car's own page, never here (RTE-19..28).
     if not is_admin and not await owns(current, sub):
         raise HTTPException(403, "You cannot access this valuation")
+    if payload.vin and typed_vin(payload.vin) != typed_vin(sub.get("vin")):
+        raise HTTPException(400, "That VIN isn't this vehicle's. Correct the vehicle's VIN first.")
     stored = _stored(sub, payload)
     if stored:
         return stored

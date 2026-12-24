@@ -537,6 +537,10 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
+### Transport rules in the workers (#1503)
+
+The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer worker source. They add no setting, binding or secret.
+
 ## Revision history
 
 | Date | Version | Change |
