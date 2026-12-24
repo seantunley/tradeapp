@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The vehicle page asks for the car and its covers together (#1444). Only this change was reviewed. |
+docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | The vehicle page's times before and after (#1444). Only this change was reviewed. |

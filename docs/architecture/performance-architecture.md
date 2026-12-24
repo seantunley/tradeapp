@@ -227,6 +227,10 @@ In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail link
 
 In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
 
+## A car and its covers together (#1444)
+
+The vehicle page used to read the car first and its covers second. It now asks for both at once. In a local test with the real distances (0.18 s to the API and back, 9 ms to the database and back, 300 cars) on 23 December 2026, the middle of five page loads went from 1,523 to 1,166 ms on a computer and from 2,017 to 1,690 ms on a phone. The number of requests (10 and 7) and the bytes did not change.
+
 ## Bounded vehicle pages (#1385)
 
 [PostgreSQL](../../backend/core/vehicle_page.py) counts all scoped matches and returns a stable page of IDs ordered by the chosen key, submission time and ID. My Valuations applies the indexed list expiry prefilter to the main query and optional plate and guide projections. History retains archived cars. Only that page needs thumbnail and offer detail. Searching can require legacy plate extraction. Sorting by Source needs projected guide inputs and sorting by offer figures aggregates offers linked to eligible cars in this dealer scope. Those explicit operations cost more than the default sort. No supplier call is made. Exact counts still scan the matching scope and later offsets cost more. A CSV retains the final text and seen IDs on the client.
