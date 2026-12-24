@@ -258,7 +258,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | THREAT_DETECTION_MODE | Railway | observe default; enforcement per process |
 | AUDIT_GUARD_REQUIRED / AUDIT_APP_ROLE | Railway / DB | actual trigger/grant verification required |
 | MAX_CONCURRENT_REQUESTS | Railway | 200, 5 s admission wait |
-| MAX_REQUEST_BYTES | Railway | 48 MiB |
+| MAX_REQUEST_BYTES | Railway | 48 MiB, for photo and file endpoints with a session; otherwise 1 MB, or 64 KB without a session, checked before the body is read (#1508) |
 | TURNSTILE_HOSTNAMES / TURNSTILE_TEST_BYPASS_TOKEN | Railway | production no test bypass |
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) restricts script, frame and connection sources, uses frame-ancestors 'self' and object-src 'none', upgrades insecure requests and sets X-Frame-Options DENY and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
@@ -499,6 +499,12 @@ Concurrent identical reads may join an in-flight check. Completed checks are dis
 ## Cross-process request limits (#1304)
 
 In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
+
+## Request size before sign-in (#1508)
+
+[SessionBodyLimit](../../backend/core/body_limit.py) decides from the headers how much of a request may be read, before anything parses it. Without a session token the limit is 64 KB. With one it is 1 MB, and `MAX_REQUEST_BYTES` on the photo and file endpoints listed in `UPLOADS`. Only the token's signature, expiry and purpose are checked here, so the check never reads the database. A download link, a renewal credential or a password link counts as no session, by the same rule `core/auth.py` admits one with (`is_session`). It grants nothing: every endpoint still validates the session family, the role and the dealership.
+
+A large upload without a session is answered 401, so an app whose session has ended asks the person to sign in. Everything else over the limit is answered 413. The endpoints in `OPEN` take a secret in the request instead of a session and stop at their own limits. A new endpoint that takes photos or files must be added to `UPLOADS`, or it refuses them over 1 MB. `test_request_size.py` fails when a listed endpoint no longer exists.
 
 ## Private vehicle filters (#1385)
 

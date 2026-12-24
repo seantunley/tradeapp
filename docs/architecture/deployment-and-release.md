@@ -199,6 +199,13 @@ appears. A rollback to the affected middleware can reintroduce false alarms even
 Pause console use on that revision and review earlier findings through the normal security process.
 See the [regression tests](../../backend/tests_docstore/test_threat.py).
 
+### Request size check (#1508)
+
+After releasing the request limits, submit one car with photos and send one support ticket with a file. A 413 on an
+endpoint that takes photos or files means it is missing from `UPLOADS` in `backend/core/body_limit.py`. Add it and
+release again. No setting turns the limits off, and raising `MAX_REQUEST_BYTES` doesn't help an unlisted endpoint. Going
+back to the previous API version is safe because nothing is stored.
+
 ## Vehicle condition release (#965, #1012, #1033)
 
 Release the backend that recognises the Detailing service keys before clients submit them. Check a vehicle with a legacy Valet line, a new inspection with Other, and an edit with active covers. Preserve the expanded server validator while any saved inspections use these keys.
