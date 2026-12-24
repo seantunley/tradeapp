@@ -152,6 +152,8 @@ The weekly summary is not an alert. A row holds `user_id`, `kind` (`cover`, `up`
 
 The app ([alerts](../../mobile/src/features/alerts/alerts.ts), [panel](../../mobile/src/redesign/AlertsPanel.tsx)) shows the unread count beside Alerts in the desktop sidebar (under Valuation History) and on a bell beside Help on phones. The count is one request (`GET /api/alerts/unread`) when the app starts, comes back to the front, opens the panel, or receives a push: the service worker posts `tradeapp-push` to open windows. However many badges are on screen (the sidebar and each top bar), they share one focus and push watch and the count is read once per event, and once per session or dealership change (#1345). When the last badge goes, the watch stops and the next badge to mount reads again, since a push in between went unheard; a failed read is also tried again by the next badge. Only the newest read may set the count or mark it unread again, so an older answer arriving late (from before the gap) is dropped. Nothing polls. The panel lists 30 at a time by SAST day, newest first; opening one marks it read and goes to its car; "Mark all read" clears the count. On phones the panel is full screen and is padded by the device's safe-area insets, so its header and close button sit below the status bar and its last line above the home bar (#1336).
 
+The sign-in and session answers already carry the count (#1444), so the first badge of a session makes no request. It is the same count, for the same dealership scope, as `GET /api/alerts/unread`. An older server sends none and the app asks.
+
 ```mermaid
 flowchart LR
   E[Cover, valuation or outside-sale change] --> Q{Push notice}

@@ -184,6 +184,8 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 `backend/routes/auth.py` measures the existing web verification call separately from admission to the password check. The `turnstile` phase includes the local decision about whether verification applies. A near-zero duration alone cannot establish provider health or a challenge outcome. Compare it with the Turnstile provider calls over the same five minutes. Tokens and account identifiers are absent from the wall reading.
 
+The start-up details in a sign-in answer (#1444) are read after the web check, the password, any second factor and the final account check have passed. A refused or unfinished sign-in never reads them.
+
 ## Admission through session creation (#1255, in review)
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
