@@ -79,17 +79,55 @@ it("refreshes as far as it was read, in the server's largest pages, and never jo
   expect(ids()).toEqual(cars.slice(0, 240));
 });
 
-it("keeps the rows when the next ones fail, says so, and never repeats a car when versions are unknown", async () => {
-  version = null;
+it.each(["a.1", null])("keeps the rows when the next ones fail, says so, and Retry brings them (version %s)", async (now) => {
+  version = now;
   const { hook, ids, more } = await open();
   mockFetch.mockRejectedValueOnce(new Error("offline"));
   await more();
   expect(ids()).toEqual(cars.slice(0, 40));
   expect(hook.result.current.error).toBe("offline");
-  cars = ["new", ...cars.slice(0, -1)];
-  await more();
+  await act(async () => hook.result.current.reload());
   expect(hook.result.current.error).toBeNull();
-  expect(new Set(ids()).size).toBe(ids()?.length);
+  expect(ids()).toEqual(cars.slice(0, 80));
+  mockFetch.mockClear();
+  await act(async () => hook.result.current.reload());
+  expect(reads()).toEqual([[0, 80]]); // no further than it had come
+});
+
+it("reads the pages together when versions are unknown, so a car that moved is neither lost nor repeated", async () => {
+  version = null;
+  cars = cars.slice(0, 100);
+  const { hook, ids, more } = await open();
+  cars.push(...cars.splice(0, 1));
+  while (hook.result.current.more) await more();
+  expect(ids()).toEqual(cars);
+  expect(new Set(ids()).size).toBe(hook.result.current.data?.total);
+  expect(reads()).toEqual([[0, 40], [0, 80], [0, 120]]);
+});
+
+it("says the list is incomplete when it is too long for one read and versions are unknown, until Retry can prove it", async () => {
+  const { hook, ids, more } = await open();
+  for (let i = 0; i < 4; i++) await more();
+  version = null;
+  await more();
+  expect(hook.result.current.error).toBe("Couldn't load the whole list.");
+  expect(ids()).toEqual(cars.slice(0, 200));
+  await act(async () => hook.result.current.reload());
+  expect(hook.result.current.error).toBe("Couldn't load the whole list.");
+  version = "a.1";
+  await act(async () => hook.result.current.reload());
+  expect(hook.result.current.error).toBeNull();
+  expect(ids()).toEqual(cars.slice(0, 240));
+});
+
+it("reads the pages together when time alone moved a car between them", async () => {
+  let changes_at = "2026-12-10T10:00:00Z";
+  mockFetch.mockImplementation(async (_, init) => ({ ...answer(JSON.parse(init.body)), changes_at }));
+  const { ids, more } = await open();
+  cars.push(...cars.splice(0, 1));
+  changes_at = "2026-12-10T11:00:00Z";
+  await more();
+  expect(ids()).toEqual(cars.slice(0, 80));
 });
 
 it("shows nothing of another search's answer", async () => {

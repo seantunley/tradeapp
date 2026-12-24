@@ -74,7 +74,7 @@ async function open() {
 
 it("mounts a bounded initial window of a large phone outcome list", async () => {
   const pending = Array.from({ length: 200 }, (_, i) => car(String(i)));
-  mockApi.mockImplementation(async (_, init) => reply(init, { ...ROWS, pending }));
+  mockApi.mockImplementation(async (_, init) => reply(init, { ...ROWS, pending }, { change_version: "a.1" }));
   await open();
   expect(screen.getByTestId("outcome-row-TA-0")).toBeTruthy();
   expect(screen.queryByTestId("outcome-row-TA-199")).toBeNull();
