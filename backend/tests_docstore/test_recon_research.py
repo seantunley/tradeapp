@@ -12,6 +12,7 @@ from PIL import Image
 
 from core import db as app_db
 from core.auth import get_current_user
+from core.running_costs import store as _costs  # noqa: F401  loaded here: first loaded inside setup(), it keeps that test's db
 from services import recon_research as rr
 from test_docstore import URL, run
 
