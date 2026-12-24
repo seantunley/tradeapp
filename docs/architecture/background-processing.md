@@ -219,6 +219,12 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 
 A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
 
+## Fewer database round trips (#1444)
+
+[enqueue](../../backend/core/notify_outbox.py) still opens one savepoint, which keeps the caller's transaction alive when the event key already exists. The outbox row and the alert both join that savepoint instead of opening their own.
+
+A new, raised, reduced or re-priced cover queues the owner's push in the cover's own transaction, and the alert is stored with it. The outbox worker reads the owner's switches and calls the push provider after the answer, and tries again if the provider fails. The key names the cover and its version, so a repeated request tells the owner once.
+
 ## A second saved-search scan with the first report (#1499, in review)
 
 A car is loaded before it has a Trust Report, so a saved search for cars with one could never match at the first scan. [Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car now queues one more `saved_search_scan` row in the same transaction, keyed `saved-search-scan:<car>:report`. The key is the same for every edition of the report, so a car gets at most one such scan. It reads only the searches that ask for a report, and a dealer already alerted to the car isn't alerted again. Nothing polls for reports. The scan happens only where stored PDFs are on (`STORED_DOCUMENTS_ENABLED`).

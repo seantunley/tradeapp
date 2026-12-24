@@ -141,7 +141,7 @@ def test_admin_bucket_paging_and_counts_match_legacy_dates(monkeypatch):
     assert denied.status_code == 403
 
 
-def test_admin_default_page_and_counts_report_the_queue_cutoff(monkeypatch):
+def test_admin_default_page_stops_at_the_cap_and_counts_cover_every_car(monkeypatch):
     from routes import admin_submissions
     monkeypatch.setattr(admin_submissions, "ADMIN_QUEUE_CAP", 2)
 
@@ -160,6 +160,6 @@ def test_admin_default_page_and_counts_report_the_queue_cutoff(monkeypatch):
     page, counts = run(monkeypatch, scenario)
     assert [row["id"] for row in page["submissions"]] == ["a-first", "a-second"]
     assert page["truncated"] and page["next_offset"] == 2
-    assert page["counts_truncated"] and counts["counts_truncated"]
+    assert not page["counts_truncated"] and not counts["counts_truncated"]
     assert page["counts"] == counts["counts"]
-    assert sum(counts["counts"].values()) == 2
+    assert counts["counts"] == {"incoming": 3, "priced": 0, "archived": 1, "retracted": 0}

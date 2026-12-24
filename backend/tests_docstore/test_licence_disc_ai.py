@@ -167,6 +167,33 @@ def test_the_text_read_is_bounded_and_never_logs_what_it_read(monkeypatch):
     assert logged and not any("AHTFR22G406012345" in str(a) or "ML37YVGP" in str(a) for a in logged)
 
 
+def test_the_time_limit_holds_when_it_ends_while_the_read_takes_its_turn(monkeypatch):
+    """asyncio.wait_for inside the time limit dropped it on Python 3.11 when both ended together (#1456): the dealer
+    then waited for the whole call. The model lookup blocks past the limit here, so they always end together."""
+    from services import ai_settings
+    ld = decoder()
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: None)
+    monkeypatch.setattr(ld, "_ocr_jpeg", lambda b: b)
+    finished = []
+
+    async def slow(chat, message):
+        await asyncio.sleep(3)
+        finished.append(True)
+
+    async def late_model():
+        time.sleep(0.6)
+        return "m-test"
+
+    reader(monkeypatch, ld, slow)
+    monkeypatch.setattr(ai_settings, "vision_model", late_model)
+    monkeypatch.setattr(ld, "OCR_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(ld, "_ai_slots", asyncio.Semaphore(1))
+    with pytest.raises(HTTPException) as late:
+        asyncio.run(decode(ld, image_base64=photo()))
+    assert late.value.status_code == 503 and late.value.detail == ld.TEXT_READER_SLOW
+    assert not finished and not ld._ai_slots.locked()  # the call was stopped and its turn given back
+
+
 def test_a_text_read_vin_needs_confirmation_and_its_maker_code_is_checked(monkeypatch):
     from core.vin import wmi_matches_make
     assert wmi_matches_make("AHTFR22G406012345", "TOYOTA") is True

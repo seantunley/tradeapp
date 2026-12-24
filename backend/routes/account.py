@@ -271,10 +271,12 @@ async def list_alerts(before: Optional[str] = Query(None, max_length=200), curre
     """The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count.
     `next` is the cursor for the following page (`before`), or null on the last one."""
     from core import alerts
+    from core.read_pair import read_pair
     from core.tenancy import dealership_scope
     scope = await dealership_scope(current)  # one lookup for the request
-    items, nxt = await alerts.page(current["id"], scope, before)
-    return {"items": items, "unread": await alerts.unread(current["id"], scope), "next": nxt}
+    (items, nxt), unread = await read_pair(db, lambda: alerts.page(current["id"], scope, before),
+                                           lambda: alerts.unread(current["id"], scope))
+    return {"items": items, "unread": unread, "next": nxt}
 
 
 @router.get("/alerts/unread")
@@ -300,6 +302,19 @@ async def read_alerts(body: AlertsRead, current: dict = Depends(get_current_user
 
 
 # ============ The dealer's dealership ============
+# What the company details form shows. The record also holds admins' notes, documents and contacts (#1510).
+_OWN_DETAILS = ("id", "name", "address", "province", "company_reg_no", "vat_no", "contact_person", "contact_email",
+                "contact_phone", "website", "bank_name", "bank_account_holder", "bank_account_no", "bank_branch_code",
+                "bank_account_type", "bank_swift", "invoice_notes")
+# Printed on what the dealership is paid by or billed with: a manager's to change, like the bank details (#1510).
+_ON_INVOICES = {"address", "contact_email", "invoice_notes"}
+
+
+def _own_details(d: dict) -> dict:
+    d = field_crypto.present(d, "bank_account_no")
+    return {"dealership": {k: d.get(k) for k in _OWN_DETAILS}}
+
+
 @router.get("/my-dealership")
 async def get_my_dealership(current: dict = Depends(get_current_user)):
     """Return the currently-signed-in user's dealership record so the
@@ -314,7 +329,7 @@ async def get_my_dealership(current: dict = Depends(get_current_user)):
     d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Dealership not found.")
-    return {"dealership": field_crypto.present(d, "bank_account_no")}
+    return _own_details(d)
 
 
 @router.patch("/my-dealership")
@@ -354,14 +369,15 @@ async def patch_my_dealership(
     # Where money is paid is a manager's decision (#159): managers sign in with a second factor, other users
     # don't, so a borrowed or stolen staff session can't redirect a refund or a payment. The form sends every
     # field, so a bank field only counts when its value differs from what is stored.
-    bank = {k for k in updates if k.startswith("bank_")}
-    if bank and not is_manager(current):
-        stored = field_crypto.present(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0}) or {}, "bank_account_no")
-        if any((updates[k] or "") != (stored.get(k) or "") for k in bank):
-            raise HTTPException(403, "Only a manager at your dealership can change the bank details.")
-        updates = {k: v for k, v in updates.items() if k not in bank}
+    managers = {k for k in updates if k.startswith("bank_") or k in _ON_INVOICES}
+    if managers and not is_manager(current):
+        record = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0}) or {}
+        stored = field_crypto.present(record, "bank_account_no")
+        if any((updates[k] or "") != (stored.get(k) or "") for k in managers):
+            raise HTTPException(403, "Only a manager at your dealership can change the bank details, address, email or invoice notes.")
+        updates = {k: v for k, v in updates.items() if k not in managers}
         if not updates:
-            return {"dealership": stored}
+            return _own_details(record)
     match, unset = await field_crypto.bank_change(db, dealership_id, updates)
     updates["updated_at"] = now_utc()
 
@@ -372,8 +388,7 @@ async def patch_my_dealership(
         if "bank_account_no_enc" in match and await db.dealerships.find_one({"id": dealership_id}, {"id": 1}):
             raise HTTPException(409, "The bank details changed. Reload them and try again.")
         raise HTTPException(404, "Dealership not found.")
-    fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
-    return {"dealership": field_crypto.present(fresh, "bank_account_no")}
+    return _own_details(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0}))
 
 
 @router.get("/my-dealership/invoice-details.pdf")

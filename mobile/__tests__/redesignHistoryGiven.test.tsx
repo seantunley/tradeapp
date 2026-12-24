@@ -42,8 +42,8 @@ beforeEach(() => {
   mockApiFetch.mockReset();
   mockApiFetch.mockImplementation(async (path: string) => {
     if (path === "/api/vehicle-page") return { submissions: [] }; // this month on (#556)
-    if (path.endsWith("page=0&limit=50")) return { submissions: [cover("a", 0), cover("b", 400, "expired")], has_more: true };
-    if (path.endsWith("page=1&limit=50")) return { submissions: [cover("c", 500, "accepted")], has_more: false };
+    if (path.endsWith("page=0&limit=50&pictures=0")) return { submissions: [cover("a", 0), cover("b", 400, "expired")], has_more: true };
+    if (path.endsWith("page=1&limit=50&pictures=0")) return { submissions: [cover("c", 500, "accepted")], has_more: false };
     throw new Error(`unexpected ${path}`);
   });
 });
@@ -103,7 +103,7 @@ describe("History: Covers given", () => {
   it("phone: this month's covers, then all time across pages, each car opens", async () => {
     mockDesk = false;
     await openGiven();
-    expect(mockApiFetch).toHaveBeenCalledWith("/api/cover/mine?all=1&page=0&limit=50");
+    expect(mockApiFetch).toHaveBeenCalledWith("/api/cover/mine?all=1&page=0&limit=50&pictures=0");
     const given = within(screen.getByTestId("given-a"));
     expect(given.getByText("2020 VW")).toBeTruthy();
     expect(given.getByText("Polo")).toBeTruthy();
@@ -117,7 +117,7 @@ describe("History: Covers given", () => {
     expect(screen.getByText("Expired")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("covers-given-more"));
     await act(async () => {});
-    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=1&limit=50");
+    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=1&limit=50&pictures=0");
     expect(screen.getByText("Accepted")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("given-c"));
     expect(mockPush).toHaveBeenLastCalledWith("/cover/c");
@@ -153,7 +153,7 @@ describe("History: Covers given", () => {
   it("an old cover changed this month, on a later page, counts once its page is in; the count was N+ until then", async () => {
     mockDesk = true;
     const base = mockApiFetch.getMockImplementation()!;
-    mockApiFetch.mockImplementation(async (path: string) => (path.endsWith("page=1&limit=50")
+    mockApiFetch.mockImplementation(async (path: string) => (path.endsWith("page=1&limit=50&pictures=0")
       ? { submissions: [{ ...cover("c", 500), my_cover: { ...cover("c", 500).my_cover, updated_at: new Date().toISOString() } }], has_more: false }
       : base(path)));
     await render(<HistoryRedesign />);
@@ -170,7 +170,7 @@ describe("History: Covers given", () => {
     mockDesk = true;
     const base = mockApiFetch.getMockImplementation()!;
     mockApiFetch.mockImplementation(async (path: string) => {
-      if (path.endsWith("page=0&limit=50")) throw new Error("offline");
+      if (path.endsWith("page=0&limit=50&pictures=0")) throw new Error("offline");
       return base(path);
     });
     await render(<HistoryRedesign />);

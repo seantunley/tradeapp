@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
+import docstore
 from core.db import db
 from models.submission import area_word
 
@@ -218,14 +219,17 @@ async def _names(covers: list[dict], entries: list[dict]) -> _Names:
 
     user_ids = {c.get("agent_user_id") for c in covers} | {e.get("actor_id") for e in entries if e.get("actor_type") == "user"}
     user_ids.discard(None)
-    users = {u["id"]: u async for u in db.users.find({"id": {"$in": sorted(user_ids)}}, {
-        "_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "email": 1, "dealership_id": 1,
-    })} if user_ids else {}
-    dealership_ids = ({c.get("agent_dealership_id") for c in covers} | {e.get("actor_dealership_id") for e in entries}
-                      | {u.get("dealership_id") for u in users.values()})
+    dealership_ids = {c.get("agent_dealership_id") for c in covers} | {e.get("actor_dealership_id") for e in entries}
     dealership_ids.discard(None)
-    dealerships = {d["id"]: d.get("name") async for d in db.dealerships.find(
-        {"id": {"$in": sorted(dealership_ids)}}, {"_id": 0, "id": 1, "name": 1})} if dealership_ids else {}
+    name = {"_id": 0, "id": 1, "name": 1}
+    people, named_there, homes = await docstore.read_together(db, [
+        ("users", {"id": {"$in": sorted(user_ids)}}),
+        ("dealerships", {"id": {"$in": sorted(dealership_ids)}}),
+        ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
+    ], projections=[{"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "email": 1,
+                     "dealership_id": 1}, name, name])
+    users = {u["id"]: u for u in people}
+    dealerships = {d["id"]: d.get("name") for d in [*named_there, *homes]}
     by_cover = {}
     for c in covers:
         agent = users.get(c.get("agent_user_id"))
@@ -406,17 +410,19 @@ def _auto_closed(entry: dict) -> bool:
 async def deal_log(sub: dict) -> dict:
     """Every entry for this car, oldest first: {at, who, dealership, what, detail, kind, device}."""
     sub_id = sub["id"]
-    covers = await db.cover_offers.find({"submission_id": sub_id}, {
-        "_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1}).to_list(None)
-    orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "id": 1}).to_list(None)
-    external = frozenset(r["id"] for r in await db.outside_sales.find(
-        {"submission_id": sub_id, "kind": "cover"}, {"_id": 0, "id": 1}).to_list(None))
+    covers, orders, outside = await docstore.read_together(db, [
+        ("cover_offers", {"submission_id": sub_id}), ("report_orders", {"submission_id": sub_id}),
+        ("outside_sales", {"submission_id": sub_id, "kind": "cover"}),
+    ], projections=[{"_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1}, {"_id": 0, "id": 1}, {"_id": 0, "id": 1}])
+    external = frozenset(r["id"] for r in outside)
     ids = [sub_id, *(c["id"] for c in covers), *(o["id"] for o in orders), *sorted(external)]
-    trail = db.audit_events
-    # Newest first, so a capped log keeps the latest entries; shown oldest first.
-    changes = await trail.find({"entity_id": {"$in": ids}}, _PROJECTION).sort("at", -1).to_list(MAX_ENTRIES)
     paths = [f"/api/submissions/{sub_id}/{name}" for name in DOWNLOADS] + [f"/api/cover/submissions/{sub_id}/trust-report.pdf"]
-    downloads = await trail.find({"event": "api.request", "path": {"$in": paths}}, _PROJECTION).sort("at", -1).to_list(MAX_ENTRIES)
+    changes, downloads = await docstore.read_together(db, [
+        ("audit_events", {"entity_id": {"$in": ids}}),
+        ("audit_events", {"event": "api.request", "path": {"$in": paths}}),
+    ], projections=[_PROJECTION, _PROJECTION])
+    # Newest first, so a capped log keeps the latest entries; shown oldest first.
+    changes, downloads = (docstore._sorted(rows, [("at", -1)])[:MAX_ENTRIES] for rows in (changes, downloads))
     entries = sorted([*changes, *downloads], key=lambda e: e.get("at") or "")
     truncated = len(changes) >= MAX_ENTRIES or len(downloads) >= MAX_ENTRIES
     names = await _names(covers, entries)

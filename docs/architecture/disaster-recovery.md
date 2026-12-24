@@ -329,6 +329,12 @@ Compare the restored calendar revision and closed dates with the latest approved
 
 Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Fewer database round trips (#1444)
+
+A draft save that brings no new photo bytes no longer waits for the photo store's sweep lock ([photo_store](../../backend/core/photo_store.py)). The photos it keeps are named by the row it replaces, and the save only succeeds while that row is unchanged, so a sweep sees them named before and after. New bytes are still stored under the lock with the row that names them. An outbox row still commits with the change it announces, so a restore returns both or neither.
+
+The admin's Home totals, the outcome counts and the [reward balances](../../backend/routes/rewards.py) are added up from the records on every read. No total is stored, so a restored database needs no summary rebuilt and can't show a total that disagrees with its records. They do rely on the indexes the owner job builds. Without them the answers are the same but slower.
+
 ## Restored covers and first reports (#1499, in review)
 
 [Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.

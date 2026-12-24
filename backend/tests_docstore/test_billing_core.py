@@ -273,6 +273,9 @@ def test_not_charged_admin_failed_empty_off_or_unbilled(monkeypatch):
     async def scenario(api, tokens, db):
         await bill(db)                                   # DA is billed, vin_report on
         out = {}
+
+        def car(n):  # another VIN each time: the same one again within a day is the stored answer (#1510)
+            return {**PORSCHE, "vin": PORSCHE["vin"][:-1] + str(n)}
         # An admin's order (admins have no dealership, and are never charged).
         out["admin"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["admin"]), json=PORSCHE)).status_code
         # A failed order, and an answer with nothing in it: both become failed orders in the route.
@@ -280,20 +283,20 @@ def test_not_charged_admin_failed_empty_off_or_unbilled(monkeypatch):
         monkeypatch.setattr(vr, "decode_porsche_vin", lambda vin: {"status": "error", "error": "bad"})
         out["failed"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
         monkeypatch.setattr(vr, "decode_porsche_vin", lambda vin: {"status": "ok", "make": "Porsche"})
-        out["empty"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["empty"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(2))).status_code
         monkeypatch.setattr(vr, "decode_porsche_vin", real)
         out["none so far"] = await charges(db)
         # The item switched off: the order is delivered and nothing is recorded.
         await db.billing_items.update_one({"id": "vin_report"}, {"$set": {"enabled": False}})
         items.forget()
-        out["item off"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["item off"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(3))).status_code
         # A dealership whose client was never started (DB), and one whose billing was stopped.
         await db.billing_items.update_one({"id": "vin_report"}, {"$set": {"enabled": True}})
         items.forget()
         out["unbilled"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["b"]), json=PORSCHE)).status_code
         await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False}})
         clients.forget()
-        out["stopped"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=PORSCHE)).status_code
+        out["stopped"] = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=car(4))).status_code
         out["rows"] = await charges(db)
         out["orders"] = await db.vin_report_orders.count_documents({"status": "completed"})
         return out
@@ -607,7 +610,7 @@ def test_prices_and_items_are_set_by_an_admin_and_start_off_at_nothing(monkeypat
     assert out["on"] == [True, False, False] and out["dirty"] is True
 
 
-def test_clients_payer_mode_details_and_own_prices(monkeypatch):
+def test_clients_payer_mode_details_and_own_prices(monkeypatch, sent):
     async def scenario(api, tokens, db):
         a = auth(tokens["admin"])
         await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA"]})
@@ -631,7 +634,9 @@ def test_clients_payer_mode_details_and_own_prices(monkeypatch):
         out["rec"] = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0, "updated_at": 0, "started_at": 0})
         out["stop"] = (await api.post("/api/admin/billing/clients/grp-G1/stop", headers=a)).status_code
         out["stopped rec"] = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0, "active": 1, "sync_pending": 1})
+        sent.clear()
         out["after"] = {c["id"]: c for c in (await api.get("/api/admin/billing/clients", headers=a)).json()["clients"]}["grp-G1"]
+        assert len(sent) == 2, sent  # sign-in, then the groups, dealerships and clients together (#1444)
         return out
 
     out = _admin_app_scenario(monkeypatch, scenario)

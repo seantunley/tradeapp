@@ -1,5 +1,5 @@
 """Month totals must match document semantics. Outcome images are opt-in and scoped."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from test_api_core import auth, pytestmark, run  # noqa: F401
 
@@ -15,6 +15,7 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
             {"status": "priced", "priced_at": "2026-11-30T21:59:59+00:00"},
             {"status": "priced", "priced_at": "2026-12-01T12:00:00.000001Z"},
             {"status": "pending", "priced_at": stamp},
+            {"status": "priced", "priced_at": 20261212}, {"status": "priced", "priced_at": None}, {"status": "priced"},
         ])
         await db.report_orders.insert_many([
             {"type": kind, "name": name, "ordered_at": stamp}
@@ -29,6 +30,12 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
             await db.submissions.insert_one({"id": "legacy", "status": "priced", "priced_at": invalid})
             assert await stats._month_totals(stamp) is None, invalid
             await db.submissions.delete_one({"id": "legacy"})
+        for odd in ({"priced_at": [stamp]}, {"priced_at": stamp, "note": "a\x00b"}, {"priced_at": stamp, "status": ["priced"]}):
+            await db.submissions.insert_one({"id": "legacy", "status": "priced", **odd})
+            assert await stats._month_totals(stamp) is None, odd
+            await db.submissions.delete_one({"id": "legacy"})
+        await db.cover_offers.insert_many([{"created_at": 20261212, "price_zar": 5}, {"price_zar": 5}])
+        assert await stats._month_totals(stamp) == totals
         await db.cover_offers.insert_one({"created_at": stamp, "price_zar": "900"})
         assert await stats._month_totals(stamp) is None
         assert (await stats._month_documents(start))[4] == 1022
@@ -36,6 +43,65 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
         assert (await api.get("/api/admin/stats/home-mtd", headers=auth(tokens["admin"]))).status_code == 200
 
     run(monkeypatch, scenario)
+
+
+def test_covers_of_30_days_add_up_as_the_stored_amounts_do(monkeypatch):
+    """The sum is SQL (#1444). Each car's amount is its price, else the offer, else the offer in admin_pricing."""
+    async def scenario(api, tokens, db):
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        day, million = (today - timedelta(days=3)).isoformat(), 1_000_000
+        counted = [{"price": million}, {"price": 2.5 * million}, {"price": "4000000"}, {"price": True},
+                   {"price": 0, "offer_to_dealer_zar": 8 * million}, {"price": None, "offer_to_dealer_zar": 0},
+                   {"price": "", "admin_pricing": {"offer_to_dealer_zar": 16 * million}},
+                   {"offer_to_dealer_zar": 32 * million, "admin_pricing": {"offer_to_dealer_zar": 1}},
+                   {"price": 64 * million, "retracted": False, "note": "a\x00b"},
+                   {"price": 128 * million, "priced_at": (today - timedelta(days=30)).isoformat()}]
+        left_out = [{}, {"price": "about 5"}, {"price": [5]}, {"price": 0}, {"admin_pricing": [{"offer_to_dealer_zar": 5}]},
+                    {"price": million, "retracted": True}, {"price": million, "status": "pending"},
+                    {"price": million, "priced_at": today.isoformat()}, {"price": million, "priced_at": 20261222},
+                    {"price": million, "priced_at": (today - timedelta(days=31)).isoformat()}]
+        await db.submissions.insert_many([{"id": f"c{n}", "status": "priced", "priced_at": day, **car}
+                                          for n, car in enumerate([*counted[1:], *left_out])])
+        url, headers = "/api/stats/covers-30d", auth(tokens["a"])
+        few = (await api.get(url, headers=headers)).json()
+        await db.submissions.insert_one({"id": "one-more", "status": "priced", "priced_at": day, **counted[0]})
+        return few, (await api.get(url, headers=headers)).json(), (await api.get(url)).status_code
+
+    few, full, signed_out = run(monkeypatch, scenario)
+    assert few["total_zar"] is None and few["count"] == 9
+    assert full["count"] == 10 and full["total_zar"] == 255_500_000 and signed_out == 401
+
+
+def test_outcome_counts_are_those_of_the_cars_the_caller_may_see(monkeypatch):
+    """The counts are SQL (#1444): every car for an admin, the dealership's and one's own for a dealer. A car past its
+    days without an outcome is closed first, but never another dealership's."""
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        fresh, old = now.isoformat(), (now - timedelta(days=40)).isoformat()
+        home = {uid: (await db.users.find_one({"id": uid}))["dealership_id"] for uid in ("ua", "ub")}
+        await db.submissions.delete_many({})
+        cars = [{"deal": {"done": True, "sold": True}}, {"deal": {"done": True, "sold": "yes"}, "note": "a\x00b"},
+                {"deal": {"done": False}}, {"deal": {"done": None}}, {"deal": None}, {}, {"deal": {"done": "true"}},
+                {"status": "pending"}, {"status": "pending", "deal": {"done": False}}, {"status": None},
+                {"retracted": True, "deal": {"done": True}}, {"retracted": "true"}, {"created_at": old},
+                {"created_at": old, "cover_relisted_at": fresh}, {"created_at": old, "deal": {"done": True}}]
+        await db.submissions.insert_many([
+            {"id": f"{uid}{n}", "status": "priced", "created_at": fresh, "dealership_id": home[uid], "dealer_id": uid, **car}
+            for uid in home for n, car in enumerate(cars)])
+        await db.submissions.insert_many([{"id": "legacy", "status": "priced", "created_at": fresh, "dealer_id": "ua"},
+                                          {"id": "nobody", "status": "priced", "created_at": fresh}])
+        url = "/api/stats/deal-outcomes"
+        out = {"a": (await api.get(url, headers=auth(tokens["a"]))).json()}
+        out["b untouched"] = "deal" not in await db.submissions.find_one({"id": "ub12"})
+        out["admin"] = (await api.get(url, headers=auth(tokens["admin"]))).json()
+        out["admin again"] = (await api.get(url, headers=auth(tokens["admin"]))).json()
+        out["closed"] = [(await db.submissions.find_one({"id": f"{uid}12"}))["deal"]["done"] for uid in home]
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["a"] == {"pending": 8, "deal_done": 3, "no_deal": 3, "sold": 1, "total": 14} and out["b untouched"]
+    assert out["admin"] == out["admin again"] == {"pending": 16, "deal_done": 6, "no_deal": 6, "sold": 2, "total": 28}
+    assert out["closed"] == [False, False]
 
 
 def test_outcome_reuse_requires_current_authorisation_and_matching_photo(monkeypatch):

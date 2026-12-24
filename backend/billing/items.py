@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from decimal import Decimal
 
+import docstore
 from core.db import db
 from core.util import now_utc
 
@@ -77,8 +78,8 @@ def amount(cents: int) -> str:
 async def current() -> dict:
     """{"subscription_cents": n, "items": [{code, name, enabled, price_cents, credit_price}]}: the stored values over the
     defaults (off, 0)."""
-    stored = {r["id"]: r for r in await db[COLL].find({}, {"_id": 0}).to_list(len(ITEMS))}
-    plan = await db[SETTINGS].find_one({"id": "plan"}, {"_id": 0}) or {}
+    stored, plan = await docstore.read_together(db, [(COLL, {}), (SETTINGS, {"id": "plan"})])
+    stored, plan = {r["id"]: r for r in stored}, plan[0] if plan else {}
     return {"subscription_cents": int(plan.get("subscription_cents") or 0),
             "items": [{"code": c, "name": n, "enabled": bool(stored.get(c, {}).get("enabled")),
                        "price_cents": int(stored.get(c, {}).get("price_cents") or 0),

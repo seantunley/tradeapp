@@ -183,7 +183,7 @@ None of these returns wrong data. A trigger that someone has disabled or set to 
 
 The long form doesn't use the GIN index. It uses a B-tree when [query_indexes.py](../../backend/query_indexes.py) lists the field, and otherwise reads the rows the rest of the filter leaves. Add the field there when long lists are looked up in a large table with nothing else to narrow the search. Test: [test_pushdown.py](../../backend/tests_docstore/test_pushdown.py).
 
-read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. The _lock_targets write path first selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
+read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. An update or delete is normally one read and one conditional statement ([details](#fewer-round-trips-per-read-and-write-1444)). Its fallback, _lock_targets, selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
 
 ## 6. Logical data dictionary
 
@@ -303,7 +303,7 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | market_searches | checked_at |
 | security_events | One expression index on the whole second of `at` (#1465) |
 
-`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID and a GIN index there (#1459, in review).
+`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID, an index of the open cars (`submissions__l_open`, #1444, in review) and a GIN index there (#1459, in review).
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
@@ -339,7 +339,8 @@ For cars, equality against a single text array reuses the existing partial uniqu
 | transaction(db,lock=key) | First statement tries xact advisory lock; busy attempt rolled back, wait and start fresh; 60 s wait constant |
 | lock(key) | pg_advisory_xact_lock(hashtext(key)); ends with transaction |
 | prepare(db,names) | Initializes tables before acquiring transaction connection; avoids pool deadlock |
-| _lock_targets | Lock matching IDs in seq order; recheck fresh row |
+| _swap | Change only the versions read (`xmin`) and store their audit entries, in one statement; nothing changes if one of them moved |
+| _lock_targets | The fallback of `_swap`: lock matching IDs in seq order; recheck fresh row |
 | after_commit | Only after successful commit; not inherently durable |
 | audit hook | Document changes recorded in same transaction; distinguish named events |
 | write_guard | Dealer advisory lock then dealership rows in sorted id order, user, group; revalidate session and reach |
@@ -636,7 +637,7 @@ Limited cursors request the needed rows including skip and lookahead. SQL candid
 
 Session resolution and password sign-in read a projected account and its home dealership with one lateral join. Python rechecks both filters. Ambiguous legacy matches fall back to ordinary lookups. The reader releases the connection before family checks and reuses an existing transaction when present.
 
-For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
+For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. For indexed text sorts, a count in the same statement detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
 
 ## Look-ups and connection release (#1459, in review)
 
@@ -677,6 +678,20 @@ What it costs: `raw` and `doc` still hold everything, so storage does not shrink
 
 To change the list of fields, use a new column name. The owner job never rewrites an existing column. [test_light_copy.py](../../backend/tests_docstore/test_light_copy.py) checks the copy against the record after every kind of write, and compares each filter, sort and projection with and without it.
 
+## Reads that stay fast as the data grows (#1444, in review)
+
+A dealership's lists used to slow down with every car it had ever loaded, and some reads with every car of every dealership. These rules keep a read in step with its answer:
+
+- **Unpack once.** PostgreSQL unpacks a compressed document again for every field read from it. A query that reads many fields first names its rows by an index, then copies each document once behind `OFFSET 0`, and reads its fields from the copy. [Home](../../backend/services/home_analytics.py) and [Give cover](../../backend/core/cover_browse.py) do this.
+- **Don't open the full record to leave a row out.** The check for text that JSONB can't hold read `raw`, photos included, for every row a list skipped. `Collection._nul` asks the row's `raw_only` flag first, where that flag can be trusted.
+- **Count rare rows, don't ask whether one exists.** Under `EXISTS`, PostgreSQL expects to meet the first match soon and reads the whole table to learn there is none. A count is planned for the whole answer, so it uses the index of the filter.
+- **Start from the open cars.** Waiting in Give cover reads only cars that are open: status `pending` or `priced`, with no outcome. The partial index `submissions__l_open` holds just those cars, so an archive of any size is never read. The exact end of each car's days still decides. The condition is written once, as `OPEN_CARS` in [query_indexes.py](../../backend/query_indexes.py), because PostgreSQL uses a partial index only when the query repeats its condition.
+- **One JSON path instead of several fields.** At each start the server looks for completed ownership reports that this version hasn't derived. The general filter opened every car in full: 15.4 seconds for 10,000 cars. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks one JSON path, which the car's own index answers. It took 1 ms with no completed report, and it grows with the completed reports only.
+- **"One of these, or not set" is judged in the database.** A `$in` list of strings and null on a plain field now leaves out rows with another string. Everything it can't judge is still checked in Python.
+- **Longer pages over a sparse list.** When few rows pass the Python check, each further page is as long as everything read so far, up to 5,000 rows. Equal pages cost the square of the table.
+
+The results don't change: the Python check still decides, and [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_light_copy.py](../../backend/tests_docstore/test_light_copy.py) and [test_give_cover_lists.py](../../backend/tests_docstore/test_give_cover_lists.py) compare the answers. See [the measurements](../modules/capacity.md#thousands-of-cars-and-hundreds-of-dealers-1444).
+
 ## Month totals (#1444)
 
 The admin Home read aggregates priced submissions, report orders and cover offers together in PostgreSQL. It returns counts, amounts and one row per report type. Noncanonical dates, incompatible value types and lossless document flags can send this request back to the document reader. The query performs no writes and stores no rollup.
@@ -710,6 +725,20 @@ Startup prepares push_tokens alongside other transaction targets. It was already
 ## Ticket transactions (#1472, in review)
 
 Prepare the three helpdesk collections before enabling intake. The ticket header has indexed creation, staff update, visible update and due times. Replies lock the user and ticket, compare the caller’s revision, then commit the header, event, optional R2 image reference, audit entry and outbox rows together. An internal note advances only the staff revision. An issue request commits its claim before calling the external service. A lost response leaves the claim in place for reconciliation. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Fewer round trips per read and write (#1444)
+
+The API and the database are in different cities, so a statement costs about 9 ms before it does any work. [docstore](../../backend/docstore/__init__.py) now sends fewer of them.
+
+- **A write is one statement.** The row and its audit entries are stored together. PostgreSQL commits that statement whole or not at all. It used to be `BEGIN`, the row, each entry and `COMMIT`.
+- **An update or delete reads first, without a lock,** then changes exactly the versions it read. The version is the row's `xmin`. If another writer changed one of them in between, or holds one now, nothing is changed and the write falls back to `_lock_targets`. The statement never waits for a busy row itself: it already holds the table's write lock, so an index being built would wait for it and every other write for the index. Inside a transaction, a write that names one record by `id` locks it in the same read, for the same number of trips. More than 50 rows, and an upsert that finds nothing, always take the locks. Inside a transaction a write keeps its savepoint unless the caller passes `join_transaction=True`. An update that leaves a record as it was still holds it to the end of the transaction.
+- **A chain of reads can be one statement.** A filter value in `read_together` may be `Via(part, field)`: the values of that field in the rows an earlier part returned. `pages` gives a part its order and limit in SQL. Each part keeps its own projection and the Python re-check. If SQL can't judge a row, or a sort field holds something other than text, the parts are read one after the other as before.
+- **A sorted page and its check share one statement,** so they share one snapshot. A page the re-check leaves short is refilled inside one read-only snapshot.
+- **Long statements stay prepared.** The pool sets `max_cacheable_statement_size=0`, because asyncpg otherwise prepares every statement over 15 KB again on each call.
+- **Each call gets its own plan.** After five calls PostgreSQL may keep one plan for everyone who sends the same statement. That plan can't know whose rows are asked for. With 10,000 cars, Home's totals for a dealership with one car then read every car: about 155 ms instead of 4 ms, from the sixth call on. The pool sends `plan_cache_mode=force_custom_plan` with its limits, so PostgreSQL plans for the values of the call. Planning costs about 3 ms for the longest list. When all three limits are left empty, for a pooler that refuses start-up settings, this isn't sent either: set it on the database role instead. [test_db_limits.py](../../backend/tests_docstore/test_db_limits.py) counts the plans.
+- **The planner is told the storage is solid state.** PostgreSQL's default `random_page_cost` of 4 is for spinning disks, and development had it. For a dealership with a tenth of all cars, PostgreSQL then preferred to read every car rather than use the dealership's index. The pool sends `random_page_cost=1.1` with the setting above. That car's deal log went from 216 ms to 85 ms with 10,000 cars. Like the plan setting, it isn't sent when all three limits are empty.
+
+Tests count what crosses the wire with the `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py): [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) and [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py). No table, index or setting changed.
 
 ## Revision history
 

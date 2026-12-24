@@ -35,7 +35,7 @@ async def managers(db):
     ])
 
 
-def test_private_sourced_rates_and_revisions(monkeypatch):
+def test_private_sourced_rates_and_revisions(monkeypatch, sent):
     async def scenario(api, tokens, db):
         from routes.recon_costs import evidence
         owner, other = auth(tokens["b"]), auth(tokens["a"])
@@ -62,6 +62,9 @@ def test_private_sourced_rates_and_revisions(monkeypatch):
         assert item["reference"] == "PRIVATE-RATE"
         assert (await api.post(RATES, headers=owner, json=payload)).status_code == 409
         assert (await api.get(RATES, headers=other)).json()["rates"] == []
+        sent.clear()
+        assert (await api.get(RATES, headers=owner)).json() == data
+        assert len(sent) == 3, sent  # sign-in, the live dealership, the rates with their workshops and choices (#1444)
         assert await evidence("DA", ["body_spray"]) == []
         assert await evidence("DB", ["body_spray"]) == [rate(source="supplier", make="VW", model="Polo")]
         path = RATES + "/" + item["id"]

@@ -333,7 +333,7 @@ A signed [display request](../../backend/routes/submissions.py) can resolve the 
 
 ## Supplier answers and the light copy (#1459, in review)
 
-Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition.
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444, in review).
 
 ## Ownership service hours (#1449, in review)
 
@@ -357,6 +357,15 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 ## Live listings read the car's own year first (#1483)
 
 A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
+
+## Fewer ways to reach a supplier (#1510)
+
+- The market guide's catalogue and value lookups are no longer endpoints. [kredo.py](../../backend/routes/kredo.py) keeps only the background work that finds a car in the guide and stores its values.
+- A VIN report asked for twice within a day by the same person at the same dealership calls the supplier once. The order is looked up under a lock, so two requests at the same moment can't both pay. Before, a request without a `request_id`, or with a new one, paid again.
+
+## Fewer database round trips (#1444)
+
+No supplier is called more or less often. [Home's figures](../../backend/services/home_analytics.py) use only the database. They are four statements instead of six: one read finds both the open cars and the cars whose outcome is still listed, and the cover totals counted for the figures also serve the cars shown.
 
 ## Revision history
 

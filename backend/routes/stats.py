@@ -1,14 +1,16 @@
 """Statistics: deal outcomes, covers in the last 30 days and the admin dashboard figures."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 import docstore
 
 from core import live_changes
 from core.auth import get_current_user, require_admin
+from core.config import ARCHIVE_AFTER_DAYS
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import visible_dealerships
@@ -16,6 +18,7 @@ from core.deals import auto_expire_pending_deal_outcomes
 from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
+from core.vehicle_page import OutcomePage, outcome_ids
 
 router = APIRouter()
 
@@ -39,27 +42,27 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     cutoff = today - timedelta(days=30)
     cutoff_iso = cutoff.isoformat()
-    total = 0
-    count = 0
-    cursor = db.submissions.find(
-        {
-            "status": "priced",
-            "retracted": {"$ne": True},  # a re-submitted car counts once (CORE-16)
-            "priced_at": {"$gte": cutoff_iso, "$lt": today.isoformat()},
-        },
-        {"_id": 0, "price": 1, "offer_to_dealer_zar": 1, "admin_pricing": 1, "priced_at": 1},
-    )
-    async for s in cursor:
-        # Prefer the explicit `price` field (top-level, set when the admin
-        # priced the vehicle); fall back to `offer_to_dealer_zar` and then
-        # to the nested `admin_pricing.offer_to_dealer_zar`.
-        amt = s.get("price") or s.get("offer_to_dealer_zar")
-        if amt is None and isinstance(s.get("admin_pricing"), dict):
-            amt = s["admin_pricing"].get("offer_to_dealer_zar")
-        if amt is None:
-            continue
+    # The explicit `price` field (top-level, set when the admin priced the vehicle), else `offer_to_dealer_zar`, else the
+    # nested `admin_pricing.offer_to_dealer_zar`. A re-submitted car counts once (CORE-16). Postgres adds up the numbers;
+    # an amount stored as anything else comes back and is read here.
+    cars = db.submissions
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        row = await conn.fetchrow(f"""
+            SELECT count(*) FILTER (WHERE jsonb_typeof(amount) = 'number') AS cars,
+                   sum(CASE WHEN jsonb_typeof(amount) = 'number' THEN amount::numeric END) AS total,
+                   array_agg(amount::text) FILTER (WHERE jsonb_typeof(amount) <> 'number') AS other
+              FROM (SELECT CASE WHEN doc->'price' <> ALL('{{"null",0,false,"\\"\\"",[],"{{}}"}}'::jsonb[]) THEN doc->'price'
+                                ELSE coalesce(nullif(doc->'offer_to_dealer_zar', 'null'),
+                                              nullif(doc #> '{{admin_pricing,offer_to_dealer_zar}}', 'null')) END AS amount
+                      FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl}
+                             WHERE (doc->>'priced_at') COLLATE "C" >= $1 AND (doc->>'priced_at') COLLATE "C" < $2
+                            OFFSET 0) cars
+                     WHERE doc->>'status' = 'priced' AND doc->'retracted' IS DISTINCT FROM 'true'::jsonb) amounts""",
+            cutoff_iso, today.isoformat())
+    total, count = float(row["total"] or 0), row["cars"]
+    for amount in row["other"] or ():
         try:
-            total += float(amt)
+            total += float(json.loads(amount))
             count += 1
         except (TypeError, ValueError):
             continue
@@ -104,59 +107,38 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
     # participate in the stats when they carry a real outcome. The
     # query therefore includes ANY non-retracted submission that is
     # either priced OR has an explicit deal.done value.
-    query: dict = {
-        "retracted": {"$ne": True},
-        "$or": [
-            {"status": {"$ne": "pending"}},
-            {"deal.done": {"$in": [True, False]}},
-        ],
-    }
+    scope: dict = {}
     if role != "admin":
         my_dship = await _get_user_dealership_id(current)
-        if my_dship:
-            query["$and"] = [{
-                "$or": [
-                    {"dealership_id": await visible_dealerships(current)},
-                    # Legacy submissions without dealership_id — fall back to
-                    # the ownership check.
-                    {"dealer_id": current.get("id")},
-                ],
-            }]
-        else:
-            query["dealer_id"] = current.get("id")
+        # Legacy submissions without dealership_id fall back to the ownership check.
+        scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, {"dealer_id": current.get("id")}]
+                 } if my_dship else {"dealer_id": current.get("id")}
 
-    # Retroactively close any submission that expired without a
-    # dealer-recorded outcome. Runs in the caller's scope so a dealer
-    # only sweeps their own dealership's records.
-    await auto_expire_pending_deal_outcomes(dict(query))
-
-    pending = 0
-    deal_done = 0
-    no_deal = 0
-    sold = 0
-    cursor = db.submissions.find(
-        query,
-        {"_id": 0, "deal": 1, "status": 1, "dealership_id": 1, "dealer_id": 1},
-    )
-    async for s in cursor:
-        deal = s.get("deal") or {}
-        done_val = deal.get("done")
-        if done_val is True:
-            deal_done += 1
-            if deal.get("sold") is True:
-                sold += 1
-        elif done_val is False:
-            no_deal += 1
-        else:
-            pending += 1
-
-    total = pending + deal_done + no_deal
+    cars = db.submissions
+    pool = await cars._conn_pool()
+    where = cars._where()
+    mine = cars._filter_sql(where, scope) if scope else "true"
+    if not mine or not where.exact:
+        raise RuntimeError("the caller's cars can't be told in SQL")
+    where.args.append((datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat())
+    async with docstore._acquire(pool) as conn:
+        row = await conn.fetchrow(f"""
+            SELECT count(*) FILTER (WHERE done = 'true') AS deal_done, count(*) FILTER (WHERE done = 'false') AS no_deal,
+                   count(*) FILTER (WHERE done = 'true' AND doc #> '{{deal,sold}}' = 'true') AS sold, count(*) AS total,
+                   array_agg(doc->>'id') FILTER (WHERE coalesce(done NOT IN ('true', 'false'), true)
+                       AND doc->>'status' = 'priced' AND (doc->>'created_at') COLLATE "C" < ${len(where.args)}) AS unanswered
+              FROM (SELECT doc, doc #> '{{deal,done}}' AS done
+                      FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl} WHERE {mine} OFFSET 0) cars) cars
+             WHERE doc->'retracted' IS DISTINCT FROM 'true'::jsonb
+               AND (doc->>'status' IS DISTINCT FROM 'pending' OR done IN ('true', 'false'))""", *where.args)
+    # Retroactively close any submission that expired without a dealer-recorded outcome, in the caller's scope only.
+    swept = await auto_expire_pending_deal_outcomes({"id": {"$in": row["unanswered"]}}) if row["unanswered"] else 0
     return {
-        "pending": pending,
-        "deal_done": deal_done,
-        "no_deal": no_deal,
-        "sold": sold,
-        "total": total,
+        "pending": row["total"] - row["deal_done"] - row["no_deal"] - swept,
+        "deal_done": row["deal_done"],
+        "no_deal": row["no_deal"] + swept,
+        "sold": row["sold"],
+        "total": row["total"],
     }
 
 
@@ -179,7 +161,41 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
     Returns three lists + counts + percentages. Pending submissions do
     NOT count toward the deal-done / no-deal percentage split.
     """
-    role = current.get("role")
+    query, scope, _ = await _recent_outcomes(current)
+    # Retroactively close any submission that expired without a
+    # dealer-recorded outcome, so the report always reflects the
+    # up-to-date bucketing. Copy the query so the sweep uses the same
+    # scope (dealership / dealer_id) as the listing.
+    if not snapshot:
+        await auto_expire_pending_deal_outcomes(dict(query))
+    version = await live_changes.read_version(current, dealer_only=True)
+
+    projection = {**_OUTCOME_FIELDS, **({"thumbnail": 1} if pictures else _LATER)}
+    pending_list, done_list, nod_list = [], [], []
+    async for s in db.submissions.find(query, projection):
+        done_val = (s.get("deal") or {}).get("done")
+        row = _outcome_row(s, pictures)
+        if done_val is True:
+            done_list.append(row)
+        elif done_val is False:
+            nod_list.append(row)
+        else:
+            pending_list.append(row)
+
+    # One bounded image budget across all three buckets, after the scoped read.
+    if isinstance(accept, str) and accept.startswith("application/json; thumbs="):
+        reuse_thumbnails(pending_list + done_list + nod_list, "front_photo", accept, current["id"])
+    return {
+        "change_version": version,
+        **_outcome_summary({"pending": len(pending_list), "deal_done": len(done_list), "no_deal": len(nod_list)}),
+        "pending": pending_list,
+        "deal_done": done_list,
+        "no_deal": nod_list,
+    }
+
+
+async def _recent_outcomes(current: dict) -> tuple[dict, dict, str]:
+    """The cars of the last 90 days, as a filter; the caller's part of it; and the day it starts."""
     ninety_days_ago = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     # Aug 2026: include pending submissions that already carry a
     # dealer-recorded outcome (deal.done true/false). For those we use
@@ -198,100 +214,78 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
             {"retracted": {"$ne": True}},
         ],
     }
-    if role != "admin":
-        my_dship = await _get_user_dealership_id(current)
-        if my_dship:
-            query["$and"].append({
-                "$or": [
-                    {"dealership_id": await visible_dealerships(current)},
-                    {"dealer_id": current.get("id")},
-                ],
-            })
-        else:
-            query["$and"].append({"dealer_id": current.get("id")})
+    scope: dict = {}
+    if current.get("role") != "admin":
+        scope = {"dealer_id": current.get("id")}
+        if await _get_user_dealership_id(current):
+            scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, scope]}
+        query["$and"].append(scope)
+    return query, scope, ninety_days_ago
 
-    # Retroactively close any submission that expired without a
-    # dealer-recorded outcome, so the report always reflects the
-    # up-to-date bucketing. Copy the query so the sweep uses the same
-    # scope (dealership / dealer_id) as the listing.
-    if not snapshot:
-        await auto_expire_pending_deal_outcomes(dict(query))
-    version = await live_changes.read_version(current, dealer_only=True)
 
-    projection = {
-        "_id": 0,
-        "id": 1, "reference": 1, "license_number": 1,
-        "make_name": 1, "model_name": 1, "derivative_name": 1,
-        "year": 1, "mileage": 1, "colour": 1,
-        "price": 1, "priced_at": 1, "status": 1,
-        "thumbnail": 1,
-        "deal": 1,
-        "dealer_offer_zar": 1,
-        "submitted_by_name": 1,
+_OUTCOME_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "reference", "license_number", "make_name", "model_name", "derivative_name", "year", "mileage", "colour",
+    "price", "priced_at", "status", "deal", "dealer_offer_zar", "submitted_by_name"), 1)}
+_LATER = {"updated_at": 1, "thumbnail_rev": 1}  # tell the app when a photo it kept may have changed
+
+
+def _outcome_row(s: dict, pictures: bool) -> dict:
+    deal = s.get("deal") or {}
+    row = {
+        "id": s.get("id"),
+        "reference": s.get("reference"),
+        "license_number": s.get("license_number"),
+        "make_name": s.get("make_name"),
+        "model_name": s.get("model_name"),
+        "derivative_name": s.get("derivative_name"),
+        "year": s.get("year"),
+        "mileage": s.get("mileage"),
+        "colour": s.get("colour"),
+        "price": s.get("price"),
+        "priced_at": s.get("priced_at"),
+        "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
+        "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
+        "sold": deal.get("sold") is True,
+        "recon_cost_zar": deal.get("recon_cost_zar"),
+        "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
+        "submitted_by_name": s.get("submitted_by_name"),
+        # Auto-expired rows are ones the system closed on the
+        # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
+        # recorded outcome. Frontend badges these differently so
+        # dealers know they can still override.
+        "auto_expired": deal.get("auto_expired") is True,
+        "expired_at": deal.get("expired_at"),
     }
     if not pictures:
-        projection.pop("thumbnail")
-        projection.update(updated_at=1, thumbnail_rev=1)  # tell the app when a photo it kept may have changed
-    pending_list, done_list, nod_list = [], [], []
-    async for s in db.submissions.find(query, projection):
-        deal = s.get("deal") or {}
-        done_val = deal.get("done")
-        row = {
-            "id": s.get("id"),
-            "reference": s.get("reference"),
-            "license_number": s.get("license_number"),
-            "make_name": s.get("make_name"),
-            "model_name": s.get("model_name"),
-            "derivative_name": s.get("derivative_name"),
-            "year": s.get("year"),
-            "mileage": s.get("mileage"),
-            "colour": s.get("colour"),
-            "price": s.get("price"),
-            "priced_at": s.get("priced_at"),
-            "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
-            "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
-            "sold": deal.get("sold") is True,
-            "recon_cost_zar": deal.get("recon_cost_zar"),
-            "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
-            "submitted_by_name": s.get("submitted_by_name"),
-            # Auto-expired rows are ones the system closed on the
-            # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
-            # recorded outcome. Frontend badges these differently so
-            # dealers know they can still override.
-            "auto_expired": deal.get("auto_expired") is True,
-            "expired_at": deal.get("expired_at"),
-        }
-        if not pictures:
-            row.update(thumbnail_pending=True, updated_at=s.get("updated_at"), thumbnail_rev=s.get("thumbnail_rev"))
-        if done_val is True:
-            done_list.append(row)
-        elif done_val is False:
-            nod_list.append(row)
-        else:
-            pending_list.append(row)
+        row.update(thumbnail_pending=True, updated_at=s.get("updated_at"), thumbnail_rev=s.get("thumbnail_rev"))
+    return row
 
-    # One bounded image budget across all three buckets, after the scoped read.
-    if isinstance(accept, str) and accept.startswith("application/json; thumbs="):
-        reuse_thumbnails(pending_list + done_list + nod_list, "front_photo", accept, current["id"])
-    answered = len(done_list) + len(nod_list)
-    return {
-        "change_version": version,
-        "period_days": 90,
-        "counts": {
-            "pending": len(pending_list),
-            "deal_done": len(done_list),
-            "no_deal": len(nod_list),
-        },
-        # Percentage of ANSWERED submissions that ended in a deal.
-        # Pending are excluded from the denominator per product spec.
-        "percentages": {
-            "deal_done": round((len(done_list) / answered) * 100, 1) if answered else 0.0,
-            "no_deal": round((len(nod_list) / answered) * 100, 1) if answered else 0.0,
-        },
-        "pending": pending_list,
-        "deal_done": done_list,
-        "no_deal": nod_list,
-    }
+
+def _outcome_summary(counts: dict) -> dict:
+    # Percentage of ANSWERED submissions that ended in a deal.
+    # Pending are excluded from the denominator per product spec.
+    answered = counts["deal_done"] + counts["no_deal"]
+    return {"period_days": 90, "counts": counts,
+            "percentages": {key: round((counts[key] / answered) * 100, 1) if answered else 0.0
+                            for key in ("deal_done", "no_deal")}}
+
+
+@router.post("/stats/deal-outcomes/page")
+async def deal_outcomes_page(payload: OutcomePage, current: dict = Depends(get_current_user)):
+    """A page of one bucket of the report above, for the dealers' screen (#1444): the same cars, rows and figures, found
+    and sorted by the server. `snapshot` skips the expiry sweep. Search terms belong in the body only."""
+    if current["role"] != "dealer":
+        raise HTTPException(403, "Only dealers can view these lists")
+    query, scope, since = await _recent_outcomes(current)
+    version = await live_changes.read_version(current, dealer_only=True)
+    ids, due, counts, page = await outcome_ids(db, scope, since, payload)
+    if due and not payload.snapshot and await auto_expire_pending_deal_outcomes(dict(query)):
+        version = await live_changes.read_version(current, dealer_only=True)
+        ids, _, counts, page = await outcome_ids(db, scope, since, payload)
+    rows = {s["id"]: _outcome_row(s, False) for s in await db.submissions.find(
+        {"$and": [query, {"id": {"$in": ids}}]}, {**_OUTCOME_FIELDS, **_LATER}).to_list(None)} if ids else {}
+    return {"change_version": version, **_outcome_summary(counts), **page,
+            "submissions": [rows[sid] for sid in ids if sid in rows]}
 
 
 @router.get("/admin/stats/deal-outcomes-by-dealer")
@@ -438,47 +432,50 @@ async def _month_totals(start_iso: str):
         return None
     async with docstore.read_connection(db, ("submissions", "report_orders", "cover_offers")) as conn:
         cars, orders, offers = db.submissions, db.report_orders, db.cover_offers
-        args = [start_iso]
-        car_raw, order_raw, offer_raw = (docstore._read_whole_sql(c._flags_tbl, args)
-                                         for c in (cars, orders, offers))
+        where = cars._where()
+        where.arg(start_iso)
 
-        # A string range never matches a missing date. Arrays may contain a matching value.
-        def since(field):
-            return f"""(jsonb_typeof(doc->'{field}') = 'array' OR
-                        (jsonb_typeof(doc->'{field}') = 'string' AND doc->>'{field}' COLLATE "C" >= $1))"""
+        # The date's index narrows the read and each document is unpacked once (#1444). A string range never matches a
+        # missing date. Arrays may contain a matching value.
+        def since(coll, table, field):
+            near = coll._filter_sql(where, {field: {"$gte": start_iso}})
+            lossy = docstore._read_whole_sql(coll._flags_tbl, where.args)
+            return f"""(SELECT seq, doc || '{{}}'::jsonb AS doc, {lossy} AS lossy FROM {table} WHERE {near} OFFSET 0) month
+                       WHERE (jsonb_typeof(doc->'{field}') = 'array' OR
+                              (jsonb_typeof(doc->'{field}') = 'string' AND doc->>'{field}' COLLATE "C" >= $1))"""
 
         rows = await conn.fetch(f"""
             WITH reports AS (
                 SELECT coalesce(nullif(doc->>'type', ''), 'unknown') COLLATE "C" AS kind,
                        min(seq) AS first_seen, max(seq) AS last_seen, count(*) AS n,
-                       bool_or(({order_raw}) OR jsonb_typeof(doc->'ordered_at') = 'array'
+                       bool_or(lossy OR jsonb_typeof(doc->'ordered_at') = 'array'
                                OR jsonb_typeof(doc->'type') NOT IN ('string','null')
                                OR jsonb_typeof(doc->'name') NOT IN ('string','null')) AS unusual
-                  FROM {orders._tbl} WHERE {since('ordered_at')} GROUP BY 1
+                  FROM {since(orders, orders._tbl, 'ordered_at')} GROUP BY 1
             )
             SELECT 'cars' AS category, count(*) AS n, NULL::text AS kind, NULL::text AS label,
                    NULL::numeric AS amount, NULL::bigint AS first_seen,
-                   bool_or(({car_raw}) OR 'array' IN (jsonb_typeof(doc->'status'), jsonb_typeof(doc->'retracted'))
+                   bool_or(lossy OR 'array' IN (jsonb_typeof(doc->'status'), jsonb_typeof(doc->'retracted'))
                            OR (right(stamp, 6) <> '+00:00' AND right(stamp, 1) <> 'Z')
                            OR translate(stamp, '123456789', '000000000') NOT IN
                                ('0000-00-00T00:00:00.000000+00:00', '0000-00-00T00:00:00+00:00',
                                 '0000-00-00T00:00:00.000000Z', '0000-00-00T00:00:00Z')
                            OR substr(stamp, 12, 2) > '23' OR substr(stamp, 18, 2) > '59'
                            OR NOT pg_input_is_valid(stamp, 'timestamptz')) AS unusual
-              FROM {cars._light_tbl} CROSS JOIN LATERAL (SELECT doc->>'priced_at' AS stamp) t
-             WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array') AND {since('priced_at')}
+              FROM (SELECT *, doc->>'priced_at' AS stamp FROM {since(cars, cars._light_tbl, 'priced_at')}) cars
+             WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array')
                AND doc->'retracted' IS DISTINCT FROM 'true'::jsonb  -- withdrawn: its edited version counts (#1499)
             UNION ALL
             SELECT 'covers', count(*), NULL, NULL,
                    sum(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
                             THEN trunc((doc->>'price_zar')::numeric) END), NULL,
-                   bool_or(({offer_raw}) OR jsonb_typeof(doc->'created_at') = 'array'
+                   bool_or(lossy OR jsonb_typeof(doc->'created_at') = 'array'
                            OR jsonb_typeof(doc->'price_zar') NOT IN ('number','null'))
-              FROM {offers._tbl} WHERE {since('created_at')}
+              FROM {since(offers, offers._tbl, 'created_at')}
             UNION ALL
             SELECT 'reports', r.n, r.kind, o.doc->>'name', NULL, r.first_seen, r.unusual
               FROM reports r JOIN {orders._tbl} o ON o.seq = r.last_seen
-        """, *args)
+        """, *where.args)
     if any(row["unusual"] for row in rows):
         return None
     groups = {row["category"]: row for row in rows}

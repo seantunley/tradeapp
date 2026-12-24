@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
@@ -6,11 +6,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
 import { km, plateMatches, rand } from "../format";
-import { CoverPicture, useCoverPicture } from "../give/CoverPicture";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { warmDealerRoute } from "../nav";
+import { ListPhoto, listPicture, RowPhoto, type ListPicture, type PhotoCar } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -129,8 +129,16 @@ function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
     style={s.worklistButton} textStyle={s.worklistButtonText} />;
 }
 
+const GIVE_PHOTOS = "/api/cover/thumbnails";
+
+/** The dealer's own car asks for its photo as in every list of their cars, another dealer's as in Give cover. */
+function RowPicture({ row, children }: { row: Todo; children: (photo: ListPicture) => React.ReactNode }) {
+  const own = row.k === "call" || row.k === "mine";
+  const photo = useMemo(() => listPicture(own ? row.s : { ...row.s, photo_path: GIVE_PHOTOS }), [own, row.s]);
+  return <>{children(photo)}</>;
+}
+
 function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: number; width: number; onPress: () => void }) {
-  const uri = useCoverPicture(row.s);
   const state = feedState(row, now);
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
   const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id], h.data?.detailsPending)}{row.isNew ? "  ·  New covers" : ""}</>
@@ -139,7 +147,9 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   return (
     <View style={[s.desktopCard, { width }]} testID={`home-card-${row.id}`}>
       <View style={s.desktopPhoto} testID={`home-photo-${row.id}`}>
-        {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+        <RowPicture row={row}>{photo => <ListPhoto photo={photo}>
+          {uri => uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+        </ListPhoto>}</RowPicture>
         <View style={s.photoTags}>
           {state === "in" || state === "out" ? (
             <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
@@ -188,9 +198,9 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
   const identifiers = vehicleIdentityColumns<Todo>(row => row.s);
   const columns: Col<Todo>[] = [
     { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 245 : 300, sortValue: row => titleOf(row.s), render: row => (
-      <CoverPicture car={row.s}>{photo => <CoverVehicle target="home" photo={photo} car={row.s} plate={compact && sort.key !== "plate" ? null : row.s.license_number} compact={compact}>
+      <RowPicture row={row}>{photo => <CoverVehicle target="home" photo={photo} car={row.s} plate={compact && sort.key !== "plate" ? null : row.s.license_number} compact={compact}>
         {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
-      </CoverVehicle>}</CoverPicture>
+      </CoverVehicle>}</RowPicture>
     ) },
     { key: "status", label: "Status", align: "center", minWidth: 106, sortValue: row => worklistStatus(row).label, render: row => <CoverStatus {...worklistStatus(row)} /> },
     { key: "feed", label: "Covers close", minWidth: 98, sortValue: row => row.at,
@@ -312,8 +322,9 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
 function Phone({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
+  const [limit, setLimit] = useState(CARD_PAGE);
   return (
-    <Page testID="home-page" style={p.page}>
+    <Page testID="home-page" style={p.page} onEnd={() => setLimit(count => count < h.items.length ? count + CARD_PAGE : count)}>
       <View style={p.row}>
         <Text accessibilityRole="header" style={[p.title, p.grow]}>Worklist</Text>
         <Btn small kind="graphite" icon="back" label="Back to Home" onPress={back} testID="worklist-back" />
@@ -338,7 +349,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
           accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.quick, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
-              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><CoverPicture car={t.s}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</CoverPicture></View>)}
+              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><RowPhoto car={t.s as PhotoCar} path={GIVE_PHOTOS}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</RowPhoto></View>)}
             </View>
           ) : <NavIcon name="giveCover" size={23} color={HOME.tiles.get.light} />}
           <View style={p.grow}>
@@ -350,7 +361,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
         {/* The disabled card is not a dead end: ask support for access (#408). */}
         {!h.agent ? <TextLink label="Contact support" size={14} onPress={() => router.push("/support" as never)} testID="home-no-agent-support" style={{ marginTop: 8 }} /> : null}
       </View>
-      <PhoneCars h={h} />
+      <PhoneCars h={h} limit={limit} />
     </Page>
   );
 }
@@ -366,7 +377,7 @@ function CutNote({ h }: { h: Home }) {
 
 /** The phone's list (#676 review): the same filters and rows as desktop, one car per row, soonest out of the feed
  *  first; a row opens the car (yours) or Give cover (another dealer's). */
-function PhoneCars({ h }: { h: Home }) {
+function PhoneCars({ h, limit }: { h: Home; limit: number }) {
   const router = useRouter();
   const [f, setF] = useState<TodoFilter>("all");
   const now = useNow();
@@ -387,13 +398,13 @@ function PhoneCars({ h }: { h: Home }) {
       <CutNote h={h} />
       {shown.length ? (
         <View style={coverList.cards}>
-          {shown.map(t => (
-            <CoverPicture key={homeRowKey(t)} car={t.s}>{photo => <VehicleListCard target="home" car={t.s} photo={photo} plate={t.s.license_number}
+          {shown.slice(0, limit).map(t => (
+            <RowPicture key={homeRowKey(t)} row={t}>{photo => <VehicleListCard target="home" car={t.s} photo={photo} plate={t.s.license_number}
               status={worklistStatus(t)} feed={<CoverDeadline showFeedLabel until={t.at} now={now} ended={feedState(t, now) === "out"} />}
               footer={sub(t)} action={homeActions[t.k].label} testID={`home-row-${t.id}`}
               onPress={() => router.push(homeVehiclePath(t) as never)}>
               {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}
-            </VehicleListCard>}</CoverPicture>
+            </VehicleListCard>}</RowPicture>
           ))}
         </View>
       ) : (

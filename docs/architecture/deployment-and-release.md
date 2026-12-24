@@ -199,6 +199,13 @@ appears. A rollback to the affected middleware can reintroduce false alarms even
 Pause console use on that revision and review earlier findings through the normal security process.
 See the [regression tests](../../backend/tests_docstore/test_threat.py).
 
+### Request size check (#1508)
+
+After releasing the request limits, submit one car with photos and send one support ticket with a file. A 413 on an
+endpoint that takes photos or files means it is missing from `UPLOADS` in `backend/core/body_limit.py`. Add it and
+release again. No setting turns the limits off, and raising `MAX_REQUEST_BYTES` doesn't help an unlisted endpoint. Going
+back to the previous API version is safe because nothing is stored.
+
 ## Vehicle condition release (#965, #1012, #1033)
 
 Release the backend that recognises the Detailing service keys before clients submit them. Check a vehicle with a legacy Valet line, a new inspection with Other, and an edit with active covers. Preserve the expanded server validator while any saved inspections use these keys.
@@ -381,6 +388,10 @@ This change adds one generated column, `submissions.light`, with 19 indexes and 
 3. Run the restricted check, then merge.
 
 The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
+
+### Adding the index of open cars (#1444, in review)
+
+This change adds one index on the light copy of `submissions`: `submissions__l_open`, the cars that are still open. It is built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores it, and rolling the code back needs no database step.
 
 **Owner job results.**
 
@@ -643,7 +654,7 @@ Browser push reaches a device only where the web push keys are set on the server
 
 ### Releasing the https-only gateway (#1503)
 
-This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`); a GitHub web publish doesn't include them. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
+Both workers (`tradeapp-test` v18 and `tradeapp-outside-dev` v3) were released on development on 24 December 2026. Every row below was checked there, but for sign-in only that an empty one over https reaches the API (422). Production needs its own release; a GitHub web publish doesn't include the workers. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
 
 | Request | `tradeapp-test` | `tradeapp-outside-dev` |
 | --- | --- | --- |
@@ -653,6 +664,10 @@ This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`
 | Over https | Sign-in works | `GET /api/outside-guest/` gives 200 |
 
  To undo it, redeploy the previous worker version; there is no data to restore.
+
+## Route benchmark (#1444)
+
+The documentation map now covers [bench_routes](../../backend/scripts/bench_routes.py). It is a developer tool for a local database: no build, release or pre-deploy step runs it, and it refuses any other host. The work it measures changes no table, index or setting, so it needs no owner job and can be rolled back by deploying the earlier build.
 
 ## Revision history
 
@@ -758,6 +773,17 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 - Release the API and the web app in either order. An older web app shows "Confirm with your passkey or authenticator code" when an admin's last check is over 10 minutes old; signing in again gets past it. A newer web app on an older API asks for the check a little more often than it must.
 - Both Cloudflare Workers changed. They take effect only when each is next released by hand, and the API's own limits do not wait for them.
 - Rollback: redeploy the previous build. An older API ignores the short-lived VIN claims and reads a remembered "no data" as unknown.
+
+## Releasing the endpoint sweep's small fixes (#1510)
+
+No setting, table or index changes, and no order between the server and the app: the current app calls none of the six removed endpoints and already signs in before it reads the vehicle catalogue. After the release, a dealer who isn't a manager can no longer save a new address, email or invoice notes on Profile. Anyone calling the removed addresses directly gets a 404. To go back, redeploy the previous commit; nothing stored needs undoing.
+
+## Releasing the dealer list pages (#1444)
+
+- Release the API before the app. The new app reads Deal outcomes and Cover deadlines from addresses an older API doesn't have.
+- The list pages themselves change no table, index, setting or stored data. The same pull request adds one index, so the owner job comes first: see [Adding the index of open cars](#adding-the-index-of-open-cars-1444-in-review).
+- Installed older versions keep working: the addresses and parameters they use answer as before.
+- Rollback: put the app back first, then the API.
 
 ## Development NOC review and rollout (#1287)
 

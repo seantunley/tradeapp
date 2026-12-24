@@ -152,6 +152,8 @@ The weekly summary is not an alert. A row holds `user_id`, `kind` (`cover`, `up`
 
 The app ([alerts](../../mobile/src/features/alerts/alerts.ts), [panel](../../mobile/src/redesign/AlertsPanel.tsx)) shows the unread count beside Alerts in the desktop sidebar (under Valuation History) and on a bell beside Help on phones. The count is one request (`GET /api/alerts/unread`) when the app starts, comes back to the front, opens the panel, or receives a push: the service worker posts `tradeapp-push` to open windows. However many badges are on screen (the sidebar and each top bar), they share one focus and push watch and the count is read once per event, and once per session or dealership change (#1345). When the last badge goes, the watch stops and the next badge to mount reads again, since a push in between went unheard; a failed read is also tried again by the next badge. Only the newest read may set the count or mark it unread again, so an older answer arriving late (from before the gap) is dropped. Nothing polls. The panel lists 30 at a time by SAST day, newest first; opening one marks it read and goes to its car; "Mark all read" clears the count. On phones the panel is full screen and is padded by the device's safe-area insets, so its header and close button sit below the status bar and its last line above the home bar (#1336).
 
+The sign-in and session answers already carry the count (#1444), so the first badge of a session makes no request. It is the same count, for the same dealership scope, as `GET /api/alerts/unread`. An older server sends none and the app asks.
+
 ```mermaid
 flowchart LR
   E[Cover, valuation or outside-sale change] --> Q{Push notice}
@@ -497,6 +499,10 @@ The push preference `ownership_ready` covers vehicle and VIN orders plus vehicle
 `noc_alerts` is an administrator's preference with separate push and email switches, both on by default. The settings route now leaves out entries meant for administrators when anyone else asks. Each message has the key `noc-alert:<panel>:<sequence>` (email adds the recipient), so the notice queue sends it once.
 
 `push_direct.SAFE_TITLES` gained one "needs attention" and one "back to normal" label for each panel, and one for the test. `push_direct.ring` sends a fixed label to given devices without storing a push event. Only the NOC alerts for Operations and Backups use it, and only when the business database can't take the notice. Security sends no email here, because each serious finding already has one. See [the module](../modules/noc-status.md).
+
+## Fewer database round trips (#1444)
+
+The [alert](../../backend/core/alerts.py) for a push is one insert. A queued push stores it under the outbox's own savepoint, so a second copy of the same notice adds nothing and spoils nothing. The alert list and its unread count are read at the same time. The owner's push about a new, raised or reduced cover is queued with the cover, as the one about a re-priced cover already was. The alert is there as soon as the cover is, and the push follows the owner's switches.
 
 ## Revision history
 

@@ -65,6 +65,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
     assert r["highest"] is None and r["sold to declined"] == 409
     assert r["priced again"] == ("active", 120000, [("declined", "ub")])  # the declined price kept, with who declined
     assert r["told"] == [("ua", "Your cover was declined", "/cover/sub-b", "cover_lost"),  # its own switch (#1282)
+                         ("ub", "New Cover Offer", "/vehicle/sub-b", "cover_offer_received"),  # queued with the cover (#1444)
                          ("ub", "New price on a cover you declined", "/vehicle/sub-b", "cover_offer_received")]
     assert r["drained twice"][1] == 0                                       # each notice sent once
     assert r["highest after"] == 120000 and r["sold"] == 200
@@ -92,6 +93,76 @@ def test_a_decline_and_a_new_price_at_once_and_an_old_cover(monkeypatch):
     # first means the decline saw an older version and is refused. Either way the cover ends active at the new price.
     assert repriced == 200 and declined in (200, 409) and (status, price) == ("active", 110000)
     assert old_cover == 200                                                 # covers have no timer (#454)
+
+
+def test_the_owner_never_misses_a_cover_or_its_new_price(monkeypatch):
+    """Review of #1522: the alert and the push are stored with the cover, so a server that stops right after its answer
+    loses neither. A change that is undone tells nobody, a repeated request tells once, and a failed push is retried."""
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import business_events, notify_outbox
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        pushed, working = [], False
+
+        async def provider(_db, users, data, tokens=None):
+            if not working:
+                raise ConnectionError("push provider down")
+            pushed.append((users, data["title"], data["message"], data["kind"], data["dealership_id"]))
+            return {"delivered": len(users)}
+        monkeypatch.setattr(push_direct, "send", provider)
+
+        async def give(price):
+            return (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": price})).status_code
+
+        async def stored():  # as another process would find it: nothing has been delivered yet
+            return (len((await api.get("/api/alerts", headers=b)).json()["items"]),
+                    await db.notify_outbox.count_documents({"channel": "push", "status": "pending"}))
+
+        r = {"after": []}
+        for price in (100000, 105000, 95000):
+            assert await give(price) == 200
+            r["after"].append(await stored())
+        assert await give(95000) == 200  # the answer was lost, so the app sends the same price again
+        r["repeated"] = await stored()
+
+        real = notify_outbox.enqueue
+
+        async def boom(*_a, **_k):
+            raise RuntimeError("injected")
+        monkeypatch.setattr(notify_outbox, "enqueue", boom)
+        try:
+            await give(90000)
+        except RuntimeError:
+            pass
+        monkeypatch.setattr(notify_outbox, "enqueue", real)
+        r["alert refused"] = (await db.cover_offers.find_one({"submission_id": "sub-b"}))["price_zar"], await stored()
+
+        async def late(*_a, **_k):
+            raise RuntimeError("injected")
+        monkeypatch.setattr(business_events, "emit", late)
+        try:
+            await give(90000)
+        except RuntimeError:
+            pass
+        r["change undone"] = (await db.cover_offers.find_one({"submission_id": "sub-b"}))["price_zar"], await stored()
+
+        await notify_outbox.drain()  # the provider is down: every push waits for its next try
+        r["while down"] = await stored()
+        working = True
+        await db.notify_outbox.update_many({}, {"$set": {"next_at": "2026-01-01T00:00:00+00:00"}})
+        await notify_outbox.drain(), await notify_outbox.drain()
+        r["pushed"], r["left"] = sorted(pushed, key=lambda p: p[1:3]), (await stored())[1]
+        r["keys"] = sorted(row["id"].split(":")[0] for row in await db.notify_outbox.find({"channel": "push"}).to_list(None))
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["after"] == [(1, 1), (2, 2), (3, 3)] and r["repeated"] == (3, 3)
+    assert r["alert refused"] == (95000, (3, 3)) and r["change undone"] == (95000, (3, 3))
+    assert r["while down"] == (3, 3) and r["left"] == 0
+    assert [(users, title, kind, home) for users, title, _, kind, home in r["pushed"]] == [
+        (["ub"], "Cover raised", "up", "DB"), (["ub"], "Cover reduced", "down", "DB"), (["ub"], "New Cover Offer", "cover", "DB")]
+    assert "from R105,000 to R95,000" in r["pushed"][1][2] and r["keys"] == ["cover-changed", "cover-changed", "cover-new"]
 
 
 def test_an_old_cover_without_a_status_can_be_declined(monkeypatch):

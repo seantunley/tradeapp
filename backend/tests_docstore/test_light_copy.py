@@ -134,6 +134,26 @@ def test_every_read_gives_the_same_result_with_the_copy_as_without_it():
     db_test(scenario)
 
 
+def test_a_date_postgres_cannot_hold_is_found_whether_or_not_its_flag_can_be_trusted():
+    """Ranges and orders told such a row by reading every car's whole text, a hundred times the copy (#1444)."""
+    async def scenario(db):
+        cars, odd = db.submissions, "2026-12-0\x005"
+        await cars.insert_many([car(1), car(2, created_at=odd), car(3)])
+
+        async def found():
+            sort = [("created_at", -1), ("id", 1)]
+            rows = await cars.find({"created_at": {"$gte": "2026-12-0"}}, {"_id": 0, "id": 1}).sort(sort).limit(3).to_list(3)
+            [page] = await docstore.read_together(db, [("submissions", {"created_at": {"$gte": "2026-12-0"}})],
+                                                  projections=[{"_id": 0, "id": 1}], pages={0: (sort, 3)})
+            assert rows == page
+            return [r["id"] for r in rows]
+        assert cars._nul != docstore.NUL_ROWS and await found() == ["s3", "s1", "s2"]
+        await _run(db, f"ALTER TABLE {cars._tbl} DISABLE TRIGGER docstore_raw_only")
+        await _run(db, f"UPDATE {cars._tbl} SET raw_only = false")  # stale, as a write with the trigger off leaves it
+        assert await found() == ["s3", "s1", "s2"]
+    db_test(scenario)
+
+
 def test_a_read_uses_the_copy_unless_its_filter_or_order_needs_a_heavy_field():
     async def scenario(db):
         cars = db.submissions
