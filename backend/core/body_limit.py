@@ -57,7 +57,7 @@ def _signed_in(headers: dict) -> bool:
     scheme, _, token = headers.get(b"authorization", b"").decode("latin-1").partition(" ")
     try:
         return scheme == "Bearer" and is_session(jwt_keys.decode(token))
-    except Exception:  # any fault in the token: not a session
+    except Exception:  # silent-ok: any fault in the token means no session, so the smaller limit applies
         return False
 
 
