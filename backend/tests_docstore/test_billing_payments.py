@@ -439,8 +439,8 @@ def test_the_check_stays_open_while_its_own_charges_are_not_carried_and_says_wha
         await post(api, "invoice.created", lago_invoice(units={}))
         real = invoices._carry
 
-        async def beaten(mine, short, invoice_id):
-            return short  # another pass had them
+        async def beaten(mine, want, invoice_id):
+            return 0  # each was changed just before it was marked
         monkeypatch.setattr(invoices, "_carry", beaten)
         open_ = await _checked(db)
         monkeypatch.setattr(invoices, "_carry", real)
@@ -450,6 +450,37 @@ def test_the_check_stays_open_while_its_own_charges_are_not_carried_and_says_wha
     assert open_ == ({}, {"check": "pending"})
     assert done == ({"rejected": 2}, {"check": "done", "missed": {"vin_report": 2}})
     assert sorted("by hand (" in r["payload"]["subject"] for r in owner) == [False, True]
+
+
+@pytest.mark.parametrize("stops", ["_carry", "lock"], ids=["after it counted", "before its turn"])
+def test_two_month_end_checks_at_once_carry_only_what_was_refused(monkeypatch, stops):
+    """One report refused, one billed, one unit on the invoice. The loop's lease runs out under the first worker, and the
+    next one checks the same invoice. The first must not go by what it knew before: that billed the second report again."""
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(1, "rejected") + _november(1, "sent", 9))
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": 1}))
+        real, stopped, go = getattr(invoices, stops), asyncio.Event(), asyncio.Event()
+
+        async def slow(*args):
+            if stops == "_carry" and args[0]["item"] != "vin_report":
+                return await real(*args)
+            monkeypatch.setattr(invoices, stops, real)  # only the first worker stands still
+            stopped.set()
+            await go.wait()
+            return await real(*args)
+        monkeypatch.setattr(invoices, stops, slow)
+        first = asyncio.create_task(dunning.run_checks())
+        await asyncio.wait_for(stopped.wait(), 10)
+        second = asyncio.create_task(dunning.run_checks())
+        await asyncio.wait({second}, timeout=1)  # done by then, unless the first holds the invoice
+        go.set()
+        await asyncio.gather(first, second)
+        return await _checked(db), await outbox(db, "billing:owner:missed")
+
+    checked, owner = with_app(monkeypatch, scenario)
+    assert checked == ({"rejected": 1}, {"check": "done", "missed": {"vin_report": 1}})
+    assert len(owner) == 1 and "1 x " in owner[0]["payload"]["html"]
 
 
 def test_a_charge_refused_at_month_end_goes_on_the_next_invoice_once(monkeypatch):

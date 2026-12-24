@@ -135,8 +135,8 @@ async def fetch_incomplete(lago: Lago) -> None:
 
 
 async def run_checks() -> None:
-    for inv in await db[invoices.COLL].find({"check": "pending"}, {"_id": 0}).to_list(500):
-        await invoices.check_missed(inv)
+    for inv in await db[invoices.COLL].find({"check": "pending"}, {"_id": 0, "id": 1}).to_list(500):
+        await invoices.check_missed(inv["id"])
 
 
 async def send_late(lago: Lago) -> None:

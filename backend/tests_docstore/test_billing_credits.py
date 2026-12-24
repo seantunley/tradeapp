@@ -125,10 +125,12 @@ def test_credits_pay_first_only_in_whole_and_never_reach_lago_or_the_invoice(mon
             await sync.run_pass(lago)
         out["charges"], out["ledger"] = await rows(db, capture.CHARGES), await rows(db, credits.LEDGER)
         now = datetime.now(timezone.utc)
-        inv = {"id": "inv-m", "number": "T-1", "payer": "dlr-DA", "type": "subscription", "state": "open",
+        inv = {"id": "inv-m", "number": "T-1", "payer": "dlr-DA", "type": "subscription", "state": "open", "check": "pending",
                "period_from": _z(now - timedelta(hours=1)), "period_to": _z(now + timedelta(hours=1)),
                "lines": [{"type": "charge", "code": "vin_report", "units": 1}, {"type": "charge", "code": "trust_report", "units": 1}]}
-        out["missed"] = await invoices.check_missed(inv)
+        await db.billing_invoices.insert_one(inv)
+        out["missed"] = await invoices.check_missed("inv-m")
+        out["check"] = (await db.billing_invoices.find_one({"id": "inv-m"}))["check"]
         return out
 
     out = with_app(monkeypatch, scenario)
@@ -141,7 +143,7 @@ def test_credits_pay_first_only_in_whole_and_never_reach_lago_or_the_invoice(mon
     assert {k: (r["kind"], r["delta"], r["balance"]) for k, r in out["ledger"].items()} == {
         "adjust:seed": ("adjust", 3, 3), "use:report:a": ("use", -2, 1), "use:finance:s1": ("use", -1, 0)}
     assert out["ledger"]["use:report:a"]["ref"] == "report:a" and out["ledger"]["use:report:a"]["by"] == "ua"
-    assert out["missed"] == {}  # the invoice rightly lacks what credits paid
+    assert (out["missed"], out["check"]) == ({}, "done")  # the invoice rightly lacks what credits paid
 
 
 def test_charges_at_once_never_overspend_and_a_failed_action_keeps_the_credits(monkeypatch):
