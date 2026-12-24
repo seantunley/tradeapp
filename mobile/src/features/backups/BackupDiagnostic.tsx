@@ -11,8 +11,8 @@ const REASONS: Record<string, string> = {
   limit_files: "Too many files", limit_size: "Too much data",
 };
 
-export function BackupDiagnostic({ s, nav, check, apply, disabled, now }: {
-  s: Summary; nav: Nav; check: () => Promise<void>; apply: (cmd: Command) => Promise<void>;
+export function BackupDiagnostic({ s, nav, check, confirm, apply, disabled, now }: {
+  s: Summary; nav: Nav; check: () => Promise<void>; confirm: () => Promise<void>; apply: (cmd: Command) => Promise<void>;
   disabled: boolean; now: number;
 }) {
   const [running, setRunning] = useState(false);
@@ -64,7 +64,9 @@ export function BackupDiagnostic({ s, nav, check, apply, disabled, now }: {
     <div className="callout"><b>Next action</b><p>{next}</p>
       {(blocked || failed || repair) && <p>Confirm recovery with a newer copy and a successful isolated restore for the same point.</p>}
     </div>
-    {repair && !target && <small>{access(s) || "Refresh the reader check before reviewing the repair."}</small>}
+    {repair && !target && (s.operator && !s.strong
+      ? <button className="btn block warnbtn" disabled={running} onClick={() => void confirm()}>{"Confirm it's you to review the fix"}</button>
+      : <small>{access(s) || "Refresh the reader check before reviewing the repair."}</small>)}
     {target && (review === target ? <div className="stack">
       <strong>{repair ? "Grant SELECT only" : "Create and test a new development copy?"}</strong>
       {repair ? <>

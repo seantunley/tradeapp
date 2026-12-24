@@ -420,10 +420,10 @@ export function trail(s: Summary, id: string, days: number) {
     return { color, entry: last ?? items[0], at: date * day - 7200 };
   });
 }
+/** Why this admin can't make changes here. A passkey or code that is too old is no reason: the console asks for it in
+ *  place when a change needs it (BackupHost), and the server checks each change itself. */
 export function access(s: Summary) {
-  if (!s.operator) return "A security operator is required for changes.";
-  if (!s.strong) return "Sign in again with a passkey or authenticator to make changes.";
-  return "";
+  return s.operator ? "" : "A security operator is required for changes.";
 }
 export function filterQuery(f: Filters) {
   return Object.entries(f)

@@ -36,9 +36,9 @@ test("coverage retains retry, missing and failure states and uses SAST days", ()
   expect(sastDay(22 * 3600 - 1)).not.toBe(sastDay(22 * 3600));
 });
 
-test("writes require an operator with recent strong authentication", () => {
+test("changes are offered to an operator, whose passkey or code is asked for in place when it is too old", () => {
   expect(access(sample)).toMatch(/security operator/);
-  expect(access({ ...sample, operator: true })).toMatch(/authenticator/);
+  expect(access({ ...sample, operator: true })).toBe("");
   expect(access({ ...sample, operator: true, strong: true })).toBe("");
   expect(filterQuery({ run: "a&result=ok", cursor: "99.2" })).toBe("run=a%26result%3Dok&cursor=99.2");
 });
