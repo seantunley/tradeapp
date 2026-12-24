@@ -38,6 +38,7 @@ def run(monkeypatch, scenario, keep_early=False):
         finally:
             for t in tasks:
                 t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)  # one still writing would deadlock with the drop below
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             pool = await client._pool.get()
