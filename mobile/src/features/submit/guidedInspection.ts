@@ -143,6 +143,14 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
 export type InspectionMode = "guided" | "notes";
 export type InspectionSectionState = "pending" | "reviewed" | "skipped";
 export const emptyInspectionCoverage = (): InspectionSectionState[] => Array.from({ length: 5 }, () => "pending");
+/** A voice inspection that hasn't filled the form yet: kept with the form while the dealer is on another step (#1499).
+ *  In memory only. Never part of a draft or a submission: the words themselves are not stored. */
+export type InspectionNotes = { text: string; stage: number; coverage: InspectionSectionState[]; marks: MarkedPanel[] };
+/** Written with every word heard, so it is a holder and not state: only a tap ever reads it. */
+export function notesHolder() {
+  let held: InspectionNotes | null = null;
+  return { get: () => held, set: (notes: InspectionNotes | null) => { held = notes; } };
+}
 export type InspectionResumeContext = {
   stage: number;
   coverage: InspectionSectionState[];

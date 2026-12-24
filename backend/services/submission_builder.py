@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import Optional
+
+from fastapi import HTTPException
 
 from models.submission import VehicleSubmission
 
@@ -13,6 +17,66 @@ from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
+from core import report_carry
+from core.vin import vin_unknown
+
+
+# What one try to send a car may change without it being another car or an edit: its photos and recordings (sent by
+# reference or as they are), the lookup the value came from, and how the last VIN check ended.
+_NOT_DETAILS = {"photos", "panel_photos", "license_disk_photo", "license_disk_data", "inspection_recording_ids",
+                "inspection_recording_draft_id", "tu_quote_id", "vin_warning_skipped", "vin_check_unavailable",
+                "variant_manufacture_range", "registered_after_discontinued"}
+
+
+def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str:
+    """A short fingerprint of the vehicle's details as sent, kept beside the Idempotency-Key (#1499): the same key with
+    other details is not a repeat. Fields left at their default don't count, so adding one later changes no mark.
+    `days` is how long the car is listed when the form doesn't say: the usual number for a new car, the original's own
+    for an edit. It stands in front of the fingerprint, so a repeat is compared without reading the original again."""
+    sent = payload.model_dump(exclude=_NOT_DETAILS, exclude_defaults=True)
+    sent["feed_days"] = payload.feed_days or days
+    sent["reconditioning_items"] = [{k: v for k, v in row.items() if k not in ("photos", "photo")}
+                                    for row in payload.reconditioning_items]
+    return f"{days}:{hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest()}"
+
+
+def _other_vehicle(prior: dict, payload: VehicleSubmission) -> bool:
+    """Whether the car sent is certainly not the one saved with its key. A VIN corrected on the same registration is
+    the same car."""
+    def plate(value) -> str:
+        return "".join(c for c in str(value or "").upper() if c.isalnum())
+    held, sent = plate(prior.get("license_number")), plate(payload.license_number)
+    if held and held == sent:
+        return False
+    if not vin_unknown(prior.get("vin")) and not vin_unknown(payload.vin):
+        return prior["vin"] != payload.vin
+    return bool(held and sent) or (prior.get("make_name"), prior.get("model_name")) != (payload.make, payload.model)
+
+
+async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces_id: Optional[str] = None) -> Optional[dict]:
+    """The car this dealer already sent with this Idempotency-Key, or None. A repeat (a double tap, a retry after a lost
+    answer) gets the first answer. A key used for other details, another dealership or another edited car is refused
+    (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
+    prior = await db.submissions.find_one({"idempotency_key": key, "dealer_id": current["id"]}, {
+        "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+    if not prior:
+        return None
+    mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
+    if mark and (mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id
+                 or prior.get("dealership_id") != await _get_user_dealership_id(current)):
+        other, ref = _other_vehicle(prior, payload), prior.get("reference") or ""
+        raise HTTPException(409, {
+            "code": "already_submitted", "id": prior["id"], "reference": ref, "other_vehicle": other,
+            # The app sends another vehicle again on its own; an older one shows this.
+            "detail": (f"{ref} was already submitted from this form, and this vehicle has not been sent yet. Save it as a "
+                       "draft, close and reopen TradeApp, then submit it from Saved drafts.") if other else
+                      (f"This vehicle was already submitted as {ref}. What you changed after that is not on it. "
+                       "To change it, open it in My Valuations."),
+        })
+    answer = {"submission": prior, "id": prior["id"], "reference": prior.get("reference"), "duplicate": True}
+    if replaces_id:  # said again, as the dealer may not have seen it: another VIN leaves the reports with the old version
+        answer["reports_left"] = [] if prior.get("report_car_id") else await report_carry.left_behind(replaces_id)
+    return answer
 
 
 async def next_version_reference(base_ref: str) -> str:

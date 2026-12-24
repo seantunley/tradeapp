@@ -56,8 +56,9 @@ def test_an_existing_table_gets_the_column_without_a_rewrite_and_old_rows_sort_f
             txids = await c.fetch(f"SELECT doc->>'id' AS id, txid FROM {tbl} ORDER BY seq")
             valid = await c.fetchval("SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
                                      "WHERE c.relname LIKE '%audit_events__commit'")
-            horizon = await c.fetchval("SELECT txid_snapshot_xmin(txid_current_snapshot())")
-        rows, _ = await db.audit_events.committed_after({"event": "auth.login_failed"}, (0, -1), horizon + 1, 100,
+        # Up to the new row's own transaction. The oldest one still running would also wait for other tests' open
+        # transactions, in any database on this server.
+        rows, _ = await db.audit_events.committed_after({"event": "auth.login_failed"}, (0, -1), txids[-1]["txid"] + 1, 100,
                                                           unstamped_after=-1)
         return before, after, txids, valid, rows
 

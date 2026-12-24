@@ -35,6 +35,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
 
   const [pending, setPending] = useState<{ group: Group; site?: string; affected: number; confirmation: string }>();
   const [busy, setBusy] = useState(false);
+  const [billing, setBilling] = useState<string[]>([]); // what the last change did to billing, in the server's words
   const stepUp = useStepUp();
   const [preview, setPreview] = useState<AbortController>();
   useEffect(() => () => preview?.abort(), [preview, visible]);
@@ -42,6 +43,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
     preview?.abort();
     setPending(undefined);
     setBusy(false);
+    setBilling([]);
     onClose();
   };
   const fetchGroups = () => apiFetch("/api/admin/dealer-groups").then((r: any) => (r?.groups || []) as Group[]);
@@ -67,7 +69,11 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
   const run = async (fn: (generation: number) => Promise<unknown>) => {
     setBusy(true);
     try {
-      const sent = await stepUp.send(authGeneration(), async (generation) => { await fn(generation); return true; });
+      const sent = await stepUp.send(authGeneration(), async (generation) => {
+        const done = await fn(generation) as { billing?: string[] } | undefined;
+        setBilling(done?.billing ?? []);
+        return true;
+      });
       if (!sent) return; // the sign-in check was cancelled: nothing was changed
       await load();
       toast.success("Dealer groups updated", "The change is saved.");
@@ -121,6 +127,10 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
           <Text style={s.hint}>A group manager signs in once and works across every dealership in their group.</Text>
           {choicesFailed ? <Text style={s.error}>Couldn’t load all choices. Close and reopen Dealer groups to retry.</Text> : null}
           {error ? <Text style={s.error}>{error}</Text> : null}
+          {billing.length ? <View style={s.group} testID="dealer-groups-billing">
+            <Text style={s.groupName}>Billing changed with it</Text>
+            {billing.map((note) => <Text key={note} style={s.body}>{note}</Text>)}
+          </View> : null}
           {pending ? <View style={s.group}>
             <Text style={s.groupName}>{pending.site
               ? "Remove " + dealerships.find(d => d.id === pending.site)?.name + " from " + pending.group.name + "?"
@@ -183,9 +193,10 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
               {dealershipChips(picked, (id) => setPicked(toggle(picked, id)), "new-group-dealership")}
               <Pressable testID="new-group-create" disabled={!name.trim()} style={[s.button, !name.trim() && { opacity: 0.4 }]}
                 onPress={() => run(async () => {
-                  await apiFetch("/api/admin/dealer-groups", { method: "POST", body: JSON.stringify({ name, dealership_ids: picked }) });
+                  const made = await apiFetch("/api/admin/dealer-groups", { method: "POST", body: JSON.stringify({ name, dealership_ids: picked }) });
                   setName("");
                   setPicked([]);
+                  return made;
                 })}>
                 <Text style={s.buttonText}>Create group</Text>
               </Pressable>

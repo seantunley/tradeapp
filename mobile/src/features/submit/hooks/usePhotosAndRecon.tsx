@@ -9,7 +9,6 @@ import { useDialog } from "@/src/components/feedback/dialog";
 import { checkVehiclePhoto, PHOTO_PROBLEMS } from "@/src/features/submit/photoQuality";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS, type MarkedPanel, photoSlots, statesFor, PANELS } from "@/src/features/submit/options";
-import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import { useStandardPhotoChecks } from "@/src/features/submit/hooks/useStandardPhotoChecks";
@@ -58,66 +57,23 @@ async function pickAsset(source: PhotoSource, standard: boolean) {
 
 export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker>) {
   const {
-    setMake,
-    setFuelType,
-    setYearOfProduction,
-    setTransmission,
-    setModel,
-    setDerivative,
-    setYearRegistered,
-    setLicenseDisk,
-    setLicenseDiskInfo,
-    setLicenseDiskPhoto,
-    setColour,
-    setVin,
-    setEngineNo,
     unseen,
-    setUnseen,
     mechanicalRating,
-    setMechanicalRating,
     cosmeticRating,
-    setCosmeticRating,
     interiorRating,
-    setInteriorRating,
     historyRating,
-    setHistoryRating,
     serviceHistory,
-    setServiceHistory,
-    setLastServiceDate,
-    setLastServiceMileage,
     photos,
     setPhotos,
-    setMileage,
     paintEvidence,
-    setPaintEvidence,
     paintQuality,
-    setPaintQuality,
     accidentDamage,
-    setAccidentDamage,
     accidentTypes,
-    setAccidentTypes,
     reconItems,
     setReconItems,
-    setBodyType,
-    setOverallCondition,
-    setFeedDays,
-    setExtrasFitted,
-    setExtrasOther,
     markedPanels,
     setMarkedPanels,
     setPanelPhotos,
-    setFactoryWarrantyStatus,
-    setMaintenancePlanStatus,
-    setServicePlanStatus,
-    setVariantYearRange,
-    setError,
-    clearDraft,
-    setResubmitFromId,
-    setResubmitFromRef,
-    setResubmitDealershipId,
-    setManualEntry,
-    setRecordingIds,
-    bumpForm,
     formEpoch,
   } = prev;
   const photoDialog = useDialog();
@@ -309,39 +265,12 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       const hasAmt = !isNaN(amt) && amt > 0;
       if (r.category && !hasAmt) return `Recon line ${i + 1}: please enter an amount.`;
       if (hasAmt && !r.category) return `Recon line ${i + 1}: please choose a category.`;
+      // Photographed or described, so it is meant: it would otherwise be left out without a word (#1499).
+      if (!r.category && (r.photos?.length || r.area?.trim())) return `Recon line ${i + 1}: please choose a category and enter an amount, or remove the line.`;
     }
     return null;
   };
   const validate = (): string | null => validateStep(1) ?? validateStep(2) ?? validateStep(3) ?? validateStep(4) ?? validateStep(5);
-  // Reset every user-editable field back to first-mount defaults.
-  // Called after a successful submission so the tab-router's cached
-  // submit screen shows an empty form the next time the dealer opens
-  // it (previously it would still be filled with the just-submitted
-  // vehicle's data — visually looked like a duplicate submission).
-  const resetForm = () => {
-    bumpForm();
-    setRecordingIds([]);
-    setMake(null); setFuelType(null); setYearOfProduction(null); setTransmission(null);
-    setModel(null); setDerivative(null); setYearRegistered(null);
-    setLicenseDisk(null); setLicenseDiskInfo(null); setLicenseDiskPhoto(null);
-    setColour(null); setVin("TBC"); setEngineNo("TBC"); setUnseen(false);
-    setMechanicalRating(null); setCosmeticRating(null);
-    setInteriorRating(null); setHistoryRating(null);
-    setServiceHistory(null); setLastServiceDate(""); setLastServiceMileage("");
-    setPhotos({ front_quarter: "", front: "", driver_side: "", passenger_side: "", rear: "", interior: "" });
-    setMileage("");
-    setPaintEvidence(false); setPaintQuality(null);
-    setAccidentDamage(false); setAccidentTypes([]);
-    setReconItems([]);
-    setBodyType(null); setOverallCondition(null); setFeedDays(String(FEED_DAYS));
-    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
-    setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
-    setVariantYearRange(null);
-    setError(null);
-    clearDraft();
-    setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
-    setManualEntry(false);
-  };
 
   return {
     pickPhoto,
@@ -357,6 +286,5 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     reconTotal,
     validateStep,
     validate,
-    resetForm,
   };
 }

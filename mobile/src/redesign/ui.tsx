@@ -7,6 +7,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
 import { body, heading, TYPE } from "./fonts";
+import { parseRand, rands, typedRand } from "./format";
 import { NavIcon, type IconName } from "./NavIcon";
 import { C, CONTROL, HOME, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
@@ -392,6 +393,15 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
       {input}
     </View>
   );
+}
+
+/** A whole-rand amount. Typed or pasted cents show until the box is left; `onValue` never gets them (#1499). */
+export function RandField({ value, onValue, onBlur, ...props }: Omit<FieldProps, "value" | "onChangeText"> & {
+  value: number | null | undefined; onValue: (n: number | null) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  return <Field prefix="R" keyboardType="number-pad" {...props} value={value && parseRand(typed) === value ? typed : rands(value)}
+    onChangeText={(t) => { setTyped(typedRand(t)); onValue(parseRand(t)); }} onBlur={(e) => { setTyped(""); onBlur?.(e); }} />;
 }
 
 /** A Field with the eye button: hidden until the person chooses to see what they typed. */

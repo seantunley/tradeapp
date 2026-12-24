@@ -21,6 +21,7 @@ import { CreditsTab } from "./CreditsTab";
 import { InvoicesTab } from "./InvoicesTab";
 import { OverdueTab } from "./OverdueTab";
 import { BalancesTab } from "./BalancesTab";
+import { ReadFailed } from "./ReadFailed";
 
 export const POLL_MS = 3000;
 export const POLL_TRIES = 10;
@@ -151,6 +152,10 @@ export default function AdminBillingScreen() {
         { value: "overdue", label: "Overdue and holds", testID: "billing-tab-overdue" },
         { value: "credits", label: "Credits", testID: "billing-tab-credits" },
       ]} />
+      {!clients.data && (tab === "invoices" || tab === "overdue" || tab === "credits") ? (
+        <ReadFailed read={clients} testID="billing-names-failed" text={`Couldn't load the clients (${clients.error?.message}), so payers show by their id.${
+          tab === "credits" ? " Only payers with credits are listed." : ""}`} />
+      ) : null}
       {tab === "prices" ? <PricesTab /> : null}
       {tab === "clients" ? (
         <ClientsTab clients={clients} onInvoices={(payer) => { setInvoicePayer(payer); openTab("invoices"); }} />
@@ -158,7 +163,7 @@ export default function AdminBillingScreen() {
       {tab === "balances" ? <BalancesTab /> : null}
       {tab === "invoices" ? <InvoicesTab names={names} payer={invoicePayer} onPayer={setInvoicePayer} /> : null}
       {tab === "overdue" ? <OverdueTab names={names} /> : null}
-      {tab === "credits" ? <CreditsTab names={names} payers={payers} /> : null}
+      {tab === "credits" ? <CreditsTab names={names} payers={payers} clients={clients} /> : null}
     </AdminPage>
   );
 }

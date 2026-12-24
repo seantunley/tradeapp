@@ -4,6 +4,8 @@
  *  and tried again with the first time. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import fs from "fs";
+import path from "path";
 
 type Call = { path: string; generation?: number; settle: { ok: (v: unknown) => void; fail: (e: unknown) => void } };
 const mockCalls: Call[] = [];
@@ -273,6 +275,30 @@ describe("opening a tapped notification", () => {
     await openPendingPushEvent(go);
     expect(go).not.toHaveBeenCalled();
     expect(await kept()).toBeNull();
+  });
+
+  it("every address the backend puts in a notification is opened (#1499)", () => {
+    const backend = path.join(__dirname, "../../backend");
+    const files = ["core", "routes", "services"].flatMap((dir) => fs.readdirSync(path.join(backend, dir), { recursive: true })
+      .map((f) => path.join(backend, dir, String(f)))).filter((f) => f.endsWith(".py"));
+    const sent: string[] = [], unread: string[] = [];
+    // f"/cover/{sub_id}" and "/cover/" + sub_id, with an id in place of the value.
+    const filled = (text: string, more: boolean) => text.replace(/\{[^}]*\}/g, "id-1") + (more ? (text.endsWith("ticket=") ? "HD-0123456789ABCDEF" : "id-1") : "");
+    for (const file of files) {
+      const code = fs.readFileSync(file, "utf8");
+      if (!code.includes('"action_url":')) continue;
+      for (const [, value] of code.matchAll(/"action_url":\s*(.+)/g)) {
+        const text = /^f?"([^"]*)"(\s*\+)?/.exec(value);
+        if (text) sent.push(filled(text[1], !!text[2]));
+        // Set further up as `path` or `link`: every address in that file. `data.get`, `action_url` and a query on it
+        // (`{"$ne": ...}`) pass on one that is checked where it was made; `1` is a field read from the database.
+        else if (/^(path|link)\b/.test(value)) for (const [, p, plus] of code.matchAll(/"(\/[^"]*)"(\s*\+)?/g)) sent.push(filled(p, !!plus));
+        else if (!/^(data\.get\(|action_url\b|\{"\$ne"|1\b)/.test(value)) unread.push(`${path.basename(file)}: ${value}`);
+      }
+    }
+    expect(unread).toEqual([]); // written another way: teach this test to read it
+    expect(sent).toEqual(expect.arrayContaining(["/vin-reports", "/cover/id-1", "/vehicle/id-1", "/history", "/status", "/support?ticket=HD-0123456789ABCDEF"]));
+    expect([...new Set(sent)].filter((url) => safeTarget(url) !== url)).toEqual([]);
   });
 
   it("storage and navigation failures never throw into the app", async () => {

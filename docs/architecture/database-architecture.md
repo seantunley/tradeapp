@@ -206,6 +206,7 @@ This is a code-derived dictionary, not a live extraction. JSON fields can be abs
 | dealerships.accounts_contact | name, phone, email |
 | dealerships.created_at, created_by_admin_id | Creation provenance |
 | dealer_groups.id, name, dealership_ids | Group membership array |
+| dealer_groups.address_lines, address | Billing address for the group's tax invoices: five lines, and the same as one line (#1499) |
 | user_mfa, passkeys | Factor metadata and public credential material; see security architecture |
 | session_families | One row per sign-in: whose it is, its current and previous token ids (never the tokens), sign-in methods, idle deadline and when it was revoked. Removed at that person's next sign-in, a day after the deadline |
 

@@ -7,17 +7,21 @@ import Lock from "lucide-react-native/icons/lock";
 import { toast } from "@/src/components/feedback/toast";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
-import { dueOf, send, useBillingRead, type Overdue, type OverdueRow } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Overdue, type OverdueRow } from "./api";
 import { day, formatCents } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 type Ask = { payer: string; action: "suspend" | "reinstate" };
 
 export function OverdueTab({ names }: { names: Record<string, string> }) {
   const { c, s } = useAdminUi();
-  const { data, error, reload } = useBillingRead<Overdue>("/overdue");
+  const read = useBillingRead<Overdue>("/overdue");
+  const { data, error, reload } = read;
   const [sort, setSort] = useState<Sort | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const name = (payer: string) => names[payer] || payer;
+  const given = new Map([...(data?.invoices ?? []).map((r) => [r.payer, r.payer_name] as const),
+    ...(data?.holds ?? []).map((h) => [h.id, h.payer_name] as const)]);
+  const name = (payer: string) => payerName(names, { payer, payer_name: given.get(payer) });
   const held = new Set((data?.holds ?? []).map((h) => h.id));
 
   const columns: Column<OverdueRow>[] = [
@@ -39,6 +43,7 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
       <Card flush title="Overdue invoices" description="Open invoices past their due date, oldest first." style={{ flex: 3, minWidth: 720 }}>
+        <ReadFailed read={read} />
         {data.invoices.length ? (
           <Table columns={columns} rows={sortRows(data.invoices, columns, sort)} rowKey={(r) => r.id} sort={sort} onSort={setSort}
             rowTestID={(r) => `billing-overdue-row-${r.id}`} />

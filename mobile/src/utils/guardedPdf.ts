@@ -24,7 +24,13 @@ import { FAILURES, openAuthedPdfWeb, refusal } from "@/src/utils/authedPdf";
 export type PdfOpts = {
   isCurrent?: () => boolean; signal?: AbortSignal; title?: string;
   browser?: { controlsColor?: string; toolbarColor?: string };
+  /** The screen has a Download button beside this one, so a blocked tab may point to it. */
+  hasDownload?: boolean;
 };
+
+/** What a blocked tab says: Download is named only where the screen has that button (#1499). */
+export const tabBlocked = (hasDownload?: boolean) =>
+  `Your browser blocked the new tab. Allow pop-ups for TradeAPP${hasDownload ? ", or use Download." : ", then try again."}`;
 
 const isPdf = (type: string | null | undefined) => (type || "").toLowerCase().includes("application/pdf");
 const refused = (status: number) => new Error(FAILURES[status] ?? `The report couldn't be opened (the server answered ${status}).`);
@@ -40,7 +46,7 @@ export async function openGuardedPdf(path: string, name: string, mode: "view" | 
   const isCurrent = opts.isCurrent ?? (() => true);
   if (Platform.OS === "web" && mode === "view") {
     const r = await openAuthedPdfWeb(path, { isCurrent, signal: opts.signal });
-    if (r === "blocked") throw new Error("Your browser blocked the new tab. Allow pop-ups for TradeAPP, or use Download.");
+    if (r === "blocked") throw new Error(tabBlocked(opts.hasDownload));
     return r === "opened" ? "done" : "stale";
   }
   const started = authGeneration();

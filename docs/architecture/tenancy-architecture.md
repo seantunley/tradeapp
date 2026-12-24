@@ -76,9 +76,11 @@ The inbox and its count badge are available to the administrator role. A partial
 
 Only a session starts any of this. `is_session` in `core/auth.py` tells one, or a split sign-in's access credential, from the other tokens TradeAPP signs (download links, renewal credentials, password links), which never open dealership data on their own terms. The request size check uses the same rule (#1508).
 
-GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
+GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read. The client names a car's own dealership on a change to that car only, and the server checks it. Opening a car no longer lends its dealership to other work: a cover on another dealer's car or an order on the VIN reports page is refused in all view until the manager chooses a dealership (#1499).
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
+
+An unfinished vehicle form saves only to the dealership it was opened in: the change ends its draft writer. A repeated submission is answered with the earlier car only when the acting dealership is the one that car was sent for. Otherwise it returns 409 (#1499).
 
 ```mermaid
 sequenceDiagram
@@ -222,6 +224,8 @@ Sign-in checks the dealership as well as the person. The cockpit's [person page]
 ## Dealer management centre
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
+
+When an admin changes, deletes or restores a dealer group, who its dealerships are billed with follows in the same transaction (#1499). Who may read an invoice doesn't change: a dealership's managers read those issued to their dealership, and a group's managers those issued to the group and to its current dealerships. Once a group is deleted, no dealer account can open the invoices issued to it; admins still see them under the group's name. Only a dealership being added to a group has to be active, so a switched-off member never blocks another change.
 
 **New dealer** on the directory (#1049) appears for administrators only. [The route](../../backend/routes/admin_dealers.py) behind it, `POST /api/admin/dealerships`, and the one that adds the first user both depend on `require_admin`, so a regional manager or dealer who calls them directly is refused. The new dealership starts with no group and no users. The directory then reads it with `dealership_id`. That filter only narrows the caller's scope: it is applied together with the live network check, so an ID outside a regional reader's network returns nothing.
 

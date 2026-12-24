@@ -52,8 +52,9 @@ export const listTickets = (view = "all", offset = 0): Promise<TicketPage> =>
   apiFetch(base + "/tickets?view=" + encodeURIComponent(view) + "&offset=" + offset);
 export const getTicket = (id: string): Promise<TicketDetail> => apiFetch(path(id));
 export const updateTicket = (id: string, change: Change): Promise<TicketDetail> => apiFetch(path(id), messagePost(change));
-export const createTicket = (input: { subject: string; category: Category; message: string; screenshot?: Attachment }): Promise<TicketDetail> =>
-  apiFetch(base + "/tickets", messagePost(input));
+/** The same `key` sent again (after a lost answer) returns the ticket already opened instead of a second one. */
+export const createTicket = (input: { subject: string; category: Category; message: string; screenshot?: Attachment }, key: string): Promise<TicketDetail> =>
+  apiFetch(base + "/tickets", { ...messagePost(input), headers: { "Idempotency-Key": key } });
 export type AccessCategory = "account" | "password" | "mfa";
 export const requestAccessHelp = (input: { email: string; category: AccessCategory; message: string }, headers?: HeadersInit) =>
   apiFetch(base + "/public", { ...post(input), headers });

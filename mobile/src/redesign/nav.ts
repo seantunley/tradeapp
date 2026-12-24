@@ -2,6 +2,7 @@
 import { canWarm, loadPage } from "@/src/navigation/pageCode";
 import type { IconName } from "./NavIcon";
 import type { Href, ImperativeRouter } from "expo-router";
+import { offline } from "@/src/utils/connection";
 
 /** Finish a native capture tab without leaving it in Back history. Expo's tab replace
  * removes an entry by tab index, which can drop the caller instead of Scan or Submit. */
@@ -10,6 +11,11 @@ export function advanceCapture(router: ImperativeRouter, to: Href) {
   else router.push("/get-cover");
   router.push(to);
 }
+
+let cars = 0;
+/** Submit with a clean form for another car (#1499). Each visit has an address of its own, so the car left unfinished
+ * keeps its form's contents as its own draft. "scan": a disc just read is waiting to be filled in; "new": nothing is. */
+export const newCar = (how: "scan" | "new" = "new") => `/submit?${how}=${Date.now().toString(36)}${(cars += 1)}` as const;
 
 export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
@@ -105,4 +111,14 @@ export function activeTab(pathname: string): NavKey | "" {
 /** Start just the route module on intent. Do not mount a screen or read dealer data. */
 export function warmDealerRoute(path: string) {
   if (canWarm()) void loadPage(path);
+}
+
+const BESIDE_SUBMIT = ["/", "/get-cover", "/submissions", "/vehicle/[id]", "/cover", "/history", "/more", "/saved-drafts", "/scan"];
+/** With the Submit form open the main screens are fetched one after another, so they still open when the signal goes
+ * (#1499). A page that is here already answers at once; the idle fetch after launch stops for good at its first failure. */
+export async function warmBesideSubmit(): Promise<void> {
+  for (const path of BESIDE_SUBMIT) {
+    if (!canWarm() || offline()) return;
+    await loadPage(path);
+  }
 }

@@ -30,12 +30,18 @@ export function useDetails(acting: string | null) {
     setInvoiceForm(Object.fromEntries(FORM_KEYS.map((k) => [k, d?.[k] ?? ""])));
   };
 
-  useEffect(() => {
-    mounted.current = true;
+  const load = () => {
     apiFetch("/api/my-dealership", { headers }).then(
       (r: any) => { if (mounted.current) { show(r?.dealership ?? null); setLoaded(r?.dealership ? "ok" : "failed"); } },
       () => { if (mounted.current) setLoaded("failed"); },
     );
+  };
+  // The tab stays mounted when it is left, so coming back never loads again: a failure offers this (#1499).
+  const retryDetails = () => { setLoaded("loading"); load(); };
+
+  useEffect(() => {
+    mounted.current = true;
+    load();
     return () => { mounted.current = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per mount: the screen is keyed by its scope
 
@@ -59,6 +65,6 @@ export function useDetails(acting: string | null) {
 
   return {
     dealership, invoiceForm, setInvoiceForm, invoiceOpen, setInvoiceOpen, invoiceSaving, saveInvoiceDetails,
-    invoiceLoading: loaded === "loading", canEdit, loadFailed: loaded === "failed",
+    invoiceLoading: loaded === "loading", canEdit, loadFailed: loaded === "failed", retryDetails,
   };
 }

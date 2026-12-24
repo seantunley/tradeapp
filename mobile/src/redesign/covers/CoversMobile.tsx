@@ -1,5 +1,5 @@
 /** Covers received, phone: cover selection, acceptance and recording no deal. */
-import React, { useRef, useState } from "react";
+import React, { useRef } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,7 +19,6 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
   const t = useTokens();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [confirm, setConfirm] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const scrolled = useRef(false);
   const n = x.open.length;
@@ -92,12 +91,13 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
       </ScrollView>
       {x.state === "open" && n > 0 && x.canEdit ? (
         <View style={[s.bar, { borderTopColor: t.divider, paddingBottom: 24 + insets.bottom }]}>
-          <Btn kind="primary" size={17} label={["Accept ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
+          <Btn kind="primary" size={17} label={x.pick ? ["Accept ·", rand(x.pick.price_zar)] : "Choose a cover"} onPress={() => x.setConfirm(true)}
+            disabled={!x.pick || x.saving} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
           <Btn label="Record no deal" onPress={x.sheet.noDeal} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="record-no-deal" />
         </View>
       ) : null}
-      <Modal visible={confirm} transparent animationType="slide" onRequestClose={() => setConfirm(false)}>
-        <Pressable style={s.scrim} onPress={() => setConfirm(false)} />
+      <Modal visible={x.confirm} transparent animationType="slide" onRequestClose={() => x.setConfirm(false)}>
+        <Pressable style={s.scrim} onPress={() => x.setConfirm(false)} />
         <View style={[s.sheet, { backgroundColor: t.bg, borderTopColor: t.divider, paddingBottom: 28 + insets.bottom }]}>
           <View style={[s.grab, { backgroundColor: t.divider }]} />
           <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Accept this cover?</Text>
@@ -110,8 +110,8 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
           </View>
           <Text style={[body(400), { fontSize: 13, lineHeight: 20.15, color: t.text65 }]}>The dealer is notified and the other covers close.</Text>
           <Btn kind="primary" size={17} label="Confirm cover" disabled={x.saving} testID="confirm-cover"
-            onPress={async () => { if (await x.accept()) setConfirm(false); }} style={{ minHeight: 52 }} />
-          <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minHeight: 44 }} />
+            onPress={async () => { if (await x.accept()) x.setConfirm(false); }} style={{ minHeight: 52 }} />
+          <Btn label="Cancel" onPress={() => x.setConfirm(false)} style={{ minHeight: 44 }} />
         </View>
       </Modal>
     </SafeAreaView>

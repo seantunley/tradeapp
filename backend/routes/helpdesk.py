@@ -7,7 +7,7 @@ import secrets
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from starlette.datastructures import UploadFile
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -98,8 +98,8 @@ async def message_input(request, model):
         raise HTTPException(422, "Check the support request fields.") from None
 
 
-def create(category, info, user=None):
-    t = {"id": "HD-" + secrets.token_hex(8).upper(), "category": category, "created_at": desk.now().isoformat(),
+def create(category, info, user=None, tid=None):
+    t = {"id": tid or "HD-" + secrets.token_hex(8).upper(), "category": category, "created_at": desk.now().isoformat(),
          "priority": "normal", "status": "new", "assignee_id": None, "assignee": None, "version": 0,
          "visible_version": 0, "public": user is None, "requester_id": user and user["id"],
          "dealership_id": user and user["dealership_id"]}
@@ -131,18 +131,27 @@ async def public_access(body: Access, request: Request):
 
 
 @router.post("/tickets")
-async def submit(request: Request, user: dict = Depends(get_current_user)):
+async def submit(request: Request, user: dict = Depends(get_current_user),
+                 idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=100)):
     if not desk.scope(user):
         raise HTTPException(403, "Only dealers can open tickets.")
     body, image = await message_input(request, New)
+    # The same message sent again after a lost answer (the same Idempotency-Key) has the same id: the first ticket is
+    # returned and no second one is opened. desk.writing holds the dealer's row, so two at once queue here.
+    tid = None
+    if idempotency_key:
+        seed = "|".join((user["id"], idempotency_key, body.model_dump_json()))
+        tid = "HD-" + hashlib.sha256(seed.encode()).hexdigest()[:16].upper()
     async with desk.writing(user):
+        if tid and await db.helpdesk_tickets.count_documents({"id": tid}):
+            return await desk.detail(await desk.ticket(user, tid), user)
         since = (desk.now() - timedelta(days=1)).isoformat()
         if await db.helpdesk_tickets.count_documents({"requester_id": user["id"], "created_at": {"$gte": since}}) >= 10:
             raise HTTPException(429, "Please continue an existing ticket or try again tomorrow.")
         branch = await db.dealerships.find_one({"id": user["dealership_id"]}, {"name": 1})
         t = create(body.category, {"subject": body.subject, "email": user["email"],
                                    "dealer": branch.get("name") or "Dealer",
-                                   "requester": desk.name(user) if user.get("dealer_info") else user["email"]}, user)
+                                   "requester": desk.name(user) if user.get("dealer_info") else user["email"]}, user, tid)
         await desk.event(t, user, "Ticket created", body.message, image, notify_staff=True)
         return await desk.detail(t, user)
 

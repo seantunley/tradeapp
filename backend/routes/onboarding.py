@@ -3,15 +3,16 @@ import asyncio
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pymongo.errors import DuplicateKeyError
 
 import docstore
 import governance
 import notifications
-from core import business_events, notify_outbox, turnstile
+from core import business_events, notify_outbox, save_runs, turnstile
 from core import onboarding_documents as documents
 from core.auth import hash_password, require_admin
 from core.config import SUPPORT_EMAIL
@@ -36,11 +37,13 @@ VERIFIED_RESERVE = 50
 
 
 @router.post("/access-requests/draft")
-async def onboarding_draft(body: DraftCommand, request: Request, response: Response):
+async def onboarding_draft(body: DraftCommand, request: Request, response: Response,
+                           save: Optional[str] = Header(None, alias=save_runs.HEADER, max_length=100)):
     """Start, resume, save or discard a short-lived encrypted application draft with its capability. With the
     capability the applicant can also have a link emailed to continue on another device (`send_link`), use one
     (`resume`, with the link's secret instead of a capability), and confirm their email address with a code
-    (`send_code`, `verify_email`) (#727)."""
+    (`send_code`, `verify_email`) (#727). The Idempotency-Key header numbers a save or discard (core/save_runs), so a
+    save whose answer was lost doesn't block the next one (#1499)."""
     response.headers["Cache-Control"] = "no-store"
     if body.action == "start":
         if body.grant:
@@ -107,14 +110,14 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             problem = await _verify(row, body.code or "", now)
             if problem is None:
                 return _draft_view(await db.access_requests.find_one({"id": row["id"]}, {"_id": 0}))
-        elif body.revision != row["draft_revision"]:
+        elif body.revision != row["draft_revision"] and not save_runs.continues(row.get("draft_save_mark"), save):
             raise HTTPException(409, "This draft changed in another window. Reload it before continuing.")
         elif body.action == "save":
             if body.data is None:
                 raise HTTPException(400, "Draft information is missing.")
             revision = row["draft_revision"] + 1
             update = {"$set": {
-                "draft_revision": revision, "draft_step": body.step,
+                "draft_revision": revision, "draft_step": body.step, "draft_save_mark": save_runs.mark(save),
                 "draft_payload_enc": seal_data(body.data.model_dump(), row["id"], "draft"),
             }}
             # A changed address ends, in the same write, every link and code sent to the old one, the saved contact and

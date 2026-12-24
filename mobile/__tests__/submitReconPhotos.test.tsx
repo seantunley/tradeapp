@@ -29,6 +29,7 @@ jest.mock("@/src/api", () => ({
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewRecord: () => ({}) }));
 
+import { draftWriter } from "@/src/features/submit/draftCheckpoint";
 import { useSubmitAction } from "@/src/features/submit/hooks/useSubmitAction";
 import { useSubmitDrafts } from "@/src/features/submit/hooks/useSubmitDrafts";
 import { _resetUploads, uploadInBackground, uploadStatus } from "@/src/utils/photoUploads";
@@ -36,7 +37,7 @@ import { _resetUploads, uploadInBackground, uploadStatus } from "@/src/utils/pho
 const photo = (name: string) => `data:image/jpeg;base64,${name}`;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 /** Whatever of the form a hook reads that this test doesn't set: nothing, or a setter that does nothing. */
-const form = (over: Record<string, unknown>) => new Proxy(over, {
+const form = (over: Record<string, unknown>) => new Proxy({ inspectionNotes: { get: () => null, set: () => {} }, ...over } as Record<string, unknown>, {
   get: (o, k: string) => (k in o ? o[k] : /^(set|reset|bump|collect)/.test(k) ? () => {} : undefined),
 }) as any;
 
@@ -52,7 +53,8 @@ beforeEach(() => {
 async function submit(reconItems: unknown[], over: Record<string, unknown> = {}) {
   const view = await renderHook(() => useSubmitAction(form({
     photos: { front: photo("front") }, reconItems, mileage: "1000", vin: "TBC", params: {}, options: {}, styles: {}, colors: {},
-    markedPanels: [], panelPhotos: {}, extrasFitted: [], extrasOther: "", manualLicenseNumber: "", accidentTypes: [], validate: () => null, ...over,
+    markedPanels: [], panelPhotos: {}, extrasFitted: [], extrasOther: "", manualLicenseNumber: "", accidentTypes: [], validate: () => null,
+    writer: draftWriter(), ...over,
   })));
   await act(async () => { await view.result.current.performSubmit(); });
 }
@@ -99,10 +101,10 @@ test.each([
 });
 
 test("opening a draft or a re-submit starts its recon photos uploading", async () => {
-  const view = await renderHook(() => useSubmitDrafts(form({ params: {}, options: {} })));
   mockDraft = { recon_items: [
     { category: "Glass", amount: 10, photos: [photo("crack")] }, { label: "old", amount: 10, photo: photo("legacy") }] };
-  await act(async () => { await view.result.current.openDraft("d1"); });
+  const read = form({ params: { draft: "d1" }, options: {} });
+  await renderHook(() => useSubmitDrafts(read));
   await flush();
   expect([uploadStatus(photo("crack")), uploadStatus(photo("legacy"))]).toEqual(["done", "done"]);
 });

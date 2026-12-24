@@ -10,8 +10,9 @@ import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdmin
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
-import { dueOf, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
 import { day, formatCents, paymentProblem, randsToCents, todaySast, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 export const PAGE = 50;
 const MAX_LIMIT = 500; // the API's own cap
@@ -71,7 +72,8 @@ function PaymentDialog({ inv, visible, onClose, onPaid }: { inv: Invoice; visibl
 
 function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<string, string>; onChanged: () => Promise<unknown> }) {
   const { c, s } = useAdminUi();
-  const { data, error, reload } = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
+  const read = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
+  const { data, error, reload } = read;
   const [paying, setPaying] = useState(false);
   const pdf = useAdminPdfOpener(id);
   if (!data) {
@@ -80,7 +82,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
   const { invoice: inv, payments, hold } = data;
   const [label, tone] = stateBadge(inv.state);
   return (
-    <Card testID="billing-invoice-panel" title={`Invoice ${inv.number || inv.id}`} description={names[inv.payer] || inv.payer}
+    <Card testID="billing-invoice-panel" title={`Invoice ${inv.number || inv.id}`} description={payerName(names, inv)}
       actions={(
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {inv.pdf_at ? (
@@ -92,6 +94,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
           <Badge label={label} tone={tone} />
         </View>
       )}>
+      <ReadFailed read={read} testID="billing-invoice-read-failed" />
       {inv.pdf_error ? (
         <Text testID="billing-invoice-pdf-error" style={{ color: c.danger, fontSize: 13, marginBottom: 10 }}>
           {`The tax invoice PDF couldn't be built: ${inv.pdf_error}`}
@@ -158,13 +161,17 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
   const [limit, setLimit] = useState(PAGE);
   const [sort, setSort] = useState<Sort | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const list = useBillingRead<{ invoices: Invoice[] }>(invoicesPath({ payer, state, from, to, limit }));
-  const rows = list.data?.invoices ?? [];
+  const path = invoicesPath({ payer, state, from, to, limit });
+  const list = useBillingRead<{ invoices: Invoice[] }>(path);
+  // Rows read for another filter are never shown under this one, while it loads or after it failed; "Show more" keeps them.
+  const filters = (p: string | null) => p?.split("limit=")[0];
+  const data = filters(list.from) === filters(path) ? list.data : null;
+  const rows = data?.invoices ?? [];
 
   const columns: Column<Invoice>[] = [
     { key: "number", label: "Invoice", flex: 1.7, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
-    { key: "payer", label: "Payer", flex: 1.2, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
-      <Text style={{ color: c.text }} numberOfLines={1}>{names[r.payer] || r.payer}</Text>) },
+    { key: "payer", label: "Payer", flex: 1.2, sortValue: (r) => payerName(names, r).toLowerCase(), render: (r) => (
+      <Text style={{ color: c.text }} numberOfLines={1}>{payerName(names, r)}</Text>) },
     { key: "issued", label: "Issued", flex: 1, sortValue: (r) => r.issuing_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.issuing_date)}</Text> },
     { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
     { key: "total", label: "Total", flex: 1.2, align: "right", sortValue: (r) => r.total_cents, render: (r) => <Text style={s.td}>{formatCents(r.total_cents)}</Text> },
@@ -196,14 +203,15 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
           <Field label="Issued to" value={to} onChangeText={(v) => { setTo(v); setLimit(PAGE); }} placeholder="YYYY-MM-DD" testID="billing-invoices-to" />
         </View>
         {payer ? (
-          <Button testID="billing-invoices-payer-clear" icon={X} size="small" label={`Payer: ${names[payer] || payer}`} onPress={() => onPayer(null)} />
+          <Button testID="billing-invoices-payer-clear" icon={X} size="small" label={`Payer: ${payerName(names, rows[0]?.payer === payer ? rows[0] : { payer })}`} onPress={() => onPayer(null)} />
         ) : null}
         {badDate(from) || badDate(to) ? <Text style={{ color: c.danger, fontSize: 13 }}>Enter dates as YYYY-MM-DD.</Text> : null}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <Card flush style={{ flex: 3, minWidth: 720 }}>
-          {!list.data ? (
-            <EmptyState icon={FileText} title={list.error ? "Couldn't load the invoices" : "Loading invoices…"} detail={list.error?.message} />
+          {data ? <ReadFailed read={list} /> : null}
+          {!data ? (
+            <EmptyState icon={FileText} title={list.error && !list.loading ? "Couldn't load the invoices" : "Loading invoices…"} detail={list.loading ? undefined : list.error?.message} />
           ) : rows.length ? (
             <>
               <Table columns={columns} rows={sortRows(rows, columns, sort)} rowKey={(r) => r.id} sort={sort} onSort={setSort}

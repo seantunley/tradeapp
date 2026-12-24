@@ -5,7 +5,7 @@
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import React from "react";
 
 let mockDesk = true;
@@ -373,6 +373,22 @@ it("keeps the customer offer separate from the highest open cover and displays r
   await fireEvent.press(screen.getByText("Cancel"));
   expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 180 000");
   expect(patches()).toHaveLength(0);
+});
+
+it.each([true, false])("keeps a newer My Offer typed while the last one saves, still to be saved (desktop %s, #1499)", async desk => {
+  mockDesk = desk;
+  await render(<VehicleRedesign view={view({ dealer_offer_zar: 180000 })} />);
+  if (desk) await fireEvent.press(screen.getByTestId("edit-my-offer"));
+  else await fireEvent.press(screen.getByText("My offer to customer"));
+  await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
+  const saving = fireEvent.press(screen.getByTestId("save-my-offer")); // answers with the save
+  await waitFor(() => expect(patches()).toHaveLength(1));
+  await fireEvent.changeText(screen.getByTestId("my-offer"), "260000");
+  patches()[0].resolve({ deal: { dealer_offer_zar: 200000 } });
+  await saving;
+  await waitFor(() => expect(screen.getByTestId("save-my-offer")).toBeEnabled());
+  expect(screen.getByTestId("save-my-offer")).toHaveTextContent("Save");
+  expect(screen.getByTestId("my-offer").props.value).toBe("260 000");
 });
 
 it("does not position a cover against a missing reference or a closed deal", async () => {

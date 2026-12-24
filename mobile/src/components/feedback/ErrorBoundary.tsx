@@ -6,10 +6,15 @@
  * the screen that crashed (to the home screen) and then shows the app again; rendering the same screen again would
  * only throw again, and this boundary replaces the whole navigation, so there would be no way out. If the app
  * crashes again after that, the screen offers a full restart instead, and failing that says to close the app.
+ *
+ * A single web screen whose file can't be fetched is not a crash: ScreenUnavailable handles it and the rest of the app
+ * stays open. Only a missing layout file comes here.
  */
 import React from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import { offline } from "@/src/utils/connection";
 import { reportError } from "@/src/utils/reportError";
+import { unsavedWork } from "@/src/utils/unsavedWork";
 
 type Props = {
   children: React.ReactNode;
@@ -18,7 +23,7 @@ type Props = {
   /** Restart the whole app (expo-updates on a phone). */
   restart?: () => Promise<void>;
 };
-type State = { failed: boolean; round: number; retried: boolean; stuck: boolean };
+type State = { failed: boolean; round: number; retried: boolean; stuck: boolean; offline: boolean };
 
 const RELOAD_KEY = "tradeapp.staleCodeReload";
 
@@ -42,21 +47,32 @@ export function reloadAllowed(now = Date.now()): boolean {
 }
 
 export class ErrorBoundary extends React.Component<Props, State> {
-  state: State = { failed: false, round: 0, retried: false, stuck: false };
+  state: State = { failed: false, round: 0, retried: false, stuck: false, offline: false };
 
-  static getDerivedStateFromError(): Partial<State> {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): Partial<State> {
+    return { failed: true, offline: isStaleCode(error) && offline() };
   }
 
   componentDidCatch(error: unknown) {
     // A screen whose code can't load (a newer web version was published while this tab was open, #1284): load the
-    // current version once instead of showing the error. At most once a minute, so it can never loop.
-    if (Platform.OS === "web" && typeof window !== "undefined" && isStaleCode(error) && reloadAllowed()) {
-      reportError("unhandled", error, { action: "reload onto the current web version" });
-      window.location.reload();
-      return;
+    // current version once instead of showing the error. At most once a minute, so it can never loop. Never without a
+    // connection, nor over work that is still being saved (#1499).
+    if (Platform.OS === "web" && typeof window !== "undefined" && isStaleCode(error)) {
+      if (offline()) {
+        window.addEventListener("online", this.retry, { once: true });
+        return;
+      }
+      if (!unsavedWork() && reloadAllowed()) {
+        reportError("unhandled", error, { action: "reload onto the current web version" });
+        window.location.reload();
+        return;
+      }
     }
     reportError("crash", error);
+  }
+
+  componentWillUnmount() {
+    if (this.state.offline) window.removeEventListener("online", this.retry);
   }
 
   retry = () => {
@@ -89,10 +105,11 @@ export class ErrorBoundary extends React.Component<Props, State> {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#050505" }} testID="app-crashed">
         <Text style={{ color: "#F4F4F2", fontSize: 20, fontWeight: "600", marginBottom: 8 }}>
-          {again ? "Still not working" : "Something went wrong"}
+          {this.state.offline ? "No connection" : again ? "Still not working" : "Something went wrong"}
         </Text>
         <Text style={{ color: "#B9B9B4", fontSize: 15, textAlign: "center", marginBottom: 20 }} testID="app-crashed-message">
-          {this.state.stuck ? "TradeAPP could not restart itself. Close the app completely and open it again."
+          {this.state.offline ? "TradeAPP opens as soon as the connection is back. Check your signal and try again."
+            : this.state.stuck ? "TradeAPP could not restart itself. Close the app completely and open it again."
             : again ? "TradeAPP stopped again and has been told. Restart the app to carry on."
               : "This screen stopped working. TradeAPP has been told. Try again."}
         </Text>

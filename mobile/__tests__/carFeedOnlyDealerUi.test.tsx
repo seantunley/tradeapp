@@ -1,6 +1,6 @@
 /**
  * #622: the Car Feed is the only dealer UI (there is no switch any more). Every
- * dealer route and every signed-out page renders its Car Feed screen; Since goes home for anyone but a dealer.
+ * dealer route and every signed-out page renders its Car Feed screen; Since and Submit go home for anyone but a dealer.
  * Admins keep their own screens on a phone or narrow web (covered by screens.test.tsx).
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
@@ -91,9 +91,12 @@ describe("dealer routes with the flag off", () => {
   });
 });
 
-test("Since goes home for an admin", async () => {
+test.each([
+  ["Since", () => require("@/app/(app)/since").default],
+  ["Submit", () => require("@/app/(app)/submit").default], // the server takes a car from a dealer only (#1499)
+])("%s goes home for an admin", async (_name, load) => {
   mockRole = "admin";
-  const Since = require("@/app/(app)/since").default;
-  await render(<Since />);
+  const Route = load();
+  await render(<Route />);
   expect(screen.getByText("redirect /")).toBeTruthy();
 });

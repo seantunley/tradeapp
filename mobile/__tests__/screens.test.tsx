@@ -92,9 +92,27 @@ describe.each([
       expect(await screen.findAllByText(/Corolla/i)).not.toHaveLength(0);
   });
 
+  if (user.role === "admin") test("home opens on the admin's tiles", async () => {
+    const Home = require("@/app/(app)/index").default;
+    await render(<Home />);
+    for (const key of ["dealers", "submissions", "vin-reports", "partner-api", "noc-status", "governance"])
+      expect(screen.getByTestId(`app-icon-tile-${key}`)).toBeTruthy();
+    expect(screen.queryByTestId("app-icon-tile-get-cover")).toBeNull(); // a dealer's
+  });
+
   test("vehicle detail shows the vehicle", async () => {
     const Screen = require("@/app/(app)/vehicle/[id]").default;
     await render(<Screen />);
     expect(await screen.findAllByText(/Corolla/)).not.toHaveLength(0);
   });
+});
+
+test("the admin's list in a narrow window offers a list or a grid, and no column count", async () => {
+  // This page shows below 1024 wide only; six columns needed 1280, so that button was always grey.
+  const { SubmissionsListView } = require("@/src/features/submissions/sections/SubmissionsListView");
+  const view = { styles: {}, colors: { primary: "#fff" }, visibleItems: [], canUseGrid: true, viewMode: "grid", tabBarHeight: 0, width: 900 };
+  await render(<SubmissionsListView view={view} />);
+  expect(screen.getByText("List")).toBeTruthy();
+  expect(screen.getByText("Grid")).toBeTruthy();
+  expect(screen.queryByText(/cols/)).toBeNull();
 });

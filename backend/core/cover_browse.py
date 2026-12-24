@@ -41,13 +41,15 @@ SortKey = Literal["created", "car", "ref", "plate", "prov", "km", "trade", "reta
 class Browse:
     def __init__(self, filters: Annotated[str, Query(max_length=8192)] = "{}", sort_key: SortKey | None = None,
                  sort_dir: int = 1, auto_sort: bool = False, since: datetime | None = None,
-                 month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None):
+                 month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+                 car: Annotated[str | None, Query(min_length=1, max_length=128)] = None):
         try:
             self.f = Filters.model_validate_json(filters)
         except ValidationError:
             raise HTTPException(422, "Invalid Give cover filters.") from None
-        if sort_dir not in (-1, 1) or "\\u0000" in filters.lower():
+        if sort_dir not in (-1, 1) or "\\u0000" in filters.lower() or "\x00" in (car or ""):
             raise HTTPException(422, "Invalid Give cover options.")
+        self.car = car  # only this car, when the same tab and filters still list it
         self.key = sort_key
         self.direction = "DESC" if sort_dir == -1 else "ASC"
         self.auto = auto_sort
@@ -170,7 +172,7 @@ def _value(key):
 
 def _predicates(w, request):
     f = request.f
-    where = []
+    where = [f"sid = {w.arg(request.car)}"] if request.car else []
     if f.q.strip():
         term = f.q.strip().lower()
         text = f"strpos(lower(concat_ws(' ', title, coalesce(ref,''), coalesce({_code('vin', 20)},''), coalesce(body,''))), {w.arg(term)}) > 0"

@@ -11,7 +11,8 @@ import { useAuth } from "@/src/context/AuthContext";
 import { LAYOUT } from "@/src/redesign/tokens";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { promptInstall, useInstallState, useOnline } from "./pwa";
-import { enableWebPush, webPushState, type WebPushState } from "./webPush";
+import { deviceLine, turnOnPush } from "./useDevicePush";
+import { webPushState, type WebPushState } from "./webPush";
 
 const DISMISS_KEY = "tradeapp.install.dismissedUntil";
 const DISMISS_DAYS = 30;
@@ -98,6 +99,7 @@ function PushBanner() {
   const install = useInstallState();
   const { width } = useWindowDimensions();
   const [state, setState] = useState<WebPushState | null>(null);
+  const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(() => dismissedNow(PUSH_DISMISS_KEY));
   useEffect(() => {
     let live = true;
@@ -112,10 +114,13 @@ function PushBanner() {
     setHidden(true);
   };
   const turnOn = async () => {
-    const next = await enableWebPush();
+    setBusy(true);
+    const next = await turnOnPush();
+    setBusy(false);
+    if (!next) return; // told; the banner stays, to try again
     setState(next);
-    if (next === "on") toast.success("Notifications are on for this device");
-    else if (next === "denied") toast.info("Notifications are blocked", "Allow them in this browser's site settings.");
+    if (next === "denied") toast.info("Notifications are blocked", "Allow them in this browser's site settings.");
+    else if (next !== "on" && next !== "default") toast.info("Notifications aren't on", deviceLine(next)); // the banner goes
   };
   const btn = { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8 } as const;
 
@@ -134,8 +139,8 @@ function PushBanner() {
         <TouchableOpacity testID="pwa-push-later" onPress={dismiss} style={btn} accessibilityRole="button">
           <Text style={{ color: c.textSecondary, fontWeight: "600" }}>Not now</Text>
         </TouchableOpacity>
-        <TouchableOpacity testID="pwa-push-on" onPress={turnOn} accessibilityRole="button" style={[btn, { backgroundColor: c.primary }]}>
-          <Text style={{ color: c.onPrimary ?? "#000", fontWeight: "700" }}>Turn on</Text>
+        <TouchableOpacity testID="pwa-push-on" onPress={turnOn} disabled={busy} accessibilityRole="button" style={[btn, { backgroundColor: c.primary }]}>
+          <Text style={{ color: c.onPrimary ?? "#000", fontWeight: "700" }}>{busy ? "Turning on…" : "Turn on"}</Text>
         </TouchableOpacity>
       </View>
     </View>

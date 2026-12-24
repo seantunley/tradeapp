@@ -8,6 +8,7 @@ import { requestDiscPhoto } from "../scan/galleryRequest";
 import { useBoard } from "../submissions/useBoard";
 import { useScopedLoad } from "../useScopedLoad";
 import { Page } from "../Page";
+import { newCar } from "../nav";
 import { NavIcon } from "../NavIcon";
 import { phone as p, PhoneCard, PhoneRow } from "../Phone";
 import { C } from "../tokens";
@@ -78,7 +79,7 @@ export function GetCoverApp() {
             label="Enter manually"
             style={[p.btn, p.grow]}
             textStyle={{ flexShrink: 1 }}
-            onPress={() => router.push("/submit")}
+            onPress={() => router.push(newCar())}
             testID="manual-vehicle"
           />
         </View>

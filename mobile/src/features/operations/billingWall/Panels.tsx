@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import {
   type Reading, type Select, type Tone, type AlertRow, bands, change, count, exact, exceptions,
-  labels, monthLabel, pendingMarks, rand, share, units, usage,
+  labels, monthLabel, pendingMarks, rand, share, topItems, units, usage,
 } from "./model";
 
 export type BoardProps = { d: Reading; open: Select };
@@ -136,15 +136,16 @@ export function Case({ row, open }: { row: AlertRow; open: Select }) {
 
 function Breakdown({ d, open }: BoardProps) {
   const peak = Math.max(1, ...d.mix.map(r => r.amount));
-  const glyphs: Glyph[] = ["Layers3", "FileText", "UsersRound", "CarFront", "ShieldCheck", "History"];
+  const glyphs: Record<string, Glyph> = { subscription: "Layers3", trust_report: "FileText", ownership_report: "UsersRound",
+    vin_report: "CarFront", accident_report: "ShieldCheck", service_report: "History", finance_history: "BookOpen", tyres_recall: "ClipboardCheck" };
   return <Panel title="Invoice breakdown" icon="Layers3" kind="table"
     extra={<button className="mini" onClick={() => open("mix")}>View all</button>}>
     <div className="rrow label"><span>Item</span><span>Units</span><span>Mix</span><span>Excl. VAT</span></div>
-    {Object.keys(labels).slice(0, 6).map((key, i) => {
+    {topItems(d).map((key) => {
       const r = d.mix.find(m => m.code === key);
       return <button key={key} className="rrow" onClick={() => open("item/" + key)}>
-        <span className="name"><Icon name={glyphs[i]} />{labels[key]}</span><span>{count(r?.units)}</span>
-        <span className={"rail " + (i ? "mint" : "sky")}><i style={{ width: Math.max(0, r?.amount || 0) / peak * 100 + "%" }} /></span>
+        <span className="name"><Icon name={glyphs[key]} />{labels[key]}</span><span>{count(r?.units)}</span>
+        <span className={"rail " + (key === "subscription" ? "sky" : "mint")}><i style={{ width: Math.max(0, r?.amount || 0) / peak * 100 + "%" }} /></span>
         <b>{rand(r?.amount)}</b>
       </button>;
     })}

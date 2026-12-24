@@ -6,10 +6,10 @@ import uuid
 from typing import Optional
 
 import trash
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from core import draft_photos, photo_store
+from core import draft_photos, photo_store, save_runs
 from core.auth import get_current_user
 from core.db import db
 from core.util import now_utc
@@ -46,6 +46,11 @@ class SubmissionDraft(BaseModel):
 class Checkpoint(SubmissionDraft):
     revision: Optional[str] = None
     create_key: str = Field(min_length=8, max_length=100)
+
+
+def _created_id(user_id: str, create_key: str) -> str:
+    """The id of the draft a create key makes, so a create whose answer was lost is found again."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"draft:{user_id}:{create_key}"))
 
 
 def draft_label(data: dict) -> str:
@@ -95,13 +100,20 @@ async def get_draft(draft_id: str, current: dict = Depends(get_current_user)):
 
 
 @router.post("/drafts/checkpoint")
-async def checkpoint(payload: Checkpoint, current: dict = Depends(get_current_user)):
-    """A separate route so a server predating checkpoints can never store photo markers as data."""
-    return await upsert_draft(payload, current)
+async def checkpoint(payload: Checkpoint, current: dict = Depends(get_current_user),
+                     save: Optional[str] = Header(None, alias=save_runs.HEADER, max_length=100)):
+    """A separate route so a server predating checkpoints can never store photo markers as data. The Idempotency-Key
+    header numbers the save (core/save_runs), so one whose answer was lost doesn't block the next (#1499)."""
+    return await _save(payload, current, save)
 
 
 @router.post("/drafts")
 async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_current_user)):
+    """Save a whole draft, as apps from before checkpoints do. See _save."""
+    return await _save(payload, current)
+
+
+async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = None) -> dict:
     """Create or update a submission draft for the current dealer.
 
     Drafts store the raw form state (partial fields, any subset of the final
@@ -121,7 +133,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     if payload.id:
         projection = draft_photos.LIST_PROJECTION
         if checkpoint:
-            projection = {"updated_at": 1, "label": 1, "generated_label": 1}
+            projection = {"updated_at": 1, "label": 1, "generated_label": 1, "save_mark": 1}
             # Read only media groups with requested same-slot reuse, never unrelated form fields.
             reuse = draft_photos.spots(payload.data, reuse=True)
             if reuse:
@@ -132,11 +144,12 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         existing = await db.submission_drafts.find_one({"id": payload.id, "dealer_id": current["id"]}, projection)
         if not existing:
             raise HTTPException(404, "Draft not found")
-        if checkpoint and (not payload.revision or existing.get("updated_at") != payload.revision):
+        if checkpoint and (not payload.revision or existing.get("updated_at") != payload.revision) \
+                and not save_runs.continues(existing.get("save_mark"), save):
             raise conflict
     draft_id = payload.id or str(uuid.uuid4())
     if checkpoint and not payload.id:
-        draft_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'draft:{current["id"]}:{payload.create_key}'))
+        draft_id = _created_id(current["id"], payload.create_key)
     data = dict(payload.data or {})
     on = photo_store.refs_on()
     media = await draft_photos.prepare(data) if on else {"media": [], "blobs": {}}  # off the event loop, before the tx
@@ -157,12 +170,15 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     # New photo files are stored first, with no transaction or photo lock held (#923, #1499).
     async with photo_store.staged(media), docstore.transaction(db):
         if checkpoint and not payload.id:
-            # The first reply may have been lost. Accept a retry only against the original, untouched revision.
+            # The first reply may have been lost. Accept a retry only against the original, untouched revision, or
+            # after another lost try of the same run.
             await docstore.lock(f"draft:{draft_id}")
             existing = await db.submission_drafts.find_one(
-                {"id": draft_id}, {"dealer_id": 1, "created_at": 1, "updated_at": 1, "label": 1, "generated_label": 1})
+                {"id": draft_id}, {"dealer_id": 1, "created_at": 1, "updated_at": 1, "label": 1, "generated_label": 1,
+                                   "save_mark": 1})
             if existing and (existing.get("dealer_id") != current["id"] or not existing.get("created_at")
-                             or existing.get("updated_at") != existing["created_at"]):
+                             or existing.get("updated_at") != existing["created_at"]
+                             and not save_runs.continues(existing.get("save_mark"), save)):
                 raise conflict
             if await db.trash.find_one({"collection": "submission_drafts", "entity_id": draft_id}, {"id": 1}):
                 raise conflict
@@ -173,6 +189,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             "label": payload.label or (draft_label(data) if generated else existing["label"]),
             "generated_label": bool(generated and not payload.label),
             "updated_at": now,
+            "save_mark": save_runs.mark(save),
         }
         if audio_ids:
             media["media"].extend(await inspection_recordings.keep_draft(audio_ids, draft_id, current))
@@ -199,18 +216,25 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         await photo_store.store_blobs(media["blobs"], media.get("hold"))
     if checkpoint:
         return {"draft": {"id": draft_id, "updated_at": now}}
+    doc.pop("save_mark", None)
     return {"draft": {**doc, "data": draft_photos.without_photos(data)}}
 
 
 @router.delete("/drafts/{draft_id}")
-async def delete_draft(draft_id: str, current: dict = Depends(get_current_user), revision: Optional[str] = None):
+async def delete_draft(draft_id: str, current: dict = Depends(get_current_user), revision: Optional[str] = None,
+                       created: bool = False,
+                       save: Optional[str] = Header(None, alias=save_runs.HEADER, max_length=100)):
+    """Discard a draft. With `revision`, only as the app last knew it, or as its own saves with lost answers left it
+    (core/save_runs, #1499). `created`: `draft_id` is the create key of a draft whose first answer never arrived."""
+    if created:
+        draft_id = _created_id(current["id"], draft_id)
     match = {"id": draft_id, **inspection_recordings.draft_scope(current)}
-    draft = await db.submission_drafts.find_one(match, {"id": 1})
+    draft = await db.submission_drafts.find_one(match, {"id": 1, "updated_at": 1, "save_mark": 1})
     if not draft:
         raise HTTPException(404, "Draft not found")
     # The row and the photos it names go to the trash together (trash.py holds the photo sweep's lock for it).
-    if revision:
-        match["updated_at"] = revision
+    if revision or created:
+        match["updated_at"] = draft.get("updated_at") if save_runs.continues(draft.get("save_mark"), save) else revision or ""
     moved = await trash.move_to_trash(db, "submission_drafts", match,
                                       label=f"Draft {draft_id}", reason="Discarded by the dealer")
     if not moved:

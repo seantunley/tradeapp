@@ -25,16 +25,13 @@ TODO = {"state": {"$in": ["open", "paid"]}, "pdf_at": {"$exists": False}, "pdf_e
 
 
 async def client_details(payer: str) -> dict:
-    """The payer as the invoice addresses it: the details Lago's customer carries (clients.describe)."""
-    rec_id = payer if payer.startswith("grp-") else await clients.client_of(payer[4:])
-    rec = await db[clients.COLL].find_one({"id": rec_id}, {"_id": 0, "id": 1, "payer_mode": 1, "billing_email": 1, "vat_no": 1}) \
-        or {"id": rec_id}
-    c = next((p["customer"] for p in await clients.describe(rec) if p["id"] == payer), {})
-    out = {"name": c.get("name") or payer, "vat_number": c.get("tax_identification_number") or "",
+    """The payer as the invoice addresses it: the details Lago's customer carries (clients.payer_details), also for a final
+    invoice, when nobody is billed through this payer any more."""
+    c = (await clients.payer_details(payer))["customer"]
+    out = {"name": c["name"], "vat_number": c.get("tax_identification_number") or "",
            "address": c.get("address_line1") or "", "billing_email": c.get("email") or ""}
     if payer.startswith("grp-"):
-        g = await db.dealer_groups.find_one({"id": payer[4:]}, {"_id": 0, "dealership_ids": 1}) or {}
-        ids = g.get("dealership_ids") or []
+        ids = (await clients.group_of(payer)).get("dealership_ids") or []
         out["dealerships"] = [d.get("name") or d["id"] for d in
                               await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids) or 1)]
     return out

@@ -1,6 +1,6 @@
 /**
- * Recon suppliers (#627): the dealership's own workshops (windscreens, tyres, panel beating...), assigned to a
- * reconditioning line once a deal is done so the Reconditioning Sheet shows who does the work. Phones show searchable workshop cards. Desktop keeps its table.
+ * Recon suppliers (#627): the dealership's own workshops (windscreens, tyres, panel beating...). A manager picks one
+ * for a supplier's quote in Recon costs and for a repair invoice after a deal; no dealer screen assigns one to a line. Phones show searchable workshop cards. Desktop keeps its table.
  * Add and Edit open the shared dialog (a bottom sheet on the phone).
  *
  * Behaviour and wording are the classic screen's (SupplierListSection, retired): the list is the dealership's
@@ -138,9 +138,9 @@ function Screen() {
   ) : !list.length ? (
     <View testID="suppliers-empty">
       {!desk ? <DirectoryEmpty supplier title="No suppliers yet" hint={canEdit
-        ? "Add your workshops to assign work on the Reconditioning Sheet after a deal."
+        ? "Add your workshops to use them for quotes and repair invoices."
         : "Ask a manager to add your regular workshops."} /> :
-        <Empty text={canEdit ? "No suppliers yet. Add your workshops so you can assign them per recon line on future deals."
+        <Empty text={canEdit ? "No suppliers yet. Add your workshops to use them for quotes and repair invoices."
           : "No suppliers yet. Ask a managerial user at your dealership to add your regular workshops."} />}
     </View>
   ) : null;
@@ -162,7 +162,7 @@ function Screen() {
 
   const header = <PageHead title="Recon suppliers"
         sub={canEdit
-          ? "Shared across your dealership. Assign one to each reconditioning line after a deal is done: the printed Reconditioning Sheet shows who's doing the work."
+          ? "Shared across your dealership. Choose one when you add their quote under Recon costs, or record a repair invoice on a car after its deal."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
         right={canEdit ? <View style={p.row}>
           <ReconManagement />
@@ -237,9 +237,9 @@ function Screen() {
             </View>;
           }))}
         </View>
-        {list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
+        {canEdit && list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
           <NavIcon name="info" color={HOME.hint} size={16} />
-          <Text style={[p.meta, p.grow]}>After a deal, assign a supplier to each job on the Reconditioning Sheet.</Text>
+          <Text style={[p.meta, p.grow]}>Choose a supplier when you add their quote under Recon costs, or record a repair invoice on a car after its deal.</Text>
         </View> : null}
       </>}
       <Sheet accent={desk ? undefined : mint} open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"

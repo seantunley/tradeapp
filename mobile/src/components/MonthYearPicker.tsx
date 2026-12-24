@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { Animated, View, Text, ScrollView, StyleSheet, Platform } from "react-native";
+import { Animated, View, Text, ScrollView, StyleSheet, Platform, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useDrum } from "@/src/components/wheel/useDrum";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -30,6 +30,75 @@ const ITEM_HEIGHT = 44;
 const VISIBLE_COUNT = 5; // odd number so one row is centered
 const PICKER_HEIGHT = ITEM_HEIGHT * VISIBLE_COUNT;
 
+const SETTLE_MS = 130; // no scroll for this long: the wheel has stopped
+// On the web the rows stop at the centre by CSS; snapToInterval does nothing there.
+const SNAP = Platform.OS === "web" ? ({ scrollSnapType: "y mandatory", overscrollBehavior: "contain" } as object) : null;
+const SNAP_ROW = Platform.OS === "web" ? ({ scrollSnapAlign: "center" } as object) : null;
+
+/** One wheel's position, read from every scroll: a browser never reports that a turn has ended (onMomentumScrollEnd), so
+ *  waiting for that kept the old month and year (#1499). A tapped row counts at once, while the wheel still turns to it. */
+function useWheel(count: number) {
+  const list = useRef<ScrollView | null>(null);
+  const attach = useCallback((node: ScrollView | null) => { list.current = node; }, []);
+  const [index, setIndex] = useState(0);
+  const y = useRef(0);
+  const tapped = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const landed = useCallback(() => tapped.current ?? clamp(Math.round(y.current / ITEM_HEIGHT), 0, count - 1), [count]);
+  const settle = useCallback(() => { tapped.current = null; setIndex(landed()); }, [landed]);
+  const turned = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    y.current = e.nativeEvent.contentOffset.y;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(settle, SETTLE_MS);
+  }, [settle]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const drum = useDrum(ITEM_HEIGHT, count, turned);
+  const scrollTo = (i: number, animated: boolean) => list.current?.scrollTo({ y: i * ITEM_HEIGHT, animated });
+  return {
+    attach, index, setIndex, drum, landed,
+    /** Where the wheel stands when the sheet opens, before its list has laid out. */
+    start: (i: number) => { y.current = i * ITEM_HEIGHT; tapped.current = null; drum.sync(y.current); },
+    scrollTo,
+    tap: (i: number) => {
+      if (Math.abs(y.current - i * ITEM_HEIGHT) > 1) tapped.current = i;
+      setIndex(i);
+      scrollTo(i, true);
+    },
+  };
+}
+
+function Wheel({ wheel, rows, mono, styles, testID }: {
+  wheel: ReturnType<typeof useWheel>; rows: (string | number)[]; mono?: boolean; styles: ReturnType<typeof makeStyles>; testID: string;
+}) {
+  const { attach, drum, index, tap } = wheel;
+  return (
+    <View style={styles.wheel}>
+      <Animated.ScrollView
+        ref={attach as any}
+        testID={testID}
+        onScroll={drum.onScroll}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+        snapToInterval={ITEM_HEIGHT}
+        decelerationRate="fast"
+        bounces={false}
+        style={SNAP}
+        contentContainerStyle={{ paddingVertical: (PICKER_HEIGHT - ITEM_HEIGHT) / 2 }}
+      >
+        {rows.map((row, i) => (
+          <TouchableOpacity key={row} activeOpacity={0.6} onPress={() => tap(i)} style={[styles.item, SNAP_ROW]}>
+            <Animated.View style={drum.rowStyle(i)}>
+              <Text style={[styles.itemText, mono && styles.itemTextMono, i === index ? styles.itemTextActive : styles.itemTextDim]}>
+                {row}
+              </Text>
+            </Animated.View>
+          </TouchableOpacity>
+        ))}
+      </Animated.ScrollView>
+    </View>
+  );
+}
+
 // Two-column iOS-style scroll picker: month on the left, year on the right.
 // Snaps to the selected row and always returns a well-formed ISO date
 // (defaults day to 01 since the app only needs month+year granularity).
@@ -50,18 +119,8 @@ export default function MonthYearPicker({
   const years: number[] = [];
   for (let y = yMax; y >= yMin; y--) years.push(y);
 
-  const parsed = parseIso(value);
-  const [monthIndex, setMonthIndex] = useState<number>(parsed?.month ?? new Date().getMonth());
-  const [yearIndex, setYearIndex] = useState<number>(() => {
-    const y = parsed?.year ?? nowYear;
-    const idx = years.indexOf(y);
-    return idx >= 0 ? idx : 0;
-  });
-
-  const monthDrum = useDrum(ITEM_HEIGHT, 12);
-  const yearDrum = useDrum(ITEM_HEIGHT, years.length);
-  const monthScrollRef = useRef<ScrollView | null>(null);
-  const yearScrollRef = useRef<ScrollView | null>(null);
+  const month = useWheel(12);
+  const year = useWheel(years.length);
 
   // Where the wheels start when the modal opens: the current value, else this month.
   const openAt = () => {
@@ -74,26 +133,26 @@ export default function MonthYearPicker({
     setWasVisible(visible);
     if (visible) {
       const { m, yi } = openAt();
-      setMonthIndex(m);
-      setYearIndex(yi);
+      month.setIndex(m);
+      year.setIndex(yi);
     }
   }
   // Scroll the wheels there once the ScrollViews have laid out.
   useEffect(() => {
     if (!visible) return;
     const { m, yi } = openAt();
-    monthDrum.sync(m * ITEM_HEIGHT);
-    yearDrum.sync(yi * ITEM_HEIGHT);
+    month.start(m);
+    year.start(yi);
     const t = setTimeout(() => {
-      monthScrollRef.current?.scrollTo({ y: m * ITEM_HEIGHT, animated: false });
-      yearScrollRef.current?.scrollTo({ y: yi * ITEM_HEIGHT, animated: false });
+      month.scrollTo(m, false);
+      year.scrollTo(yi, false);
     }, 30);
     return () => clearTimeout(t);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleConfirm = () => {
-    const yr = years[yearIndex] ?? nowYear;
-    const mm = String((monthIndex ?? 0) + 1).padStart(2, "0");
+    const yr = years[year.landed()] ?? nowYear;
+    const mm = String(month.landed() + 1).padStart(2, "0");
     onSelect(`${yr}-${mm}-01`);
     onClose();
   };
@@ -116,88 +175,8 @@ export default function MonthYearPicker({
             {/* Highlight bar behind both wheels */}
             <View style={styles.selectionBar} />
 
-            {/* Month wheel */}
-            <View style={styles.wheel}>
-              <Animated.ScrollView
-                ref={monthScrollRef as any}
-                onScroll={monthDrum.onScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                snapToInterval={ITEM_HEIGHT}
-                decelerationRate="fast"
-                bounces={false}
-                onMomentumScrollEnd={(e) => {
-                  const i = Math.round(e.nativeEvent.contentOffset.y / ITEM_HEIGHT);
-                  setMonthIndex(clamp(i, 0, 11));
-                }}
-                contentContainerStyle={{ paddingVertical: (PICKER_HEIGHT - ITEM_HEIGHT) / 2 }}
-              >
-                {MONTHS.map((m, i) => (
-                  <TouchableOpacity
-                    key={m}
-                    activeOpacity={0.6}
-                    onPress={() => {
-                      setMonthIndex(i);
-                      monthScrollRef.current?.scrollTo({ y: i * ITEM_HEIGHT, animated: true });
-                    }}
-                    style={styles.item}
-                  >
-                    <Animated.View style={monthDrum.rowStyle(i)}>
-                      <Text
-                        style={[
-                          styles.itemText,
-                          i === monthIndex ? styles.itemTextActive : styles.itemTextDim,
-                        ]}
-                      >
-                        {m}
-                      </Text>
-                    </Animated.View>
-                  </TouchableOpacity>
-                ))}
-              </Animated.ScrollView>
-            </View>
-
-            {/* Year wheel */}
-            <View style={styles.wheel}>
-              <Animated.ScrollView
-                ref={yearScrollRef as any}
-                onScroll={yearDrum.onScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                snapToInterval={ITEM_HEIGHT}
-                decelerationRate="fast"
-                bounces={false}
-                onMomentumScrollEnd={(e) => {
-                  const i = Math.round(e.nativeEvent.contentOffset.y / ITEM_HEIGHT);
-                  setYearIndex(clamp(i, 0, years.length - 1));
-                }}
-                contentContainerStyle={{ paddingVertical: (PICKER_HEIGHT - ITEM_HEIGHT) / 2 }}
-              >
-                {years.map((y, i) => (
-                  <TouchableOpacity
-                    key={y}
-                    activeOpacity={0.6}
-                    onPress={() => {
-                      setYearIndex(i);
-                      yearScrollRef.current?.scrollTo({ y: i * ITEM_HEIGHT, animated: true });
-                    }}
-                    style={styles.item}
-                  >
-                    <Animated.View style={yearDrum.rowStyle(i)}>
-                      <Text
-                        style={[
-                          styles.itemText,
-                          styles.itemTextMono,
-                          i === yearIndex ? styles.itemTextActive : styles.itemTextDim,
-                        ]}
-                      >
-                        {y}
-                      </Text>
-                    </Animated.View>
-                  </TouchableOpacity>
-                ))}
-              </Animated.ScrollView>
-            </View>
+            <Wheel wheel={month} rows={MONTHS} styles={styles} testID="monthyear-month" />
+            <Wheel wheel={year} rows={years} mono styles={styles} testID="monthyear-year" />
           </View>
 
           <TouchableOpacity
@@ -226,13 +205,6 @@ function parseIso(v: string | null): { month: number; year: number } | null {
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
-}
-
-export function formatIsoMonthYear(v: string | null | undefined): string {
-  if (!v || v === "TBC") return "";
-  const p = parseIso(v);
-  if (!p) return v;
-  return `${MONTHS[p.month]} ${p.year}`;
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({

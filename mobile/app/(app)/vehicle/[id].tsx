@@ -14,6 +14,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
+import { newCar } from "@/src/redesign/nav";
 import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useDeskBack } from "@/src/redesign/trading-desk/useDeskBack";
 
@@ -78,7 +79,7 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
     return <CarUnavailable expired={!!expired}
       error={noLongerOwned ? "This vehicle is no longer available as a valuation for this dealership." : loadError || null}
       onBack={fromDesk ? backToDesk : () => router.back()} onRetry={() => { setLoading(true); loadSub(); }}
-      onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
+      onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push(newCar())} />;
   }
   if (loading || !sub) {
     // "Expired" branch — sub was fetched and came back 404 (retention
@@ -102,8 +103,8 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: "center", lineHeight: 19, maxWidth: 420 }}>
               The record is no longer available — its retention window
-              has elapsed or it was archived by an admin. To view an
-              updated valuation, please re-submit the vehicle.
+              has elapsed or it was archived by an admin. For an updated
+              valuation, the dealership can submit the vehicle again.
             </Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm, flexWrap: "wrap", justifyContent: "center" }}>
               <TouchableOpacity
@@ -125,13 +126,6 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
                   <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 1 }}>PDF</Text>
                 </View>
                 <Text style={{ color: "#E31C24", fontWeight: "800" }}>Download snapshot</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => router.push("/(app)/submit" as any)}
-                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.primary }}
-                accessibilityRole="button"
-              >
-                <Text style={{ color: colors.onPrimary, fontWeight: "800" }}>Re-submit vehicle</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => router.back()}

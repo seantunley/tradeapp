@@ -1,7 +1,7 @@
 /** A car and its covers, for Covers received (04): loaded together, reloaded after every change. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { apiFetch } from "@/src/api";
+import { apiFetch, setRecordDealership } from "@/src/api";
 import type { Cover } from "../vehicle/model";
 
 export function useCarCovers(id: string | undefined) {
@@ -22,9 +22,11 @@ export function useCarCovers(id: string | undefined) {
       .then(([s, c]) => {
         if (signal.aborted) return;
         if (!s?.submission?.id && !s?.id) throw new Error("The vehicle response was empty.");
+        const car = s?.submission ?? s;
+        setRecordDealership(car.id, car.dealership_id); // a group manager's changes here are for this car's dealership
         setError(null);
         setUnavailable(false);
-        setSub(s?.submission ?? s);
+        setSub(car);
         setCovers(c?.covers ?? []);
       })
       .catch((e: any) => {

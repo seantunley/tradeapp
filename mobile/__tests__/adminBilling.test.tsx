@@ -35,6 +35,14 @@ const INVOICE = { id: "inv1", number: "TA-001", payer: "grp-g1", issuing_date: "
 let mockStatus: any;
 let mockStatusOff = false;
 let mockPending = false;
+let mockLeftOver: unknown[] = [];
+let mockCreditBalances: unknown[] = [];
+let mockNoBalances = false;
+let mockByHand: { id: string; name: string; at: string }[] | undefined;
+let mockAsked: unknown[] = [];
+let mockDeleted = false; // the invoice and the hold are a deleted group's, on no client list
+let mockNotes: string[] = [];
+let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
@@ -46,19 +54,30 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     const p = path.replace("/api/admin/billing", "");
+    if (method === "GET" && mockFail.some((f) => p.startsWith(f))) throw Object.assign(new Error("Server error"), { status: 500 });
     if (p === "/status") {
       if (mockStatusOff) throw Object.assign(new Error("Not Found"), { status: 404 });
       return mockStatus;
     }
     if (method === "POST" && p === "/sync") return { ok: true, requested_at: "2026-12-11T08:00:00+00:00" };
     if (method === "POST" && p === "/credits/grp-g1/adjust") return { payer: "grp-g1", balance: 4 + body.credits };
+    if (method === "POST" && p.endsWith("/move")) return { payer: "grp-old", balance: 0, to: body.to, to_balance: body.credits };
+    if (method === "PATCH") return { ok: true, notes: mockNotes };
+    // Both PUTs answer with what is saved now, as the server does.
+    if (method === "PUT" && p === "/items") {
+      const now = ITEMS();
+      return { ...now, subscription_cents: body.subscription_cents ?? now.subscription_cents,
+        items: now.items.map((i) => ({ ...i, ...body.items?.find((x: any) => x.code === i.code) })) };
+    }
+    if (method === "PUT" && p === "/credits/bundles") return { bundles: body.bundles.map((b: any, n: number) => ({ id: `b-new-${n}`, ...b })) };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
-    if (p === "/credits") return CREDITS();
-    if (p === "/clients") return CLIENTS();
-    if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
+    if (p === "/credits") return { ...CREDITS(), requests: [...CREDITS().requests, ...mockAsked], balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
+    if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
+    const gone = mockDeleted ? { payer: "grp-gone", payer_name: "Old Motors" } : {};
+    if (p.startsWith("/invoices?")) return { invoices: [{ ...INVOICE, ...gone }] };
     if (p === "/invoices/inv1") {
-      return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+      return { invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
     if (p === "/balances?defer=true" && mockPending) {
@@ -70,6 +89,7 @@ jest.mock("@/src/api", () => ({
       return { as_of: "2026-12-16", currency: "ZAR", vat_percent: "15", cache_seconds: 300, payers: [
         { payer: "grp-g1", name: "North Motors", open_invoices: 1, unpaid_cents: 100000, overdue_cents: 100000, total_cents: 127025,
           known_cents: 127025, month_known: true, complete: false, charges_waiting: 2, final_invoices_due: 0, price_change_pending: true,
+          by_hand: mockByHand,
           month: { state: "ok", from: "2026-12-01", to: "2026-12-31", subtotal_cents: 23500, vat_cents: 3525, total_cents: 27025, lines: [
             { name: "TradeAPP monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
             { name: "VIN report", units: 3, amount_cents: 7500, vat_cents: null }] } },
@@ -88,7 +108,8 @@ jest.mock("@/src/api", () => ({
         last_sync_done_at: "2026-12-16T06:34:08Z", last_sync_ok: true } };
     }
     if (p === "/overdue") {
-      return { invoices: [{ ...INVOICE, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }], holds: [] };
+      return { invoices: [{ ...INVOICE, ...gone, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }],
+        holds: mockDeleted ? [{ id: "grp-old", payer_name: "Older Motors", active: true, reason: "unpaid", since: "2026-12-01T08:00:00Z" }] : [] };
     }
     throw Object.assign(new Error(`unexpected ${method} ${path}`), { status: 500 });
   }),
@@ -139,6 +160,14 @@ describe("cockpit Billing", () => {
       rejected_now: 0, last_reconciled_at: null };
     mockStatusOff = false;
     mockPending = false;
+    mockLeftOver = [];
+    mockByHand = undefined;
+    mockAsked = [];
+    mockDeleted = false;
+    mockCreditBalances = [];
+    mockNoBalances = false;
+    mockFail = [];
+    mockNotes = [];
     mockInvoiceExtra = {};
     mockCalls.length = 0;
   });
@@ -213,7 +242,98 @@ describe("cockpit Billing", () => {
     expect(sent).toEqual({ credits: -2, reason: "Report not delivered", key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
   });
 
+  test("saved prices and bundles stay on screen without another read (#1499)", async () => {
+    await open();
+    await fireEvent.changeText(await screen.findByTestId("billing-item-price-vin_report"), "75.50");
+    mockFail = ["/items", "/credits"]; // any read after a save would fail
+    await fireEvent.press(screen.getByTestId("billing-prices-save"));
+    await waitFor(() => expect(screen.queryByText("Discard changes")).toBeNull());
+    expect(screen.getByTestId("billing-item-price-vin_report").props.value).toBe("75.50");
+
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    await fireEvent.changeText(await screen.findByTestId("billing-bundle-name-0"), "Starter pack");
+    await fireEvent.press(screen.getByTestId("billing-bundle-add"));
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-name-1"), "Big");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-credits-1"), "50");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-price-1"), "1800");
+    mockFail = ["/credits"];
+    await fireEvent.press(screen.getByTestId("billing-bundles-save"));
+    await waitFor(() => expect(screen.queryByText("Discard changes")).toBeNull());
+    expect(screen.getByTestId("billing-bundle-name-0").props.value).toBe("Starter pack");
+    // The next save sends the new list, with the new bundle's id, and never the old one back.
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-credits-1"), "60");
+    await fireEvent.press(screen.getByTestId("billing-bundles-save"));
+    await waitFor(() => expect(calls("PUT", "/credits/bundles")).toHaveLength(2));
+    expect(calls("PUT", "/credits/bundles")[1].body.bundles.map((b: any) => [b.id, b.name, b.credits])).toEqual(
+      [["b-1", "Starter pack", 10], ["b-new-1", "Big", 60]]);
+  });
+
+  test("a failed read says so: another filter's invoices are never shown, and kept figures are marked (#1499)", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    expect(await screen.findByTestId("billing-invoice-row-inv1")).toBeTruthy();
+    mockFail = ["/invoices?"];
+    await fireEvent.press(screen.getByTestId("billing-invoices-state-paid"));
+    expect(await screen.findByText("Couldn't load the invoices")).toBeTruthy();
+    expect(screen.queryByTestId("billing-invoice-row-inv1")).toBeNull();
+
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await screen.findByTestId("billing-balance-row-grp-g1");
+    mockFail = ["/balances"];
+    await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
+    expect(await screen.findByText("Couldn't read this again (Server error). It may be out of date.")).toBeTruthy();
+    expect(screen.getByTestId("billing-balance-row-grp-g1")).toBeTruthy();
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-read-failed-retry"));
+    await waitFor(() => expect(screen.queryByTestId("billing-read-failed")).toBeNull());
+  });
+
+  test("a client list or item list that failed is never shown as an empty one (#1499)", async () => {
+    mockFail = ["/clients", "/credits"];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-overdue"));
+    expect(await screen.findByTestId("billing-names-failed")).toBeTruthy(); // grp-g1 shows as an id: said why
+    mockFail = ["/clients"];
+    mockNoBalances = true;
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    expect(await screen.findByText("Couldn't load the clients")).toBeTruthy();
+    expect(screen.queryByText("No payers yet")).toBeNull();
+    mockFail = ["/items"];
+    await fireEvent.press(screen.getByTestId("billing-names-failed-retry"));
+    expect(await screen.findByText("0 credits")).toBeTruthy();
+    expect(screen.queryByTestId("billing-names-failed")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(await screen.findByTestId("billing-client-items-failed")).toBeTruthy();
+    expect(screen.queryByTestId("billing-client-override-vin_report")).toBeNull();
+  });
+
+  test("credits left with an old payer say so, and are moved to who pays now after a confirmation (#1499)", async () => {
+    mockCreditBalances = [{ payer: "grp-old", balance: 30, name: "Old Group",
+      move_to: [{ payer: "grp-g1", name: "North Motors" }, { payer: "dlr-d2", name: "South Cars" }] }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    expect((await screen.findByTestId("billing-credits-left-grp-old"))).toHaveTextContent(
+      "No longer pays, so these credits can't be used. North Motors, South Cars pay now.");
+    expect(screen.getByText("Old Group")).toBeTruthy(); // a deleted group is on no other list
+    expect(screen.queryByTestId("billing-credits-move-grp-g1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-credits-move-grp-old"));
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    expect(calls("POST", "/move")).toHaveLength(0); // two could take them: the admin chooses
+    await fireEvent.press(screen.getByTestId("billing-credits-move-to-dlr-d2"));
+    await fireEvent.changeText(screen.getByTestId("billing-credits-move-amount"), "31");
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    expect(calls("POST", "/move")).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId("billing-credits-move-amount"), "20");
+    await fireEvent.press(screen.getByTestId("billing-credits-move-confirm"));
+    await waitFor(() => expect(calls("POST", "/credits/grp-old/move")).toHaveLength(1));
+    expect(calls("POST", "/move")[0].body).toEqual({ to: "dlr-d2", credits: 20, key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
+  });
+
   test("clients: who pays, the billing email and an own price are saved; starting billing is confirmed", async () => {
+    mockNotes = ["North Motors: 4 credits can't be used now, because it no longer pays."];
     await open();
     await fireEvent.press(screen.getByTestId("billing-tab-clients"));
     await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
@@ -225,10 +345,74 @@ describe("cockpit Billing", () => {
     expect(calls("PATCH", "/clients/grp-g1")[0].body).toEqual({
       payer_mode: "dealership", billing_email: "accounts@north.example", overrides: { vin_report: 4000 },
     });
+    expect(await screen.findByText(mockNotes[0])).toBeTruthy(); // it stays there, not only in a toast
     await fireEvent.press(screen.getByTestId("billing-client-start"));
     expect(calls("POST", "/start")).toHaveLength(0);
     await fireEvent.press(screen.getByTestId("billing-client-confirm"));
     await waitFor(() => expect(calls("POST", "/clients/grp-g1/start")).toHaveLength(1));
+  });
+
+  test("clients: a group's billing address is typed with its other billing details; one without is said before billing starts (#1499)", async () => {
+    mockLeftOver = [
+      { id: "dlr-d2", kind: "dealership", name: "South Motors", dealerships: [], payer_mode: "dealership", overrides: {}, active: false, payers: [] },
+      { id: "grp-g2", kind: "group", name: "East Motors", dealerships: [], payer_mode: "group", overrides: {}, active: true, payers: [],
+        address_lines: { street: "1 Main Road", street2: "", suburb: "", city: "Durban", postal_code: "4001" } },
+    ];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(screen.getByTestId("billing-client-no-address")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-client-start"));
+    expect(screen.getByText(/This group has no billing address yet, so its tax invoices would go out without one\./)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Back"));
+    await fireEvent.changeText(screen.getByTestId("billing-client-street"), " 5 Group Street ");
+    await fireEvent.changeText(screen.getByTestId("billing-client-postal_code"), "2196");
+    await fireEvent.press(screen.getByTestId("billing-client-save"));
+    await waitFor(() => expect(calls("PATCH", "/clients/grp-g1")).toHaveLength(1));
+    expect(calls("PATCH", "/clients/grp-g1")[0].body).toEqual({
+      address_lines: { street: "5 Group Street", street2: "", suburb: "", city: "", postal_code: "2196" } });
+
+    await fireEvent.press(screen.getByTestId("billing-client-row-grp-g2"));
+    expect(screen.getByTestId("billing-client-city").props.value).toBe("Durban");
+    expect(screen.queryByTestId("billing-client-no-address")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-row-dlr-d2")); // a dealership's is on its own record
+    expect(screen.queryByTestId("billing-client-street")).toBeNull();
+  });
+
+  test("clients: billing can't start over unsaved changes, and stopping keeps them", async () => {
+    mockLeftOver = [{ id: "dlr-d2", kind: "dealership", name: "South Motors", dealerships: [], payer_mode: "dealership",
+      overrides: {}, active: true, payers: [] }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(screen.queryByTestId("billing-client-unsaved")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-mode-dealership"));
+    expect(screen.getByTestId("billing-client-unsaved")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-client-start"));
+    expect(screen.queryByTestId("billing-client-confirm")).toBeNull();
+    expect(calls("POST", "/start")).toHaveLength(0);
+
+    await fireEvent.press(screen.getByTestId("billing-client-row-dlr-d2"));
+    await fireEvent.changeText(screen.getByTestId("billing-client-email"), "new@south.example");
+    await fireEvent.press(screen.getByTestId("billing-client-stop"));
+    await fireEvent.press(screen.getByTestId("billing-client-confirm"));
+    await waitFor(() => expect(calls("POST", "/clients/dlr-d2/stop")).toHaveLength(1));
+    expect(screen.getByTestId("billing-client-email").props.value).toBe("new@south.example");
+  });
+
+  test("clients: one still billed after its dealership joined a group can only be stopped", async () => {
+    mockLeftOver = [{ id: "dlr-d1", kind: "dealership", name: "North Pretoria", dealerships: [], payer_mode: "dealership",
+      overrides: {}, active: true, payers: ["dlr-d1"], left_over: true }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    const row = await screen.findByTestId("billing-client-row-dlr-d1");
+    expect(row).toHaveTextContent(/In a dealer group now, still billed on its own/);
+    await fireEvent.press(row);
+    expect(screen.getByTestId("billing-client-left-over")).toBeTruthy();
+    expect(screen.queryByTestId("billing-client-save")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-stop"));
+    await fireEvent.press(screen.getByTestId("billing-client-confirm"));
+    await waitFor(() => expect(calls("POST", "/clients/dlr-d1/stop")).toHaveLength(1));
   });
 
   test("invoices: the detail shows lines, VAT and part payments, and a payment is sent in cents", async () => {
@@ -319,6 +503,55 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(1));
     await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
     await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(2));
+  });
+
+  test("balances: charges to invoice by hand are listed, and marked as invoiced with a reference (#1499)", async () => {
+    mockByHand = [{ id: "report:1", name: "VIN report", at: "2026-11-30T08:00:00Z" }, { id: "trust:2", name: "Trust Report", at: "2026-12-01T08:00:00Z" }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await fireEvent.press(await screen.findByTestId("billing-balance-row-dlr-d9"));
+    expect(screen.queryByTestId("billing-by-hand")).toBeNull(); // nothing to invoice by hand
+    await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
+    expect(screen.getByTestId("billing-by-hand")).toHaveTextContent(/Lago can't bill these charges, so no invoice will have them\.VIN report2026-11-30Trust Report2026-12-01/);
+    await fireEvent.press(screen.getByTestId("billing-by-hand-open"));
+    expect(screen.getByText("Mark 2 charges of North Motors as invoiced by hand?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-by-hand-confirm"));
+    expect(calls("POST", "/by-hand")).toHaveLength(0); // not without a reference
+    await fireEvent.changeText(screen.getByTestId("billing-by-hand-reference"), " INV 77 ");
+    mockByHand = [];
+    await fireEvent.press(screen.getByTestId("billing-by-hand-confirm"));
+    await waitFor(() => expect(calls("POST", "/payers/grp-g1/charges/by-hand")).toHaveLength(1));
+    expect(calls("POST", "/by-hand")[0].body).toEqual({ ids: ["report:1", "trust:2"], reference: "INV 77" });
+    await waitFor(() => expect(screen.queryByTestId("billing-by-hand")).toBeNull());
+  });
+
+  test("credits: only a request nothing will invoice any more can be cancelled, after a confirmation (#1499)", async () => {
+    const asked = { payer: "grp-g1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-20T08:00:00Z", state: "requested" };
+    mockAsked = [{ ...asked, id: "cr-2", cancellable: true }, { ...asked, id: "cr-3", cancellable: false }];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    await screen.findByTestId("billing-credit-request-cr-3");
+    expect(screen.queryByTestId("billing-credit-request-cancel-cr-3")).toBeNull();
+    expect(screen.queryByTestId("billing-credit-request-cancel-cr-1")).toBeNull(); // refused by Lago
+    await fireEvent.press(screen.getByTestId("billing-credit-request-cancel-cr-2"));
+    expect(calls("POST", "/cancel")).toHaveLength(0);
+    mockAsked = [];
+    await fireEvent.press(screen.getByTestId("billing-credit-request-cancel-confirm"));
+    await waitFor(() => expect(calls("POST", "/credits/requests/cr-2/cancel")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("billing-credit-request-cr-2")).toBeNull());
+  });
+
+  test("a deleted group's invoices and holds show its name, not its id (#1499)", async () => {
+    mockDeleted = true;
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    expect(await screen.findByTestId("billing-invoice-row-inv1")).toHaveTextContent(/Old Motors/);
+    await fireEvent.press(screen.getByTestId("billing-invoice-row-inv1"));
+    expect(await screen.findByTestId("billing-invoice-panel")).toHaveTextContent(/Old Motors/);
+    await fireEvent.press(screen.getByTestId("billing-tab-overdue"));
+    expect(await screen.findByTestId("billing-overdue-row-inv1")).toHaveTextContent(/Old Motors/);
+    expect(screen.getByTestId("billing-hold-grp-old")).toHaveTextContent(/Older Motors/);
+    expect(screen.queryByText(/grp-/)).toBeNull();
   });
 
   test("overdue: suspending a payer is confirmed first", async () => {

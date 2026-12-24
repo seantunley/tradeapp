@@ -1,14 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
-import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Keyboard } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Keyboard } from "react-native";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { MAX_RECON_PHOTOS, photosOfMarkedPanels } from "@/src/features/submit/options";
 import { feedDaysOf } from "@/src/redesign/carStatus";
 import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
@@ -17,27 +15,22 @@ import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAnd
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
-/** Submitting (once, with an idempotency key) and the screen's UI helpers. */
+/** Submitting: once, with an idempotency key. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const {
-    colors,
-    styles,
     make,
     fuelType,
     yearOfProduction,
     transmission,
     model,
     derivative,
-    setDerivative,
     yearRegistered,
-    setYearRegistered,
     licenseDisk,
     licenseDiskInfo,
     manualLicenseNumber,
     licenseDiskPhoto,
     colour,
-    setColour,
     vin,
     engineNo,
     unseen,
@@ -46,7 +39,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     interiorRating,
     historyRating,
     serviceHistory,
-    setServiceHistory,
     lastServiceDate,
     lastServiceMileage,
     photos,
@@ -66,40 +58,32 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
-    wheelField,
-    options,
     variantYearRange,
     setSubmitting,
     setError,
     setSubmittedModalOpen,
     setSubmittedReference,
-    params,
     loadedDraftId,
     resubmitFromId,
     resubmitDealershipId,
     manualEntry,
-    setMakePick,
-    setFuelPick,
-    setYearPick,
-    setTransPick,
-    setModelPick,
-    updateReconItem,
-    resetForm,
+    resetAll,
     validate,
   } = prev;
   useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
     ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
   const { feedDays: daysKept } = useFeatures();
-  const submitKey = useRef<string | null>(null);
+  // The photos this car was first sent with: a repeat is answered with that first try (#1499).
+  const firstTry = useRef<{ key: string; all: Record<string, string> } | null>(null);
   // Editing a car that has active covers (#1117): the server names how many, and the dealer confirms before they are
   // cancelled. Sent again with the server's token, which binds the confirmation to those exact covers.
   const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vinCheckResult: VinCheck | null } | null>(null);
   // `vinCheckResult`: how the VIN check ended (redesign/submit/vinCheck.ts, #1044), never the VIN itself, which is the
   // form's `vin` above; null for screens that don't run the check.
   const performSubmit = async (tuQuoteId: string | null = null, confirmCovers: string | null = null, vinCheckResult: VinCheck | null = null) => {
-    // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
-    // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
+    // A ref (set synchronously) stops a second tap before React re-renders; the car's key (draftCheckpoint) lets the
+    // server recognise a repeat, e.g. a retry after a timeout (APP-4), and refuse it for another car (#1499).
     if (submitInFlight.current) return;
     // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
     // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
@@ -112,7 +96,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     }
     submitInFlight.current = true;
     const generation = authGeneration(); // the session this submit belongs to, from the tap on (#570 review)
-    if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     setSubmitting(true);
     setError(null);
     try {
@@ -215,14 +198,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,
           marked_panels: unseen ? [] : markedPanels,
-          // Live Submissions Ticker — persisted iff the dealer entered
-          // via a "Get Cover" entry point (home hero / quick-action
-          // tile). Reads /(app)/submit?intent=cover from the route.
-          // Any other entry point (tab bar, "Submit similar", resubmit,
-          // draft resume) defaults to false → labelled "for Trade".
-          // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
-          // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
-          seeking_cover: seekingCover || params.intent === "cover",
+          // The submissions ticker: every car of the wizard comes in through Get cover (#211).
+          seeking_cover: seekingCover,
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
           // The dealer carried on past the VIN warning (#1044); or the last check couldn't answer, so it isn't known
@@ -233,12 +210,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
       // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
-      const key = submitKey.current as string;
+      const key = prev.writer.submitKey();
       const inspectionPhotos = unseen ? {} : photosOfMarkedPanels(panelPhotos, markedPanels);
       const recon = payload.reconditioning_items;
       const reconPhotos = Object.fromEntries(recon.flatMap((r, i) => r.photos.map((p, j) => [reconSlot(i, j), p])));
-      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos, ...reconPhotos }, generation, sent => apiFetch(endpoint, {
-        method: "POST", headers: { ...forDealership, "Idempotency-Key": key },
+      const all = { ...photos, ...inspectionPhotos, ...reconPhotos };
+      const again = firstTry.current?.key === key;
+      if (!again) firstTry.current = { key, all };
+      const post = (idempotency: string) => sendWithUploads(all, generation, sent => apiFetch(endpoint, {
+        method: "POST", headers: { ...forDealership, "Idempotency-Key": idempotency },
         body: JSON.stringify({
           ...payload,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
@@ -247,6 +227,22 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         }),
         generation,
       }));
+      let resp: any;
+      try {
+        resp = await post(key);
+      } catch (e: any) {
+        const used = e?.status === 409 ? e.data?.detail : null;
+        if (used?.code !== "already_submitted" || !used.other_vehicle) throw e;
+        // The car sent before from this form was saved, though its answer was lost. This is another one: its own key.
+        resp = await post(prev.writer.renewSubmitKey());
+      }
+      const before = firstTry.current;
+      firstTry.current = null;
+      // Sent before the draft was closed and opened again, or with other photos: the car saved is the first try's.
+      if (resp?.duplicate && (!again || Object.keys(all).length !== Object.keys(before?.all ?? {}).length
+        || Object.entries(all).some(([slot, value]) => before?.all[slot] !== value))) {
+        toast.info("Already submitted the first time", "Photos you changed after that aren’t on it. Check them in My Valuations.");
+      }
       // If this submission originated from a saved draft, delete the draft now
       // that the vehicle is officially submitted to avoid clutter.
       if (!resubmitFromId && (loadedDraftId || prev.writer)) {
@@ -262,9 +258,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // time the dealer opens it. Also fire a native confirmation
       // Alert with the newly-issued submission reference so the
       // dealer sees an explicit "success" before the app whisks them
-      // back to Home. Extracted into `resetForm()` for reuse from
-      // the "Clear form" affordance elsewhere in the file.
-      resetForm();
+      // back to Home.
+      resetAll();
       const submittedRef =
         resp?.submission?.reference || resp?.reference || null;
       // Nov 2026 iteration 2 fix (P1): the previous version opened the
@@ -279,7 +274,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       //   (c) do NOT navigate here — navigation moves into the OK
       //       handler so the modal and the tab switch never race.
       Keyboard.dismiss();
-      submitKey.current = null; // the next vehicle is a new attempt
       setCoverConfirm(null);
       setSubmittedReference(submittedRef);
       const id = resp?.submission?.id ?? resp?.id ?? resp?.submission_id;
@@ -303,7 +297,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       }
       // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
       // the last step looks the car up again instead of offering the refused one.
-      if (e?.status === 409 && tuQuoteId) forgetQuotes();
+      // Not for a car that was already submitted (#1499): that would only look it up, and pay, once more.
+      if (e?.status === 409 && tuQuoteId && ask?.code !== "already_submitted") forgetQuotes();
       // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
       // array of objects. `apiFetch` passes that to `new Error(detail)`
       // which stringifies via Array.prototype.toString() -> every item
@@ -340,78 +335,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       submitInFlight.current = false;
     }
   };
-  // -------------------------- UI --------------------------
-  const Field = ({ label, value, onPress, testID, hint }: { label: string; value: string | null; onPress: () => void; testID?: string; hint?: string }) => (
-    <TouchableOpacity style={styles.field} onPress={onPress} testID={testID} activeOpacity={0.75}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
-        <Text style={[styles.fieldValue, !value && styles.fieldValuePlaceholder]}>{value ?? hint ?? "Tap to choose"}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-    </TouchableOpacity>
-  );
-  const RatingDots = ({ value, onChange }: { value: number | null; onChange: (n: number) => void }) => {
-    const activeColor = ratingColor(value, colors);
-    return (
-      <View style={styles.dotsRow}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-          const active = value != null && n <= value;
-          return (
-            <TouchableOpacity
-              key={n}
-              style={[
-                styles.dot,
-                active && { backgroundColor: activeColor, borderColor: activeColor },
-              ]}
-              onPress={() => onChange(n)}
-              testID={`rating-${n}`}
-            >
-              <Text style={[styles.dotText, active && styles.dotTextActive]}>{n}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
-  const wheelOptionsFor = (): { title: string; options: any[]; value: any; onSelect: (v: any) => void; formatter?: (v: any) => string } => {
-    switch (wheelField) {
-      case "make": return { title: "Make", options: options.makes, value: make, onSelect: setMakePick };
-      case "fuel_type": return { title: "Fuel Type", options: options.fuel_types, value: fuelType, onSelect: setFuelPick };
-      case "year_of_production": return { title: "Year of Production", options: options.years, value: yearOfProduction, onSelect: setYearPick };
-      case "transmission": return { title: "Transmission", options: options.transmissions, value: transmission, onSelect: setTransPick };
-      case "model": return { title: "Model", options: options.models, value: model, onSelect: setModelPick };
-      case "derivative": return { title: "Derivative", options: options.derivatives, value: derivative, onSelect: setDerivative };
-      case "year_registered": {
-        const yrs: number[] = [];
-        const now = new Date().getFullYear();
-        // Registered year must be >= year of production, up to next year.
-        // Kredo's flatfile only lists the years a variant was actually built,
-        // so we always allow at least a couple of years after the discontinuation
-        // year — vehicles are commonly registered a year or two after they roll
-        // off the production line.
-        const start = yearOfProduction ?? (now - 10);
-        const end = now + 1;
-        for (let y = start; y <= end; y++) yrs.push(y);
-        return { title: "Year Registered", options: yrs, value: yearRegistered, onSelect: setYearRegistered };
-      }
-      case "colour": return { title: "Colour", options: COLOURS, value: colour, onSelect: setColour };
-      case "service_history": return { title: "Service History", options: [...SERVICE_HISTORY], value: serviceHistory, onSelect: (v: any) => setServiceHistory(v as ServiceHistory) };
-      default: {
-        // Dynamic recon-category picker: "recon_category:<index>".
-        if (typeof wheelField === "string" && wheelField.startsWith("recon_category:")) {
-          const idx = parseInt(wheelField.split(":")[1] || "0", 10);
-          return {
-            title: "Recon Category",
-            options: manualCategories(reconItems[idx]?.category),
-            value: reconItems[idx]?.category ?? null,
-            onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
-          };
-        }
-        return { title: "", options: [], value: null, onSelect: () => {} };
-      }
-    }
-  };
-  const wheelProps = wheelOptionsFor();
   const scannedIdentity = !!(
     licenseDiskInfo?.vin ||
     licenseDiskInfo?.colour ||
@@ -425,26 +348,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     licenseDiskInfo?.expiryDate ||
     licenseDiskInfo?.dateOfTest
   );
-  // Authoritative M&M catalogue code for the currently-selected
-  // derivative. Resolved via the `derivative_mm_codes` map returned by
-  // `/api/vehicles/options`. Shown as a muted helper line beneath the
-  // Derivative picker (both native and web desktop paths). Null when
-  // no derivative is picked, when manual-entry is active, or when the
-  // flatfile has no code for that derivative — in which case the UI
-  // simply omits the helper line (no "null" leak).
-  const derivativeMmCode: string | null = useMemo(() => {
-    if (manualEntry) return null;
-    if (!derivative) return null;
-    const code = options.derivative_mm_codes?.[derivative];
-    return code ? String(code) : null;
-  }, [manualEntry, derivative, options.derivative_mm_codes]);
 
   /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
   const handleSubmit = (tuQuoteId?: unknown, vinCheckResult: VinCheck | null = null) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
-    // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
+    // Passed straight to onPress the press event can arrive here: only a string is a quote.
     performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, null, typeof vinCheckResult === "string" ? vinCheckResult : null);
   };
   /** The dealer agreed to cancel the covers the server named: the same edit, sent again with its token (#1117). */
@@ -457,18 +367,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
 
   return {
     submitInFlight,
-    submitKey,
     performSubmit,
     handleSubmit,
     coverConfirm,
     setCoverConfirm,
     confirmCoverCancellation,
     submittedId,
-    Field,
-    RatingDots,
-    wheelOptionsFor,
-    wheelProps,
     scannedIdentity,
-    derivativeMmCode,
   };
 }

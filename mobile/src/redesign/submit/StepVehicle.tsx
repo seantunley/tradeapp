@@ -54,7 +54,8 @@ export function StepVehicle({ vm, cat, cols, forId, linked, attempt = 0, scroll 
   const firstYear = vm.yearOfProduction && vm.yearOfProduction >= 1000 ? vm.yearOfProduction : now - 40;
   for (let y = now + 1; y >= firstYear; y--) regYears.push(y);
   const title = [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ") || [disc?.make, disc?.model].filter(Boolean).join(" ");
-  const rescan = () => (Platform.OS === "web" ? vm.handleWebDesktopScan() : router.push("/scan" as never));
+  // Back to this same form with the disc read (#1499): any other scan starts a form for another car.
+  const rescan = () => (Platform.OS === "web" ? vm.handleWebDesktopScan() : router.push("/scan?returnPath=submit" as never));
   const readOnly = (value?: string | null) => <Field value={value ?? ""} editable={false} placeholder="—" />;
   const spec = CATALOGUE.map((f, i) => (
     <Labelled key={f.key} label={`${f.label} *`} error={errors?.[f.key]}>

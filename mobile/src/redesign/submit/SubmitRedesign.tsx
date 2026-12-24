@@ -2,9 +2,10 @@
  * Submit (app.js vSubmit, desktop.css `.wz`): six steps on the desktop (the last is Review & submit) between the step
  * rail and the live summary, with the step's title and buttons fixed on top of its ink block; five steps on the phone,
  * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
- * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
+ * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in), ?draft=ID,
+ * or ?scan= and ?new= (nav newCar: another car, scanned here or typed in on the form).
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 
@@ -24,7 +25,7 @@ import { TYPE, body as bodyFont } from "../fonts";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
-import { advanceCapture } from "../nav";
+import { advanceCapture, warmBesideSubmit } from "../nav";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
@@ -57,9 +58,9 @@ function confirmReset(yes: () => void) {
 
 export function SubmitRedesign() {
   const { user } = useAuth();
-  const { link, reg, vin, resubmit_from } = useLocalSearchParams();
+  const { link, reg, vin, resubmit_from, scan, new: another } = useLocalSearchParams();
   // Cached tabs must never write a different car (or another account) into the previous draft.
-  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from])} />;
+  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from, scan, another])} />;
 }
 
 function DealerWizard() {
@@ -75,6 +76,10 @@ function DealerWizard() {
     ? user?.dealer_group?.dealerships.find((d) => d.id === linked)?.name ?? (user?.dealership?.id === linked ? user.dealership.name : null)
     : null;
   const router = useRouter();
+  useEffect(() => {
+    const timer = setTimeout(() => { void warmBesideSubmit(); }, 3000); // after the form's own files and photos
+    return () => clearTimeout(timer);
+  }, []);
   const { width } = useWindowDimensions();
   const desk = useDesk();
   const steps = stepsFor(desk);
@@ -127,10 +132,20 @@ function DealerWizard() {
   const vinCheck = (quoteId: string | null = null) => checkVin({
     vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry,
     dealership, quoteId }, vinSeen.current, pageDialog);
+  /** Spoken notes that haven't filled the form yet (#1499): the dealer says so before going on without them. False: on the
+   *  recon step, with the notes open. */
+  const withoutNotes = async (message: string, leave: string) => {
+    if (!vm.inspectionNotes?.get() || vm.unseen) return true;
+    const i = await pageDialog.choose("Your spoken notes aren’t in the form yet", message,
+      [{ label: "Go to notes", style: "cancel" }, { label: leave }]);
+    if (i !== 1) setStep(3);
+    return i === 1;
+  };
   const next = async () => {
     if (checking) return;
     const e = stepError(step);
     if (e) { invalid(step, e); return; }
+    if (step === 3 && !(await withoutNotes("Tap Finish and fill form to use them. If you carry on, they stay on this step.", "Carry on"))) return;
     if (step === 1) {
       setChecking(true);
       try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
@@ -144,6 +159,7 @@ function DealerWizard() {
       if (e) { invalid(n, e); return; }
     }
     if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
+    if (!(await withoutNotes("The vehicle goes out without them.", "Submit without them"))) return;
     let vin: Awaited<ReturnType<typeof checkVin>>;
     setChecking(true);
     try {
@@ -162,6 +178,7 @@ function DealerWizard() {
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
   const save = async () => {
+    if (!(await withoutNotes("A draft doesn’t keep them.", "Save without them"))) return;
     if (await vm.saveAsDraft(step)) {
       setLinked(null);
       go(1);

@@ -136,6 +136,10 @@ stateDiagram-v2
  Residual --> Expired: Separate retention and sweep
 ```
 
+### Restoring a dealer group (#1499)
+
+A restored group takes its dealerships back, so billing is brought in line in the same transaction, as when a dealership joins a group. A dealership billed on its own that the group now pays for has its own billing stopped. The group's own billing stays stopped until an admin starts it. The answer says what changed. If that can't be done (the group's prices are higher), the restore is refused and the entry stays in the trash. The Trash tab shows the sentences after the restore.
+
 ### Validation before restore (14 December 2026, #358 and #364)
 
 `trash.restore` locks the entry and prepares its records before inserting anything. Identity numbers and financial account numbers are sealed under their original record and dealership. Report callbacks are reduced to the accepted metadata and protected content. An unreadable value cancels the transaction and keeps the entire original bundle for investigation. An authorised restore preserves identifiers, relationships, contact details, vehicle data and file references. The protected bytes can change.

@@ -95,7 +95,7 @@ sequenceDiagram
     API->>DB: Check quotas and insert sealed draft
     API-->>UI: Capability and revision zero
     UI->>API: Save with capability and revision
-    alt Revision differs
+    alt Revision differs, and not after this window's own lost answer
         API-->>UI: Conflict, reload before editing
     else Current
         API->>DB: Seal data and increment revision
@@ -128,7 +128,7 @@ Five seconds without changes trigger one pending save. Navigation and Save and e
 
 ## Reliability and failure
 
-A revision conflict stops editing and automatic retries. Reload fetches the current server copy and replaces unsaved edits. Transient save errors permit a manual retry. A failed local capability write keeps the page open and disables Save and exit. Closing before autosave may lose pending edits.
+A revision conflict stops editing and automatic retries. Reload fetches the current server copy and replaces unsaved edits. Transient save errors permit a manual retry. When the answer to a save is lost, the server may already hold it under a newer revision. The wizard numbers its saves, so the next save, discard or Submit follows its own earlier one instead of being told that another window changed the draft (#1499). A change from another window still stops editing. A failed local capability write keeps the page open and disables Save and exit. Closing before autosave may lose pending edits.
 
 ## Monitoring and operations
 
@@ -186,5 +186,7 @@ The review step mounts a new check before Submit application. Its response is co
 15 December 2026 — #728. Supporting documents: optional uploads in the wizard, sealed in private R2, read by admins from the application review; accepted dealerships keep theirs on file until an admin removes them.
 
 15 December 2026 — #1130. Accepting emails a welcome with a set-password link instead of showing a password, when email is ready; declining emails a short note without the reason.
+
+23 December 2026 — #1499. The wizard's own save after a lost answer is no longer taken for a change in another window. Only that behaviour was checked.
 
 16 December 2026 — #1151. Desktop drag and drop onto each document kind, and upload progress in the wizard. No virus scanner for now (owner).

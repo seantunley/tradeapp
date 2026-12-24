@@ -11,6 +11,9 @@ Report fee, never the subscription, and never expire.
   balance can be rebuilt and audited from the ledger alone, and a movement repeated is a movement once.
 - **Use.** capture.record pays with credits first, in the charge's own transaction, when the item's credit price is
   above 0 and the balance covers all of it; otherwise the charge goes to Lago in rands as before. No part payments.
+- **Who pays changed.** A balance stays with its payer. One that no longer pays for any dealership can't use its credits:
+  the admin is told as it happens and under Billing, Credits (left_behind), and moves them to who pays now (move).
+  Nothing is ever moved by itself.
 - **Bundles.** An admin's list (name, credits, rand price excluding VAT, on or off) in `billing_settings` ("credit_bundles").
 - **Requests.** A manager asks for a bundle: one `billing_credit_requests` row. The billing jobs loop turns it into a Lago
   one-off invoice off the request path (dunning.issue_credit_invoices); the invoice is then kept, drawn, sealed and
@@ -21,6 +24,7 @@ Report fee, never the subscription, and never expire.
 Everything here runs inside the caller's transaction; prepare TABLES first."""
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 from pymongo.errors import DuplicateKeyError
@@ -29,7 +33,7 @@ import docstore
 from core.db import db
 from core.util import now_utc
 
-from billing import items
+from billing import clients, items
 
 BALANCES, LEDGER, REQUESTS = "billing_credits", "billing_credit_ledger", "billing_credit_requests"
 TABLES = (BALANCES, LEDGER, REQUESTS)
@@ -79,6 +83,38 @@ async def add(payer: str, n: int, key: str, kind: str, by: str | None, **extra) 
     return int(row["balance"])
 
 
+async def left_behind(payers: list[str] | None = None) -> list[dict]:
+    """The balances (of these payers, or of any) whose payer no longer pays for any dealership, with who pays now."""
+    held = {b["id"]: int(b["balance"]) for b in await db[BALANCES].find(
+        {"balance": {"$gt": 0}, **({} if payers is None else {"id": {"$in": payers}})}, {"_id": 0, "id": 1, "balance": 1}).to_list(5000)}
+    now = await clients.replaced(list(held))
+    names = await clients.names({*now, *(p for to in now.values() for p in to)}) if now else {}
+    return [{"payer": p, "name": names.get(p) or p, "balance": held[p],
+             "move_to": [{"payer": t, "name": names.get(t) or t} for t in to]} for p, to in now.items()]
+
+
+async def notes(payers: list[str]) -> list[str]:
+    """What the admin is told when a change leaves credits behind at one of these payers."""
+    return [f"{r['name']}: {r['balance']} {'credit' if r['balance'] == 1 else 'credits'} can't be used now, because it no "
+            f"longer pays. To move them to {' or '.join(t['name'] for t in r['move_to'][:5])}, open Billing, Credits."
+            for r in await left_behind(payers)]
+
+
+async def move(payer: str, to: str, n: int, key: str, by: str) -> tuple | None:
+    """An admin moves `n` credits a payer can no longer use to who pays now: two ledger rows, both or neither. Returns both
+    balances. The same move sent again (after a lost answer) moves nothing and returns what it left; None when `key` was
+    used for another one. Raises Short when the balance is less than `n`. Under clients.changing(), one at a time."""
+    ids = f"move:{key}:out", f"move:{key}:in"
+    done = {r["id"]: r for r in await db[LEDGER].find({"id": {"$in": list(ids)}}, {"_id": 0}).to_list(2)}
+    if done:
+        out, into = done[ids[0]], done[ids[1]]
+        same = (out["payer"], into["payer"], into["delta"]) == (payer, to, n)
+        return (int(out["balance"]), int(into["balance"])) if same else None
+    async with docstore.transaction(db):
+        return (await add(payer, -n, ids[0], "adjust", by, moved_to=to),
+                await add(to, n, ids[1], "adjust", by, moved_from=payer))
+
+
 async def purchased(inv: dict, by: str) -> int | None:
     """A credit invoice has just been paid in full: its credits are added, once (`purchase:<invoice id>`)."""
     if not inv.get("credit_request") or not int(inv.get("credits") or 0):
@@ -118,13 +154,41 @@ async def open_count(payer: str, invoices_coll: str) -> int:
     return asked + unpaid
 
 
-async def request(payer: str, bundle: dict, by: str | None) -> dict:
-    rid = f"cr-{uuid.uuid4().hex[:16]}"
+def request_id(payer: str, bundle_id: str, by: str | None, key: str | None) -> str:
+    """The same ask sent again (the same Idempotency-Key) has the same id, so it can't become a second invoice."""
+    seed = "|".join((payer, bundle_id, by or "", key)) if key else uuid.uuid4().hex
+    return f"cr-{hashlib.sha256(seed.encode()).hexdigest()[:16]}"
+
+
+async def asked(rid: str) -> dict | None:
+    row = await db[REQUESTS].find_one({"id": rid}, {"_id": 0})
+    return row and public(row)
+
+
+async def request(payer: str, bundle: dict, by: str | None, rid: str | None = None) -> dict:
+    rid = rid or request_id(payer, bundle["id"], by, None)
     row = {"_id": rid, "id": rid, "payer": payer, "bundle_id": bundle["id"], "name": bundle["name"],
            "credits": bundle["credits"], "price_cents": bundle["price_cents"], "by": by, "at": now_utc(), "state": "requested",
            "tried_at": ""}  # dunning.issue_credit_invoices takes the longest untried first
-    await db[REQUESTS].insert_one(row)
+    try:
+        await db[REQUESTS].insert_one(row)
+    except DuplicateKeyError:  # the same ask arrived twice at once
+        return await asked(rid)
     return public(row)
+
+
+async def cancellable(r: dict) -> bool:
+    """Nothing will ever invoice this request: it was never sent to Lago, Lago doesn't know its payer, and no started
+    client bills through it (the client was stopped before the request's invoice, #1499)."""
+    return r["state"] == "requested" and not r.get("attempted_at") and not await clients.billed_by(r["payer"]) \
+        and not await db[clients.COLL].find_one({"synced": r["payer"]}, {"_id": 0, "id": 1})
+
+
+async def cancel(r: dict, by: str) -> bool:
+    """False when the billing jobs took it to Lago meanwhile (dunning._credit_invoice): only one of the two can happen."""
+    done = await db[REQUESTS].update_one({"id": r["id"], "state": "requested", "attempted_at": None},
+                                         {"$set": {"state": "cancelled", "cancelled_at": now_utc(), "cancelled_by": by}})
+    return bool(done.matched_count)
 
 
 def public(r: dict) -> dict:

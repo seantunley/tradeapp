@@ -185,6 +185,23 @@ def test_only_live_dealerships_and_groups_count(monkeypatch):
     assert out["restored group: membership"] is None and out["restored group: act"] == ["sub-a"]  # no revived reach
 
 
+def test_a_group_with_switched_off_dealerships_can_still_be_changed(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        adm, path = auth(tokens["admin"]), f"/api/admin/dealer-groups/{g['id']}"
+        await db.dealerships.insert_one({"id": "DX", "name": "X Motors", "active": False})
+        await db.dealerships.update_many({"id": {"$in": ["DA", "DB"]}}, {"$set": {"active": False}})
+
+        async def patch(*wanted):
+            r = await api.patch(path, json={"dealership_ids": list(wanted)}, headers=adm)
+            return r.status_code, (await db.dealer_groups.find_one({"id": g["id"]}))["dealership_ids"]
+        return [await patch("DA", "DB", "DC"), await patch("DA", "DB", "DC", "DX"), await patch("DB", "DC"), await patch("DC"),
+                await patch("DC", "DA")]
+
+    out = with_group(monkeypatch, scenario)
+    assert out == [(200, ["DA", "DB", "DC"]), (400, ["DA", "DB", "DC"]),  # a live one joins; a switched-off one can't
+                   (200, ["DB", "DC"]), (200, ["DC"]), (400, ["DC"])]     # each switched-off member can go, and not come back
+
+
 def test_membership_and_deletion_are_serialised(monkeypatch):
     async def scenario(api, tokens, db, g):
         adm = auth(tokens["admin"])

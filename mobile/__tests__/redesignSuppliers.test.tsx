@@ -13,6 +13,8 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mock
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+let mockDesk = false;
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
 jest.mock("@/src/components/feedback/toast", () => ({ ...jest.requireActual<object>("@/src/components/feedback/toast"), toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -40,6 +42,7 @@ beforeEach(() => {
   mockApi.mockReset();
   mockConfirm.mockReset();
   mockUser = MANAGER;
+  mockDesk = false;
   let server: any[] = [PANEL]; // the server's list: the screen reloads it after each change
   const put = (s: any) => { server = [...server.filter((x) => x.id !== s.id), s]; return { supplier: s }; };
   mockApi.mockImplementation(async (path, init) => {
@@ -89,6 +92,21 @@ describe("Recon suppliers", () => {
     expect(screen.getByTestId("add-supplier-btn")).toBeTruthy();
     expect(screen.getByTestId("supplier-edit-s1")).toBeTruthy();
     expect(screen.getByTestId("supplier-delete-s1")).toBeTruthy();
+  });
+
+  it.each([["phone", false], ["desktop", true]])("says only what a dealer can do with a supplier today, on the %s (#1499)", async (_name, desk) => {
+    mockDesk = desk;
+    await open();
+    expect(screen.getByText(/quote under Recon costs, or record a repair invoice/)).toBeTruthy();
+    expect(screen.queryByText(/Reconditioning Sheet|assign/i)).toBeNull(); // no dealer screen offers either
+  });
+
+  it.each([["phone", false], ["desktop", true]])("an empty list on the %s says what the suppliers are for", async (_name, desk) => {
+    mockDesk = desk;
+    mockApi.mockImplementation(async () => ({ suppliers: [], categories: [] }));
+    await open();
+    expect(screen.getByText(/Add your workshops to use them for quotes and repair invoices/)).toBeTruthy();
+    expect(screen.queryByText(/Reconditioning Sheet|assign/i)).toBeNull();
   });
 
   it("anyone else reads it: no Add, Edit or Delete", async () => {

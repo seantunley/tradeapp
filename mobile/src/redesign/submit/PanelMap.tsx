@@ -245,24 +245,23 @@ export function InteractivePanelDiagram({ marks, valet, selected, onSelect, phot
   </PanelDiagram>;
 }
 
-/** Saved slots are immutable. Additions use only the remaining slots, even if the first was removed in a draft. */
-export function PartPhotos({ panel, name, photos, saved = [], existing, pick, remove, busy }: {
-  panel: string; name: string; photos: Record<string, string>; saved?: string[]; existing?: React.ReactNode;
-  pick: (slot: string, source?: "gallery") => void; remove: (slot: string) => void; busy?: boolean;
+/** Up to three photos of a part: a new one takes the first free slot. */
+export function PartPhotos({ panel, name, photos, pick, remove }: {
+  panel: string; name: string; photos: Record<string, string>;
+  pick: (slot: string, source?: "gallery") => void; remove: (slot: string) => void;
 }) {
   const touch = isTouchScreen();
   const slots = photoSlots(panel);
-  const free = slots.find(key => !photos[key] && !saved.includes(key));
-  const count = slots.filter(key => photos[key] || saved.includes(key)).length;
+  const free = slots.find(key => !photos[key]);
+  const count = slots.filter(key => photos[key]).length;
   return <View style={s.attachment}>
     <Text style={s.photoLabel}>{panel.endsWith("_tyre") ? "Tyre" : panel.endsWith("_rim") ? "Rim" : isDetail(panel) || viewFor(panel) === "mechanical" ? name : "Panel"} photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
     <View style={s.photoActions}>
-      {existing}
       {slots.filter(key => photos[key]).map(key => <View key={key} style={s.tile}>
-        <Pressable accessibilityRole="button" onPress={() => pick(key)} disabled={busy} accessibilityLabel={"Replace photo of " + name}>
+        <Pressable accessibilityRole="button" onPress={() => pick(key)} accessibilityLabel={"Replace photo of " + name}>
           <Image source={{ uri: photos[key] }} resizeMode="cover" style={s.stagedPhoto} accessibilityLabel={"Photo of " + name} />
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => remove(key)} disabled={busy} style={s.remove}>
+        <Pressable accessibilityRole="button" onPress={() => remove(key)} style={s.remove}>
           <Text style={s.hint}>Remove photo</Text>
         </Pressable>
       </View>)}
@@ -270,14 +269,14 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
           round button in the tile's corner, as on the Photos step (#1076, owner 15 Dec 2026). It is a sibling of the
           tile, never inside it, so one tap never fires both. */}
       {free ? <View style={s.tile}>
-        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add, touch ? { paddingTop: 44, paddingBottom: 8 } : { aspectRatio: 1.7 },
+        <Pressable style={({ hovered, focused }: any) => [s.add, touch ? { paddingTop: 44, paddingBottom: 8 } : { aspectRatio: 1.7 },
           (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
           accessibilityLabel={touch ? "Take a photo of " + name : "Add a photo of " + name}
           testID="add-panel-photo" onPress={() => pick(free)}>
           <NavIcon name="camera" size={24} color={C.paper} />
-          <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
+          <Text style={s.hint}>Add photo</Text>
         </Pressable>
-        {touch ? <Pressable disabled={busy} accessibilityRole="button" style={s.gallery}
+        {touch ? <Pressable accessibilityRole="button" style={s.gallery}
           accessibilityLabel={"Choose a photo of " + name + " from your photos"}
           testID="choose-panel-photo" onPress={() => pick(free, "gallery")}>
           <View style={s.galleryIcon}><NavIcon name="gallery" size={17} color={C.white} /></View>
@@ -335,9 +334,8 @@ function Choice({ label, checked, press, mechanical }: { mechanical?: boolean; l
   </Pressable>;
 }
 
-export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
-  const [target, setTarget] = useState<{ view: ConditionView; sel: string | null }>();
-  const { view, sel } = target ?? { view: viewFor(initial), sel: initial ?? null };
+function useConditionNavigation(marks: MarkedPanel[]) {
+  const [{ view, sel }, setTarget] = useState<{ view: ConditionView; sel: string | null }>({ view: "panels", sel: null });
   const [collapsed, setCollapsed] = useState(false);
   const [listing, setListing] = useState(false);
   const select = (id: string) => {
@@ -355,10 +353,10 @@ export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
   return { view, sel, select, change, collapsed, setCollapsed, listing, setListing };
 }
 
-export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, removePhoto, inSheet = false, navigation, valet }: {
+function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, removePhoto, navigation, valet }: {
   valet?: number;
   removePhoto?: (id: string) => void;
-  marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean; inSheet?: boolean;
+  marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean;
   attachment?: (panel: string, name: string) => React.ReactNode; photoPanels?: string[];
   navigation: ReturnType<typeof useConditionNavigation>;
 }) {
@@ -422,14 +420,14 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, re
   };
   const prompt = (desk ? "Click" : "Tap") + " a panel to record damage or a recon cost";
   return <View style={s.outer} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-    {!inSheet ? <View style={[s.section, { flexWrap: "wrap" }]}>
+    <View style={[s.section, { flexWrap: "wrap" }]}>
       <Text style={s.title} accessibilityRole="header">Damage and repairs</Text>
       <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
       {partsTotal > 0 ? (
         <Text style={[s.label, { color: C.green }]} testID="panel-map-total">Parts {rand(partsTotal)}</Text>
       ) : null}
-    </View> : null}
-    {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} valet={valet} /> : null}
+    </View>
+    <ViewSwitcher marks={marks} view={view} change={change} valet={valet} />
     {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>

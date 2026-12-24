@@ -37,7 +37,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_ope
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
-from services.submission_builder import _build_submission_doc, next_version_reference
+from services.submission_builder import _build_submission_doc, details_mark, next_version_reference, repeated
 
 router = APIRouter()
 router.include_router(inspection_recordings.router)
@@ -51,12 +51,10 @@ async def create_submission(
 ):
     if current["role"] != "dealer":
         raise HTTPException(403, "Only dealers can submit vehicles")
-    # The app sends one key per submit attempt: a repeat (double click, retry after a timeout) returns the
-    # submission already created instead of creating a second one (APP-4).
-    if idempotency_key:
-        prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
-        if prior:
-            return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
+    # The app sends one key per vehicle: a repeat (double click, retry after a timeout) returns the submission
+    # already created instead of creating a second one (APP-4); other details under the same key are refused (#1499).
+    if idempotency_key and (first := await repeated(idempotency_key, payload, current)):
+        return first
     if current.get("active") is False:
         raise HTTPException(
             403,
@@ -89,7 +87,7 @@ async def create_submission(
         payload, current, sub_id=sub_id, reference=reference, total_recon=total_recon,
     )
     if idempotency_key:
-        doc["idempotency_key"] = idempotency_key
+        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload))
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
@@ -125,10 +123,9 @@ async def create_submission(
             raise
         if isinstance(e, photo_store.UploadRefused):  # an upload used or expired since it was checked: nothing was saved
             raise HTTPException(400, str(e)) from None
-        if not idempotency_key:
+        if not idempotency_key or not (first := await repeated(idempotency_key, payload, current)):
             raise
-        prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
-        return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
+        return first
     committed = time.monotonic()
     # Only counts, flags and elapsed times. The sweep lock lasts through the outer write_guard commit.
     logger.info("submission saved manual=%s uploads=%d blobs=%d blob_bytes=%d panels=%s recon=%s "
@@ -252,6 +249,7 @@ async def resubmit_submission(
     payload: VehicleSubmission,
     current: dict = Depends(get_current_user),
     confirm_covers: Optional[str] = Query(None, min_length=64, max_length=64),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
 ):
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only dealers can re-submit vehicles")
@@ -260,6 +258,9 @@ async def resubmit_submission(
             403,
             "Your account has been suspended. Please contact TradeAPP.",
         )
+    # As a new car (#1499): the answer to this same edit was lost, so it is answered with the version it already made.
+    if idempotency_key and (first := await repeated(idempotency_key, payload, current, sub_id)):
+        return first
     original = await db.submissions.find_one({"id": sub_id})
     if not original:
         raise HTTPException(404, "Valuation not found")
@@ -337,7 +338,8 @@ async def resubmit_submission(
     if claim.matched_count == 0:
         raise HTTPException(409, "This vehicle is already being sent for cover again.")
     try:
-        return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id, held, confirm_covers)
+        return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id, held, confirm_covers,
+                                        idempotency_key)
     except BaseException:
         await db.submissions.update_one(
             {"id": original["id"], "resubmit_in_progress": new_id},
@@ -401,12 +403,16 @@ async def _cancel_replaced_covers(held: dict, covers: list[dict], new_id: str, c
 
 
 async def _complete_resubmit(original: dict, payload: "VehicleSubmission", current: dict, new_id: str, base_ref: str,
-                             stock_item_id: Optional[str], held: dict, confirm_covers: Optional[str]) -> dict:
+                             stock_item_id: Optional[str], held: dict, confirm_covers: Optional[str],
+                             idempotency_key: Optional[str] = None) -> dict:
     new_ref = await next_version_reference(base_ref)
     doc = await _build_submission_doc(
         payload, current, sub_id=new_id, reference=new_ref,
     )
-    doc["feed_days"] = payload.feed_days or feed_days(original)  # not sent: as the original was loaded (#1063)
+    days = feed_days(original)
+    if idempotency_key:
+        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload, days))
+    doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
     doc["original_ref"] = base_ref

@@ -1,5 +1,3 @@
-import { type Palette } from "@/src/theme/ThemeContext";
-
 export type PhotoKey = "front_quarter" | "front" | "driver_side" | "passenger_side" | "rear" | "interior";
 
 export const PHOTO_ORDER: { key: PhotoKey; label: string }[] = [
@@ -204,19 +202,3 @@ export type ReconCategory = typeof RECON_CATEGORIES[number];
 
 // Max photos a dealer can attach per recon line item.
 export const MAX_RECON_PHOTOS = 5;
-
-// Colour-code a 1-10 condition rating: 1-3 red, 4-6 yellow, 7-10 green.
-// Kept muted so it plays well with the strict monochrome theme.
-export const ratingColor = (n: number | null, colors: Palette): string => {
-  if (n == null || n <= 0) return colors.border;
-  if (n <= 3) return "#C0392B"; // red
-  if (n <= 6) return "#D4AC0D"; // yellow
-  return "#27AE60"; // green
-};
-
-export const ratingLabelFor = (n: number | null): string => {
-  if (n == null || n <= 0) return "Not rated";
-  if (n <= 3) return "Poor";
-  if (n <= 6) return "Fair";
-  return "Good";
-};

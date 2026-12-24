@@ -80,15 +80,26 @@ async def refuse_while_fetching(sub_id: str) -> None:
         raise HTTPException(423, BEING_FETCHED)
 
 
+def _names(old: dict, orders: list) -> list[str]:
+    have = trust_sections.bought(old, orders)
+    return [trust_sections.LABELS[code] for code in trust_sections.SECTIONS if code in have]
+
+
+async def left_behind(old_id: str) -> list[str]:
+    """The reports that stayed with this version when it was edited to another VIN, for the dealer: what `carry` named,
+    once more for an edit whose answer was lost."""
+    old = await db.submissions.find_one({"id": old_id}, trust_sections.PROJECTION) or {}
+    return _names(old, await db.report_orders.find({"submission_id": old_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50))
+
+
 async def carry(old_id: str, doc: dict) -> list[str]:
     """Inside the transaction that saves `doc`, the car's new version, before it is inserted: the reports move to it.
     With another VIN nothing moves, and the reports the car had are named, for the dealer."""
     old = (await db.submissions.find_locked({"id": old_id}, {
         **trust_sections.PROJECTION, **dict.fromkeys((*FIELDS, "report_car_id"), 1)}))[0]
     orders = await db.report_orders.find({"submission_id": old_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
-    have = trust_sections.bought(old, orders)
     if not same_car(old, doc):
-        return [trust_sections.LABELS[code] for code in trust_sections.SECTIONS if code in have]
+        return _names(old, orders)
     doc["report_car_id"] = charge_id(old)
     moved = {k: old[k] for k in FIELDS if old.get(k) is not None}
     # A car from before #1479 stores no sections: what it keeps for that reason is stored now, as with a first pick.

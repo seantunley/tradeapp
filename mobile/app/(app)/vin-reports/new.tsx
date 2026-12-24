@@ -33,7 +33,7 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
-import { newRequestId, outcomeOf } from "@/src/redesign/vin/model";
+import { afterDisc, newRequestId, outcomeOf } from "@/src/redesign/vin/model";
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "@/src/redesign/vin/order";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
@@ -67,6 +67,10 @@ function VinReportsNewScreen() {
 
   const [makes, setMakes] = useState<string[]>([]);
   const [selectedMake, setSelectedMake] = useState<string>("");
+  // The make as the last disc spells it: after a page reload the disc is read before the list of makes has arrived.
+  const [discMake, setDiscMake] = useState("");
+  const listedMake = !selectedMake && discMake ? makes.find((m) => m.toUpperCase() === discMake) : undefined;
+  if (listedMake) setSelectedMake(listedMake); // adjusted while rendering, as soon as the list can name it (#1499)
   const [vin, setVin] = useState<string>("");
   const [available, setAvailable] = useState<ReportEntry[]>([]);
   const [ordering, setOrdering] = useState<string | null>(null);   // report_type being ordered
@@ -86,7 +90,7 @@ function VinReportsNewScreen() {
     if (!viewOrder?.id) return;
     setPdfBusy(mode);
     try {
-      await openVinReportPdf(viewOrder, mode, { browser: { controlsColor: colors.text, toolbarColor: colors.paper } });
+      await openVinReportPdf(viewOrder, mode, { browser: { controlsColor: colors.text, toolbarColor: colors.paper }, hasDownload: true });
     } catch (e: any) {
       toast.error("Couldn't open the report PDF", e);
     } finally {
@@ -130,6 +134,8 @@ function VinReportsNewScreen() {
   const availableOpening = useLoadOnOpen(availableRequest, { apply: applyAvailable, fail: (e) => console.warn("available load:", e) });
   const availableLoading = availableOpening && !!selectedMake;
 
+  const form = useRef({ vin, plate: ctPlate, km: ctMileage, make: selectedMake });
+  useEffect(() => { form.current = { vin, plate: ctPlate, km: ctMileage, make: selectedMake }; });
   // Consume any scan-buffer left by /scan (returnPath=vinReports).
   useFocusEffect(useCallback(() => {
     (async () => {
@@ -149,17 +155,13 @@ function VinReportsNewScreen() {
         }
         // If we STILL don't have a VIN but the raw looks VIN-shaped (a
         // short 6–25-char string) treat it directly as a VIN.
+        let scannedVin = "";
         if ((!parsed || !parsed.vin) && buf && buf.length >= 6 && buf.length <= 25 && !buf.includes("%")) {
-          setVin(buf.toUpperCase());
+          scannedVin = buf.toUpperCase();
           setScanNotice("VIN captured from scan.");
         } else if (parsed?.vin) {
-          setVin(String(parsed.vin).toUpperCase());
-          setScanNotice(`License disc decoded — VIN ${String(parsed.vin).toUpperCase()}`);
-          if (parsed.make && !selectedMake) {
-            const target = String(parsed.make).trim();
-            const found = makes.find((m) => m.toUpperCase() === target.toUpperCase());
-            if (found) setSelectedMake(found);
-          }
+          scannedVin = String(parsed.vin).toUpperCase();
+          setScanNotice(`License disc decoded — VIN ${scannedVin}`);
         }
         // Pre-fill the CarTrust "License plate" input from the scan.
         // Mapping (Dave's clarification, 2026-10-07):
@@ -171,18 +173,19 @@ function VinReportsNewScreen() {
         //     plate — do NOT fall back to it, a wrong value here would
         //     silently 404 the NaTIS lookup whereas an empty input gets
         //     a loud "Registration required" alert in `orderReport()`.
-        // `?? ""` + `prev || …` leaves the input untouched when the
-        // user has already typed something.
         // Not `registration` either: the server's legacy alias for the register number (#273).
-        const scannedPlate: string =
-          (parsed?.licenseNumber as string | undefined)
-          ?? "";
-        if (scannedPlate) {
-          setCtPlate((prev) => prev || scannedPlate.toUpperCase());
-        }
+        const scannedPlate = String(parsed?.licenseNumber ?? "").toUpperCase();
+        if (!scannedVin && !scannedPlate) return;
+        // One disc is one car: another car's plate, mileage or make never stays with this VIN (afterDisc).
+        const next = afterDisc(form.current, { vin: scannedVin, plate: scannedPlate, make: "" });
+        setVin(next.vin);
+        setCtPlate(next.plate);
+        setCtMileage(next.km);
+        setSelectedMake(next.make);
+        setDiscMake((was) => String(parsed?.make ?? "").trim().toUpperCase() || (next.sameCar ? was : ""));
       } catch (caught) { reportCaught("read the scanned licence disc")(caught); }
     })();
-  }, [makes, selectedMake, owner]));
+  }, [owner]));
 
   const filteredMakes = useMemo(() => {
     if (!makeQuery.trim()) return makes;
@@ -211,11 +214,20 @@ function VinReportsNewScreen() {
         return;
       }
       setUnsure(null);
-      if ("refused" in out) { toast.error(...out.refused); return; }
+      // Another car's disc may have been scanned while the answer was missing: its form stays, and what is said names
+      // the car it is about (#1499).
+      const sameCar = typedVin(form.current.vin) === a.body.vin;
+      const said = (text: string) => (sameCar ? text : `VIN ${a.body.vin}: ${text}`);
+      if ("refused" in out) { toast.error(out.refused[0], said(out.refused[1])); return; }
       const res = outcomeOf(out.order); // failed or expired: the order's own message, never "Report ready"
-      if ("failed" in res) { toast.error("Report couldn't be ordered", res.failed); return; }
+      if ("failed" in res) { toast.error("Report couldn't be ordered", said(res.failed)); return; }
+      if (!sameCar) {
+        toast.success(res.done === "pending" ? "Order placed" : "Report ready", said("It is in the list of reports."));
+        return;
+      }
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
+      setDiscMake("");
       setVin("");
       setAvailable([]);
       setScanNotice(null);

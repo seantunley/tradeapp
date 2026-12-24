@@ -34,7 +34,7 @@ flowchart TD
 
 ## External covers before the deal is done (#1478)
 
-A manager can record what an outside dealer agreed to pay while the deal is still open. **Covers received** on the vehicle page has **Add external cover** beside its heading: choose a saved dealer or enter a new one (dealership, contact person, work email, mobile), enter the amount in whole rand and choose whether to ask the dealer to confirm now. A new dealer is saved in External dealers.
+A manager can record what an outside dealer agreed to pay while the deal is still open. **Covers received** on the vehicle page has **Add external cover** beside its heading: choose a saved dealer or enter a new one (dealership, contact person, work email, mobile), enter the amount in whole rand and choose whether to ask the dealer to confirm now. Cents typed after a point or comma are dropped, so 250000.50 is recorded as R250 000 (#1499). The agreed price under Deal Done reads the same way. A new dealer is saved in External dealers.
 
 ```mermaid
 flowchart TD

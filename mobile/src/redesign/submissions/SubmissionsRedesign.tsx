@@ -14,6 +14,7 @@ import { TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
+import { newCar } from "../nav";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
@@ -140,7 +141,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
               onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
             {menuActive ? <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
               onPress={() => sortBy(sort.key)} testID="subs-sort-direction" /> : null}
-            <Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push("/submit")} testID="subs-new" />
+            <Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push(newCar())} testID="subs-new" />
           </>} />
         <ListToolbar flexibleSearch search={<ListSearch value={q} onChangeText={setQ}
           placeholder={compact ? "Search vehicles" : VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { dayMonthTime } from "@/src/redesign/format";
-import { checkpointValues } from "../draftCheckpoint";
+import { checkpointValues, type DraftWriter } from "../draftCheckpoint";
+import { offline } from "@/src/utils/connection";
+import { finishDraft } from "../finishDraft";
 import type { SubmitVehicleVM } from "../useSubmitVehicle";
 
-const offline = () => Platform.OS === "web" && typeof navigator !== "undefined" && navigator.onLine === false;
 const savedAt = (revision?: string) => revision ? `Saved at ${dayMonthTime(revision).split(" · ").pop()} · Saved drafts` : "";
 
 /** Dealer wizard only. No customer data goes into browser/device storage. */
@@ -21,9 +22,19 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   if (initial.writer !== writer) setInitial({ writer, token: current?.token });
   const pristine = writer?.opened && !writer.interrupted && initial.token === current?.token;
   const last = useRef(step);
-  const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen
-    || (params?.draft && params.draft !== loadedDraftId));
+  const opening = params?.draft && params.draft !== loadedDraftId ? params.draft : null; // a saved draft being fetched
+  const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen || opening);
   const paused = blocked || vm.savingDraft || vm.submitting;
+  // What this car's form holds now, for when it closes or takes another car: a new one started, a draft opened (#1499).
+  // A draft is asked for first and fills this same form later: the car here is saved as soon as it is asked for.
+  const open = useRef<{ writer: DraftWriter; data: Parameters<DraftWriter["save"]>[0] } | null>(null);
+  useEffect(() => {
+    open.current = !current || blocked || pristine ? null : { writer, data: { ...current.data, wizard_step: step } };
+  });
+  useEffect(() => () => {
+    const left = open.current;
+    if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data);
+  }, [writer, opening]);
   useEffect(() => {
     const changedStep = last.current !== step;
     last.current = step;
@@ -59,7 +70,7 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
     };
   }, [writer, step, paused, current, pristine]);
   if (blocked || !current) return "";
-  if (!writer.live()) return "Session changed · Reopen the form";
+  if (!writer.live()) return "Unsaved · Your sign-in changed";
   if (pristine) return savedAt(writer.snapshot()?.updated_at);
   if (result?.token === current.token) return result.message;
   return offline() ? "Offline · Unsaved" : "Saving…";

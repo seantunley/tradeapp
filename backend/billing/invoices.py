@@ -26,22 +26,26 @@ so a part payment lives in TradeAPP only. Xero matching later records payments t
 from __future__ import annotations
 
 import hashlib
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
 import docstore
+import governance
 from core import notify_outbox
 from core.db import db
 from core.util import now_utc
 
 from billing import capture, config, credits, items, notices, suspension
 
+logger = logging.getLogger(__name__)
+
 COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_pdfs"  # PDFS: {id, pdf}, read only to serve one
 # Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers; a
 # paid credit invoice adds its credits, #1479).
 TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
-          "dealer_groups", "dealerships", "users", *credits.TABLES)
+          "dealer_groups", "dealerships", "users", governance.TRASH_COLLECTION, *credits.TABLES)
 # A credit invoice (#1479) carries `credit_request` and `credits`. It is never reminded of and never puts its payer on
 # hold: its credits are only added once it is paid, so an unpaid one owes nothing that was received.
 NOT_CREDITS = {"credit_request": None}
@@ -59,6 +63,11 @@ async def lock(invoice_id: str) -> None:
     """One change to an invoice at a time, until the transaction ends: a webhook, a recorded payment and a credit
     request being linked to it (#1479) each see what the one before did, even before the invoice's row exists."""
     await docstore.lock(f"billing-invoice:{invoice_id}")
+
+
+async def lock_payer(payer: str) -> None:
+    """One change to a payer's hold for an unpaid invoice at a time, until the transaction ends. Always after lock()."""
+    await docstore.lock(f"billing-payer:{payer}")
 
 
 def _int(v) -> int:
@@ -142,6 +151,8 @@ async def apply(webhook_type: str, inv: dict) -> None:
         inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0),
                    **{k: (old or {}).get(k) for k in ("credit_request", "credits")}}
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
+    elif row["state"] == "void":
+        await _release(row, "lago")  # nothing is owed on it any more
     if not old:
         await finalised(row)
 
@@ -165,13 +176,22 @@ async def finalised(inv: dict) -> None:
 
 
 async def _paid(inv: dict, paid_now: int, by: str) -> None:
-    """An invoice has just been paid in full: the client and the owner are told, and the payer's hold for an unpaid
-    invoice is lifted unless another invoice of theirs is also past the hold date. A credit invoice adds its credits
-    now, once (#1479)."""
+    """An invoice has just been paid in full: the client and the owner are told, and the payer's hold is lifted
+    (_release). A credit invoice adds its credits now, once (#1479). An invoice for nothing (Lago issues one already
+    paid) had no payment, so nobody is thanked for one."""
     await credits.purchased(inv, by)
-    await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
-    await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
-                           [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
+    if paid_now > 0:
+        await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
+        await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
+                               [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
+    await _release(inv, by)
+
+
+async def _release(inv: dict, by: str) -> None:
+    """An invoice is no longer owed (paid, or voided in Lago): the payer's hold for an unpaid invoice is lifted, unless
+    another invoice of theirs is also past the hold date. A hold an admin set stays. One of the payer's invoices at a
+    time: of two settled at the same moment, the second sees the first's as settled and lifts the hold (#1499)."""
+    await lock_payer(inv["payer"])
     hold = await suspension.state(inv["payer"])
     if hold and hold.get("reason") == "unpaid" and not await overdue_for_hold(inv["payer"], exclude=inv["id"]):
         if await suspension.lift(inv["payer"], by):
@@ -233,45 +253,103 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
 
 # ---------------------------------------------------------------- the month-end check
 
-async def check_missed(inv: dict) -> dict:
+CARRY_PAGE = 500  # charges marked late at a time, each page in its own transaction
+
+
+async def _carry(mine: dict, want: int, invoice_id: str) -> int:
+    """Mark up to `want` of an invoice's own charges as late, a page at most; returns how many. Over the whole period,
+    those Lago never took come first, then the newest of the others. Only for check_missed, which holds the invoice's
+    lock and has just counted."""
+    unsent = {"$nin": ["sent", capture.PAID_WITH_CREDITS]}
+    want, done = min(want, CARRY_PAGE), 0
+    for status, sets in ((unsent, {"status": "rejected"}), ("sent", {})):
+        left = {**mine, "status": status}
+        rows = await db[capture.CHARGES].find(left, {"_id": 0, "id": 1}).sort("at", -1).limit(want - done).to_list(None)
+        late = {"state": "pending", "from_invoice": invoice_id, "at": None}
+        changed = (await db[capture.CHARGES].update_many({**left, "_id": {"$in": [r["id"] for r in rows]}},
+                                                         {"$set": {"late": late, **sets}})).modified_count if rows else 0
+        done += changed
+        if done == want or changed < len(rows):  # one was changed meanwhile (the sync): counted again before any other
+            break
+    return done
+
+
+async def check_missed(invoice_id: str) -> dict:
     """Compare TradeAPP's charges for this invoice's payer and period with the invoice's units, item by item; mark any
-    missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}."""
-    missed: dict[str, int] = {}
-    if inv.get("type") == "subscription" and inv.get("period_from") and inv.get("period_to") and inv.get("state") != "void":
-        # Lago's period ends on its last second (…T21:59:59Z): everything before the next second is in it.
-        span = {"$gte": _utc(inv["period_from"]), "$lt": _utc(inv["period_to"], 1)}
-        billed: dict[str, float] = {}
-        for line in inv.get("lines") or []:
-            if line.get("type") == "charge":
-                billed[line["code"]] = billed.get(line["code"], 0) + float(line.get("units") or 0)
-        for code in items.ITEMS:
-            base = {"payer": inv["payer"], "item": code}
-            # A charge paid with credits never went to Lago, so the invoice doesn't carry it (#1479).
-            mine = {**base, "at": span, "status": {"$nin": ["rejected", capture.PAID_WITH_CREDITS]}, "late": None}
-            own = await db[capture.CHARGES].count_documents(mine)
-            carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
-            short = own + carried - int(round(billed.get(code, 0)))
-            if short <= 0:
-                continue
-            # The likeliest late ones: those not yet sent, then the newest.
-            rows = await db[capture.CHARGES].find(mine, {"_id": 0, "id": 1, "status": 1, "at": 1}) \
-                .sort("at", -1).to_list(5000)
-            rows.sort(key=lambda r: r["status"] != "pending")
-            for r in rows[:short]:
-                await db[capture.CHARGES].update_one({"_id": r["id"], "late": None},
-                                                     {"$set": {"late": {"state": "pending", "from_invoice": inv["id"], "at": None}}})
-            missed[code] = min(short, len(rows))
+    missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}. A
+    charge Lago refused is missing too: sent again under its own date it would be accepted, and never billed, since its
+    month is invoiced. One marked before it reached Lago is `rejected` until it goes, so only the late event is sent.
+    The invoice stays to be checked while any of its own charges that should be carried is not.
+
+    Two workers can be here at once: the loop's lease can run out under a slow one (dunning._lease). So each page is one
+    transaction under the invoice's lock, which reads the invoice and counts its charges again before it marks any. A
+    worker that comes second, or back, goes on from what the other did, and stops once the check is done: marking from
+    an older count billed a charge again that this invoice already had."""
     await docstore.prepare(db, TABLES)
-    async with docstore.transaction(db):
-        await db[COLL].update_one({"id": inv["id"]}, {"$set": {"check": "done", "missed": missed or None}})
-        if missed:
-            names = ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in missed.items())
-            await notices.to_owner("missed", inv["id"], f"Charges carried to the next invoice ({inv['payer']})",
-                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {names}: they "
-                                    "reached the billing system after the month was invoiced.",
-                                    "They are being billed on this client's next invoice. Check the client is still "
-                                    "billed; if not, they have to be invoiced by hand."])
-    return missed
+    while True:
+        async with docstore.transaction(db):
+            await lock(invoice_id)
+            inv = await db[COLL].find_one({"id": invoice_id, "check": "pending"}, {
+                "_id": 0, "id": 1, "number": 1, "payer": 1, "type": 1, "state": 1, "period_from": 1, "period_to": 1, "lines": 1})
+            if not inv:
+                return {}
+            missed, lost, marked, left = await _count_and_carry(inv)
+            if not left:
+                await _check_done(inv, missed, lost)
+                return missed
+        if not marked:
+            logger.warning("billing: %d charge(s) of invoice %s not carried yet; checked again", left, invoice_id)
+            return missed
+
+
+async def _count_and_carry(inv: dict) -> tuple[dict, dict, int, int]:
+    """One page of the check: ({item: marked late for this invoice so far}, {item: carried here from an earlier invoice,
+    and not on this one either}, how many were marked now, how many of its own are still to be marked)."""
+    missed: dict[str, int] = {}
+    lost: dict[str, int] = {}
+    marked = left = 0
+    if inv.get("type") != "subscription" or not inv.get("period_from") or not inv.get("period_to") or inv.get("state") == "void":
+        return missed, lost, marked, left
+    # Lago's period ends on its last second (…T21:59:59Z): everything before the next second is in it.
+    span = {"$gte": _utc(inv["period_from"]), "$lt": _utc(inv["period_to"], 1)}
+    billed: dict[str, float] = {}
+    for line in inv.get("lines") or []:
+        if line.get("type") == "charge":
+            billed[line["code"]] = billed.get(line["code"], 0) + float(line.get("units") or 0)
+    for code in items.ITEMS:
+        base = {"payer": inv["payer"], "item": code}
+        # A charge paid with credits never went to Lago, so the invoice doesn't carry it (#1479).
+        mine = {**base, "at": span, "status": {"$ne": capture.PAID_WITH_CREDITS}, "late": None}
+        own = await db[capture.CHARGES].count_documents(mine)
+        carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
+        short = own + carried - int(round(billed.get(code, 0)))
+        if (want := min(own, short)) > 0:
+            now = await _carry(mine, want, inv["id"])
+            marked, left = marked + now, left + want - now
+        if short > own:
+            lost[code] = short - own
+        if n := await db[capture.CHARGES].count_documents({**base, "late.from_invoice": inv["id"]}):
+            missed[code] = n  # with those an earlier page or pass marked
+    return missed, lost, marked, left
+
+
+async def _check_done(inv: dict, missed: dict, lost: dict) -> None:
+    """Close the check and tell the owner what was carried, and what has to be invoiced by hand."""
+    def named(counts: dict) -> str:
+        return ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in counts.items())
+
+    await db[COLL].update_one({"id": inv["id"]}, {"$set": {"check": "done", "missed": missed or None}})
+    if lost:
+        await notices.to_owner("missed", f"{inv['id']}:lost", f"Charges to invoice by hand ({inv['payer']})",
+                               [f"Invoice {inv.get('number')} for {inv['payer']} should also have carried {named(lost)} "
+                                "from an earlier month, and does not. They are not sent again: check them in the "
+                                "billing system, then invoice them by hand."])
+    if missed:
+        await notices.to_owner("missed", inv["id"], f"Charges carried to the next invoice ({inv['payer']})",
+                               [f"Invoice {inv.get('number')} for {inv['payer']} did not include {named(missed)}: the "
+                                "billing system refused them, or got them after the month was invoiced.",
+                                "They are being billed on this client's next invoice. Check the client is still "
+                                "billed; if not, they have to be invoiced by hand."])
 
 
 def _utc(ts: str, plus_s: int = 0) -> str:

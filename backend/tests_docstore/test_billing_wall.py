@@ -197,7 +197,7 @@ def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
             assert body["backlog"] == {"pending": 2, "oldest": "2024-01-01T00:00:00+00:00", "rejected": 2,
                                        "oldest_rejected": "2026-12-02T08:00:00+00:00", "exhausted": 1,
                                        "late": 1, "late_failed": 1, "carried": 1}
-            assert body["charges"] == [{"code": "vin_report", "total": 11, "sent": 6, "pending": 1, "rejected": 2}]
+            assert body["charges"] == [{"code": "vin_report", "total": 11, "credits": 0, "sent": 6, "pending": 1, "rejected": 2}]
         assert sorted((r["day"], r["number"], r["payer"], r["amount"]) for r in detail["register"]["receipts"]) == [
             ("2026-12-02", "N-nov-part", "dlr-DA", 3500), ("2026-12-05", "N-dec", "dlr-DA", 400),
             ("2026-12-05", "N-oct", "dlr-DA", 300)]
@@ -210,6 +210,66 @@ def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
         assert undated == {"day": "2026-11-22", "gross": 15000, "collected": None}  # never a figure that is too low
 
     run(monkeypatch, scenario)
+
+
+def test_an_unpaid_credit_bundle_is_owed_but_never_overdue_or_close_to_a_hold(monkeypatch):
+    """It is never chased and never causes a hold (billing.invoices.NOT_CREDITS), so no screen says it might (#1499)."""
+    import docstore
+    import test_api_core
+    from core import billing_wall_store, noc_status
+    from test_api_core import run
+
+    if not test_api_core.URL:
+        raise unittest.SkipTest("Postgres integration fixture required")
+
+    async def scenario(api, tokens, db):
+        await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
+                                    "billing_holds", "billing_charges", "notify_outbox"))
+        for key, due, extra in (("bundle", "2026-12-08", {"credit_request": "cr-1", "credits": 50}), ("usual", "2026-12-20", {})):
+            await db.billing_invoices.insert_one({
+                "id": key, "number": "N-" + key, "issuing_date": "2026-12-01", "due_date": due, "payer": "dlr-DA", "state": "open",
+                "total_cents": 1000, "paid_cents": 0, "vat_cents": 0, "subtotal_cents": 1000, "lines": [], "currency": "ZAR",
+                "check": "done", **extra})
+        now, first = datetime(2026, 12, 23, 14, tzinfo=SAST), date(2026, 12, 1)
+        read = billing_wall_store.read
+        return [summarise(await read(db, first, d, now), now.date(), first, d) for d in (False, True)]
+
+    result, detail = run(monkeypatch, scenario)
+    debt = result["debt"]
+    assert (debt["total"], debt["open"], debt["at_risk"], debt["risk_due"], debt["next_check"]) == (2000, 2, 1, 1000, "2027-01-03")
+    assert debt["buckets"]["current"] == {"count": 1, "amount": 1000} and debt["buckets"]["week"] == {"count": 1, "amount": 1000}
+    assert {r["number"]: (r["credit"], r["hold_on"]) for r in detail["register"]["invoices"]} == {
+        "N-bundle": (True, None), "N-usual": (False, "2027-01-03")}
+    job = {"health": "healthy"}
+    status = noc_status.billing({**result, "jobs": {"sync": job, "checks": job, "circuit_open": False, "seller_ready": True,
+                                                    "webhook_ready": True}})
+    assert "1 account close to a hold" in str(status)
+
+
+def test_charges_paid_with_credits_and_carried_ones_are_counted_once_and_apart(monkeypatch):
+    """Paid with credits, a charge never goes to Lago, so it isn't one Lago didn't accept; carried to the next invoice
+    after a refusal, it is a late one, not a refused one as well (#1499)."""
+    import docstore
+    import test_api_core
+    from core import billing_wall_store
+    from test_api_core import run
+
+    if not test_api_core.URL:
+        raise unittest.SkipTest("Postgres integration fixture required")
+
+    async def scenario(api, tokens, db):
+        await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
+                                    "billing_holds", "billing_charges", "notify_outbox"))
+        for n, extra in enumerate(({"status": "sent"}, {"status": "credits"}, {"status": "credits"},
+                                   {"status": "rejected", "attempts": 5}, {"status": "rejected", "attempts": 5, "late": {"state": "refused"}},
+                                   {"status": "by_hand", "attempts": 5, "late": {"state": "by_hand"}})):  # settled outside Lago (#1499)
+            await db.billing_charges.insert_one({"id": f"c{n}", "at": "2026-12-15T08:00:00+00:00", "item": "finance_history", **extra})
+        now, first = datetime(2026, 12, 23, 14, tzinfo=SAST), date(2026, 12, 1)
+        return summarise(await billing_wall_store.read(db, first, False, now), now.date(), first, False)
+
+    body = run(monkeypatch, scenario)
+    assert body["charges"] == [{"code": "finance_history", "total": 3, "credits": 2, "sent": 1, "pending": 0, "rejected": 2}]
+    assert {k: body["backlog"][k] for k in ("rejected", "exhausted", "late_failed")} == {"rejected": 1, "exhausted": 1, "late_failed": 1}
 
 
 def test_admin_route_on_real_store(monkeypatch, caplog):
