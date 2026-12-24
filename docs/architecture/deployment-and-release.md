@@ -199,6 +199,13 @@ appears. A rollback to the affected middleware can reintroduce false alarms even
 Pause console use on that revision and review earlier findings through the normal security process.
 See the [regression tests](../../backend/tests_docstore/test_threat.py).
 
+### Request size check (#1508)
+
+After releasing the request limits, submit one car with photos and send one support ticket with a file. A 413 on an
+endpoint that takes photos or files means it is missing from `UPLOADS` in `backend/core/body_limit.py`. Add it and
+release again. No setting turns the limits off, and raising `MAX_REQUEST_BYTES` doesn't help an unlisted endpoint. Going
+back to the previous API version is safe because nothing is stored.
+
 ## Vehicle condition release (#965, #1012, #1033)
 
 Release the backend that recognises the Detailing service keys before clients submit them. Check a vehicle with a legacy Valet line, a new inspection with Other, and an edit with active covers. Preserve the expanded server validator while any saved inspections use these keys.
@@ -641,6 +648,19 @@ Release the API before the web app. This adds no table, index, setting or secret
 
 Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
 
+### Releasing the https-only gateway (#1503)
+
+This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`); a GitHub web publish doesn't include them. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
+
+| Request | `tradeapp-test` | `tradeapp-outside-dev` |
+| --- | --- | --- |
+| The page over `http:` | `GET /` gives 308 to https | `GET /api/outside-guest/` gives 308 to https |
+| A call over `http:` | `GET /api/auth/me` gives 403 | `GET` and `POST /api/outside-guest/sms` give 403 |
+| Over TLS 1.1 | `GET /` gives 403, or the connection is refused | `GET /api/outside-guest/` gives 403, or the connection is refused |
+| Over https | Sign-in works | `GET /api/outside-guest/` gives 200 |
+
+ To undo it, redeploy the previous worker version; there is no data to restore.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -745,6 +765,10 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 - Release the API and the web app in either order. An older web app shows "Confirm with your passkey or authenticator code" when an admin's last check is over 10 minutes old; signing in again gets past it. A newer web app on an older API asks for the check a little more often than it must.
 - Both Cloudflare Workers changed. They take effect only when each is next released by hand, and the API's own limits do not wait for them.
 - Rollback: redeploy the previous build. An older API ignores the short-lived VIN claims and reads a remembered "no data" as unknown.
+
+## Releasing the endpoint sweep's small fixes (#1510)
+
+No setting, table or index changes, and no order between the server and the app: the current app calls none of the six removed endpoints and already signs in before it reads the vehicle catalogue. After the release, a dealer who isn't a manager can no longer save a new address, email or invoice notes on Profile. Anyone calling the removed addresses directly gets a 404. To go back, redeploy the previous commit; nothing stored needs undoing.
 
 ## Development NOC review and rollout (#1287)
 

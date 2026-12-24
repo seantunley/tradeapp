@@ -287,6 +287,10 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 The ownership report order, its automatic re-order and the accident and claim history lookup write `report.ordered` in the same transaction as the stored order or answer. The supplier call stays outside the transaction, so a slow supplier never holds a database connection. A re-order the record has moved past records no event, as before.
 
+## Which VIN the accident lookup uses (#1509)
+
+`POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.
+
 ## Market tile comparison and reuse (#1302)
 
 After vehicle authorisation, the service overlaps catalogue drive lookup with the site search. Matching still waits for the catalogue result. The site cache retains the full rows for the interactive popup. With card_year the response contains counts by match quality, whole-rand median of exact prices, missing attributes and the range of other matching years. A cancelled consumer releases its lookup without cancelling work needed by another reader. Existing link-only sources, budgets and failure handling remain in force.
@@ -349,6 +353,11 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 ## Live listings read the car's own year first (#1483)
 
 A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
+
+## Fewer ways to reach a supplier (#1510)
+
+- The market guide's catalogue and value lookups are no longer endpoints. [kredo.py](../../backend/routes/kredo.py) keeps only the background work that finds a car in the guide and stores its values.
+- A VIN report asked for twice within a day by the same person at the same dealership calls the supplier once. The order is looked up under a lock, so two requests at the same moment can't both pay. Before, a request without a `request_id`, or with a new one, paid again.
 
 ## Revision history
 

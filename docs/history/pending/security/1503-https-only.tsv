@@ -1,0 +1,7 @@
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Gateway and buyer worker refuse plain http and TLS older than 1.2 (#1503). |
+docs/architecture/bot-protection.md	| 2026-12-23 | {version} | Plain http and old TLS are refused before the rate limits (#1503). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The transport rules add no setting (#1503). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | How to release and check the https-only workers (#1503). |
+docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | Plain http addresses go to https (#1503). |
+docs/modules/development-recovery.md	| 2026-12-23 | {version} | Transport checks run before read failover (#1503). |
+docs/modules/outside-sales.md	| 2026-12-23 | {version} | The buyer's page and steps are https only (#1503). |

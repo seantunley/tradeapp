@@ -90,7 +90,7 @@ The locked account used to mint a session can contain credentials. The response 
 
 ## Dealer list access and response minimisation (#914)
 
-In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
+In `backend/routes/auth.py`, the optional startup flag removes the dealer picture lookup after authentication and adds `start`, the caller's own features, desk access and unread count (#1444). It is read for the account that was just checked, never from a value the caller sends, and it grants nothing: every route still checks access. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
 
 Reset, sign-in lock and regional invitation emails go through `notifications.dispatch.send_email_now` ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). A provider's refusal is logged by its fixed code or the error type only, never with the recipient or the provider's text; a test checks this.
 
@@ -258,7 +258,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | THREAT_DETECTION_MODE | Railway | observe default; enforcement per process |
 | AUDIT_GUARD_REQUIRED / AUDIT_APP_ROLE | Railway / DB | actual trigger/grant verification required |
 | MAX_CONCURRENT_REQUESTS | Railway | 200, 5 s admission wait |
-| MAX_REQUEST_BYTES | Railway | 48 MiB |
+| MAX_REQUEST_BYTES | Railway | 48 MiB, for photo and file endpoints with a session; otherwise 1 MB, or 64 KB without a session, checked before the body is read (#1508) |
 | TURNSTILE_HOSTNAMES / TURNSTILE_TEST_BYPASS_TOKEN | Railway | production no test bypass |
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) restricts script, frame and connection sources, uses frame-ancestors 'self' and object-src 'none', upgrades insecure requests and sets X-Frame-Options DENY and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
@@ -500,6 +500,12 @@ Concurrent identical reads may join an in-flight check. Completed checks are dis
 
 In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
 
+## Request size before sign-in (#1508)
+
+[SessionBodyLimit](../../backend/core/body_limit.py) decides from the headers how much of a request may be read, before anything parses it. Without a session token the limit is 64 KB. With one it is 1 MB, and `MAX_REQUEST_BYTES` on the photo and file endpoints listed in `UPLOADS`. Only the token's signature, expiry and purpose are checked here, so the check never reads the database. A download link, a renewal credential or a password link counts as no session, by the same rule `core/auth.py` admits one with (`is_session`). It grants nothing: every endpoint still validates the session family, the role and the dealership.
+
+A large upload without a session is answered 401, so an app whose session has ended asks the person to sign in. Everything else over the limit is answered 413. The endpoints in `OPEN` take a secret in the request instead of a session and stop at their own limits. A new endpoint that takes photos or files must be added to `UPLOADS`, or it refuses them over 1 MB. `test_request_size.py` fails when a listed endpoint no longer exists.
+
 ## Private vehicle filters (#1385)
 
 The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise the exact POST paths `/api/vehicle-page`, `/api/recon/estimate` and `/api/recon/status` as reads for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.
@@ -620,6 +626,24 @@ The diagnostic store uses a fixed ring of 900 one-second slots per process. Each
 - The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
 - A failed panel read logs the class of the error only.
 - The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
+
+### Nothing over plain http or old TLS (#1503)
+
+The [gateway](../../infrastructure/cloudflare/worker.mjs) and the [buyer-confirmation worker](../../infrastructure/cloudflare/outside-guest/worker.mjs) check the connection before anything else. A page asked for over `http:` gets a 308 to the same address over https. On the buyer worker the only such page is the confirmation page with its two fonts. Any other `http:` request, including every other `/api` call, gets a 403 and never reaches the API, so a client that sends its session in the clear is noticed. A connection over TLS 1.0 or 1.1 (`request.cf.tlsVersion`) gets a 403. The workers do this themselves because a `workers.dev` address has no such settings. On the production domain, also set the zone's minimum TLS version to 1.2 and turn on Always Use HTTPS, which refuse earlier.
+
+Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. The change takes effect only once both workers are released. Tests: `worker.test.mjs` for each.
+
+## Small gaps closed by the endpoint sweep (#1510)
+
+The sweep (#1502) called every endpoint as each kind of person and found no way to reach another dealership's records. It did find smaller gaps, now closed:
+
+- **Invoice details.** The dealership's address, email and invoice notes are printed on its invoice details. Only a manager can change them now, as with the bank details (#159). Managers sign in with a second factor and other dealers don't, so a borrowed session can't alter what a customer is told to pay or where to write.
+- **Fields for the form only.** The dealership record also holds TradeAPP's own notes, documents and contacts. [account.py](../../backend/routes/account.py) now answers from a fixed list of fields, so a field added to the record later stays private until someone lists it.
+- **Less to attack.** Six endpoints nothing used are gone. Five of them reached a supplier for any signed-in person. The vehicle catalogue needs a sign-in.
+- **Signatures compared as bytes.** `hmac.compare_digest` raises on text outside ASCII, so a crafted signature got a 500 instead of a refusal. Nothing was let in.
+- **Text in PDFs.** Markup that ReportLab's parser can't read is printed as plain characters, including the kind that raised `IndexError`.
+
+[test_endpoint_small_gaps.py](../../backend/tests_docstore/test_endpoint_small_gaps.py) holds each of these.
 
 ## Revision history
 

@@ -701,7 +701,7 @@ async def _viewed(user_id: str, dealership_ids: list[str], sub_ids: list[str]) -
 async def _pick_makes():
     # Share the submit picker's cache, generation checks and dealer visibility even for an admin.
     from routes.vehicles import vehicle_options
-    options = await vehicle_options(current=None)
+    options = await vehicle_options(current={"role": "dealer"})
     return cover_picks.make_choices(options["makes"])
 
 
