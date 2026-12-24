@@ -172,7 +172,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `OPS_EXTERNAL_MONITOR_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CLOUDFLARE_ZONE_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `FIELD_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Encrypts SA ID numbers and bank account numbers (SEC-03): base64 of 32 random bytes; comma-separated to rotate (the first encrypts). Required in production. Keep an offline escrow copy (SD-4): without it the values can't be read. |
-| `MAX_REQUEST_BYTES` | Review classification | Private | 50331648 | Request and upload limits (code review #157, #162). Defaults suit the app; raise only with a reason. Largest request body accepted, in bytes (default 48 MB). |
+| `MAX_REQUEST_BYTES` | Review classification | Private | 50331648 | Request and upload limits (code review #157, #162). Defaults suit the app; raise only with a reason. Largest request body accepted, in bytes (default 48 MB), and only on the endpoints that take photos and files. The rest take 1 MB, or 64 KB without a session (#1508). |
 | `MAX_IMAGE_CHARS` | Review classification | Private | 8388608 | Largest single photo, as base64 text (default 8 MB). |
 | `PHOTO_DISPLAY_EDGE` | Review classification | Private | 1000 | A car photo's display copy (#546, core/photo_store): WebP, this many px on the long edge, at this quality. |
 | `PHOTO_DISPLAY_QUALITY` | Review classification | Private | 80 | See source and feature-specific reference. |
@@ -523,6 +523,10 @@ HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write s
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
+
+### Transport rules in the workers (#1503)
+
+The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer worker source. They add no setting, binding or secret.
 
 ## Revision history
 

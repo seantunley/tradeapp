@@ -49,7 +49,7 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 
 [The watcher](../../mobile/src/redesign/useChangeWatch.ts) replaces about 12 JSON checks per idle minute with one open response and a snapshot every 25 seconds. Every relevant event also costs a version read, including a session check in shared mode. [The listener](../../backend/core/live_changes.py) coalesces writes over 25 ms and stores one pending flag per tab. Dealer-only screens skip queue and private view signals. Test both a quiet minute and concurrent changes, measuring from a second dealer's POST through visible price replacement.
 
-Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them.
+Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them. The same answer brings the switched-on features, the desk access and the unread count (#1444), so a page opens with one to three requests instead of four to six. Measured on 23 December 2026 against a local copy with the distances to Amsterdam and Frankfurt added, middle of three openings on a computer: Reports 1,223 ms to 697 ms, Profile 870 to 420, Saved drafts 810 to 389, More 829 to 396, Home 1,001 to 860. Part of that is the page's code arriving while the session is checked, described in the frontend document.
 
 `/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
@@ -226,6 +226,10 @@ The authenticated synthetic API checks enforce p95 below 300 ms for indexed comp
 In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail links grew the uncompressed Redis result JSON from 6,750 to 8,575 bytes. Median decode and validation time across 200 repetitions rose from 0.110 to 0.152 ms, excluding Redis transport. Link lengths vary. The existing card response stays compact. The detailed view also incurs the image requests on the device.
 
 In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
+
+## A car and its covers together (#1444)
+
+The vehicle page used to read the car first and its covers second. It now asks for both at once. In a local test with the real distances (0.18 s to the API and back, 9 ms to the database and back, 300 cars) on 23 December 2026, the middle of five page loads went from 1,523 to 1,166 ms on a computer and from 2,017 to 1,690 ms on a phone. The number of requests (10 and 7) and the bytes did not change.
 
 ## Bounded vehicle pages (#1385)
 

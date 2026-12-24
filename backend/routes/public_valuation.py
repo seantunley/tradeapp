@@ -244,7 +244,7 @@ def _sign_pdf_token(reference: str, priced_at: str) -> str:
 
 
 def _verify_pdf_token(reference: str, priced_at: str, token: str) -> bool:
-    return hmac.compare_digest(_sign_pdf_token(reference, priced_at), token or "")
+    return hmac.compare_digest(_sign_pdf_token(reference, priced_at).encode(), (token or "").encode())
 
 
 # -----------------------------------------------------------------------------

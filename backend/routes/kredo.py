@@ -1,20 +1,7 @@
-"""Kredo Vehicle Values + VIN accident/claim history + CarTrust routes.
+"""The market guide's values for a car: finding it in the guide, and fetching and storing its prices in the background.
 
-Extracted from `backend/server.py` on 2026-08-09 as the third
-proof-of-concept in the Phase 2 route-splitting effort.
-
-Owns 10 routes:
-    * GET  /kredo/makes, /kredo/models, /kredo/years, /kredo/derivatives
-    * POST /kredo/value
-    * POST /kredo/vin-history
-    * POST /kredo/cartrust/order
-    * GET  /kredo/cartrust/status/{submission_id}
-    * POST /kredo/cartrust/callback     (public — HMAC-guarded)
-    * GET  /kredo/cartrust/pdf/{submission_id}
-
-All external secrets (Kredo access token, CarTrust HMAC keys) stay in
-`backend/.env`; this module never handles them directly — it delegates
-to `services/kredo_client.py`.
+The accident history is in routes/kredo_vin_history.py, the ownership report in routes/cartrust.py and the TransUnion
+values in routes/market_values.py. The supplier's keys stay in the environment, read by services/kredo_client.py.
 """
 
 from __future__ import annotations
@@ -25,34 +12,16 @@ from difflib import SequenceMatcher
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter
 
-# Kredo / SA-ID / referral service clients — imported directly so that
-# a future refactor of `server.py` won't break this module's
-# dependencies. Also imported at the top of `server.py` because they're
-# also needed by the auth/register flows.
-from services.kredo_client import get_kredo_client, KredoAPIError
-from services.sa_id import validate_sa_id  # noqa: F401 (kept for parity)
-from services.referral import allocate_unique_code  # noqa: F401 (kept for parity)
-
-# Late-import from `server` — safe because by the time this module is
-# imported (at the bottom of `server.py`), the parent module has fully
-# defined every name we pull in below.
-from core.auth import get_current_user, get_user_flexible
 from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
-from core.dealerships import _can_access_submission
 from core.util import now_utc
 from core.value_estimate import guide_inputs, guide_stale
-from services.kredo_support import _kredo_502
+from services.kredo_client import get_kredo_client, KredoAPIError
 
-
-# Relative to this repo (was the container path /app/backend/logs).
-
-
-router = APIRouter()
+router = APIRouter()  # no routes since the unused lookups went (#1510); server.py still includes it
 
 
 # Strong references to in-flight background tasks. Python's asyncio can
@@ -422,11 +391,11 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
         }
     except ValueError as e:  # the vehicle couldn't be mapped to Kredo's vocabulary
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc(), "unresolvable": True}
-    except KredoAPIError as e:
+    except KredoAPIError:
         logger.warning("_run_market_values_fetch: market guide call failed", exc_info=True)
         # The vendor's raw error stays in the system log; the user sees a plain message (RPT-17..24).
         mv = {"status": "error", "error": "Market values are unavailable for this vehicle right now.", "fetched_at": now_utc()}
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': f'Unexpected market-value ", exc_info=True)
         mv = {
             "status": "error",
@@ -444,101 +413,6 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
     await db.submissions.update_one({"id": sub_id, **({"market_values.fetched_at": claimed_at} if claimed_at else {})},
                                     {"$set": update_set})
     return mv
-
-
-@router.get("/kredo/makes")
-async def kredo_makes(current: dict = Depends(get_current_user)):
-    """Return the list of vehicle makes Kredo supports."""
-    _ = current
-    try:
-        raw = await get_kredo_client().makes()
-    except KredoAPIError as e:
-        raise _kredo_502(e, "catalogue_makes") from e
-    return {"makes": raw.get("data") or [], "source": "kredo"}
-
-
-@router.get("/kredo/models")
-async def kredo_models(make: str, current: dict = Depends(get_current_user)):
-    if not make:
-        raise HTTPException(400, "make is required")
-    try:
-        raw = await get_kredo_client().models(make)
-    except KredoAPIError as e:
-        raise _kredo_502(e, "catalogue_models") from e
-    return {"models": raw.get("data") or [], "make": make, "source": "kredo"}
-
-
-@router.get("/kredo/years")
-async def kredo_years(make: str, model: str, current: dict = Depends(get_current_user)):
-    if not (make and model):
-        raise HTTPException(400, "make and model are required")
-    try:
-        raw = await get_kredo_client().years(make, model)
-    except KredoAPIError as e:
-        raise _kredo_502(e, "catalogue_years") from e
-    return {"years": raw.get("data") or [], "make": make, "model": model, "source": "kredo"}
-
-
-@router.get("/kredo/derivatives")
-async def kredo_derivatives(
-    make: str,
-    model: str,
-    year: str,
-    current: dict = Depends(get_current_user),
-):
-    if not (make and model and year):
-        raise HTTPException(400, "make, model and year are required")
-    try:
-        raw = await get_kredo_client().derivatives(make, model, year)
-    except KredoAPIError as e:
-        raise _kredo_502(e, "catalogue_derivatives") from e
-    return {
-        "derivatives": raw.get("data") or [],
-        "make": make,
-        "model": model,
-        "year": year,
-        "source": "kredo",
-    }
-
-
-class KredoValueRequest(BaseModel):
-    make: str
-    model: str
-    year: str
-    derivative: str
-    mileage: int
-    # Kredo condition labels — kept as free-form string on the API so we
-    # can accept both "Excellent" and any other label Kredo introduces.
-    condition: str = "Good"
-
-
-@router.post("/kredo/value")
-async def kredo_value(
-    payload: KredoValueRequest,
-    current: dict = Depends(get_current_user),
-):
-    """Fetch a real Kredo valuation for a fully specified vehicle."""
-    try:
-        raw = await get_kredo_client().value(
-            make=payload.make,
-            model=payload.model,
-            year=payload.year,
-            derivative=payload.derivative,
-            mileage=payload.mileage,
-            condition=payload.condition,
-        )
-    except KredoAPIError as e:
-        raise _kredo_502(e, "value") from e
-    return _parse_kredo_value(raw)
-
-
-# ---------- VIN History (accident data) ----------
-
-
-# ---------- CarTrust PDF (async, webhook) ----------
-
-
-# ===================== END TEMPORARY DIAGNOSTIC ======================
 
 
 __all__ = ["router"]
