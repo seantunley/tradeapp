@@ -28,6 +28,7 @@ import secrets
 import time
 from collections import OrderedDict
 from contextlib import contextmanager
+from functools import lru_cache
 
 from anyio.lowlevel import RunVar
 
@@ -55,6 +56,22 @@ def _open(doc: dict) -> bool:
                   "Could not tell whether submission %s is open for cover (%s); told the cover agents anyway",
                   (doc or {}).get("id"), type(e).__name__)
         return True
+
+
+@lru_cache(maxsize=1)
+def _shown() -> tuple:
+    """Every car field a covering dealer's list or detail reads (test_live_changes compares it with those reads)."""
+    from core import car_fields, cover_view
+    from services.kredo_support import PLATE_INPUT_FIELDS
+    return tuple({*car_fields.ACCESS, *car_fields.DEAL, *car_fields.TITLE, *PLATE_INPUT_FIELDS, *cover_view.COVER_INPUTS,
+                  "thumbnail", "thumbnail_rev", "cover_revision"} - {"deal"})
+
+
+def _shown_changed(before: dict, after: dict) -> bool:
+    """My Offer, private notes and bookkeeping are the dealership's own: no other dealer's list reloads for them (#1444).
+    Of the deal, others only see whether it is done."""
+    done = [(d.get("deal") or {}).get("done") for d in (before, after)]
+    return done[0] != done[1] or any(before.get(k) != after.get(k) for k in _shown())
 
 
 def scopes_of_write(collection: str, before: dict | None, after: dict | None) -> set[str]:
@@ -85,7 +102,7 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
         for field in ("dealership_id", "agent_dealership_id"):
             if doc.get(field):
                 out.add(f"d:{doc[field]}")
-    if collection == "submissions" and (_open(before or {}) or _open(after or {})):
+    if collection == "submissions" and _shown_changed(before or {}, after or {}) and (_open(before or {}) or _open(after or {})):
         out.add("queue")  # only cars that are, or were, open for cover change what cover agents see
     return out
 
@@ -114,8 +131,22 @@ _retries = RunVar("list-publication-retries", default=None)
 _streams = RunVar("live-change-streams", default=None)
 
 
+_CROWD = {"queue", "activity"}  # everyone follows these: one car changing concerns every dealer online
+
+
+class _Listener(asyncio.Event):
+    """Set when anything it follows changed. `own` is set only when that was not just one of the _CROWD."""
+    def __init__(self, near):
+        super().__init__()
+        self.near, self.own = near, asyncio.Event()
+
+    def clear(self):
+        super().clear()
+        self.own.clear()
+
+
 class _Streams:
-    """One Redis subscription per serving loop. Slow tabs hold one dirty bit each."""
+    """One Redis subscription per serving loop. Slow tabs hold two dirty bits each."""
     def __init__(self):
         self.listeners = {}
         self.checks = {}
@@ -129,6 +160,8 @@ class _Streams:
         for event, interests in self.listeners.items():
             if topics is None or not interests.isdisjoint(topics):
                 event.set()
+                if topics is None or not event.near.isdisjoint(topics):
+                    event.own.set()
 
     async def listen(self):
         try:
@@ -163,9 +196,10 @@ def subscribe(scopes):
     if hub is None or hub.failed:
         hub = _Streams()
         _streams.set(hub)
-    event = asyncio.Event()
     topics = set(scopes)
+    event = _Listener(topics - _CROWD)
     if scale_store.enabled():
+        event.near = {_key(s) for s in event.near}
         topics = {_key(s) for s in topics | {_RECOVERY}}
         if hub.task is None:
             hub.task = asyncio.create_task(hub.listen(), context=contextvars.Context())

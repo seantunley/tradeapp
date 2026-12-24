@@ -285,6 +285,8 @@ The exported HTML advertises up to three hashed Expo layout scripts for early do
 
 Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
 
+Current valuations, Deal outcomes and Cover deadlines are POST reads, so no cache holds a page or a search term. An installed app from before this change keeps using the earlier GET addresses until it updates. The Deal outcomes report is no longer one of the reads the Worker can take from the development standby ([core/standby.py](../../backend/core/standby.py)), which serves GETs only. The home summary still is.
+
 ## Cloudflare navigation hints (#1444)
 
 A direct GET for a supported static route can start fetching its public route script while the browser parses the shell. This only applies to network responses. The router still determines execution and the service worker cache rules stay unchanged. There are no hints for API data, individual vehicles or large admin panels.

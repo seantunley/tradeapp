@@ -325,7 +325,7 @@ flowchart TD
   E -->|No| G["Show the complete filtered window"]
 ```
 
-Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. Recent activity can join the worklist's vehicle read while it is in flight.
 
 My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
 
@@ -705,7 +705,7 @@ Direct links start fetching screen code during session resolution. Worklist and 
 
 ## Phone list navigation (#1444)
 
-My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes keeps the full selected bucket available as cards mount and unmount. Selecting a card still opens the vehicle by ID.
+My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes loads the selected bucket as it is scrolled; its figures and counts cover every car in the report. Selecting a card still opens the vehicle by ID.
 
 ## Loading and response times (#1444)
 
@@ -716,6 +716,8 @@ My Valuations and History keep their search and page controls inside the scrolli
 [Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
+
+Waiting starts from the cars that are still open, so it grows with them and not with every car ever loaded (#1444, in review). The sweep that expires deals left without an answer has PostgreSQL pick them out on the light copy ([`_unanswered`](../../backend/core/deals.py)), so cars that already have an answer are no longer sent to the API. Given, Declined and Saved start from the agent's own cars. When a car changes, other dealers' lists reload only if something they can see changed, and with many dealers online their reloads are spread over up to 20 seconds. The dealership that owns the car, and the agent whose cover it is, see it at once.
 
 ## Admin steps that ask who you are (#1459, in review)
 
@@ -750,9 +752,11 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 - **Opening a car** ([submissions](../../backend/routes/submissions.py)): the car first, then everything beside it in one statement. A covering dealer's view and the admin's take the same path with their own fields.
 - **Lists**: My Valuations, History and the paged vehicle list choose the cars, then read them with their covers and the covering dealers in one statement. The page never goes outside the caller's scope.
 - **Giving a cover** ([cover](../../backend/routes/cover.py)): the car and the agent's own cover are read together under the lock. The answer is the cover as written. The owner's alert is stored with it, and the worker sends the push.
+- **Long lists**: Current valuations, Deal outcomes and Cover deadlines read one page. PostgreSQL chooses, counts and sorts the cars, and only the page's cars are read. The rules for what is open, standing or closed are the ones the whole lists used.
 - **Covers given and the trading desk** ([trading desk](../../backend/routes/trading_desk.py)): waiting cars come from the statement Give cover opens with, so there is one set of rules for what is open.
 - **Drafts** ([drafts](../../backend/routes/drafts.py)): the revision check and the save share one transaction without a savepoint.
 - **Earlier valuations** ([admin](../../backend/routes/admin_submissions.py)): PostgreSQL finds the cars with the same VIN, whatever its case. Before, every car's listed fields were read to find them.
+- **Outcome counts and the admin's Home** ([stats](../../backend/routes/stats.py)): PostgreSQL counts the outcomes and adds up the covers. The same statement names the priced cars that have waited past the archive period with no outcome, and only those are looked at for closing. A car closed in that read counts as no deal in the same answer.
 
 Statuses, the days in the feed, who may accept a cover and what each person may see are unchanged.
 

@@ -389,6 +389,10 @@ This change adds one generated column, `submissions.light`, with 19 indexes and 
 
 The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
 
+### Adding the index of open cars (#1444, in review)
+
+This change adds one index on the light copy of `submissions`: `submissions__l_open`, the cars that are still open. It is built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores it, and rolling the code back needs no database step.
+
 **Owner job results.**
 
 For the development business schema, set `APP_STAGE=development` on both steps. The stage takes precedence over `APP_ENV`, which some hosted services set to production for safety checks. When stage is unset the jobs use `APP_ENV`. Confirm that the restricted result contains `backup_objects_checked` alongside the matching shape. This count covers tables and sequences, including retained objects. Missing access stops verification before it can mark the build checked. See [development recovery](../modules/development-recovery.md) for provisioning and recovery checks. The independent Operations job uses its existing checks.
@@ -773,6 +777,13 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 ## Releasing the endpoint sweep's small fixes (#1510)
 
 No setting, table or index changes, and no order between the server and the app: the current app calls none of the six removed endpoints and already signs in before it reads the vehicle catalogue. After the release, a dealer who isn't a manager can no longer save a new address, email or invoice notes on Profile. Anyone calling the removed addresses directly gets a 404. To go back, redeploy the previous commit; nothing stored needs undoing.
+
+## Releasing the dealer list pages (#1444)
+
+- Release the API before the app. The new app reads Deal outcomes and Cover deadlines from addresses an older API doesn't have.
+- The list pages themselves change no table, index, setting or stored data. The same pull request adds one index, so the owner job comes first: see [Adding the index of open cars](#adding-the-index-of-open-cars-1444-in-review).
+- Installed older versions keep working: the addresses and parameters they use answer as before.
+- Rollback: put the app back first, then the API.
 
 ## Development NOC review and rollout (#1287)
 

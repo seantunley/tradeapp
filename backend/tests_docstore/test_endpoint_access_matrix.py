@@ -151,6 +151,7 @@ ACCESS = {
         POST /api/recon/status
         POST /api/scan-links
         POST /api/submissions
+        POST /api/stats/deal-outcomes/page
         GET /api/submissions/photos
         POST /api/support/feedback
         GET /api/trading-desk/receiving
@@ -210,6 +211,7 @@ ACCESS = {
         POST /api/suppliers
         """),
     "cover agents": (("cover agent", "manager"), """
+        POST /api/cover/deadlines
         GET /api/cover/declined-submissions
         GET /api/cover/given/photos
         GET /api/cover/mine
@@ -223,6 +225,7 @@ ACCESS = {
         DELETE /api/cover/submissions/{sub_id}/decline
         GET /api/cover/thumbnails
         GET /api/trading-desk/deadlines
+        POST /api/trading-desk/deadlines
         GET /api/trading-desk/giving
         """),
     "the car's dealership": (TEAM, """

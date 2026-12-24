@@ -556,6 +556,8 @@ _DASHBOARD_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
     "reference", "year", "year_registered", "make_name", "model_name", "derivative_name", "mileage", "vin",
     "resubmit_in_progress", "dealer_offer_zar", "deal.done", "deal.dealer_offer_zar", "deal.buyer.kind",
     "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)}
+# What Home's worklist shows besides (`pictures=0`): a sale's price, and which photo to ask for.
+_WORKLIST_FIELDS = dict.fromkeys(("year_of_production", "updated_at", "thumbnail_rev", "deal.sale_price_zar"), 1)
 
 
 async def my_submissions_scope(current: dict) -> dict:
@@ -605,7 +607,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # their expensive fields only after deciding which cars belong to this page.
     fields = _FACET_FIELDS if worklist else _BUCKET_FIELDS
     if compact:
-        fields = {**_DASHBOARD_FIELDS, **plate_fields}
+        fields = {**_DASHBOARD_FIELDS, **plate_fields, **({} if pictures else _WORKLIST_FIELDS)}
     order = [("created_at", -1), ("id", 1)]
     while True:
         candidates = db.submissions.find(match, fields)
@@ -642,7 +644,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
     visible = await _my_rows(subs, current, compact, cover_activity, accept, found)
-    for row in () if pictures or compact else visible:
+    for row in () if pictures else visible:
         row["thumbnail_pending"] = True
     if summary is not None:
         stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)

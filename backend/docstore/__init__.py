@@ -517,10 +517,10 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
                if projections[i] is not None else "raw")
         rows = f"{source}" + (f" WHERE ({where})" if where else "")
         if limit:
-            odd, order = _text_order(sort) if all(plain_field(f) for f, _ in sort) else (["true"], [])
+            odd, order = _text_order(sort, c._nul) if all(plain_field(f) for f, _ in sort) else (["true"], [])
             if sort:  # a row this order can't place sends every read down the ordinary path
-                parts.append(f"SELECT -1 AS part, {i} AS seq, NULL AS raw WHERE EXISTS (SELECT 1 FROM {source} "
-                             f"WHERE ({where or 'true'}) AND ({' OR '.join(odd)}))")
+                parts.append(f"SELECT -1 AS part, {i} AS seq, NULL AS raw WHERE "
+                             + _any_sql(f"FROM {source} WHERE ({where or 'true'}) AND ({' OR '.join(odd)})"))
             rows += f" ORDER BY {', '.join([*order, 'seq'])} LIMIT {int(limit)}"
         if limit or i in links:
             shared.append(f"r{i} AS MATERIALIZED (SELECT * FROM {rows})")
@@ -572,10 +572,17 @@ async def _read_in_turn(db, reads, projections, pages) -> list[list[dict]]:
     return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
 
 
-def _text_order(spec) -> tuple[list[str], list[str]]:
+def _any_sql(rest: str) -> str:
+    """SQL: does `rest` ("FROM ... WHERE ...") find a row? For rows that are almost never there. Under EXISTS Postgres
+    plans for the first row, expects one at once and reads the whole table to learn there is none; a count is planned
+    for the whole answer, so it uses the filter's index (#1444)."""
+    return f"(SELECT count(*) {rest}) > 0"
+
+
+def _text_order(spec, nul: str) -> tuple[list[str], list[str]]:
     """Mongo's order when every value sorted by is a string or missing: one plain key each, which a query_indexes.py
     index serves directly (missing/null first when ascending). (the rows it can't place, the ORDER BY)."""
-    return ([*(not_string(f) for f, _ in spec), NUL_ROWS],
+    return ([*(not_string(f) for f, _ in spec), nul],
             [f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST") for f, direction in spec])
 
 
@@ -937,13 +944,13 @@ class Cursor:
         where = self._c._filter_sql(w, self._flt) or "true"
         source, left_out = self._c._source(self._flt, self._sort)
         col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl, left_out=left_out)
-        odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
+        odd = " OR ".join([self._c._nul, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
         if self._indexed_sort() and not _required_ids(self._flt):
             # The partial indexes can prove the absence of legacy values independently.
             # Keep this check in the same snapshot without sorting the entire table by it.
-            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
+            check = _any_sql(f"FROM {source} WHERE ({where}) AND ({odd})")
         else:
             check = f"({odd}) IS TRUE"
             order = "unusual DESC, " + order
@@ -1142,6 +1149,16 @@ class Collection:
         return self._tbl if self._has_raw_only else None
 
     @property
+    def _nul(self) -> str:
+        """NUL_ROWS on this table. `raw` holds a car's photos and reports, and Postgres unpacked all of it for every row
+        a list left out (#1444): each archived car made its dealership's lists slower. The row's flag, trusted as
+        everywhere (#596), rules a NUL out first. NUL_ROWS stays a term of its own, so its partial index still serves."""
+        if not (self._light and self._has_raw_only):
+            return NUL_ROWS  # a narrow row's text costs less than asking whether its flag counts
+        trusted = _trusted_sql("'" + self._tbl.replace("'", "''") + "'::regclass")
+        return f"((raw_only IS NOT FALSE OR NOT (SELECT {trusted})) AND {NUL_ROWS})"
+
+    @property
     def _light_tbl(self) -> str:
         """What a handwritten query over many cars reads FROM (#1459): the light copy, under the name `doc`, with the
         full document as `whole`; the table itself while there is no copy. Postgres reads through it as if it were the
@@ -1170,7 +1187,9 @@ class Collection:
     def _where(self) -> _Where:
         """A filter builder that knows this table, for `$derived` (#556): which rows' `doc` may differ from `raw` is
         decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
-        return _Where(self._flags_tbl)
+        w = _Where(self._flags_tbl)
+        w.nul = self._nul
+        return w
 
     def _indexed_fields(self, flt=None, sort=None) -> frozenset:
         """The fields with an index of their own (query_indexes.py) on what a read with this filter and sort reads."""
@@ -1183,13 +1202,13 @@ class Collection:
         included, for every containment test, and plans as if that were free: on a small table one look-up by id read
         every row four times. So a field with an index of its own (query_indexes.py) is compared as text, which is one
         look-up in that index, or one test per row. A list of car ids is one test too: cars are the widest rows (#1459)."""
-        before = w.indexed, w.one_pass, w.tbl
-        w.indexed, w.tbl = self._indexed_fields(flt), self._flags_tbl
+        before = w.indexed, w.one_pass, w.tbl, w.nul
+        w.indexed, w.tbl, w.nul = self._indexed_fields(flt), self._flags_tbl, self._nul
         w.one_pass = w.indexed | {"id"} if self.name == "submissions" else w.indexed
         try:
             return w.filter(flt)
         finally:
-            w.indexed, w.one_pass, w.tbl = before
+            w.indexed, w.one_pass, w.tbl, w.nul = before
 
     async def _conn_pool(self):
         pool = await self._pool.get()
@@ -1337,7 +1356,7 @@ class Collection:
         source, left_out = self._source(flt, spec)
         base = f"FROM {source} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
-        odd, order = [NUL_ROWS], []
+        odd, order = [self._nul], []
         for path, direction in spec:
             parts = path.split(".")
             p = f"{w.arg(parts)}::text[]"  # field names are parameters, never SQL text
@@ -1351,7 +1370,7 @@ class Collection:
         ways = [(odd, order, w.args)]
         if all(plain_field(f) for f, _ in spec):
             # Usual case: dates or names that are strings (or missing) on every candidate.
-            ways.insert(0, (*_text_order(spec), w.args[:n_filter]))
+            ways.insert(0, (*_text_order(spec, self._nul), w.args[:n_filter]))
         pool, nested = await self._conn_pool(), _TX_CONN.get() is not None
         async with _acquire(pool) as c:
             for odd, order, args in ways:
@@ -1380,7 +1399,7 @@ class Collection:
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl, left_out=left_out)
         flt = _for_recheck(flt)
-        first = f"EXISTS (SELECT 1 {base} AND ({check})) AS odd, " if check else ""
+        first = f"{_any_sql(f'{base} AND ({check})')} AS odd, " if check else ""
         out: list[dict] = []
         offset = 0
         while len(out) < need:
@@ -1405,7 +1424,9 @@ class Collection:
                 # fail the lossless check, retain a substantial batch instead of walking by ones.
                 batch = max(need - len(out), min(need, 64), 32)
             else:
-                batch = max(need * 2, 200)
+                # Grow with what was read: each page skips the ones before it, so equal pages over a sparse filter
+                # cost the square of the table.
+                batch = min(max(need * 2, 200, offset), 5000)
         return out
 
     # ---- reads
@@ -1647,7 +1668,9 @@ class Collection:
         if not w.exact or w.odd:
             raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
         cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
-        sql = (f"SELECT {cols}, count(*) FROM {source}" + (f" WHERE {where}" if where else "")
+        # `||` with nothing unpacks each document once for all its fields; OFFSET 0 keeps it apart from the grouping.
+        sql = (f"SELECT {cols}, count(*) FROM (SELECT seq, doc || '{{}}'::jsonb AS doc FROM {source}"
+               + (f" WHERE {where}" if where else "") + " OFFSET 0) d"
                + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
         pool = await self._conn_pool()
         async with _acquire(pool) as c:

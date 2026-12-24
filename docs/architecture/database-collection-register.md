@@ -222,6 +222,8 @@ A standard photo lookup projects the submission access fields and the six sharea
 
 Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
 
+The light copy of `submissions` also has the index `submissions__l_open` (#1444, in review): the cars with status `pending` or `priced` and no outcome. It adds no field. The index needs the owner job first.
+
 ## Supplier counts and the threat index (#1465)
 
 The owner's encrypted monthly book in `operations_settings` also holds a count of answered and unanswered calls per paid supplier service. Each month in the owner's history also keeps the supplier prices it was closed with. It holds no vehicle, dealer, phone number or reply, and adds no row or collection. Its `noc-alerts` row keeps which red NOC problems administrators were told about, as counts and a sequence number for each panel (#1468). `security_events` gains one index on the second of its event time, `security_events__at_second`. Its fields, grants and 90-day retention stay as they were.

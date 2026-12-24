@@ -168,6 +168,7 @@ def test_standalone_queue_preserves_waiting_order_without_enrichment_or_visit(mo
 def test_waiting_rejects_history_before_projection(monkeypatch):
     """Exercise the exact subquery used for first page, filters and Load more."""
     from core.cover_browse import _waiting_stock
+    from query_indexes import ensure_query_indexes
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
@@ -190,10 +191,11 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
             {**base, "id": "expired", "feed_days": 1, "created_at": _naive(timedelta(days=2))}])
         async with pool.acquire() as conn:
             await conn.execute(f"VACUUM (ANALYZE) {table}")
-            sql = f"SELECT seq, doc FROM {_waiting_stock(table)}"
-            plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql))[0]["Plan"]
-            # The scan feeding the fenced projection must reject every historical
-            # row itself. An outer WHERE alone still returns the right final IDs.
+            w = db.submissions._where()
+            sql = f"SELECT seq, doc FROM {_waiting_stock(table, w)}"
+            plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql, *w.args))[0]["Plan"]
+            # The scan feeding the fenced projection must reject every historical row and answered car itself, and so
+            # leave 6 of the cars above. An outer WHERE alone still returns the right final IDs.
             def scans(node):
                 if "Relation Name" in node:
                     yield node
@@ -201,8 +203,17 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
                     yield from scans(child)
 
             scan, = scans(plan)
-            assert scan["Actual Rows"] * scan["Actual Loops"] == 4, plan
+            assert scan["Actual Rows"] * scan["Actual Loops"] == 6, plan
+            assert {r["id"] for r in await conn.fetch(f"SELECT doc->>'id' AS id FROM ({sql}) s", *w.args)} == {
+                "live", "relisted", "legacy", "expired"}
             print("Waiting stock", scan["Node Type"], "rows", scan["Actual Rows"], "ms", plan["Actual Total Time"])
+        await ensure_query_indexes(db, {"submissions"})
+        async with pool.acquire() as conn:
+            await conn.execute(f"ANALYZE {table}")
+            w = db.submissions._where()
+            sql = f"SELECT seq, doc FROM {_waiting_stock(db.submissions._light_tbl, w)}"
+            scan, = scans(json.loads(await conn.fetchval("EXPLAIN (FORMAT JSON) " + sql, *w.args))[0]["Plan"])
+            assert scan.get("Index Name") == "submissions__l_open", scan  # sold cars aren't read to be left out
         response = await api.get("/api/cover/submissions?window=40", headers=auth(tokens["a"]))
         response.raise_for_status()
         assert {r["id"] for r in response.json()["submissions"]} == {"live", "legacy", "relisted"}
@@ -661,7 +672,8 @@ def test_dashboard_owner_rows_match_full_list_without_its_expensive_fields(monke
                 "vin": "WVWZZZ1KZAW000002", "reference": "TA-1", "make_name": "VW", "year": 2018, "mileage": 42000}
         await db.submissions.insert_many([
             {**base, "id": "live", "deal": {"dealer_offer_zar": 98000}, "feed_days": 7},
-            {**base, "id": "sold", "deal": {"done": True, "buyer": {"kind": "cover", "name": "Private"}, "sold_at": RECENT}},
+            {**base, "id": "sold", "deal": {"done": True, "buyer": {"kind": "cover", "name": "Private"}, "sold_at": RECENT,
+                                            "sale_price_zar": 91000}, "updated_at": RECENT, "year_of_production": 2017},
             {**base, "id": "other", "dealership_id": "DA"}, {**base, "id": "withdrawn", "retracted": True},
             {**base, "id": "archived", "created_at": "2001-01-01T00:00:00Z"},
         ])
@@ -708,6 +720,15 @@ def test_dashboard_owner_rows_match_full_list_without_its_expensive_fields(monke
         assert next(r for r in rows if r["id"] == "sold")["deal"] == {
             "done": True, "buyer": {"kind": "cover"}, "sold_at": RECENT}
         assert len(json.dumps(rows)) < len(json.dumps(originals)) / 2
+        # Home's worklist (#1444): the same rows with what its cards show, and photos asked for on their own.
+        more = ("updated_at", "thumbnail_rev", "year_of_production")
+        listed = (await get("?dashboard=1&pictures=0"))["submissions"]
+        assert next(r for r in listed if r["id"] == "sold")["deal"]["sale_price_zar"] == 91000
+        for row, plain, original in zip(listed, rows, originals, strict=True):
+            assert row.pop("thumbnail_pending") is True and "thumbnail_pending" not in plain
+            assert {k: row.pop(k, None) for k in more} == {k: original.get(k) for k in more}
+            price = (row.get("deal") or {}).pop("sale_price_zar", None)
+            assert price == (original.get("deal") or {}).get("sale_price_zar") and row == plain
         # The lookahead row signals truncation but must never enter the response.
         from routes import submissions
         monkeypatch.setattr(submissions, "MY_CAP", 1)
