@@ -88,3 +88,22 @@ test.each([
   expect(asked()).toHaveLength(Math.min(50, second));
   expect(mockFetch.mock.calls.every(([path]) => (path.match(/ids=/g) ?? []).length <= 12)).toBe(true);
 });
+
+test("Home asks again for a photo that changed, and only for that one", async () => {
+  const row = (id: string, rev: string) => ({ ...cars[0], id, reference: id, thumbnail_rev: rev });
+  const lists = (rev: string) => mockFetch.mockImplementation(async path => {
+    if (path.includes("ids=")) return { submissions: [...path.matchAll(/ids=(c\d+)/g)].map(m => ({ id: m[1], thumbnail: `data:image/jpeg;base64,${m[1]}${rev}` })) };
+    if (path.startsWith("/api/cover/submissions")) return { submissions: [row("c1", rev), row("c2", "1")].map(({ my_cover, ...car }) => car) };
+    return { submissions: path.startsWith("/api/cover/mine?window") ? [row("c3", rev), row("c4", "1")] : [], has_more: false };
+  });
+  const open = async () => { const view = await render(<HomeRedesign />); await act(async () => {}); await act(async () => {}); return view; };
+  lists("1");
+  await (await open()).unmount();
+  expect(asked().sort()).toEqual([1, 2, 3, 4]);
+  mockFetch.mockClear();
+  await (await open()).unmount(); // nothing changed: every photo is here
+  expect(asked()).toEqual([]);
+  lists("2");
+  await open();
+  expect(asked().sort()).toEqual([1, 3]);
+});

@@ -21,7 +21,7 @@ from core.auth import get_current_user, sign_photo_grant
 from core.db import db
 from core.regional import cohort_ids, counted
 from core.tenancy import dealership_scope, is_regional
-from routes.cover import photo_later
+from routes.cover import cars_with, photo_later
 
 router = APIRouter()
 
@@ -108,9 +108,9 @@ async def dealership_car_photos(response: Response, ids: Annotated[list[Annotate
                                 current: dict = Depends(require_regional)):
     """The small photos of the cars on screen, in the caller's scope (regional managers)."""
     response.headers["Cache-Control"] = "private, no-store"
-    found = await db.submissions.find(
-        {"id": {"$in": ids}, "dealership_id": {"$in": list(await dealership_scope(current) or ())}},
-        _fields("id", "status", "retracted", "deleted_at", "thumbnail")).to_list(len(ids))
+    scope = await dealership_scope(current) or ()
+    found = [sub for sub in await cars_with(ids, _fields("id", "dealership_id", "status", "retracted", "deleted_at", "thumbnail"))
+             if isinstance(sub.get("dealership_id"), str) and sub["dealership_id"] in scope]
     return {"submissions": [{"id": card["id"], "thumbnail": card["thumbnail"]}
                             for card in await cover_view.list_cards([sub for sub in found if counted(sub)])]}
 

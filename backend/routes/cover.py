@@ -304,7 +304,8 @@ WindowSize = Annotated[int | None, Query(ge=1, le=60)]
 BrowseOptions = Annotated[cover_browse.Browse, Depends(cover_browse.Browse)]
 WindowStart = Annotated[int, Query(ge=0, le=2**31 - 1)]
 # Only scalar additions for the opening. No recon lines, private notes or report data.
-_WINDOW_PREVIEW = {**_LIST_FIELDS, "unseen": 1, "reconditioning_total_zar": 1, "cover_revision": 1}
+_WINDOW_PREVIEW = {**_LIST_FIELDS, "unseen": 1, "reconditioning_total_zar": 1, "cover_revision": 1,
+                   "updated_at": 1, "thumbnail_rev": 1}  # the last two only make photo_later's mark
 _WINDOW_FIELDS = {k: v for k, v in _WINDOW_PREVIEW.items() if k != "thumbnail"}
 _MEMBERSHIP_FIELDS = {"_id": 0, **dict.fromkeys((
     "id", "dealership_id", "status", "retracted", "resubmit_in_progress", "deal",
@@ -581,7 +582,7 @@ async def _window(current, tab, size, start, *, visit=False, picks=None, learned
         # when no safe preview fits, including a stale first candidate.
         row["thumbnail_pending"] = not _small_preview(row.get("thumbnail"))
         if row["thumbnail_pending"]:
-            row["thumbnail"] = None
+            row.update(photo_later(car))
         if learned and (bonus := cover_picks.affinity(car, learned)):
             row["preference_bonus"] = bonus
         rows.append(row)
@@ -610,10 +611,7 @@ async def given_cover_photos(ids: Annotated[list[Annotated[str, Field(min_length
                                             Query(min_length=1, max_length=12)],
                              current: dict = Depends(require_pricing_agent), accept: str | None = Header(None)):
     """The small photos of cars this agent gave a cover on, for the rows of their cover history on screen (#1444)."""
-    _, cars = await docstore.read_together(db, [
-        ("cover_offers", {"agent_user_id": current["id"], "submission_id": {"$in": ids}}),
-        ("submissions", {"id": docstore.Via(0, "submission_id")})],
-        projections=[{"_id": 0, "submission_id": 1}, {"_id": 0, "id": 1, "thumbnail": 1}])
+    cars = await _given_cars(current["id"], ids, {"_id": 0, "id": 1, "thumbnail": 1})
     rows = [{"id": card["id"], "thumbnail": card["thumbnail"]} for card in await cover_view.list_cards(cars)]
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows}
@@ -1464,6 +1462,28 @@ async def _history_page(agent: str, offset: int, limit: int, fields: dict, car_f
             return given, await _history_cars(conn, given[:limit], car_fields)
 
 
+async def _given_cars(agent: str, ids: list, fields: dict) -> list:
+    """Those of these cars this agent gave a cover on, by the history's rule, in one statement: an agent or car ID kept
+    in a list grants nothing, nor does an ID two cars share."""
+    ids = [sid for sid in dict.fromkeys(ids) if "\x00" not in sid]
+    if not ids or not isinstance(agent, str) or "\x00" in agent:
+        return []
+    coll, car, args = db.cover_offers, string_key("submission_id"), [ids, agent]
+    keys = {"_id": 0, "agent_user_id": 1, "submission_id": 1}
+    async with docstore.read_connection(db, ("cover_offers", "submissions")) as conn:
+        col = docstore._read_col(keys, {"agent_user_id": agent, "submission_id": None}, None, args, coll._flags_tbl)
+        offers = (f"SELECT {col}, seq, doc ->> 'submission_id' AS car FROM {coll._tbl} WHERE {car} = ANY($1::text[]) "
+                  f"AND jsonb_typeof(doc -> 'submission_id') = 'string' AND doc ->> 'agent_user_id' = $2::text "
+                  "AND jsonb_typeof(doc -> 'agent_user_id') = 'string'")
+        cars = _car_sql(fields, None, args, "ARRAY(SELECT car FROM given)")
+        rows = await conn.fetch(f"WITH given AS MATERIALIZED ({offers}) SELECT 0 AS part, seq, raw FROM given "
+                                f"UNION ALL SELECT 1, seq, raw FROM ({cars}) cars", *args)
+    # JSONB drops NULs, so the stored text decides: another agent's ID must not read as this one's.
+    given = [docstore._load(r["raw"]) for r in rows if r["part"] == 0]
+    wanted = {c["submission_id"] for c in given if c.get("agent_user_id") == agent and c.get("submission_id") in ids}
+    return _project_cars([r for r in rows if r["part"] == 1], wanted, fields, None)
+
+
 async def _history_offers(conn, agent: str, offset: int, count: int, fields: dict) -> list:
     """Page the exact scalar owner in PostgreSQL. Only unusual sort values in that scope need Mongo ordering."""
     from query_indexes import HISTORY_AGENT, HISTORY_LEGACY, HISTORY_ORDER
@@ -1517,6 +1537,12 @@ async def _history_cars(conn, offers: list, fields: dict, *, preview_id: str | N
     args = [sorted(wanted)]
     rows = await conn.fetch("SELECT raw FROM (" + _car_sql(fields, preview_id, args) + ") cars", *args)
     return _project_cars(rows, wanted, fields, preview_id)
+
+
+async def cars_with(ids: list, fields: dict) -> list:
+    """The cars with these IDs, none for an ID kept in a list or shared by two cars. The caller checks who may see them."""
+    async with docstore.read_connection(db, ("submissions",)) as conn:
+        return await _history_cars(conn, [{"submission_id": sid} for sid in ids], fields)
 
 
 def _project_cars(rows, wanted, fields, preview_id):

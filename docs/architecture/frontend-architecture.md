@@ -1001,7 +1001,7 @@ Valuation History, covers given, the trading desk, Get cover, Home, cover deadli
 
 - The app draws an https photo link only for the dealership's own cars. For another dealership's car it draws image data only, as before.
 - A row that arrives with its photo is drawn as it is, so the app works with an older server.
-- A photo is asked for once per visit and kept while `thumbnail_rev` stays the same.
+- A photo is asked for once per visit and kept while `thumbnail_rev` stays the same. Home's worklist rows carry it as well, so a photo that is replaced is read again there and the others are not.
 
 ## Revision history
 
