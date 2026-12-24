@@ -1,6 +1,7 @@
 """Paid vehicle reports on a submission: ordering, listing and their PDFs."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Literal
 
@@ -19,7 +20,9 @@ from core.db import db
 # Viewing reports follows the cover-read rule (owner, admin, or a cover agent pricing the car); ordering is
 # owner-only (core.tenancy.owns).
 from core.dealerships import _can_access_submission, _get_user_dealership_id
-from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
+from core.report_carry import refuse_replaced
+from core.report_catalog import (
+    NOT_SAVED, REPORT_CATALOG, SHOWN_FIELDS, call_cutoff, shown_orders, vendor_result_has_data)
 from core.util import now_utc
 from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns, write_guard
@@ -29,8 +32,11 @@ router = APIRouter()
 REPORT_PDF_VERSION = "2026-12-16"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
-# Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
-_LIVE_SUBMISSION_REPORTS = {"bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"}
+# Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder), and where the car keeps a copy
+# for its page and the valuation PDF.
+_LIVE_SUBMISSION_REPORTS = {"bmw_options": "bimmer_spec", "mb_options": "mb_spec", "outvin_spec": "outvin_spec",
+                            "landrover_osh": "landrover_osh", "porsche_vin": "porsche_vin_decode",
+                            "ferrari_vin": "ferrari_vin_decode"}
 
 
 class ReportOrderCreate(BaseModel):
@@ -50,7 +56,7 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     reports = await db.report_orders.find(
-        {"submission_id": sub_id}, {"_id": 0, "cost_zar": 0}  # older orders hold a supplier cost: never sent
+        shown_orders(sub_id), SHOWN_FIELDS
     ).sort("ordered_at", -1).to_list(50)
     # Which paid reports the answer carries, by type and order (a report ordered again is another view, #372 review).
     delivered = sorted({f"{r.get('type')}:{r.get('id') or ''}" for r in reports
@@ -129,7 +135,10 @@ async def order_submission_report(
     existing = await db.report_orders.find_one(
         {"submission_id": sub_id, "type": payload.type}
     )
-    if existing:
+    # An order that was cut off (the server stopped mid-call) or whose answer couldn't be saved is finished by this one
+    # (#1499); any other stands.
+    if existing and not (existing.get("status") == "interrupted"
+                         or (existing.get("status") == "processing" and (existing.get("ordered_at") or "") < call_cutoff())):
         raise HTTPException(409, "This report has already been ordered for this valuation")
     if payload.type == "outvin_spec":
         from services.outvin_client import NOT_SET_UP, configured
@@ -138,25 +147,37 @@ async def order_submission_report(
     dealership_id = sub.get("dealership_id") or await _get_user_dealership_id(current)
 
     now_ts = now_utc()
+    # Every table the stored answer, its charge and its event touch, opened before the claim is written and the supplier
+    # paid (#326 review 3, #1499).
+    await business_events.prepare("report_orders", *billing_capture.tables())
     # Claim the order before calling the vendor: the unique (submission_id, type) index rejects a second
-    # tap, so a report is never fetched twice. The claim is removed if the lookup fails.
-    order_id = str(uuid.uuid4())
+    # tap, so a report is never fetched twice. The claim is removed if the lookup fails. An interrupted order is taken
+    # over as it was read, so only one request does, and it keeps its id, which its charge is keyed by.
+    order_id = existing["id"] if existing else str(uuid.uuid4())
+    claim = {"id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
+             "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"]}
+    mine = {"id": order_id, "status": "processing", "ordered_at": now_ts}  # this claim, not one that took it over
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again
-            await db.report_orders.insert_one({
-                "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
-                "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
-            })
+            if existing:
+                taken = await db.report_orders.update_one(
+                    {k: existing.get(k) for k in ("id", "submission_id", "status", "ordered_at")}, {"$set": claim})
+                if not taken.matched_count:
+                    raise HTTPException(409, "This report has already been ordered for this valuation")
+            else:
+                await db.report_orders.insert_one(claim)
+            await refuse_replaced(sub_id)  # in the claim's transaction: an edited car keeps no claim (#1499)
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this valuation")
 
-    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
-    await business_events.prepare("report_orders", *billing_capture.tables())
+    answer = existing.get("answer") if existing else None  # paid for already: only its delivery failed
     try:
         # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
         # do NOT bill the dealer or create the order — we return a 502 so the
         # dealer can retry when appropriate.
-        if payload.type == "bmw_options":
+        if answer:
+            result_data, note = answer["result_data"], answer["note"]
+        elif payload.type == "bmw_options":
             from services.bimmervin_client import fetch_bimmer_spec, describe_option_code
 
             spec = await fetch_bimmer_spec(vin)
@@ -172,12 +193,6 @@ async def order_submission_report(
                 if o.get("code"):
                     o["description"] = describe_option_code(o["code"])
 
-            # Also mirror the spec onto the submission for the mobile "Factory
-            # Fitted Vehicle Options" card and the valuation PDF.
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"bimmer_spec": spec}},
-            )
             result_data = spec
             note = "BMW factory order data, decoded from the VIN."  # never the data source (owner, 5 December 2026)
         elif payload.type == "mb_options":
@@ -202,13 +217,6 @@ async def order_submission_report(
                     spec.get("error") or "Could not fetch Mercedes factory options — please try again.",
                 )
 
-            # Mirror onto the submission so the mobile "Factory Fitted Vehicle
-            # Options" card, the valuation PDF, and the admin view can all
-            # find the payload without needing the report_orders row.
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"mb_spec": spec}},
-            )
             result_data = spec
             note = "Mercedes-Benz factory build data, decoded from the VIN."
         elif payload.type == "outvin_spec":
@@ -243,13 +251,6 @@ async def order_submission_report(
                     spec.get("error") or "The factory options report couldn't be fetched. Please try again.",
                 )
 
-            # Mirror onto the submission so the valuation PDF and the mobile
-            # "Factory Fitted Options" card can find the payload without
-            # needing to walk the report_orders collection.
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"outvin_spec": spec}},
-            )
             result_data = spec
             mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
             note = f"{mkname} factory options, decoded from the VIN."
@@ -264,22 +265,12 @@ async def order_submission_report(
                     502,
                     spec.get("error") or "Could not fetch the service history — please try again.",
                 )
-            # Mirror onto the submission so PDF / other future consumers can
-            # find the payload without going through the report_orders row.
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"landrover_osh": spec}},
-            )
             result_data = spec
             note = "Online service history for this VIN."
         elif payload.type == "porsche_vin":
             # Porsche VIN Decode — pure rule-based, zero external calls.
             # Same failure contract as the other OEM reports: a malformed
             # VIN or non-Porsche WMI returns a 400 and nothing is kept.
-            # Successful decodes are mirrored
-            # onto the submission so the valuation PDF and the mobile
-            # Porsche card render without needing to walk the report_orders
-            # collection.
             from services.porsche_vin import decode_porsche_vin, is_porsche_supported_make
 
             # Additional make guard — even though the catalog gates this to
@@ -297,10 +288,6 @@ async def order_submission_report(
                     400,
                     spec.get("error") or "Could not decode this Porsche VIN.",
                 )
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"porsche_vin_decode": spec}},
-            )
             result_data = spec
             note = "Decoded from the Porsche VIN structure — no external vendor call."
         elif payload.type == "ferrari_vin":
@@ -322,17 +309,13 @@ async def order_submission_report(
                     400,
                     spec.get("error") or "Could not decode this Ferrari VIN.",
                 )
-            await db.submissions.update_one(
-                {"id": sub_id},
-                {"$set": {"ferrari_vin_decode": spec}},
-            )
             result_data = spec
             note = "Decoded from the Ferrari VIN structure — no external vendor call."
         if not vendor_result_has_data(result_data):
             raise HTTPException(404, "Nothing was found for this VIN.")
     except BaseException as exc:
         reason = getattr(exc, "detail", None) or type(exc).__name__
-        await trash.move_to_trash(db, "report_orders", {"id": order_id, "status": "processing"},
+        await trash.move_to_trash(db, "report_orders", mine,
                                   label=f"Failed {payload.type} order on {sub.get('reference') or sub_id}",
                                   reason=f"Report lookup failed: {reason}"[:300],
                                   dealership_id=dealership_id)
@@ -355,17 +338,39 @@ async def order_submission_report(
         "note": note,
         "mocked": False,
     }
-    # The delivery, its charge (billing, #863) and its named event (#326) commit together.
-    async with business_events.change("report_orders", *billing_capture.tables()), billing_capture.atomic():
-        done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
-        if not done.matched_count:
-            # Cancelled while the vendor was answering: a stale completion is dropped.
-            raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
-        await billing_capture.report(payload.type, order_id, dealership_id, current)
-        await business_events.emit_paid("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
-                                        dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
-                                        submission_id=sub_id, status=order.get("status"))
+    # The delivery, the car's copy, its charge (billing, #863) and its named event (#326) commit together.
+    try:
+        async with business_events.change("report_orders", *billing_capture.tables()), billing_capture.atomic():
+            done = await db.report_orders.update_one(mine, {"$set": order, "$unset": {"answer": ""}})
+            if not done.matched_count:
+                # Cancelled while the vendor was answering: a stale completion is dropped.
+                raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+            await db.submissions.update_one({"id": sub_id}, {"$set": {_LIVE_SUBMISSION_REPORTS[payload.type]: result_data}})
+            await billing_capture.report(payload.type, order_id, dealership_id, current)
+            await business_events.emit_paid("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
+                                            dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
+                                            submission_id=sub_id, status=order.get("status"))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("the %s report for %s was answered but could not be delivered; its answer is kept", payload.type, sub_id)
+        await keep_answer(order_id, lambda: db.report_orders.update_one(
+            mine, {"$set": {"status": "interrupted", "answer": {"result_data": result_data, "note": note}}}))
+        raise HTTPException(503, NOT_SAVED) from None
     return {"order": order}
+
+
+async def keep_answer(order: str, write) -> None:
+    """A paid answer whose delivery failed stays on its order (#1499): not shown and not charged, and used by the next
+    order instead of a second call. `write` stores it, here and for the other paid reports. Tried three times, as the
+    database may be away for a moment; if even this fails, the report can be ordered again, with a new call."""
+    for attempt in range(3):
+        try:
+            await write()
+            return
+        except Exception:  # noqa: BLE001  silent-ok: logged; the report can be ordered again
+            logger.exception("report order %s: its answer could not be kept (attempt %d)", order, attempt + 1)
+            await asyncio.sleep(0.2 * (attempt + 1))
 
 
 @router.get("/submissions/{sub_id}/reports/{report_type}.pdf")
@@ -392,7 +397,7 @@ async def download_report_pdf(
         if not await _can_access_submission(sub, user):
             raise HTTPException(403, "Not authorized")
         order = await db.report_orders.find_one(
-            {"submission_id": sub_id, "type": report_type}, {"_id": 0}
+            {"submission_id": sub_id, "type": report_type}, SHOWN_FIELDS
         )
         if not order:
             raise HTTPException(404, "Report has not been ordered for this valuation")

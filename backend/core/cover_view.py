@@ -45,6 +45,7 @@ from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 
+from core.report_catalog import NOT_SAVED
 from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
@@ -272,7 +273,10 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # 4248d8b4528d36f3: #1479 adds one line to the tyre_estimate and vehicle_insights routes, a permission check
 # (_not_for_free) that runs before anything is read. Checked against main: no prompt text, field or vehicle data
 # changed, so vehicle-only-9 still describes them.
-AI_PROMPT_SOURCE = "4248d8b4528d36f3"
+# dc9c53b88cbceffd: #1499 puts the market estimate behind the same claim; its prompt is now built in _market_analysis,
+# which the hash now covers too. Checked against main: only the function's name, its docstring and the claim changed, no
+# prompt text, field or vehicle data, so vehicle-only-9 still describes it.
+AI_PROMPT_SOURCE = "dc9c53b88cbceffd"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).
@@ -534,6 +538,9 @@ FAILED_BECAUSE = {
                "then order it again.",
     "unavailable": "{label} couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; "
                    "if it keeps failing, contact TradeAPP.",
+    # An order that ended without its report (#1499, routes/vin_reports._ended): the next order finishes it.
+    "not_saved": NOT_SAVED,
+    "cut_off": "{label} was cut off before it came back. Nothing was charged. Please order it again.",
 }
 
 

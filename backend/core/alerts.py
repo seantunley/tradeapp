@@ -84,6 +84,14 @@ async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None,
                 raise  # the savepoint is spent; the outbox answers that the notice was already queued
 
 
+async def moved(user_id: str, key: str, action_url: str) -> bool:
+    """The dealer has this alert already, for something that is at another address now: it opens that one, and it stays
+    the one alert (never unread again). False when they have none, or it opens it already."""
+    res = await (await _coll()).update_one({"id": f"{user_id}:{key}", "action_url": {"$ne": action_url}},
+                                           {"$set": {"action_url": action_url}})
+    return res.modified_count > 0
+
+
 async def unread(user_id: str, scope: Scope) -> int:
     query = _mine(user_id, scope)
     return await (await _coll()).count_documents({**query, "read": False}) if query else 0

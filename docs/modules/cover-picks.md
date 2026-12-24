@@ -187,6 +187,12 @@ The older read of the whole list sends a photo with the first 40 cars and marks 
 
 Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
 
+## Edited cars and saved searches (#1499, in review)
+
+A car the dealership edits is matched with every saved search again, because its corrected details may be what another dealer is looking for. A dealer who was alerted about the car before, or gave a cover on an earlier version, isn't alerted again. The alert they have opens the current version. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
+
+The reports shown with a car leave out an order that was cut off, and one whose answer came but couldn't be saved (`report_catalog.shown_orders`).
+
 ## Ownership service hours (#1449, in review)
 
 The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).

@@ -7,9 +7,16 @@ export type OwnershipSchedule = {
   ownership_stage?: "scheduled" | "processing" | "received" | null;
   ownership_resumes_at?: string | null;
   ownership_next_check_at?: string | null;
+  /** The order was sent and never answered: it may or may not have gone through (#1499). */
+  ownership_unconfirmed?: boolean;
+  /** It was never delivered, and the server takes a new order for it (#1499). */
+  can_reorder?: boolean;
 };
 
+export const NOT_CONFIRMED = "Your order isn't confirmed yet. We are checking it, so you don't need to order it again.";
+
 export function ownershipMessage(info?: OwnershipSchedule | null, cover = false): string | null {
+  if (info?.ownership_unconfirmed) return NOT_CONFIRMED;
   if (info?.ownership_stage === "received") return "Ownership history received";
   const notice = cover ? "Dealers with active covers will be notified." : "We'll notify you when it's ready.";
   if (info?.ownership_stage === "processing") return `Ownership history is processing. ${notice}`;
