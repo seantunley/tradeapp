@@ -643,7 +643,7 @@ Browser push reaches a device only where the web push keys are set on the server
 
 ### Releasing the https-only gateway (#1503)
 
-This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`); a GitHub web publish doesn't include them. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
+Both workers (`tradeapp-test` v18 and `tradeapp-outside-dev` v3) were released on development on 24 December 2026. Every row below was checked there, but for sign-in only that an empty one over https reaches the API (422). Production needs its own release; a GitHub web publish doesn't include the workers. Follow the release guardrails in [the gateway README](../../infrastructure/cloudflare/README.md). Then check both addresses:
 
 | Request | `tradeapp-test` | `tradeapp-outside-dev` |
 | --- | --- | --- |
