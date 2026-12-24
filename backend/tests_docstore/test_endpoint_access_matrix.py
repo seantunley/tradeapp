@@ -211,6 +211,7 @@ ACCESS = {
         """),
     "cover agents": (("cover agent", "manager"), """
         GET /api/cover/declined-submissions
+        GET /api/cover/given/photos
         GET /api/cover/mine
         PUT /api/cover/preferences
         PATCH /api/cover/preferences/make
@@ -337,6 +338,7 @@ ACCESS = {
         """),
     "regional managers": (("regional manager",), """
         GET /api/admin/dealer-directory/car
+        GET /api/admin/dealer-directory/car-photos
         GET /api/admin/dealer-directory/cars
         POST /api/auth/regional-sign-out
         """),
