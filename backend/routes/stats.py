@@ -455,7 +455,7 @@ async def _month_totals(start_iso: str):
             )
             SELECT 'cars' AS category, count(*) AS n, NULL::text AS kind, NULL::text AS label,
                    NULL::numeric AS amount, NULL::bigint AS first_seen,
-                   bool_or(lossy OR jsonb_typeof(doc->'status') = 'array'
+                   bool_or(lossy OR 'array' IN (jsonb_typeof(doc->'status'), jsonb_typeof(doc->'retracted'))
                            OR (right(stamp, 6) <> '+00:00' AND right(stamp, 1) <> 'Z')
                            OR translate(stamp, '123456789', '000000000') NOT IN
                                ('0000-00-00T00:00:00.000000+00:00', '0000-00-00T00:00:00+00:00',
@@ -463,7 +463,8 @@ async def _month_totals(start_iso: str):
                            OR substr(stamp, 12, 2) > '23' OR substr(stamp, 18, 2) > '59'
                            OR NOT pg_input_is_valid(stamp, 'timestamptz')) AS unusual
               FROM (SELECT *, doc->>'priced_at' AS stamp FROM {since(cars, cars._light_tbl, 'priced_at')}) cars
-             WHERE doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array'
+             WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array')
+               AND doc->'retracted' IS DISTINCT FROM 'true'::jsonb  -- withdrawn: its edited version counts (#1499)
             UNION ALL
             SELECT 'covers', count(*), NULL, NULL,
                    sum(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
@@ -492,7 +493,7 @@ async def _month_documents(start: datetime):
     start_iso = start.isoformat()
     # --- 1) Evaluations (priced submissions) in the window ------------
     subs_cursor = db.submissions.find(
-        {"status": "priced", "priced_at": {"$gte": start_iso}},
+        {"status": "priced", "priced_at": {"$gte": start_iso}, "retracted": {"$ne": True}},
         {"_id": 0, "priced_at": 1, "created_at": 1, "status": 1},
     )
     priced_count = 0

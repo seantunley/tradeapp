@@ -219,7 +219,8 @@ price, inspection revision and editor. Managers can read the vehicle log under i
 dealership scope. The confirmation discloses only the number of active covers and a fingerprint
 of their versions. Notices use the individual covering account's email and device routing.
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
-accounts that have moved from the recorded dealership.
+accounts that no longer act for the recorded dealership. A group manager who covered for a branch
+still does, and is told (#1499, in review).
 
 An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
 "vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
@@ -302,6 +303,12 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 The [audit hook](../../backend/governance.py) builds the same entries as before. [docstore](../../backend/docstore/__init__.py) stores them in the same SQL statement as the change, so neither can exist without the other. An update written only when the record is still the version that was read records exactly that version as the old value. If nothing changed, no entry is stored.
 
 A change to more than 50 records is written in parts inside one transaction. It is still one act in the trail: one summary with the count and the ids, and one entry per record tied to it by `bulk_id`. A bulk insert that meets a duplicate keeps one summary of what was stored. A named event joins the transaction of its change without a savepoint, because its failure already rolls the change back. [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py) covers the bulk cases.
+
+## Automatic closes and removed accounts (#1499, in review)
+
+A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
+
+Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
 ## Revision history
 

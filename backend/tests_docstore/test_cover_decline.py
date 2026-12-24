@@ -163,3 +163,21 @@ def test_the_owner_never_misses_a_cover_or_its_new_price(monkeypatch):
     assert [(users, title, kind, home) for users, title, _, kind, home in r["pushed"]] == [
         (["ub"], "Cover raised", "up", "DB"), (["ub"], "Cover reduced", "down", "DB"), (["ub"], "New Cover Offer", "cover", "DB")]
     assert "from R105,000 to R95,000" in r["pushed"][1][2] and r["keys"] == ["cover-changed", "cover-changed", "cover-new"]
+
+
+def test_an_old_cover_without_a_status_can_be_declined(monkeypatch):
+    """Review L19 (#1499). A cover from before covers had a status is open, and declining it always answered "That cover
+    changed since you opened it"."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        old = {"submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 90000, "created_at": "2026-12-20T08:00:00+00:00"}
+        await db.cover_offers.insert_many([{**old, "id": "none"}, {**old, "id": "null", "agent_user_id": "ux", "status": None}])
+        out = []
+        for cid in ("none", "null"):
+            for _ in range(2):
+                r = await api.post(f"/api/submissions/sub-b/covers/{cid}/decline", headers=auth(tokens["b"]),
+                                   json={"expected_version": old["created_at"]})
+                out.append((r.status_code, (r.json().get("cover") or {}).get("status")))
+        return out
+
+    assert run(monkeypatch, scenario) == [(200, "declined"), (409, None)] * 2

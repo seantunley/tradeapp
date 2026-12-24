@@ -306,11 +306,13 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)
         return 0
     n = 0
-    for sub_id in ids:
-        try:
-            n += await _expire_one(sub_id, query, update)
-        except Exception as e:  # this car is left as it was (rolled back) for the next sweep; the others go on
-            logging.warning("auto_expire_pending_deal_outcomes: %s not swept: %s", sub_id, e)
+    import governance
+    with governance.system_actor("outcome-expiry", in_request=True):  # nobody's doing, whoever opened the screen (#1499)
+        for sub_id in ids:
+            try:
+                n += await _expire_one(sub_id, query, update)
+            except Exception as e:  # this car is left as it was (rolled back) for the next sweep; the others go on
+                logging.warning("auto_expire_pending_deal_outcomes: %s not swept: %s", sub_id, e)
     if n:
         logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
     return n

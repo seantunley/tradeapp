@@ -573,7 +573,7 @@ Reading aggregate queue data requires an administrator. Calendar writes require 
 
 ## Pooled connections and queue photos (#1459, in review)
 
-A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
+A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, a statement that was cut off is followed by the clean-up query, so it leaves no table locked (#1499), and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
 
 `GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
 
@@ -661,6 +661,14 @@ Each photo read checks access itself and never relies on the list that named the
 - `GET /api/admin/dealer-directory/car-photos` is for regional managers and answers only for dealerships assigned to them, leaving out drafts and deleted cars. It is on the fixed list of requests a regional manager may make.
 - Both take 12 IDs at most and answer with the ID and the small photo only. An ID out of reach is left out, so the answer does not say whether such a car exists.
 - A covering dealer or regional manager gets a keyed code in place of the time a car last changed. The key is derived from the server's signing secret under its own label, so every server process gives the same code.
+
+## Switched-off dealerships and removed accounts (#1499, in review)
+
+[Tenancy](../../backend/core/tenancy.py) `off_dealerships` answers which dealerships are switched off, archived or deleted. The cover lists, the car's cover page, the photo read, the shared link and the saved-search alerts ask it. Placing a cover asks it again inside the write, under the car's lock. A dealership without a record counts as open, as it did before, so old cars aren't lost; that grants no access, because reach is decided elsewhere.
+
+Admin removal and a dealer's own deletion close the dealer's covers in the removal transaction. The user row is changed first, so a cover being placed at that moment is either seen and closed or refused.
+
+The dealer's [invoice details PDF](../../backend/routes/account.py) treats every typed value as text, never as layout markup, and its file name holds only letters and digits.
 
 ## Revision history
 

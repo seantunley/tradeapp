@@ -247,6 +247,10 @@ Opening a car reads its recordings and the list of its recon photos in the same 
 
 The small list photo is made, checked and stored as before. The lists named in the [API document](api-architecture.md#photos-for-the-rows-on-screen-1444) no longer read it from the database with their rows. It is read for 12 cars at most, when their rows come on screen, and passes the same [card checks](../../backend/core/cover_view.py) as before.
 
+## First report and saved searches (#1499, in review)
+
+[Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car queues one saved-search scan in the same transaction. The scan reads the car's fields, never the PDF or a photo, and stored versions, limits and object names are unchanged. A covering dealer's copy and the reconditioning sheet queue nothing.
+
 ## Revision history
 
 | Date | Version | Change |

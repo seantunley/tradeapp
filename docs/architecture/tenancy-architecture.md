@@ -344,6 +344,14 @@ Support accounts have no home dealership. [Ticket checks](../../backend/core/hel
 
 The photo reads take car IDs from the request, so each applies its own scope: the agent's own covers, in the same statement, for `GET /api/cover/given/photos`, and the assigned dealerships, checked on each car read, for `GET /api/admin/dealer-directory/car-photos`. An agent, car or dealership ID kept in a list never matches, and an ID two cars share names neither. Another agent's cover, another region's car and a car that does not exist all give the same answer: nothing. See the [scope tests](../../backend/tests_docstore/test_list_photos_later.py).
 
+## Switching a dealership off, and a user's own switch (#1499, in review)
+
+A switched-off dealership already lost its sign-ins. Its cars now leave Give Cover too, until it is switched on again ([off_dealerships](../../backend/core/tenancy.py)). Open lists are told at once through the shared change signal. A cover given before that stays with the dealer who gave it.
+
+Switching a dealership off also switches off its users, each marked `disabled_by_dealership`, and switching it on releases only the marked ones. When an admin sets a user's own switch the mark is removed ([admin_dealers](../../backend/routes/admin_dealers.py)), so a user suspended on their own account stays suspended when the dealership returns.
+
+A cover is stored with the dealership it was given for (`agent_dealership_id`). The owner is shown that dealership, not the home dealership of a group manager. Covers saved before that field existed show the dealer's own dealership.
+
 ## Revision history
 
 | Date | Version | Change |

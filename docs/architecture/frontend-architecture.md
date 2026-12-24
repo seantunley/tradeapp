@@ -1026,6 +1026,15 @@ Valuation History, covers given, the trading desk, Get cover, Home, cover deadli
 - A row that arrives with its photo is drawn as it is, so the app works with an older server.
 - A photo is asked for once per visit and kept while `thumbnail_rev` stays the same. Home's worklist rows carry it as well, so a photo that is replaced is read again there and the others are not.
 
+## What the app shows after the cover corrections (#1499, in review)
+
+No app code changed, so app versions already installed show the same. The phone and desktop layouts read the same answers.
+
+- Car pages, lists, cover rows and shared pages show the dealership's present name, and a cover names the branch it was given for.
+- A car that the dealer swiped away and later covered comes back to Waiting when that cover is declined or cancelled.
+- On a car whose dealership is switched off, the Give cover controls are shut as they are after the last feed day (`can_place_cover` false).
+- The [Deal log](../../mobile/src/redesign/vehicle/DealLog.tsx) prints the lines the server sends, so "Closed automatically, no outcome recorded" appears there by TradeAPP.
+
 ## Revision history
 
 | Date | Version | Change |

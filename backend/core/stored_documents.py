@@ -47,6 +47,7 @@ from typing import Awaitable, Callable
 from fastapi import HTTPException
 
 import docstore
+from core import notify_outbox
 from core.auth import reload_user
 from core.config import logger
 from core.db import db
@@ -98,7 +99,7 @@ _locks: "weakref.WeakValueDictionary[tuple, asyncio.Lock]" = weakref.WeakValueDi
 _slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
 # Read inside _commit's transaction (the recheck): their tables made before it takes its connection.
 _TX_COLLECTIONS = ("users", "dealerships", "dealer_groups", "submissions", "stored_documents", "report_orders",
-                   "cover_offers", "vin_report_orders")
+                   "cover_offers", "vin_report_orders", notify_outbox.COLL)
 
 Recheck = Callable[[dict], Awaitable[tuple]]
 
@@ -299,6 +300,11 @@ async def _store(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dic
             "size_bytes": len(pdf), "sha256": digest,
             "stored": await store_pdf(pdf),  # R2: uploaded here, under TOTAL_LOCK, which sweep_r2 takes too
         })
+        if not latest and where["audience"] == "owner" and where["kind"] in TRUST_REPORT_KINDS:
+            # Saved searches for cars "With Trust Report" are looked at now: a new car never has one yet (#1499). One
+            # scan for each car, whichever version of the report comes first.
+            await notify_outbox.enqueue(f"saved-search-scan:{where['submission_id']}:report", "saved_search_scan",
+                                        where["submission_id"], {"reported": True})
         await prune(where["submission_id"])
         # Checked after the car's own pruning, so a copy that replaces older ones counts only what it adds.
         if await total_footprint() > MAX_TOTAL_BYTES:

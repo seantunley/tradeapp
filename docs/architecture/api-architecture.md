@@ -1210,6 +1210,17 @@ Every list of cars can now send its rows first. With `pictures=0` a row has no p
 
 Both new reads answer `submissions`, each with `id` and `thumbnail`. A car outside the caller's reach is left out of the answer, with no error. So is an ID that legacy records leave unclear: one kept in a list, or shared by two cars. `GET /api/cover/submissions?window=...` and `GET /api/cover/mine?window=...`, which Home's worklist reads, send `thumbnail_rev` too for a row whose photo is still to come. For another dealership's car `thumbnail_rev` is a keyed code, not the time the record changed.
 
+## Cover, sharing and stock answers (#1499, in review)
+
+No route or field was added. These answers changed:
+
+- `GET /api/cover/submissions` and `GET /api/cover/declined-submissions` leave out the cars of a dealership that is switched off. `GET /api/cover/submissions/{id}` answers such a car only to a dealer with a cover on it, with `can_place_cover` false. `POST /api/submissions/{id}/covers` answers 409, as for a car that has left the feed. `GET /api/share/status` and the shared page answer 410.
+- `company_name` on a car is the present name of the car's dealership ([dealerships](../../backend/core/dealerships.py) `name_cars`). The stored copy is used only when the dealership has no row or no name. The cover lists for the owner name the dealership each cover was given for.
+- `PATCH /api/submissions/{id}/deal` gives a new `sold_at` and `purchased_at` to a sale recorded after the deal was opened again. An unset or a no deal returns them as null.
+- `POST /api/stock/{id}/mark-sold` answers 400 when `sold_at` isn't a date, and stores the time in UTC. `GET /api/admin/covers` answers 400 when `from` or `to` isn't a full date; it used to fail with 500, or list nothing.
+- `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
+- `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
+
 ## Revision history
 
 | Date | Version | Change |

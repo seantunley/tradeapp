@@ -36,6 +36,7 @@ async def check_covers(sub, confirmation):
 async def cancel_covers(sub, covers, revision, now, what="condition", link_id=None):
     """`what` names the change in the notices: "condition" (condition, recon or panels) or "details" (the vehicle was
     edited and loaded again as a new version, #1117). `link_id`: the car the notices open, when not this one."""
+    from notifications.recipients import reaches
     from routes.scan_links import base_url
     from routes.submission_edits import OPEN_COVER
 
@@ -57,7 +58,8 @@ async def cancel_covers(sub, covers, revision, now, what="condition", link_id=No
     for cover in covers:
         cid = cover["id"]
         user = users.get(cover.get("agent_user_id"))
-        if not user or (cover.get("agent_dealership_id") and user.get("dealership_id") != cover["agent_dealership_id"]):
+        # Whoever still acts for the dealership the cover was given for: a group manager's branch too (#1499).
+        if not user or not await reaches(user["id"], cover.get("agent_dealership_id") or user.get("dealership_id")):
             continue
         key = f"condition:{sid}:{revision}:{cid}"
         amount = business_events.rand(cover.get("price_zar"))

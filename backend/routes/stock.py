@@ -86,7 +86,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from core import business_events
-from core.auth import is_manager, is_cover_agent, get_current_user
+from core.auth import is_manager, get_current_user
 from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -539,7 +539,7 @@ async def untransfer_from_stock(
         if unlinked.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being moved out of stock. Try again.")
         await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id,
-                                   submission_id=sid)
+                                   dealership_id=sub.get("dealership_id"), submission_id=sid)
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
     return {"submission_id": sid, "removed_stock_id": stock_id}
 
@@ -702,13 +702,15 @@ async def mark_sold(
         raise HTTPException(403, "You can only sell your own dealership's stock.")
 
     now_iso = now_utc()
-    sold_at_val = body.sold_at or now_iso
-    if len(sold_at_val) == 10 and sold_at_val.count("-") == 2:
-        sold_at_val = f"{sold_at_val}T00:00:00+00:00"
+    try:  # any text used to be stored as the sale date (#1499); a date alone means that day, and no time zone means UTC
+        sold_at = datetime.fromisoformat((body.sold_at or "").strip() or now_iso)
+        sold_at_val = (sold_at if sold_at.tzinfo else sold_at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError):
+        raise HTTPException(400, "Enter the sale date as a date, such as 2026-12-31.") from None
 
     # Days from stocking to the sale date entered (a backdated sale used to count to today, RTE-19..28).
     try:
-        days_to_sell = max(0, (datetime.fromisoformat(sold_at_val.replace("Z", "+00:00"))
+        days_to_sell = max(0, (datetime.fromisoformat(sold_at_val)
                                 - datetime.fromisoformat(str(item.get("created_at")).replace("Z", "+00:00"))).days)
     except (TypeError, ValueError):
         days_to_sell = _days_since(item.get("created_at"))
@@ -739,7 +741,8 @@ async def mark_sold(
         if sold.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being marked sold. Try again.")
         await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}",
-                                   "stock_items", sid, sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
+                                   "stock_items", sid, dealership_id=item.get("dealership_id"), sale_price_zar=body.sale_price_zar,
+                                   days_to_sell=days_to_sell)
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
     return {"id": sid, **update}
 

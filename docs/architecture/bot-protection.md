@@ -265,6 +265,10 @@ Sign-in still does each step in the same order: the human check, the reservation
 
 `GET /api/cover/given/photos` counts as a photo request, the same as `GET /api/submissions/photos`. A list opened with `pictures=0` still counts as one list read, and scrolling through 40 rows makes about four photo requests. Regional managers' car photos are not budgeted, like their other reads, and are limited to 12 cars a request.
 
+## Deleting an account closes its covers (#1499, in review)
+
+`DELETE /api/auth/me` ([auth](../../backend/routes/auth.py)) keeps its password check and its limit of five tries in 15 minutes, counted together with Change password. A refused try changes nothing. Only after the password is accepted does the removal transaction also close the dealer's open covers and queue the notices to the cars' owners, so a guessing attempt can't close a cover or send a message.
+
 ## Revision history
 
 | Date | Change |
