@@ -3,3 +3,4 @@ docs/architecture/api-architecture.md	| 2026-12-24 | {version} | The time limit 
 docs/architecture/workflow-architecture.md	| 2026-12-24 | {version} | The time limit on the text read always holds (#1456). |
 docs/architecture/deployment-and-release.md	| 2026-12-24 | {version} | The https-only gateways are released on development (#1503). |
 docs/architecture/security-architecture.md	| 2026-12-24 | {version} | The https-only gateways are released on development (#1503). |
+docs/architecture/frontend-architecture.md	| 2026-12-24 | {version} | Help content row: the help centre explains prepaid credits (#1497). Only that row was checked. |
