@@ -392,11 +392,15 @@ def test_giving_a_cover_takes_few_trips_and_never_waits_for_the_owners_push(monk
         await give(100000)
         trips = await give(110000)
         assert trips <= 19, trips  # the owner's alert and push are stored with the cover
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "sub-b", "declined_at": "x"})
+        swiped = await give(115000)  # only a dealer who swiped the car away pays for clearing that (#1499)
+        assert trips < swiped <= trips + 2 and not await db.cover_declines.count_documents({}), (trips, swiped)
         await db.cover_offers.update_one({"submission_id": "sub-b"}, {"$set": {"status": "declined", "declined_by": "ub", "declined_at": "x"}})
         await give(120000)
         told = await db.notify_outbox.find({"channel": "push"}).sort("created_at", 1).to_list(None)
-        assert [row["payload"]["title"] for row in told] == ["New Cover Offer", "Cover raised", "New price on a cover you declined"]
-        assert await db.audit_events.count_documents({"event": "cover.raised"}) == 2
+        assert [row["payload"]["title"] for row in told] == ["New Cover Offer", "Cover raised", "Cover raised",
+                                                                "New price on a cover you declined"]
+        assert await db.audit_events.count_documents({"event": "cover.raised"}) == 3
         counts = []
         for _ in range(2):  # the second finds the tables open
             await db.cover_declines.delete_many({})
