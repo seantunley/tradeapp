@@ -65,7 +65,7 @@ The copy role has no decrypt permission. The verifier uses a separate credential
 
 ## Performance and scale
 
-Four workers handle source reads and media verification. Limits include 20,000 objects, 32 MiB per object, 1 GiB each for media and database export, a 32 MiB manifest and a 20-minute process alarm. Verification rereads and authenticates the full point. The collector's memory grows with the count of distinct retained addresses. Measure listing, verification, key operations, storage and task time together. A reduction in duplicate bytes alone does not predict the bill.
+Four workers handle source reads and media verification. Limits include 20,000 objects, 32 MiB per object, 1 GiB each for media and database export, a 32 MiB manifest and a 20-minute process alarm. A source over a file or size limit fails with that reason, which the Backup console and the status page show (#1499). Verification rereads and authenticates the full point. The collector's memory grows with the count of distinct retained addresses. Measure listing, verification, key operations, storage and task time together. A reduction in duplicate bytes alone does not predict the bill.
 
 ## Reliability and failure
 
@@ -114,7 +114,7 @@ A candidate must be unreachable and at least 48 hours old, measured from upload.
 
 ## Interruption and capacity checks · #1162
 
-SIGALRM and SIGTERM unwind the exclusive section and conditionally release only its ETag. Exit 75 means another task owns the lock. Check running tasks and their logs before retrying. Never force-delete a lock. A hard kill, failed delete or loss of a PUT acknowledgement can still require lifecycle cleanup.
+SIGALRM and SIGTERM unwind the exclusive section and conditionally release only its ETag. When a photo that was listed is replaced or deleted before it is read, the copy starts again from a new snapshot, at most three times, and blocks already stored are reused (#1499). Exit 75 means another task owns the lock. Check running tasks and their logs before retrying. Never force-delete a lock. A hard kill, failed delete or loss of a PUT acknowledgement can still require lifecycle cleanup.
 
 The raw directory dump has a 1 GiB limit including metadata. Measure all member sizes on the first development copy. Record the verify duration and object count privately before setting schedules. Database restore fetches at most four blocks ahead in member order. Retain checksum checks on existing standby objects to catch wrong bytes of the right length. Never assume a deduplication ratio from synthetic data. Listing permissions can disclose the presence of predictable content by hash.
 

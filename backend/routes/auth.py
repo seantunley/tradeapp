@@ -565,7 +565,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     ip = governance.request_limit_ip(request)
     attempt_key = "reset:" + ip
     attempt = await login_guard.reserve(attempt_key, ip)
-    new_password = (payload.new_password or "").strip()
+    new_password = payload.new_password or ""  # stored exactly as typed: sign-in compares exactly what is typed
     try:
         decoded = jwt_keys.decode(payload.token)
     except pyjwt.ExpiredSignatureError:
@@ -603,17 +603,16 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     await login_guard.clear(user["email"])
     await login_guard.clear(attempt_key, attempt)
 
-    # Atomically mark the jti consumed BEFORE writing the new hash so a
-    # race between two clicks can't set two different passwords.
-    consumed = await db.password_resets.update_one(
-        {"jti": jti, "consumed_at": None},
-        {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
-    )
-    if consumed.modified_count != 1:
-        raise HTTPException(400, "This reset link has already been used. Please request a new one.")
-
     new_hash = await asyncio.to_thread(hash_password, new_password)
-    async with business_events.change():
+    # The link is used up with the new password, or neither is: a failure to save leaves the link working. Two clicks
+    # at once can't set two passwords: the second waits for the first, then finds the link used.
+    async with business_events.change("users", "password_resets"):
+        consumed = await db.password_resets.update_one(
+            {"jti": jti, "consumed_at": None},
+            {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        if consumed.modified_count != 1:
+            raise HTTPException(400, "This reset link has already been used. Please request a new one.")
         if record.get("invitation"):
             locked = await db.users.find_locked({"id": user_id, "email": record["email"],
                                                  "role": "regional_manager", "active": True, "invitation_pending": True})
@@ -935,6 +934,8 @@ async def delete_my_account(
       • Blocks the LAST active admin of a dealership from deleting so
         the dealership doesn't end up ownerless (the caller is asked
         to contact TradeAPP support to close the dealership instead).
+        Counted with the teammates' rows locked, so two people who
+        delete at the same moment can't both go.
       • Admins with `role == 'admin'` cannot self-delete via this
         endpoint — TradeAPP staff accounts are managed off-platform.
     """
@@ -949,30 +950,6 @@ async def delete_my_account(
             403,
             "Admin accounts cannot self-delete from the app. Please contact TradeAPP support.",
         )
-    # Last-active-user-of-dealership guard.
-    dealership_id = fresh.get("dealership_id")
-    if dealership_id:
-        # Count all OTHER active, non-deleted, non-archived users in
-        # the same dealership. If zero, we refuse — closing the
-        # dealership needs an admin's hand.
-        # NOTE: use `None` (matches both missing AND explicitly null) rather
-        # than `$exists: False` — the admin-invite endpoint sets
-        # `archived_at: None` on every fresh user, so `$exists: False` was
-        # excluding perfectly-active teammates and mis-firing the last-user
-        # guard for two-person dealerships. Same rationale for `deleted_at`.
-        remaining = await db.users.count_documents({
-            "dealership_id": dealership_id,
-            "id": {"$ne": fresh["id"]},
-            "deleted_at": None,
-            "archived_at": None,
-            "active": {"$ne": False},
-        })
-        if remaining == 0:
-            raise HTTPException(
-                409,
-                "You are the last remaining user on this dealership. "
-                "Please contact TradeAPP support to close the dealership account.",
-            )
     # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
     # tokens) and TradeAPP can restore it from Data Governance → Trash.
     import trash
@@ -981,6 +958,29 @@ async def delete_my_account(
     reason = (payload.reason or "").strip()
     await docstore.prepare(db, ("users", "trash", "cover_offers", "submissions", notify_outbox.COLL))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # Last-active-user-of-dealership guard.
+        dealership_id = fresh.get("dealership_id")
+        if dealership_id:
+            # All active, non-deleted, non-archived users in the same dealership, this one too, locked in one order:
+            # of two people deleting at once, the second waits here and then counts without the first. If nobody
+            # else is left, we refuse — closing the dealership needs an admin's hand.
+            # NOTE: use `None` (matches both missing AND explicitly null) rather
+            # than `$exists: False` — the admin-invite endpoint sets
+            # `archived_at: None` on every fresh user, so `$exists: False` was
+            # excluding perfectly-active teammates and mis-firing the last-user
+            # guard for two-person dealerships. Same rationale for `deleted_at`.
+            team = await db.users.find_locked({
+                "dealership_id": dealership_id,
+                "deleted_at": None,
+                "archived_at": None,
+                "active": {"$ne": False},
+            }, {"_id": 0, "id": 1})
+            if not any(person["id"] != fresh["id"] for person in team):
+                raise HTTPException(
+                    409,
+                    "You are the last remaining user on this dealership. "
+                    "Please contact TradeAPP support to close the dealership account.",
+                )
         await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
                                   reason="Deleted by the user" + (f": {reason}" if reason else ""))
         await close_covers_of(fresh["id"])  # their open covers close and the cars' owners are told (#1499)
@@ -1038,8 +1038,8 @@ async def change_password(payload: ChangePasswordRequest, request: Request, sess
         raise HTTPException(409, "This change was made for another account, so nothing was changed.")
     held = await _confirm_password(user, payload.current_password, request, "auth.password_change_failed",
                                    "Wrong current password when changing it")
-    new_password = (payload.new_password or "").strip()
-    if new_password == payload.current_password:
+    new_password = payload.new_password or ""  # stored exactly as typed: sign-in compares exactly what is typed
+    if new_password.strip() == payload.current_password.strip():
         raise HTTPException(400, "Choose a new password, different from your current one.")
     await validate_new_password(new_password)
     async with login_guard.hashing():

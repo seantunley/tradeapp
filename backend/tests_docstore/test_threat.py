@@ -6,7 +6,7 @@ import time
 import uuid
 
 import pytest
-from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_api_core import RECENT, URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 APP_UA = {"User-Agent": "Mozilla/5.0 (iPhone) TradeAPP"}
 BOT_UA = {"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.2)"}
@@ -273,6 +273,46 @@ def test_anonymous_scanner_is_blocked_by_address_but_people_there_are_not(monkey
 
 
 # ----------------------------------------------------------------------------- bounded under a flood
+
+def test_photo_links_count_for_the_person_not_the_office_they_share(monkeypatch):
+    """M42 of #1499: a photo or PDF link carries a signed grant, not a session, and was counted against the office's
+    address: three busy dealers there would have cut everyone's pictures off."""
+    async def scenario(api, tokens, db):
+        from core import threat
+        from core.auth import sign_photo_grant
+        monkeypatch.setattr(threat, "LIMITS", {**threat.LIMITS, "rate": 6, "probing": 50})
+        await db.submissions.insert_one({"id": "sub-a", "dealership_id": "DA", "dealer_id": "ua", "status": "pending",
+                                         "created_at": RECENT})
+        office = {**APP_UA, "X-Forwarded-For": "203.0.113.10"}
+
+        def link(car, person):
+            path = f"/api/submissions/{car}/photos/" + "0" * 32
+            return path, sign_photo_grant(path, {"sv": 0}, {"id": person})
+
+        async def photo(path, token):
+            return (await api.get(path, params={"access_token": token}, headers=office)).status_code
+
+        async def signed_out():
+            return (await api.get("/api/app-config", headers=office)).status_code
+        mine, other = link("sub-a", "ua"), link("sub-b", "ub")
+        assert [await photo(*mine) for _ in range(6)] == [404] * 6  # a good link to a photo that isn't there
+        assert list(threat._blocked) == ["ua"]  # that person is asked to wait, on every kind of request
+        assert await photo(*mine) == 429
+        assert (await api.get("/api/submissions/my", headers=as_dealer(tokens))).status_code == 429
+        assert await photo(*other) == 404 and await signed_out() == 200  # nobody else in the office is
+        found = await db.security_events.find({}, {"_id": 0, "signal": 1, "user_id": 1}).to_list(None)
+        assert found == [{"signal": "rate", "user_id": "ua"}]
+        # Nobody can count against, or use, another person's name: only a link this server signed does either.
+        threat._blocked.clear()
+        threat._seen.clear()
+        forged = other[0], ".".join((*other[1].split(".")[:2], "A" * 43))
+        assert [await photo(*forged) for _ in range(6)] == [401] * 6
+        assert list(threat._blocked) == ["ip:203.0.113.10"]
+        assert await photo(*forged) == 429 and await signed_out() == 429  # a forged link doesn't pass a blocked address
+        assert await photo(*other) == 404  # a person signed in there still does
+
+    with_governance(monkeypatch, scenario)
+
 
 def test_state_stays_bounded_under_high_cardinality(monkeypatch):
     from core import threat

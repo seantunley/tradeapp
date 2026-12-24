@@ -2,7 +2,7 @@
  * Operations console → Security: findings from threat detection are listed with who, what and the action taken.
  * Every action on a user, an address or a finding is confirmed for that target with a reason, shows whether it
  * happened, and is off while the reading may be out of date. There is no password step-up: when the server wants a
- * passkey or authenticator code, the console says it is unavailable until passkeys/MFA are live. Older findings load
+ * passkey or authenticator code, the console takes it in place and sends the action once more. Older findings load
  * a page at a time. Late or stale readings never replace newer ones, and a change of signed-in user clears the screen.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
@@ -12,6 +12,16 @@ const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 let mockUser = { id: "adm" };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+let mockFresh = false; // has this session just used its passkey or code?
+jest.mock("@/src/features/profile/StepUpPrompt", () => {
+  const { Pressable } = require("react-native");
+  return function MockStepUpPrompt({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+    return <>
+      <Pressable testID="check-done" onPress={() => { mockFresh = true; require("@/src/context/authGeneration").bumpAuthGeneration(); onDone(); }} />
+      <Pressable testID="check-cancel" onPress={onCancel} />
+    </>;
+  };
+});
 
 const { SecurityView } = require("@/src/features/operations/views/SecurityView");
 
@@ -86,24 +96,59 @@ describe("Security view", () => {
     expect(screen.queryByText("Unlock bot@dealer.example?")).toBeNull();
   });
 
-  test("when the server wants a passkey or authenticator code, it says actions are unavailable until MFA is live", async () => {
-    mockApiFetch.mockImplementation(async (path: string) => {
-      if (isOverview(path)) return DATA;
-      throw httpError(403, "Confirm with your passkey or authenticator code", { step_up: "mfa" });
+  describe("when the server wants a passkey or authenticator code first", () => {
+    beforeEach(() => {
+      mockFresh = false;
+      mockApiFetch.mockImplementation(async (path: string) => {
+        if (isOverview(path)) return DATA;
+        if (path === "/api/auth/mfa") return { totp: true, passkeys: 0, recent: mockFresh };
+        if (!mockFresh) throw httpError(403, "Confirm with your passkey or authenticator code", { step_up: "mfa" });
+        return { ok: true };
+      });
     });
-    await openDialog("sec-address-198.51.100.66");
-    expect(screen.getByText("Release address 198.51.100.66?")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "False alarm");
-    await fireEvent.press(screen.getByTestId("sec-confirm"));
-    expect(
-      await screen.findByText("Confirm with your passkey or authenticator code. Unavailable until passkeys/MFA are live."),
-    ).toBeTruthy();
-    expect(screen.getByText(/Actions need a passkey or authenticator-code sign-in.*Unavailable until passkeys\/MFA are live\./)).toBeTruthy();
-    expect(screen.queryByLabelText("Your password")).toBeNull(); // no password step-up
-    expect(screen.queryByText(/password/i)).toBeNull();
-    expect(screen.getByTestId("sec-confirm")).toBeDisabled();
-    expect(posts()).toHaveLength(1);
-    expect(JSON.parse(posts()[0][1].body)).toEqual({ reason: "False alarm" });
+
+    test("it is taken in place, then the action goes out once more under the session it made", async () => {
+      const { authGeneration } = require("@/src/context/authGeneration");
+      const before = authGeneration();
+      await openDialog("sec-address-198.51.100.66");
+      expect(screen.getByText("Release address 198.51.100.66?")).toBeTruthy();
+      await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "False alarm");
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      await fireEvent.press(await screen.findByTestId("check-done"));
+      expect(await screen.findByText("Done: Release address 198.51.100.66.")).toBeTruthy();
+      expect(posts().map(([path, o]) => [path, JSON.parse(o.body), o.generation])).toEqual([
+        ["/api/operations/security/addresses/198.51.100.66/release", { reason: "False alarm" }, before],
+        ["/api/operations/security/addresses/198.51.100.66/release", { reason: "False alarm" }, before + 1],
+      ]);
+      expect(screen.queryByText("Release address 198.51.100.66?")).toBeNull();
+      expect(screen.queryByText(/password/i)).toBeNull(); // no password step-up
+    });
+
+    test("cancelling it sends nothing more", async () => {
+      await openDialog("sec-lock-e1");
+      await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Suspicious");
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      await fireEvent.press(await screen.findByTestId("check-cancel"));
+      expect(posts()).toHaveLength(1); // the refused one
+      expect(screen.queryByText(/^Done:/)).toBeNull();
+    });
+
+    test("blocking an address asks too, and keeps what was typed when it is cancelled", async () => {
+      await openDialog("sec-block-open");
+      await fireEvent.changeText(screen.getByTestId("sec-block-ip"), "203.0.113.10");
+      await fireEvent.changeText(screen.getByTestId("sec-block-reason"), "Tripwire hits every few minutes");
+      await fireEvent.press(screen.getByTestId("sec-block-go-0"));
+      await fireEvent.press(await screen.findByTestId("check-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("check-cancel")).toBeNull());
+      expect(posts()).toHaveLength(1);
+      expect(screen.getByTestId("sec-block-reason").props.value).toBe("Tripwire hits every few minutes");
+      await fireEvent.press(screen.getByTestId("sec-block-go-0"));
+      await fireEvent.press(await screen.findByTestId("check-done"));
+      await waitFor(() => expect(screen.queryByTestId("sec-block-reason")).toBeNull()); // done, so the form closed
+      expect(posts()).toHaveLength(3);
+      expect(posts()[2][0]).toBe("/api/operations/security/addresses/203.0.113.10/block");
+      expect(JSON.parse(posts()[2][1].body)).toEqual({ reason: "Tripwire hits every few minutes", hours: 1 });
+    });
   });
 
   test("another admin's account needs a second operator's approval, so nothing is sent from here", async () => {

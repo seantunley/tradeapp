@@ -134,7 +134,9 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
         elif step == "stop":
             # The link alone proves access to email only. A sender cannot suppress an unrelated mobile.
             dest = sales.suppression_key(person["email"], field_crypto.KEYS[0])
-            await db.outside_blocks.update_one({"_id": dest}, {"$set": {"since": stamp.isoformat()}}, upsert=True)
+            # `key`: which key made this code, so the key check can say how many need an earlier one (S10 of #1499).
+            await db.outside_blocks.update_one({"_id": dest}, {"$set": {
+                "since": stamp.isoformat(), "key": field_crypto._kid(field_crypto.KEYS[0])}}, upsert=True)
             change = {"state": "withdrawn", "access": {}, "delivery": "stopped", "reason": "unexpected"}
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
         elif step == "sms":

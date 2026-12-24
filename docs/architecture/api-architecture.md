@@ -915,7 +915,7 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 ## Backup API boundaries · #1168
 
-The five administrator-only routes under `/api/backups` separate the revision check from the overview and cursor-based journal. Filtered CSV export is a recorded POST. Only a freshly authenticated security operator can acknowledge, adjust thresholds or request an external action. An accepted submission returns before the provider completes the task. The existing outage route exposes an aggregate only.
+The five administrator-only routes under `/api/backups` separate the revision check from the overview and cursor-based journal. The revision check (`GET /api/backups/pulse`) also carries `checks`, each source's last check and last success (#1499). Filtered CSV export is a recorded POST. Only a freshly authenticated security operator can acknowledge, adjust thresholds or request an external action. An accepted submission returns before the provider completes the task. The existing outage route exposes an aggregate only.
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
@@ -1013,7 +1013,7 @@ The same 400 now answers an order whose saved barcode text holds another whole V
 
 ## Operations console fixes (#96)
 
-Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
+Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. The block, and the release of an address or an account, reach every server through the shared list when shared limits are on, and a block by hand is kept for a restart (#1499). Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
 
 ## Sign-in response and phase timings (#1255, in review)
 
@@ -1140,7 +1140,11 @@ When the gallery manifest contains inspection audio, the owner still receives on
 ## Account and referral routes (#1459, in review)
 
 - `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
-- `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password.
+- `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
+- `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
+- The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
+- The operations routes send `step_up` inside `detail` in their 403; the other routes send it beside `detail`. The app reads both (#1499), so either one opens the passkey or code check.
+- `POST /api/client-errors` keeps a report whose text was cut through an emoji: the half character becomes the replacement character (#1499). It answered 422 and the report was lost.
 - `POST /api/auth/forgot-password` answers 429 after five requests in 15 minutes from one connection. The other answers are unchanged.
 - `GET /api/referral/lookup` is removed. A referral code is still checked when an account is made.
 - Every public valuation route answers 404 unless [the module is on](public-valuation-architecture.md).

@@ -9,7 +9,9 @@ read twelve times) counts once.
 
 Evidence then asks for CONFIRM distinct readings in a row, both to open (a single failed check pages nobody) and to
 close (a single good reading after an outage isn't recovery). A rate needs MIN_CALLS requests or calls, or
-MIN_FAILURES failures, so one failed request in a quiet minute isn't a 100% error rate but 19 of 19 is an outage."""
+MIN_FAILURES failures, so one failed request in a quiet minute isn't a 100% error rate but 19 of 19 is an outage.
+A supplier with few calls never has MIN_TO_CLEAR of them in one block, so its good calls are added up over as many
+blocks as it takes (good_calls); one failed call starts the count again."""
 from __future__ import annotations
 
 import time
@@ -138,6 +140,12 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     return out, clear
 
 
+def good_calls(flows: list[dict], minute: str) -> dict[str, tuple[str, int]]:
+    """{service: (the block, its calls that worked)} for each supplier called in this block; 0 when any call failed."""
+    return {"provider:" + row["key"]: (minute, 0 if row.get("failures", 0) else row["requests"])
+            for row in flows if row["requests"]}
+
+
 class Evidence:
     """Opens an incident only after CONFIRM distinct failing readings in a row, and confirms it cleared only after
     CONFIRM distinct good readings in a row. A reading seen again (the same observation) doesn't count twice; a
@@ -146,6 +154,21 @@ class Evidence:
     def __init__(self, needed: int = CONFIRM) -> None:
         self.needed = needed
         self.state: dict[str, tuple[str, str, int, float]] = {}  # service: (kind, last observation, count, when)
+        self.good: dict[str, tuple[str, int, int]] = {}  # supplier: (last block, blocks and good calls since a failure)
+
+    def _recovered(self, calls: dict[str, tuple[str, int]]) -> list[str]:
+        """Suppliers with MIN_TO_CLEAR good calls and none failed, over at least `needed` blocks, however far apart."""
+        out = []
+        for service, (block, worked) in calls.items():
+            last, blocks, total = self.good.get(service, ("", 0, 0))
+            if not worked:
+                blocks = total = 0
+            elif block != last:
+                blocks, total = blocks + 1, total + worked
+            self.good[service] = (block, blocks, total)
+            if worked and blocks >= self.needed and total >= MIN_TO_CLEAR:
+                out.append(service)
+        return out
 
     def _see(self, service: str, kind: str, observation: str, now: float | None = None) -> int:
         now = time.monotonic() if now is None else now
@@ -157,8 +180,9 @@ class Evidence:
         self.state[service] = (kind, observation, count, now)
         return count
 
-    def update(self, incidents: list[dict], clear: dict[str, str]) -> tuple[list[dict], list[str]]:
-        """(the incidents confirmed open, the services confirmed clear)."""
+    def update(self, incidents: list[dict], clear: dict[str, str],
+               calls: dict[str, tuple[str, int]] | None = None) -> tuple[list[dict], list[str]]:
+        """(the incidents confirmed open, the services confirmed clear). `calls`: good_calls of this reading."""
         # Unknown or in-progress work cannot bridge two good samples.
         observed = clear.keys() | {i["service"] for i in incidents}
         for key in list(self.state):
@@ -166,4 +190,4 @@ class Evidence:
                 del self.state[key]
         confirmed = [i for i in incidents if self._see(i["service"], "failing", i["observation"]) >= self.needed]
         cleared = [s for s, obs in clear.items() if self._see(s, "clear", obs) >= self.needed]
-        return confirmed, cleared
+        return confirmed, cleared + [s for s in self._recovered(calls or {}) if s not in cleared]

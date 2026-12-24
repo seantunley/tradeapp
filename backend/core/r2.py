@@ -46,6 +46,7 @@ logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prin
 VARS = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_BUCKET")
 CONCURRENCY = 8
 WRITE_BATCH = 3  # one upload's original, display and thumbnail, leaving threads available for readers
+LABEL_PAGE = 500  # files per step of the encryption key check, which saves its place after each step
 # R2's S3 address: https://<account id>.r2.cloudflarestorage.com, or in a jurisdiction (.eu., .fedramp.).
 R2_HOST = re.compile(r"[0-9a-f]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com")
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
@@ -281,6 +282,31 @@ class R2Blobs:
 
     async def keys(self) -> set:
         return await self._run(self._keys)
+
+    # ------------------------------------------------------------------ the encryption key check (core.key_rotation)
+
+    def _names_after(self, after: str) -> list:
+        page = self._c().list_objects_v2(Bucket=self.bucket, StartAfter=after, MaxKeys=LABEL_PAGE)
+        return [o["Key"] for o in page.get("Contents") or []]
+
+    def _label(self, name: str) -> Optional[bytes]:
+        from botocore.exceptions import ClientError
+        try:
+            r = self._c().get_object(Bucket=self.bucket, Key=name, Range=f"bytes=0-{field_crypto.LABEL - 1}")
+        except ClientError as e:
+            if _missing(e):
+                return None  # deleted since it was listed
+            if e.response.get("Error", {}).get("Code") == "InvalidRange":
+                return b""  # an empty object
+            raise
+        with r["Body"] as body:
+            return body.read()[:field_crypto.LABEL]
+
+    async def labels(self, after: str) -> dict:
+        """{object name: its first bytes, which name the key that sealed it} for the next LABEL_PAGE objects of the
+        whole bucket after `after`, in name order: one listing and one very small read each, never the file."""
+        names = await self._run(self._names_after, after)
+        return dict(zip(names, await all_of(self._run(self._label, n) for n in names)))
 
 
 # ----------------------------------------------------------------------------- the one-time copy, and the clean-up

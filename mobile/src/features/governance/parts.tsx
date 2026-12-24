@@ -2,7 +2,7 @@
 import React from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { useAdminUi, type Tone, toneColors } from "@/src/features/admin-shell/ui";
-import { RANGES, type Range, type RangeKey } from "./data";
+import { RANGES, rangeProblem, type Range, type RangeKey } from "./data";
 
 export function Chips<T extends string>({ label, options, value, onChange, testID }: {
   label: string; options: { value: T; label: string; tone?: Tone }[]; value: T; onChange: (v: T) => void; testID?: string;
@@ -27,8 +27,8 @@ export function Chips<T extends string>({ label, options, value, onChange, testI
   );
 }
 
-export function Field({ label, value, onChange, onSubmit, placeholder, width = 180, testID }: {
-  label: string; value: string; onChange: (v: string) => void; onSubmit?: () => void; placeholder?: string; width?: number; testID?: string;
+export function Field({ label, value, onChange, onSubmit, placeholder, width = 180, invalid, testID }: {
+  label: string; value: string; onChange: (v: string) => void; onSubmit?: () => void; placeholder?: string; width?: number; invalid?: boolean; testID?: string;
 }) {
   const { c } = useAdminUi();
   return (
@@ -36,21 +36,28 @@ export function Field({ label, value, onChange, onSubmit, placeholder, width = 1
       <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>{label}</Text>
       <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} onSubmitEditing={onSubmit}
         placeholder={placeholder} placeholderTextColor={c.textDisabled} autoCapitalize="none" autoCorrect={false} returnKeyType="search"
-        style={{ width, minHeight: 34, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight,
+        style={{ width, minHeight: 34, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: invalid ? c.danger : c.borderLight,
           backgroundColor: c.inputBg, color: c.text, fontSize: 13 }} />
     </View>
   );
 }
 
 export function RangePicker({ value, onChange, testID }: { value: Range; onChange: (r: Range) => void; testID?: string }) {
+  const { c } = useAdminUi();
+  const bad = rangeProblem(value);
   return (
     <View style={{ gap: 8 }}>
       <Chips<RangeKey> label="Period" testID={testID} options={RANGES} value={value.key} onChange={(key) => onChange({ ...value, key })} />
       {value.key === "custom" ? (
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <Field label="From (YYYY-MM-DD)" width={150} value={value.from} onChange={(from) => onChange({ ...value, from })} testID={testID ? `${testID}-from` : undefined} />
-          <Field label="To (YYYY-MM-DD)" width={150} value={value.to} onChange={(to) => onChange({ ...value, to })} testID={testID ? `${testID}-to` : undefined} />
+          <Field label="From (YYYY-MM-DD)" width={150} value={value.from} invalid={bad?.from} onChange={(from) => onChange({ ...value, from })} testID={testID ? `${testID}-from` : undefined} />
+          <Field label="To (YYYY-MM-DD)" width={150} value={value.to} invalid={bad?.to} onChange={(to) => onChange({ ...value, to })} testID={testID ? `${testID}-to` : undefined} />
         </View>
+      ) : null}
+      {bad ? (
+        <Text testID={testID ? `${testID}-problem` : undefined} accessibilityLiveRegion="polite" style={{ color: c.danger, fontSize: 12 }}>
+          {`${bad.from && bad.to ? "From and To need real dates" : bad.from ? "From needs a real date" : "To needs a real date"}, like 2026-12-31, or leave blank. Nothing is loaded until then.`}
+        </Text>
       ) : null}
     </View>
   );

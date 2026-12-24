@@ -163,7 +163,7 @@ const titles: Record<Rule, string> = {
   restore: "Restore time (s)",
   task: "Task time (min)",
 };
-export function Thresholds({ s, apply }: { s: Summary; apply: Apply }) {
+export function Thresholds({ s, apply, paused }: { s: Summary; apply: Apply; paused: boolean }) {
   const [draft, set] = useState<Limits>(s.settings.limits),
     [revision] = useState(s.settings.revision);
   const [reason, choose] = useState<Command["reason"] | "">("");
@@ -209,10 +209,10 @@ export function Thresholds({ s, apply }: { s: Summary; apply: Apply }) {
         <option value="incident">Incident follow-up</option>
       </select>
       {invalid && <p role="alert">Use positive whole numbers with critical above warning.</p>}
-      <p>{access(s) || "Both old and new limits are recorded in Backup Logs."}</p>
+      <p>{access(s) || (paused ? "Refresh the data before saving. Your values are kept." : "Both old and new limits are recorded in Backup Logs.")}</p>
       <button
         className="btn primary"
-        disabled={invalid || !!access(s) || !reason}
+        disabled={paused || invalid || !!access(s) || !reason}
         onClick={() => reason && apply({ action: "limits", revision, limits: draft, reason })}
       >
         Save thresholds

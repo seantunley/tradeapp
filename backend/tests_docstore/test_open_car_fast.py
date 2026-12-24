@@ -665,9 +665,10 @@ def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
             release.clear()
             moving = asyncio.ensure_future(transfer)
             await reached.wait()
+            await BLOBS.put("original/unnamed", b"x" * 400, "image/jpeg")  # with nothing to delete it never waits (#1499)
             sweeping = asyncio.ensure_future(photo_store.sweep())
             await asyncio.sleep(0.5)
-            waited = not sweeping.done()  # the sweep waits for the transfer to commit
+            waited = not sweeping.done()  # it deletes nothing until the transfer has committed
             release.set()
             result, swept = await moving, await sweeping
             return waited, swept, keys <= await BLOBS.keys(), result
@@ -678,7 +679,7 @@ def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
         return deleted, restored, live
 
     deleted, restored, live = run(monkeypatch, scenario)
-    assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, bytes all there
+    assert deleted[:3] == (True, 1, True) and restored[:3] == (True, 1, True)  # waited, deleted only the unnamed one
     assert live == 1  # the manifest is live again, with every byte it names
 
 

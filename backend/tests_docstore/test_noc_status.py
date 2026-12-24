@@ -46,6 +46,20 @@ def test_operations_counts_a_fault_once_and_leaves_backups_to_their_own_panel():
     assert quiet["tone"] == "amber" and quiet["headline"] == "2 technical alerts never arrived in the last 7 days"
 
 
+def test_a_failure_beside_one_a_server_left_behind_is_told():
+    """M40 of #1499: a problem left open by a server that is gone hid the next one of the same kind."""
+    def reading(*rows):
+        return status.operations({"reporting": True, "undelivered": 0, "incidents": [
+            {**incident("api"), "handed_over": left} for left in rows]}, {})
+    told, kind, _ = noc_alerts.step({}, reading(True), 0, 600)
+    assert kind == "red" and told["open"] == {"api": 1}
+    told, kind, _ = noc_alerts.step(told, reading(True), 1000, 600)
+    assert kind is None
+    told, kind, fresh = noc_alerts.step(told, reading(True, False), 1100, 600)
+    assert kind == "red" and [p["key"] for p in fresh] == ["api"]
+    assert reading(False, False)["problems"][0]["n"] == 1  # two running servers with one fault: still one problem
+
+
 def test_silence_is_unknown_never_green():
     got = status.operations({"reporting": False, "undelivered": 0, "incidents": []}, {})
     assert got["tone"] == "unknown"
@@ -472,7 +486,7 @@ def test_open_incidents_come_from_the_operations_store(monkeypatch):
     assert silent == {"incidents": [], "reporting": False, "undelivered": 0}
     assert found["undelivered"] == 1
     assert found["reporting"] and [i["service"] for i in found["incidents"]] == ["database", "api"]
-    assert found["incidents"][0] == {"service": "database", "severity": "P1", "message": "m"}
+    assert found["incidents"][0] == {"service": "database", "severity": "P1", "message": "m", "handed_over": False}
 
 
 def test_ringing_without_the_database_sends_the_label_alone(monkeypatch):
@@ -487,6 +501,27 @@ def test_ringing_without_the_database_sends_the_label_alone(monkeypatch):
     rows = [{"device_token": "bad", "platform": "web"}, {"device_token": "good", "platform": "web"}]
     assert asyncio.run(push_direct.ring(rows, "Operations: needs attention")) == 1
     assert sent[1] == ("good", "Operations: needs attention", push_direct.LOCK_SCREEN_BODY, {})
+
+
+def test_a_slow_push_service_doesnt_hold_up_the_other_administrators_without_the_database(monkeypatch):
+    """#1499: the devices are rung together, two at once here, with one limit for all of them."""
+    sent, busy, most = [], set(), []
+
+    async def web(client, token, title, body, data):
+        busy.add(token)
+        most.append(len(busy))
+        try:
+            await asyncio.sleep(60 if token == "slow" else 0)
+            sent.append(token)
+            return True
+        finally:
+            busy.discard(token)
+    monkeypatch.setattr(push_direct.web_push, "send", web)
+    monkeypatch.setattr(push_direct, "AT_ONCE", 2)
+    monkeypatch.setattr(push_direct, "SEND_S", .3)
+    rows = [{"device_token": t, "platform": "web"} for t in ("slow", "a", "b", "c")]
+    assert asyncio.run(asyncio.wait_for(push_direct.ring(rows, "Operations: needs attention"), 5)) == 3
+    assert sent == ["a", "b", "c"] and max(most) == 2 and not busy
 
 
 def test_one_panel_that_fails_or_hangs_is_unknown_and_hides_nothing(monkeypatch):

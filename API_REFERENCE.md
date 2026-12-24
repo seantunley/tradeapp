@@ -385,7 +385,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/backups/export` | admin | Record a filtered export and return its CSV content. |
 | GET | `/api/backups/logs` | admin | A descending page of dedicated backup journal entries. |
 | GET | `/api/backups/overview` | admin | Stored protection readings, incident evidence and the latest 30 days of job history. |
-| GET | `/api/backups/pulse` | admin | Small heartbeat and revision for visible consoles. |
+| GET | `/api/backups/pulse` | admin | Small heartbeat and revision for visible consoles, with when each source was last read. |
 
 ## changes
 

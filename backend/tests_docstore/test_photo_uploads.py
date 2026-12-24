@@ -1,6 +1,7 @@
 """#565: a photo is uploaded as its own bytes while the dealer works, processed once (type sniffed, upright, no
 metadata, display copy and thumbnail made), and the submission names it by `upload:<id>`: only the uploader's own,
 for their dealership, used once."""
+import base64
 import io
 
 import pytest
@@ -225,6 +226,92 @@ def test_an_upload_is_stored_outside_the_sweep_lock(monkeypatch):
 
     held, holds, left, stored = run(monkeypatch, scenario)
     assert held == [1] and holds == 0 and left == 0 and stored
+
+
+async def _lock_held(db) -> bool:
+    """Whether any transaction holds the photo lock now: a photo save elsewhere would wait."""
+    from core.photo_store import SWEEP_LOCK
+    pool = await db.client._pool.get()
+    async with pool.acquire() as c:
+        return bool(await c.fetchval(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND ((classid::bigint << 32) | objid::bigint)"
+            " = hashtext($1)::bigint AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            SWEEP_LOCK))
+
+
+def test_a_sweep_lists_the_store_with_the_lock_free_and_deletes_a_batch_at_a_time(monkeypatch):
+    """#1499: a restart's sweep listed the whole bucket, then deleted, under the lock every photo save takes, so a save
+    meanwhile could be refused as busy. The list is read first; the lock is held per small batch, and a file named
+    between two batches is kept."""
+    from core import photo_store
+    monkeypatch.setattr(photo_store, "SWEEP_BATCH", 2, raising=False)
+
+    async def scenario(api, tokens, db):
+        store, seen = photo_store.BLOBS, []
+        list_all, delete = store.keys, store.delete
+
+        async def listed():
+            seen.append(("list", await _lock_held(db)))
+            return await list_all()
+
+        async def deleted(keys):
+            seen.append((len(keys), await _lock_held(db)))
+            await delete(keys)
+            if len(seen) == 2:  # after the first batch: another dealer uses the same photo as an unnamed one
+                await db.submission_media.insert_one({"id": "car-n", "license_disk_photo": {"original": {"key": names[4], "prefix": ""}}})
+
+        names = [f"original/{n}" * 4 for n in "abcde"]
+        for name in names:
+            await store.put(name, b"x" * 400, "image/jpeg")
+        monkeypatch.setattr(store, "keys", listed)
+        monkeypatch.setattr(store, "delete", deleted)
+        swept, first = await photo_store.sweep(), list(seen)
+        seen.clear()
+        return swept, first, await photo_store.sweep(), seen, await list_all(), names
+
+    swept, first, again, second, left, names = run(monkeypatch, scenario)
+    assert first == [("list", False), (2, True), (2, True), (0, True)]
+    assert swept == 4 and names[4] in left and not left & set(names[:4])
+    assert again == 0 and second == [("list", False)]  # nothing to delete: the lock is never taken
+
+
+def test_a_drafts_photos_are_stored_with_the_lock_free(monkeypatch):
+    """#1499: a draft with new photos held the photo lock while they uploaded, so other saves waited for it."""
+    from core import photo_store
+
+    async def scenario(api, tokens, db):
+        a, store, held = auth(tokens["a"]), photo_store.BLOBS, []
+        put_many = store.put_many
+
+        async def watched(blobs):
+            if blobs:
+                held.append(await _lock_held(db))
+            await put_many(blobs)
+
+        async def holds():
+            return await db.photo_uploads.count_documents({"id": {"$regex": "^hold-"}})
+
+        monkeypatch.setattr(store, "put_many", watched)
+        photo = lambda shade: "data:image/jpeg;base64," + base64.b64encode(_jpeg((640, shade))).decode()  # noqa: E731
+        body = {"create_key": "one-vehicle", "data": {"mileage": "12", "photos": {"front": photo(480)}}}
+        made = (await api.post("/api/drafts/checkpoint", headers=a, json=body)).json()["draft"]
+        after = await holds()
+        await photo_store.sweep()
+        opened = (await api.get(f"/api/drafts/{made['id']}", headers=a)).json()["draft"]["data"]
+        # Refused inside the write (another device saved first): its new photo is left for the sweep, held by nothing.
+        update = photo_store.stage
+
+        async def raced(prepared, **kw):
+            await update(prepared, **kw)
+            await db.submission_drafts.update_one({"id": made["id"]}, {"$set": {"updated_at": "later"}})
+        monkeypatch.setattr(photo_store, "stage", raced)
+        lost = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "one-vehicle",
+            "id": made["id"], "revision": made["updated_at"], "data": {"photos": {"front": photo(500)}}})
+        return held, after, opened == body["data"], lost.status_code, await holds(), await photo_store.sweep()
+
+    held, after, same, lost, left, swept = run(monkeypatch, scenario)
+    assert held == [False, False] and after == 0 and same
+    assert lost == 409 and left == 0 and swept == 1
 
 
 def test_in_the_compatible_phase_the_record_holds_the_uploaded_photo_itself(monkeypatch):

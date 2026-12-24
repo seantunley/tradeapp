@@ -204,10 +204,87 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await request("other"), (["breadth"], True))
         self.assertEqual(await request("third"), ([], True))
         await shared_limits.block("u", 12)
-        self.assertTrue(await shared_limits.blocked("u"))
-        self.assertFalse(await shared_limits.blocked("v"))
+        self.assertEqual(await shared_limits.blocks_left(["v", "u"]), {"v": 0, "u": 12})
+        await shared_limits.unblock("u")
+        self.assertEqual(await shared_limits.blocks_left(["u"]), {"u": 0})
+        self.assertEqual(await shared_limits.blocks_left([]), {})
         self.assertTrue(await shared_limits.first_decoy("u", 60))
         self.assertFalse(await shared_limits.first_decoy("u", 60))
+
+    async def test_a_block_the_list_missed_is_handed_over_unless_it_was_released_since(self):
+        """#1521 review: the server whose write failed went on refusing an address that another server had released."""
+        from core import threat
+        first, second = [{"_blocked": {}, "_unshared": {}} for _ in range(2)]
+
+        async def on(server, call, *args, down=False):
+            lost = patch.object(shared_limits, "_eval", AsyncMock(side_effect=HTTPException(503)))
+            with patch.multiple(threat, **server), lost if down else contextlib.nullcontext():
+                return await call(*args)
+
+        async def both(*keys):
+            return [await on(server, threat.refused, time.time(), *keys) for server in (first, second)]
+
+        for key in ("ip:41.0.0.7", "ip:41.0.0.8", "ip:41.0.0.9"):
+            with self.assertRaises(HTTPException):
+                await on(first, threat.refuse, key, 3600, time.time(), down=True)
+        await asyncio.sleep(0.02)
+        await on(second, threat.refuse, "ip:41.0.0.7", 3600, time.time())  # tried again, on the other server
+        await on(second, threat.release, "ip:41.0.0.7")  # and released there
+        await on(second, threat.release, "ip:41.0.0.9")
+        # The list takes only what was not released. The second server refuses that too, for the time it had left.
+        self.assertEqual(await both("ip:41.0.0.7", "ip:41.0.0.8", "ip:41.0.0.9"), [[False, True, False]] * 2)
+        self.assertEqual((first["_unshared"], list(first["_blocked"])), ({}, ["ip:41.0.0.8"]))
+        self.assertAlmostEqual((await shared_limits.blocks_left(["ip:41.0.0.8"]))["ip:41.0.0.8"], 3600, delta=2)
+        # Blocked again after its release, and missed by the list again: newer than the release, so it counts.
+        await asyncio.sleep(0.02)
+        with self.assertRaises(HTTPException):
+            await on(first, threat.refuse, "ip:41.0.0.7", 60, time.time(), down=True)
+        with patch.object(shared_limits, "take_over", AsyncMock(side_effect=HTTPException(503))):
+            self.assertEqual(await both("ip:41.0.0.7"), [[True], [False]])  # not taken yet: enforced where it was made
+        self.assertEqual(await both("ip:41.0.0.7"), [[True]] * 2)
+        self.assertEqual(await shared_limits.take_over({}), {})
+
+    async def test_the_first_request_after_an_outage_is_right_however_many_blocks_wait(self):
+        """#1521 review: a released person outside the first batch handed over was refused until their turn came."""
+        from core import threat
+        for total in (threat.HAND_OVER + 1, 2 * threat.HAND_OVER + 1):
+            people = [f"{total}-{n}" for n in range(total)]
+            blocked, freed = people[-2:]
+            with self.subTest(total), patch.multiple(threat, _blocked={}, _unshared={}):
+                with patch.object(shared_limits, "_eval", AsyncMock(side_effect=HTTPException(503))):
+                    for who in people:
+                        with contextlib.suppress(HTTPException):
+                            await threat.refuse(who, 3600, time.time())
+                self.assertEqual(len(threat._unshared), total)
+                await asyncio.sleep(0.02)
+                await shared_limits.unblock(freed)  # by another server
+                with patch.object(shared_limits, "take_over", AsyncMock(wraps=shared_limits.take_over)) as calls:
+                    self.assertEqual(await threat.refused(time.time(), freed, blocked), [False, True])
+                self.assertEqual([len(c.args[0]) for c in calls.await_args_list], [threat.HAND_OVER])  # one bounded call
+                self.assertEqual(await shared_limits.blocks_left([freed]), {freed: 0})
+                while threat._unshared:
+                    self.assertEqual(await threat.refused(time.time(), "somebody else"), [False])
+                left = await shared_limits.blocks_left(people)
+                self.assertEqual([who for who in people if not left[who]], [freed])  # the rest all arrived
+
+    async def test_a_block_handed_over_while_another_request_asks_still_counts_there(self):
+        from core import threat
+        ask = shared_limits.blocks_left
+
+        async def overtaken(keys):
+            left = await ask(keys)
+            await threat._hand_over(time.time())  # by a second request, after the list answered this one
+            return left
+
+        with patch.multiple(threat, _blocked={}, _unshared={}):
+            with patch.object(shared_limits, "_eval", AsyncMock(side_effect=HTTPException(503))):
+                for who in ("blocked", "freed"):
+                    with contextlib.suppress(HTTPException):
+                        await threat.refuse(who, 3600, time.time())
+            await asyncio.sleep(0.02)
+            await shared_limits.unblock("freed")
+            with patch.object(shared_limits, "blocks_left", overtaken):
+                self.assertEqual(await threat.refused(time.time(), "blocked", "freed"), [True, False])
 
     async def test_scoped_publication_survives_client_replacement(self):
         user = {**_dealer("a"), "is_cover_agent": True, "dealership_ids": ["other", "branch"]}

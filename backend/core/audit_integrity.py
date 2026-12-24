@@ -93,6 +93,7 @@ LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks fo
 BATCH = 2000
 # verify()'s problem when this hosted server has no seal key: a setting, the same at every check until it is set (#934)
 UNSIGNED = "the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite"
+FIRST_COMPARISON = "waiting for first comparison"  # with the independent copy: nothing compared since this server started
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
                "privilege_problems": [], "external_anchor": "not configured",
@@ -108,10 +109,12 @@ _KEY_PREFIX = docstore.values._key("")
 # ----------------------------------------------------------------------------- keys and signatures
 
 def _keys() -> dict:
-    """{key id: key} for the current seal key and, during a rotation, the previous one. Empty when none is set."""
+    """{key id: key} for the current seal key and every earlier one: AUDIT_SEAL_KEY_PREVIOUS holds them separated by
+    commas. Seals are never signed again, so a key stays listed for as long as the trail holds seals made with it.
+    Empty when none is set."""
     out = {}
     for name, value in (("AUDIT_SEAL_KEY", os.environ.get("AUDIT_SEAL_KEY")),
-                        ("AUDIT_SEAL_KEY_PREVIOUS", os.environ.get("AUDIT_SEAL_KEY_PREVIOUS"))):
+                        *(("each key in AUDIT_SEAL_KEY_PREVIOUS", v) for v in os.environ.get("AUDIT_SEAL_KEY_PREVIOUS", "").split(","))):
         value = (value or "").strip()
         if value:
             if len(value) < 32:
@@ -171,7 +174,7 @@ def anchor_of(n: int, chain: str) -> str:
 def _external_status() -> str:
     status = STATE.get("external_anchor", "not configured")
     if status == "not configured" and audit_r2.configured():
-        return "waiting for first comparison"
+        return FIRST_COMPARISON
     return status
 
 
@@ -703,7 +706,7 @@ def _resigned(seal: dict, changes: dict) -> str:
     mac = _seal_mac(updated)
     if mac is None:
         raise RuntimeError(f"seal {seal['id']} was signed with a key this server doesn't have (kid {seal.get('kid')}); "
-                           "set AUDIT_SEAL_KEY_PREVIOUS to change it")
+                           "add that key to AUDIT_SEAL_KEY_PREVIOUS to change it")
     return docstore.values._dump({**updated, "mac": mac})
 
 

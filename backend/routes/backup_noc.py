@@ -52,7 +52,10 @@ def actions():
 
 @router.get("/pulse")
 async def pulse(_admin: dict = Depends(require_admin)):
-    """Small heartbeat and revision for visible consoles."""
+    """Small heartbeat and revision for visible consoles, with when each source was last read.
+
+    A check that finds nothing new leaves the revision alone (so the overview is not read again); its time still
+    reaches the page."""
     if not monitor.enabled():
         return {"enabled": False}
     async with session() as conn:
@@ -61,10 +64,13 @@ async def pulse(_admin: dict = Depends(require_admin)):
             SELECT (SELECT coalesce(max(seq),0) FROM backup.journal) AS rev,
                    (SELECT max(updated_at) FROM backup.state
                     WHERE name NOT LIKE 'claim:%' AND name <> 'heartbeat') AS latest,
-                   (SELECT value FROM backup.state WHERE name='heartbeat') AS beat
-        """)
+                   (SELECT value FROM backup.state WHERE name='heartbeat') AS beat,
+                   (SELECT jsonb_object_agg(name, jsonb_build_array(value->'at', value->'success'))
+                    FROM backup.state WHERE name = ANY($1::text[])) AS checks
+        """, [*monitor.INTERVAL, "preflight"])
     beat = json.loads(row["beat"] or "{}")
-    return {"enabled": True, "revision": f"{row['rev']}-{row['latest']}", "at": beat.get("at")}
+    return {"enabled": True, "revision": f"{row['rev']}-{row['latest']}", "at": beat.get("at"),
+            "checks": json.loads(row["checks"] or "{}")}  # {source: [last attempt, last success]}
 
 
 @router.get("/overview")

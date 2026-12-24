@@ -54,7 +54,8 @@ schema (no running server, test accounts or vendor calls) and run in CI on every
 
 Test accounts come from the data you import; credentials are never stored in this repository. The seeding and
 media-kit scripts read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD` and
-`TRADEAPP_TEST_DEALER_PASSWORD`.
+`TRADEAPP_TEST_DEALER_PASSWORD`. `backend/scripts/seed_test_dealers.py` makes test dealers in a local database only: it
+refuses a hosted one, and refuses to run without its two passwords or with `APP_ENV=production`.
 
 ## Data conventions
 

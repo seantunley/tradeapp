@@ -6,6 +6,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
+from botocore.exceptions import ClientError
+
 import archive
 import vault
 from core import media_refs, recovery_check
@@ -14,6 +16,23 @@ from database import require
 MIME = {"image/jpeg", "image/png", "image/webp", "application/pdf", "application/octet-stream"}
 MEMBER = re.compile(r"toc\.dat|[0-9]{1,12}\.dat")
 CATALOG = "catalog/confirmed.json"
+GONE = {"NoSuchKey", "404", "PreconditionFailed", "412"}
+
+
+class MediaChanged(ValueError):
+    """A file in this copy's list was replaced or deleted before it was read. A new copy can succeed."""
+
+
+class OverLimit(ValueError):
+    """The source is larger than one backup may hold (archive.py): "files" or "size". A new copy can't succeed."""
+
+
+def within(count, size):
+    """`count` files of `size` bytes so far fit in half a backup (the media, or the database export)."""
+    if count > archive.MAX_FILES:
+        raise OverLimit("files")
+    if size > archive.HALF:
+        raise OverLimit("size")
 
 
 def inventory(client, bucket):
@@ -22,8 +41,10 @@ def inventory(client, bucket):
     for item in vault.listing(client, bucket, ""):
         name, size, etag = item["Key"], item["Size"], item["ETag"]
         total += size
-        require(archive.acceptable("objects/" + name) and name not in result and len(result) < archive.MAX_FILES
-                and 0 < size <= recovery_check.MAX_FILE and total <= archive.LIMIT // 2 and etag, "Invalid inventory")
+        within(len(result) + 1, total)
+        if size > recovery_check.MAX_FILE:
+            raise OverLimit("size")
+        require(archive.acceptable("objects/" + name) and name not in result and size > 0 and etag, "Invalid inventory")
         # Opaque source identity, never a substitute for the SHA-256 of the bytes.
         modified = item.get("LastModified")
         identity = [client.meta.endpoint_url, bucket, name, size, etag, str(modified)]
@@ -75,7 +96,7 @@ class Capture:
         for path in sorted(folder.iterdir()):
             require(MEMBER.fullmatch(path.name) and path.is_file() and not path.is_symlink(), "Unexpected dump member")
             total += path.stat().st_size
-            require(total <= archive.LIMIT // 2 and len(files) < archive.MAX_FILES, "Database too large")
+            within(len(files) + 1, total)
             blocks = []
             with path.open("rb") as src:
                 while data := src.read(archive.CHUNK):
@@ -84,6 +105,10 @@ class Capture:
         return files
 
     def media(self, r2, source_bucket):
+        """Every file listed now, each read as it was listed (its ETag). The database snapshot is older than the list,
+        so a file added during the copy is not named by it and waits for the next one, and a file deleted after it was
+        read stays in this copy. One that changed or went before it was read could be named by that snapshot: the
+        caller starts again from a new snapshot (MediaChanged)."""
         initial = inventory(r2, source_bucket)
         confirmed = previous(self.s3, self.bucket)
 
@@ -93,7 +118,12 @@ class Capture:
                 address, length, mime = confirmed[identity]
                 if length == size and address in self.known and vault.HASH.fullmatch(address) and mime in MIME:
                     return name, [address, size, mime, identity]
-            item = r2.get_object(Bucket=source_bucket, Key=name, IfMatch=etag)
+            try:
+                item = r2.get_object(Bucket=source_bucket, Key=name, IfMatch=etag)
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in GONE:
+                    raise MediaChanged("Media changed, retry") from None
+                raise
             with closing(item["Body"]) as body:
                 data = body.read(size + 1)
             require(len(data) == size and (name.startswith("brand-assets/") or data.startswith(b"fe1:")), "Invalid media")
@@ -103,9 +133,7 @@ class Capture:
             return name, [self.block(data), size, mime if mime in MIME else "application/octet-stream", identity]
 
         with ThreadPoolExecutor(max_workers=4) as workers:
-            files = dict(workers.map(fetch, initial))
-        require(initial == inventory(r2, source_bucket), "R2 changed during transfer")
-        return files
+            return dict(workers.map(fetch, initial))
 
 
 def references(point):

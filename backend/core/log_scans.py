@@ -69,6 +69,8 @@ from zoneinfo import ZoneInfo
 
 import docstore
 import governance
+from core.helpdesk_access import HELPDESK_ROLES
+from core.tenancy import REGIONAL_ROLE
 
 logger = logging.getLogger("audit.scans")
 FINDINGS, KNOWN_ERRORS, STATE = "audit_findings", "log_scan_known_errors", "log_scan_state"
@@ -100,9 +102,15 @@ _STARTED = time.monotonic()
 _BASELINE: dict = {}  # this process's previous counter readings (see the module docstring)
 _SAID: set = set()
 OWNED = ("submissions", "stock_items", "suppliers", "submission_drafts", "saved_searches")  # records a dealership owns
+# Admins and everyone who works in the cockpit or helpdesk rather than for one dealership: whose sign-ins and changes
+# these rules and the "Admin actions" report watch.
+STAFF_ROLES = ("admin", *sorted(HELPDESK_ROLES), REGIONAL_ROLE)
 PRIVILEGE_EVENTS = {
     "security.admin_created": ("high", "An admin or staff account was created"),
+    "security.helpdesk_created": ("medium", "A helpdesk account was created"),
+    "security.helpdesk_changed": ("low", "A helpdesk account's access changed"),
     "security.operator_granted": ("medium", "Security operator rights were granted"),
+    "security.operator_removed": ("medium", "Security operator rights were removed"),
     "auth.mfa_reset": ("high", "A user's second sign-in factor was reset by an admin"),
     "user.permissions_changed": ("low", "A user's permissions changed"),
     "admin.dealer_password_reset": ("medium", "An admin reset a dealer's password"),
@@ -447,7 +455,7 @@ async def failed_signins(p: Pass) -> list[dict]:
 
 async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
     out = []
-    for e in await p.audit({"event": "auth.login", "actor_role": {"$in": ["admin", "staff"]}}, p.since):
+    for e in await p.audit({"event": "auth.login", "actor_role": {"$in": list(STAFF_ROLES)}}, p.since):
         user_id, ip = e.get("actor_id") or e.get("entity_id"), e.get("ip")
         if not user_id or not ip:
             continue
@@ -460,7 +468,7 @@ async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
         # keyed by the day too: acknowledging this never hides the same address turning up again once it has aged out
         _, who_full = await _actor_words(p.names, e)
         out.append(_finding("staff_new_address", "security", "medium", f"{user_id}:{ip}:{str(e.get('at'))[:10]}",
-                            f"{e.get('actor_name') or 'An admin'} signed in from an address not seen before",
+                            f"{e.get('actor_name') or 'Someone on the staff'} signed in from an address not seen before",
                             f"{who_full} signed in on {_local(e.get('at'))} SAST from {ip}, an address this account has not "
                             "used in the last 90 days. If it wasn't them, end their sessions and reset their password.",
                             technical=_tech(f"user {user_id}", f"ip {ip}", e.get("user_agent"), f"audit entry {e.get('id')}"),
@@ -510,9 +518,22 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
         title = f"{actor} created an admin or staff account" + (f" for {target}" if target else "")
         detail = (f"{actor_full} created an admin or staff account" + (f" for {target_full}" if target else "") +
                   f"{on}. These accounts can see and change every dealership's data, so check it was expected.")
+    elif event == "security.helpdesk_created":
+        title = f"{actor} created a helpdesk account" + (f" for {target}" if target else "")
+        detail = (f"{actor_full} created a helpdesk account" + (f" for {target_full}" if target else "") +
+                  f"{on}. These accounts read and answer support tickets, so check it was expected.")
+    elif event == "security.helpdesk_changed":
+        title = f"{actor} changed {them}'s helpdesk access"
+        detail = f"{actor_full} changed the helpdesk access of {them_full}{on} and ended their sessions. It is now {_desk(details)}."
+        if details.get("previous_role"):
+            before = {"role": details["previous_role"], "active": details.get("previous_active")}
+            detail += f" Before: {_desk(before)}."
     elif event == "security.operator_granted":
         title = f"{actor} gave {them} security operator rights"
         detail = f"{actor_full} gave {them_full} security operator rights{on}. Operators can run the security console."
+    elif event == "security.operator_removed":
+        title = f"{actor} removed {them}'s security operator rights"
+        detail = f"{actor_full} removed the security operator rights of {them_full}{on}. They can no longer run the security console."
     elif event == "auth.mfa_reset":
         title = f"{actor} reset {them}'s second sign-in step{at_place}"
         detail = (f"{actor_full} reset the second sign-in step (authenticator or passkey) of {them_full}{on}. "
@@ -534,6 +555,11 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
                       summary and f"recorded as \"{summary}\"", e.get("request_id") and f"request {e['request_id']}",
                       f"audit entry {e.get('id')}")
     return title, " ".join(detail.split()), technical
+
+
+def _desk(access: dict) -> str:
+    """'helpdesk manager, switched off'"""
+    return str(access.get("role") or "helpdesk").replace("_", " ") + (", switched off" if access.get("active") is False else ", active")
 
 
 async def privilege_changes(p: Pass) -> list[dict]:
@@ -575,7 +601,7 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
     out = [_finding("scan_setting_invalid", "system", "medium", f"work_hours:{_bucket(p.now)}",
                     "A log scan setting can't be read", " ".join(problems), settings=problems)] if problems else []
     by_admin: dict[tuple, list] = {}
-    flt = {"event": "api.request", "actor_role": {"$in": ["admin", "staff"]}, "method": {"$in": ["POST", "PUT", "PATCH", "DELETE"]}}
+    flt = {"event": "api.request", "actor_role": {"$in": list(STAFF_ROLES)}, "method": {"$in": ["POST", "PUT", "PATCH", "DELETE"]}}
     for e in await p.audit(flt, p.since):
         try:
             local = datetime.fromisoformat(e.get("at") or "").astimezone(zone)
@@ -660,23 +686,69 @@ async def describe_outside_hours(p: Pass, entry: dict, actions: list[dict], n: i
     return title, detail, technical
 
 
+STANDING_AGAIN = timedelta(days=1)
+
+
+async def standing(p: Pass, rule: str, kind: str, wrong: list[str]) -> list[tuple[str, list[str]]]:
+    """[(key, problems)] to raise for what stays wrong until someone changes a setting: one finding for the problems
+    that turned up together, kept while they last, acknowledged or not. A problem no such finding covers gets a new one,
+    so it is told. A finding none of whose problems is reported any more is closed here, with a note and an audit
+    entry; a problem back within a day reopens its finding without telling everyone again, a later one is new."""
+    coll, out = p.db[FINDINGS], []
+    left = list(governance.sanitize({"wrong": wrong})["wrong"])  # as a stored finding holds them
+    stored = await coll.find({"rule": rule, "$or": [{"key": f"{rule}:{kind}"}, {"evidence.standing": kind}]},
+                             {"_id": 0, "id": 1, "key": 1, "title": 1, "status": 1, "evidence": 1, "cleared_at": 1,
+                              "closed_by_scan": 1}).sort("first_seen", 1).to_list(None)
+    for f in stored:
+        cleared, ev = f.get("cleared_at"), f.get("evidence") or {}
+        if cleared and cleared < _iso(p.now - STANDING_AGAIN):
+            continue
+        covers = ev.get("gaps") or ev.get("problems") or []
+        still, left = [x for x in left if x in covers], [x for x in left if x not in covers]
+        if still:
+            if cleared:
+                again = {"status": "open", "acknowledged_at": None, "acknowledged_by": None, "note": None, "closed_by_scan": False}
+                await coll.update_one({"id": f["id"]}, {"$set": {"cleared_at": None, **(again if f.get("closed_by_scan") else {})}})
+            out.append((f["key"].removeprefix(f"{rule}:"), still))
+        elif not cleared:
+            closed = {"status": "acknowledged", "acknowledged_at": _iso(p.now), "closed_by_scan": True,
+                      "acknowledged_by": {"id": None, "email": "the log scan"}, "note": "Closed by the log scan: this is no longer reported."}
+            await coll.update_one({"id": f["id"], "status": f["status"]},
+                                  {"$set": {"cleared_at": _iso(p.now), **(closed if f["status"] == "open" else {})}})
+            await governance.record("finding.cleared", f"No longer reported: {f['title']}", entity_type=FINDINGS, entity_id=f["id"],
+                                    details={"rule": rule, "problems": covers}, db=p.db)
+    if left:
+        out.append((f"{kind}:{hashlib.sha256('|'.join(sorted(left)).encode()).hexdigest()[:12]}:{_iso(p.now)[:16]}", left))
+    return out
+
+
 async def trail_integrity(p: Pass) -> list[dict]:
     from core import audit_integrity
     out, day = [], _bucket(p.now)
     state, health = audit_integrity.state(), governance.health()
+    just_started = time.monotonic() - _STARTED <= 900  # the first verification is still to come
     if state["guard"] != "installed":
         out.append(_finding("trail_unguarded", "security", "high", day, "The audit trail is not append-only at the database",
                             f"The trigger that refuses changes to audit entries is {state['guard']}.", guard=state["guard"]))
-    if state.get("in_production") and state.get("production_gaps"):
-        # one standing finding, not one a day: it stays open until someone acknowledges it or the gaps are closed
-        out.append(_finding("trail_not_production_ready", "security", "high", "standing",
-                            "The audit trail is not yet protected as production needs",
-                            "; ".join(state["production_gaps"]) + ".", gaps=state["production_gaps"]))
+    if state.get("in_production"):
+        # not one a day: it stays open until someone acknowledges it or the gaps are closed. A server that has just
+        # started and not yet compared the trail with its outside copy isn't a gap.
+        gaps = [g for g in state.get("production_gaps") or [] if not (just_started and g.endswith(audit_integrity.FIRST_COMPARISON))]
+        for key, some in await standing(p, "trail_not_production_ready", "standing", gaps):
+            out.append(_finding("trail_not_production_ready", "security", "high", key,
+                                "The audit trail is not yet protected as production needs", "; ".join(some) + ".",
+                                gaps=some, standing="standing"))
     if str(state.get("sealing") or "").startswith("stopped"):
         out.append(_finding("trail_sealing_stopped", "security", "critical", day, "Sealing of the audit trail has stopped",
                             f"Sealing {state['sealing']}. New entries are not being sealed.", sealing=state["sealing"]))
     verify = state.get("last_verify")
     status = (verify or {}).get("status") or ("ok" if (verify or {}).get("ok") else "failed")
+    # A missing seal key alone is one standing finding, not one per check (#934); anything else raises its own.
+    unsigned = [x for x in (verify or {}).get("problems") or [] if x == audit_integrity.UNSIGNED]
+    for key, some in await standing(p, "trail_unverified", "unsigned", unsigned) if verify else ():
+        out.append(_finding("trail_unverified", "security", "high", key, "The audit trail could not be fully verified",
+                            "; ".join(some) + ". Nothing wrong was found, but not everything could be checked.",
+                            problems=some, standing="unsigned"))
     if verify and status == "failed":
         problems = verify.get("problems") or [
             f"{verify.get('altered_count')} altered, {verify.get('missing_count')} missing, {verify.get('chain_breaks')} chain break(s)"]
@@ -684,10 +756,8 @@ async def trail_integrity(p: Pass) -> list[dict]:
                             "; ".join(problems) + f". {verify.get('checked')} seals were checked.",
                             problems=problems, altered=(verify.get("altered") or [])[:20], missing=(verify.get("missing") or [])[:20],
                             chain_breaks=verify.get("chain_breaks"), forged=(verify.get("forged") or [])[:20]))
-    elif verify and status == "incomplete":
-        # A missing key alone is one standing finding, not one per check (#934); anything else raises its own.
-        when = "unsigned" if verify.get("problems") == [audit_integrity.UNSIGNED] else verify["at"][:13]
-        out.append(_finding("trail_unverified", "security", "high", when, "The audit trail could not be fully verified",
+    elif verify and status == "incomplete" and verify.get("problems") != [audit_integrity.UNSIGNED]:
+        out.append(_finding("trail_unverified", "security", "high", verify["at"][:13], "The audit trail could not be fully verified",
                             "; ".join(verify.get("problems") or []) + ". Nothing wrong was found, but not everything could be checked.",
                             problems=verify.get("problems"), unsealed_overdue=verify.get("unsealed_overdue")))
     # a verification that never ran, or stopped running, is not a pass
@@ -697,7 +767,7 @@ async def trail_integrity(p: Pass) -> list[dict]:
             age = (p.now - datetime.fromisoformat(verify["at"])).total_seconds()
         except (ValueError, TypeError, KeyError):
             age = None
-    if (verify is None and time.monotonic() - _STARTED > 900) or (age is not None and age > VERIFY_STALE_S):
+    if (verify is None and not just_started) or (age is not None and age > VERIFY_STALE_S):
         out.append(_finding("trail_verify_stale", "security", "high", day, "The audit trail has not been verified recently",
                             ("No verification has run since this server started." if verify is None else
                              f"The last verification was {int(age // 3600)} hours ago; it should run daily."),

@@ -258,6 +258,42 @@ def test_the_queue_cap_gives_up_the_oldest_and_counts_it(monkeypatch):
     assert run(monkeypatch, scenario) == (["c2", "c3", "c4"], 2)
 
 
+def test_an_entry_postgres_refuses_never_holds_up_the_ones_behind_it(monkeypatch, capsys):
+    """#1499: half a character (a cut emoji), or anything else that can't be written, was tried again for ever, and
+    nothing after it was stored until a restart. It is stored mended, else as a short entry that says so."""
+    async def scenario(db, governance):
+        governance._pending.clear()
+        governance._log_backlog.clear()
+        monkeypatch.setattr(governance, "_db", db)
+        slow = _Slow(db)
+        slow.mode = "down"  # all three wait in the queue
+        await governance.record("cover.placed", "Cut \ud83d", entity_id="c0", details={"note": ["x \ude00", {"\ud83d": 1}]}, db=slow)
+        await governance.record("cover.placed", object(), entity_id="c" * 900, db=slow)  # no text at all
+        await governance.record("cover.placed", "Fine \ud83d\ude00", entity_id="c2", db=slow)
+        slow.mode = "ok"
+        degraded = governance.HEALTH["degraded_entries"]
+        written = await governance.retry_pending()
+        events = await db.audit_events.find({"event": "cover.placed"}, {"_id": 0}).sort("at", 1).to_list(None)
+        await governance.record("cover.placed", "Cut again \ud83d", entity_id="c3", db=db)  # stored at once, never queued
+        # Through the queue, as every line goes: the writer is the only one that stores them.
+        base = {"at": governance.now_iso(), "level": "WARNING", "scope": "t.poison", "stack": None}
+        governance._handler.queue.put_nowait({**base, "id": "bad", "message": "bad \ud83d"})
+        governance._handler.queue.put_nowait({**base, "id": "good", "message": "good"})
+        await governance.flush()
+        lines = await db.system_logs.find({"scope": "t.poison"}, {"_id": 0}).sort("message", 1).to_list(None)
+        return (written, len(governance._pending), events, governance.HEALTH["degraded_entries"] - degraded,
+                len(governance._log_backlog), [r["message"] for r in lines],
+                await db.audit_events.count_documents({"entity_id": "c3"}))
+
+    written, left, events, degraded, waiting, lines, again = run(monkeypatch, scenario)
+    assert (written, left, len(events)) == (3, 0, 3)
+    assert events[0]["summary"] == "Cut \ufffd" and events[0]["details"] == {"note": ["x \ufffd", {"\ufffd": 1}]}
+    assert events[1]["entity_id"] == "c" * 200 and "summary" not in events[1]
+    assert "could not be stored in full" in events[1]["error"] and degraded == 1 and events[1]["at"] and events[1]["id"]
+    assert events[2]["summary"] == "Fine \U0001f600" and "error" not in events[2]
+    assert waiting == 0 and lines == ["bad \ufffd", "good"] and again == 1
+
+
 def test_a_failed_audit_event_is_counted_kept_and_written_late(monkeypatch):
     class Flaky:
         """The audit collection, failing while `down`."""

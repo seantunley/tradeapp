@@ -1,0 +1,65 @@
+/** @jest-environment jsdom */
+/** Backup console (#1499): check times keep up with the pulse, and a missed reading never closes the limits form. */
+import React, { act } from "react";
+import { expect, jest, test } from "@jest/globals";
+import { Thresholds } from "@/src/features/backups/Controls";
+import { sheetWaits } from "@/src/features/backups/overview";
+import { withChecks, type Summary } from "@/src/features/backups/model";
+
+jest.mock("@/src/features/operations/wall/Icon", () => ({ Icon: () => null }));
+type Root = { render: (node: React.ReactNode) => void; unmount: () => void };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { createRoot } = require("react-dom/client") as { createRoot: (el: Element) => Root };
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const now = Math.floor(Date.now() / 1000);
+const sample: Summary = {
+  now, enabled: true, operator: true, strong: true, heartbeat: now,
+  settings: { revision: 2, limits: { age: [24, 26], railway: [25, 30], restore: [600, 1080], task: [15, 20] } },
+  actions: { verify: false, retry: false },
+  sources: {
+    db: { data: { count: 3 }, fresh: true, code: "ok", at: now - 900, success: now - 900 },
+    redis: { data: {}, fresh: false, code: "denied", at: now - 900, success: now - 9000 },
+  },
+  history: [], history_limited: false, feed: [], alerts: [],
+};
+
+test("a check that found nothing new still moves its time; an older or missing time changes nothing", () => {
+  const next = withChecks(sample, { db: [now, now], redis: [now - 10, now - 9000], vault: [now, now] });
+  expect(next.sources.db).toEqual({ ...sample.sources.db, at: now, success: now });
+  expect(next.sources.redis).toEqual({ ...sample.sources.redis, at: now - 10 });
+  expect(next.sources.vault).toBeUndefined(); // never invents a reading the overview did not have
+  expect(withChecks(sample, { db: [now - 5000, now - 5000] }).sources).toEqual(sample.sources);
+  expect(withChecks(sample, undefined)).toBe(sample); // an older server
+});
+
+test("a missed reading keeps the limits form and what was typed; only Save waits", () => {
+  // The console (a "use dom" page Jest can't mount) asks this which sheet gives way to "Refresh the data".
+  expect(["alert", "retry", "verify", "limits"].map((type) => sheetWaits(type, true))).toEqual([true, true, true, false]);
+  const host = document.body.appendChild(document.createElement("main"));
+  const root = createRoot(host);
+  const apply = jest.fn(async () => {});
+  const show = (paused: boolean) => act(() => root.render(<Thresholds s={sample} apply={apply} paused={paused} />));
+  const button = (text: string) => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text)!;
+  const type = (el: HTMLInputElement | HTMLSelectElement, value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+  const hours = () => host.querySelector<HTMLInputElement>("[aria-label=\"Recovery age (h) critical\"]");
+  try {
+    show(false);
+    type(hours()!, "31");
+    type(host.querySelector<HTMLSelectElement>("[aria-label=\"Reason\"]")!, "policy");
+    expect(button("Save thresholds").disabled).toBe(false);
+    show(true);
+    expect(hours()?.value).toBe("31");
+    expect(button("Save thresholds").disabled).toBe(true);
+    expect(host.textContent).toContain("Refresh the data before saving. Your values are kept.");
+    show(false);
+    expect(hours()!.value).toBe("31");
+    expect(button("Save thresholds").disabled).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

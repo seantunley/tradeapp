@@ -181,6 +181,64 @@ def test_job_handover_recovers_on_the_only_replacement_without_clearing_live_pee
     asyncio.run(run())
 
 
+def test_a_release_on_another_machine_closes_or_continues_what_was_handed_over(monkeypatch):
+    """M40 of #1499: every release moves the server to another machine, and a slow-API, disk or connections incident
+    that was open then never closed. The only server left may now close it on good readings taken after the hand-over,
+    or go on with it if it still fails. Not with another server reporting, nor after a crash."""
+    import asyncpg
+    from core import operations_store as ops, ops_lifecycle as lifecycle
+
+    async def go():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        rest = ["api", "disk", "database_pool"]
+
+        async def left(ago, *services, handed=True):
+            for service in services:
+                await lifecycle.raise_(conn, "old", {"service": service, "severity": "P2", "message": "slow"}, "machine-a",
+                                       datetime.now(timezone.utc) - timedelta(hours=1))
+            if handed:
+                await lifecycle.hand_over(conn, ["old"], "system", "Server shut down (restart or release)")
+                await conn.execute("UPDATE ops.incidents SET handed_over_at=now()-$1::interval WHERE instance='old'",
+                                   timedelta(minutes=ago))
+
+        async def still_open():
+            return sorted(r["service"] for r in await conn.fetch("SELECT service FROM ops.incidents WHERE resolved_at IS NULL"))
+        try:
+            await left(1, *rest)
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == sorted(rest)  # just released: these readings may be from before
+            await conn.execute("UPDATE ops.incidents SET handed_over_at=now()-interval '6 minutes'")
+            await conn.execute("INSERT INTO ops.snapshots VALUES('other',now(),$1::jsonb)",
+                               json.dumps({"instance": {"id": "other", "host": "machine-c"}}))
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == sorted(rest)  # another server reports: whose successor is this?
+            await conn.execute("DELETE FROM ops.snapshots WHERE instance='other'")
+            await store.publish(_snap(ops, cleared=["api"]))
+            assert await still_open() == ["database_pool", "disk"]  # only what was read as good
+            await store.publish(_snap(ops, cleared=rest))
+            assert await still_open() == []
+            assert (await _events(conn))[-1] == ("resolved", "P2")
+            # Still failing after the release: the same incident goes on, with no second alert.
+            await conn.execute("UPDATE ops.incidents SET resolved_at=now()-interval '1 hour'")
+            await left(1, "api")
+            before = len(await _events(conn))
+            await store.publish(_snap(ops, [("P2", "api")]))
+            row = await conn.fetchrow("SELECT count(*) AS n, min(instance) AS instance FROM ops.incidents WHERE resolved_at IS NULL")
+            assert (row["n"], row["instance"]) == (1, ops.INSTANCE) and len(await _events(conn)) == before
+            # A crash: nothing was handed over, so good readings elsewhere close nothing.
+            await conn.execute("UPDATE ops.incidents SET resolved_at=now()-interval '1 hour' WHERE resolved_at IS NULL")
+            await left(9, "api", handed=False)
+            await store.publish(_snap(ops, cleared=["api"]))
+            assert await still_open() == ["api"]
+        finally:
+            await store.close()
+            await conn.close()
+    asyncio.run(go())
+
+
 def test_incident_lifecycle_and_alert_events(monkeypatch):
     """Every change becomes an event; a problem back worse within 15 minutes is sent; unknown closes nothing; a
     shutdown during an outage hands over and the next server adopts it without a second page."""
@@ -313,6 +371,47 @@ def test_capacity_against_the_expected_number_of_servers(monkeypatch):
 
     short, whole = asyncio.run(run())
     assert short["severity"] == "P1" and short["message"] == "1 of 3 expected servers are reporting" and whole
+
+
+def test_alerts_with_nowhere_to_go_are_not_kept_for_ever_or_sent_as_new_later(monkeypatch):
+    """L48: without a webhook (it is optional) every opened and resolved event was kept, and the first run with one
+    sent the whole history. With a webhook set, an undelivered event is still never dropped."""
+    import asyncpg
+    from core import operations_store as ops
+    kinds = ("old", "recent", "sent", "dead")
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        for name in ("OPS_ALERT_WEBHOOK_URL", "OPS_ALERT_WEBHOOK_TOKEN", "OPS_EXPECTED_INSTANCES"):
+            monkeypatch.delenv(name, raising=False)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(_snap(ops, [("P2", "api")]))
+            incident = await conn.fetchval("SELECT id FROM ops.incidents")
+
+            async def left(configured):
+                await conn.execute("DELETE FROM ops.alert_events")
+                for kind, days in (("old", 3), ("recent", 1), ("sent", 3), ("dead", 3)):
+                    await conn.execute("""INSERT INTO ops.alert_events(incident_id,kind,severity,service,instance,message,created_at,sent_at,dead_at)
+                        VALUES($1,'opened','P2','api','i',$2,now()-$3*interval '1 day',CASE WHEN $2='sent' THEN now() END,
+                               CASE WHEN $2='dead' THEN now() END)""", incident, kind, days)
+                if configured:
+                    monkeypatch.setenv("OPS_ALERT_WEBHOOK_URL", "https://hooks.example/x")
+                    monkeypatch.setenv("OPS_ALERT_WEBHOOK_TOKEN", "test-only")
+                store.pruned_at = float("-inf")  # retention runs with the next report
+                await store.publish(_snap(ops, [("P2", "api")]))
+                return {r["message"] for r in await conn.fetch("SELECT message FROM ops.alert_events") if r["message"] in kinds}
+            out["unset"], out["set"] = await left(False), await left(True)
+            return out
+        finally:
+            await store.close()
+            await conn.close()
+
+    out = asyncio.run(run())
+    assert out["unset"] == {"recent", "sent", "dead"} and out["set"] == set(kinds)
 
 
 def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):

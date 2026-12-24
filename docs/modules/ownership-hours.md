@@ -56,7 +56,7 @@ A report that arrives finds its order by the reference, completes it and is char
 
 The panel reads only cars with an open hold, an order still in progress or a completed report stamped today. The index on the car's record finds them, so other cars are not read (#1444). Every completed ownership report is still checked for today's date, about a quarter of a millisecond each on a local PostgreSQL. A report given today's stamp by hand while its status is something else is not counted.
 
-A security operator with recent authentication sends the full calendar, current revision and reason to PATCH on the same path. The service confirms permission inside the locked transaction. It stores the previous and new calendars with the reason in the audit trail. On conflict (409) reload before editing again. After commit the worker wakes to reconsider open holds. Restore earlier hours by saving them as a new revision. Do not manually reset paid attempts.
+A security operator with recent authentication sends the full calendar, current revision and reason to PATCH on the same path. When the last passkey or code is over 10 minutes old, the page asks for it on Save and then sends the change once more (#1499). Cancelling sends nothing and keeps the hours and the reason as typed. An administrator who isn't a security operator can read the hours but not change them. The service confirms permission inside the locked transaction. It stores the previous and new calendars with the reason in the audit trail. On conflict (409) reload before editing again. After commit the worker wakes to reconsider open holds. Restore earlier hours by saving them as a new revision. Do not manually reset paid attempts.
 
 ### Settling an unconfirmed order (#1499, in review)
 

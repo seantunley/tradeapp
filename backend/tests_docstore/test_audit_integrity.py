@@ -415,13 +415,28 @@ def test_changing_the_key_keeps_old_seals_verifiable_while_the_previous_key_is_k
         await db.things.insert_one({"id": "b"})
         await audit_integrity.seal(db, LATER + timedelta(minutes=1))
         both = await audit_integrity.verify(db)
+        monkeypatch.setenv("AUDIT_SEAL_KEY", "m" * 40)  # changed a second time: both earlier keys are still needed
+        monkeypatch.setenv("AUDIT_SEAL_KEY_PREVIOUS", f"{KEY}, {'n' * 40}")
+        await db.things.insert_one({"id": "c"})
+        await audit_integrity.seal(db, LATER + timedelta(minutes=2))
+        twice = await audit_integrity.verify(db)
+        signed_with = await db.audit_seals.distinct("kid")
         monkeypatch.delenv("AUDIT_SEAL_KEY_PREVIOUS")
         without_old = await audit_integrity.verify(db)
-        return both, without_old
+        return both, twice, signed_with, without_old
 
-    both, without_old = run(monkeypatch, scenario)
+    both, twice, signed_with, without_old = run(monkeypatch, scenario)
     assert both["status"] == "ok" and both["checked"] == 2
-    assert without_old["status"] == "incomplete" and without_old["other_key"] == 1  # said, not passed and not failed
+    assert twice["status"] == "ok" and twice["checked"] == 3 and len(signed_with) == 3
+    assert without_old["status"] == "incomplete" and without_old["other_key"] == 2  # said, not passed and not failed
+
+
+def test_each_earlier_seal_key_must_be_long_enough(monkeypatch):
+    from core import audit_integrity
+    monkeypatch.setenv("AUDIT_SEAL_KEY", "n" * 40)
+    monkeypatch.setenv("AUDIT_SEAL_KEY_PREVIOUS", f"{KEY},short")
+    with pytest.raises(RuntimeError, match="each key in AUDIT_SEAL_KEY_PREVIOUS must be at least 32"):
+        audit_integrity.current_kid()
 
 
 # ----------------------------------------------------------------------------- second review of #303

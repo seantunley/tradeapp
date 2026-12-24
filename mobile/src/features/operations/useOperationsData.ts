@@ -1,7 +1,9 @@
 import { manualMonitoring, monitoringTimeout } from "./economy";
 import { ReadMeter } from "./readMeter";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { hidden, useInsight } from "./noc/useInsight";
 import type { Phase } from "./model";
 import type { HistoryPoint, IncidentAction, Snapshot } from "./types";
@@ -50,7 +52,9 @@ export type OperationsData = {
   refresh: () => void;
   act: (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => Promise<void | boolean>;
   /** Retire every server that has stopped reporting at once, with a reason for the audit record. */
-  retireStopped: (instances: string[], reason: string) => Promise<void>;
+  retireStopped: (instances: string[], reason: string) => Promise<void | boolean>;
+  /** Asks for the passkey or authenticator code a retirement needs, over the screen; render it once. */
+  prompt?: ReactNode;
 };
 
 /**
@@ -74,6 +78,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const { prompt, send } = useStepUp();
 
   useEffect(() => {
     if (!enabled || scope.paused) return;
@@ -158,11 +163,15 @@ export function useOperationsData(enabled: boolean): OperationsData {
     setNotice(null);
     const actionId = kind === "close-retired" ? newActionId() : undefined;
     try {
-      await apiFetch("/api/operations/incidents/" + kind, {
-        method: "POST",
-        body: JSON.stringify({ incident_id: incidentId, ...(kind === "acknowledge" ? { note: reason?.trim() } : { reason }), ...(instance ? { instance } : {}),
-          ...(actionId ? { action_id: actionId } : {}) }),
+      const sent = await send(authGeneration(), async (generation) => {
+        await apiFetch("/api/operations/incidents/" + kind, {
+          method: "POST", generation,
+          body: JSON.stringify({ incident_id: incidentId, ...(kind === "acknowledge" ? { note: reason?.trim() } : { reason }), ...(instance ? { instance } : {}),
+            ...(actionId ? { action_id: actionId } : {}) }),
+        });
+        return true;
       });
+      if (!sent) return false; // the check was cancelled: nothing changed, and the reason stays
       setNotice({
         tone: "ok",
         text: kind === "acknowledge" ? "Incident acknowledged." : "Server retired; everything it raised is closed.",
@@ -180,15 +189,16 @@ export function useOperationsData(enabled: boolean): OperationsData {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [send]);
 
   const retireStopped = useCallback(async (instances: string[], reason: string) => {
     setBusy(true);
     setNotice(null);
     const actionId = newActionId();
     try {
-      const got = await apiFetch("/api/operations/incidents/retire-stopped",
-        { method: "POST", body: JSON.stringify({ instances, reason, action_id: actionId }) });
+      const got = await send(authGeneration(), (generation) => apiFetch("/api/operations/incidents/retire-stopped",
+        { method: "POST", generation, body: JSON.stringify({ instances, reason, action_id: actionId }) }));
+      if (got === undefined) return false; // the check was cancelled, as above
       const n = Number(got?.retired ?? 0);
       setNotice({ tone: "ok", text: n ? `${n} stopped server${n === 1 ? "" : "s"} retired; everything they raised is closed.` : "No stopped servers to retire." });
       setRefreshKey((k) => k + 1);
@@ -200,9 +210,9 @@ export function useOperationsData(enabled: boolean): OperationsData {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [send]);
 
   const phase: Phase = data ? (failing || expired ? "stale" : "live") : failing ? "unreachable" : "loading";
   return { phase, data, receivedAt, setScope, meter, history: log.data?.points ?? [], historyAt: log.receivedAt, historyFailed: log.failing,
-    wallDatabaseTrend: trend?.points, busy, notice, refresh, act, retireStopped };
+    wallDatabaseTrend: trend?.points, busy, notice, refresh, act, retireStopped, prompt };
 }

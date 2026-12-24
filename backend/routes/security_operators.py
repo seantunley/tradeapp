@@ -3,9 +3,8 @@
 - Security operator: an admin with `security_operator: true`, granted or removed by another admin
   (PUT /api/admin/users/{id}/security-operator, with a reason; never on yourself). Every security action needs it.
 - Strong, recent sign-in: the session's `amr` names a passkey ("hwk") or an authenticator code ("otp") and its
-  `auth_time` is within 10 minutes (core.auth.recent_strong_auth). There is no password fallback. Those claims are
-  issued by passkeys and MFA (#80); until #80 is merged no session carries them, so these actions are unavailable
-  (403 {"step_up": "mfa"}) rather than weakly protected.
+  `auth_time` is within 10 minutes (core.auth.recent_strong_auth). There is no password fallback: without them the
+  action is refused (403 {"step_up": "mfa"}), and the console asks for the passkey or code and sends it once more.
 - Two-person rule (break-glass): acting on another admin needs a second operator's approval
   (POST /api/operations/security/approvals) naming the target, the action and the operator who will act. It lasts
   10 minutes, is used once, never by the approver, and only while the approver's session it was given in is still
@@ -31,7 +30,7 @@ from pydantic import BaseModel, StringConstraints
 import docstore
 import governance
 from core.auth import _epoch, password_version, recent_strong_auth, require_admin
-from core import jwt_keys
+from core import jwt_keys, session_family
 from core.db import db
 
 router = APIRouter()
@@ -99,11 +98,21 @@ async def use_approval(actor_id: str, approver_id: Optional[str], target_id: str
     found = await db[APPROVALS].find_locked({"approver_id": approver_id, "actor_id": actor_id, "target_id": target_id,
                                              "action": action, "used_at": None, "expires_at": {"$gt": now}})
     approver = (await db.users.find_locked({"id": approver_id}) or [None])[0] or {}
-    if not found or not _usable(approver) or not _session_current(approver, found[0]["approver_session"]):
-        raise HTTPException(409, "No current approval from that operator for you to do this (approvals last 10 "
-                                 "minutes and end if the approver signs out or changes password).")
-    await db[APPROVALS].update_one({"id": found[0]["id"]}, {"$set": {"used_at": now, "used_by": actor_id}})
-    return found[0]["id"]
+    if _usable(approver):
+        for approval in found:  # an earlier one may belong to a sign-in that has ended since
+            given_in = approval["approver_session"]
+            if _session_current(approver, given_in) and await _signed_in(given_in):
+                await db[APPROVALS].update_one({"id": approval["id"]}, {"$set": {"used_at": now, "used_by": actor_id}})
+                return approval["id"]
+    raise HTTPException(409, "No current approval from that operator for you to do this (approvals last 10 "
+                             "minutes and end if the approver signs out or changes password).")
+
+
+async def _signed_in(session: dict) -> bool:
+    """The sign-in an approval was given in hasn't ended: not signed out, revoked or idle past its limit. One without
+    a sign-in id is an approval stored before this was kept, or a local token without one: the other checks decide."""
+    fid = session.get("fid")
+    return not fid or session_family.is_live(await db.session_families.find_one({"id": fid}, session_family.LIVE_FIELDS))
 
 
 class OperatorBody(BaseModel):
@@ -161,7 +170,8 @@ async def approve(body: ApprovalBody, request: Request, current: dict = Depends(
         doc = {"id": uuid.uuid4().hex, "target_id": body.target_id, "action": body.action, "actor_id": body.actor_id,
                "approver_id": current["id"], "reason": body.reason, "at": now, "expires_at": now + APPROVAL_TTL,
                "used_at": None, "approver_session": {"iat": claims.get("iat", now), "sv": _epoch(me),
-                                                     "pwv": password_version(me.get("password_hash"))}}
+                                                     "pwv": password_version(me.get("password_hash")),
+                                                     "fid": claims.get("fid")}}
         await db[APPROVALS].insert_one(dict(doc))
         await governance.record("security.approval", f"Security: approved {body.action} on {body.target_id}",
                                 entity_type="users", entity_id=body.target_id,

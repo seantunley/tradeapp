@@ -42,6 +42,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+import asyncpg
+
 import docstore
 from core import live_changes, read_budget
 
@@ -505,6 +507,48 @@ def health() -> dict:
             "refused_before_audit": edge_refusals.snapshot(), "integrity": audit_integrity.state()}
 
 
+# Refused for what is in the entry (half a character in a supplier's text, a value that isn't JSON or is too large for
+# it), not because the database is down: the same entry would be refused for ever.
+REFUSED = (asyncpg.DataError, asyncpg.ProgramLimitExceededError, TypeError, ValueError)
+_HALF = re.compile(r"[\ud800-\udfff]")
+
+
+def _whole_text(value: Any) -> Any:
+    """A copy whose text Postgres takes: half a character (a cut emoji) becomes the replacement mark."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if _HALF.search(value) else value
+    if isinstance(value, dict):
+        return {_whole_text(k): _whole_text(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_whole_text(v) for v in value]
+    return value
+
+
+async def _store(database, collection: str, entry: dict) -> None:
+    """Insert one audit event or system log line. Raises when the database can't take any now (the caller keeps it). One
+    refused for what is in it never holds up the entries behind it (#1499): it is stored with its text mended, else as
+    a short entry with the same id, time and actor that says so; only if that is refused too is it counted as lost."""
+    try:
+        await database[collection].insert_one(dict(entry))
+        return
+    except REFUSED as e:  # silent-ok: handled below, and said on the entry when it can't be stored whole
+        why = type(e).__name__
+    try:
+        await database[collection].insert_one(_whole_text({k: v for k, v in entry.items() if k != "_id"}))
+        return
+    except REFUSED:  # silent-ok: the short entry below says it
+        pass
+    HEALTH["degraded_entries"] += 1
+    HEALTH["last_failure_at"] = now_iso()
+    short = {k: v[:200] if isinstance(v, str) else v for k, v in entry.items()
+             if k != "_id" and (v is None or isinstance(v, (str, int, float)))}
+    try:
+        await database[collection].insert_one(_whole_text({**short, "error": f"could not be stored in full: {why}"}))
+    except REFUSED:
+        HEALTH["events_lost" if collection == AUDIT_COLLECTION else "system_log_lines_lost"] += 1
+        stderr_line(f"[{collection}] an entry was refused ({why}) and is lost: {entry.get('id')}")
+
+
 _retry_lock: Optional[tuple] = None  # (loop, lock): one retry pass at a time, per event loop
 
 
@@ -530,7 +574,7 @@ async def retry_pending() -> int:
                 item = _pending[0]
                 database, entry = item
                 try:
-                    await database[AUDIT_COLLECTION].insert_one(dict(entry))
+                    await _store(database, AUDIT_COLLECTION, entry)
                 except Exception as e:  # silent-ok: record() logged the first failure; the event stays queued and health() counts it
                     if type(e).__name__ != "DuplicateKeyError":
                         break  # the database is still failing: keep the order and try again later
@@ -623,7 +667,7 @@ async def _write_event(db, entry: dict, event: str) -> None:
     """Write one event outside a transaction. Never raises: a failed write is counted, kept (up to PENDING_MAX, the
     oldest giving way, counted) and tried again by the retry worker."""
     try:
-        await db[AUDIT_COLLECTION].insert_one(entry)
+        await _store(db, AUDIT_COLLECTION, entry)
     except Exception:
         HEALTH["event_write_failures"] += 1
         HEALTH["last_failure_at"] = now_iso()
@@ -711,7 +755,7 @@ async def _store_log_lines() -> Optional[str]:
     while _log_backlog:
         entry = _log_backlog[0]
         try:
-            await _db[SYSTEM_LOG_COLLECTION].insert_one(dict(entry))
+            await _store(_db, SYSTEM_LOG_COLLECTION, entry)
         except Exception as e:  # silent-ok: counted here; _writer prints it to stderr and reports the job as failing
             HEALTH["system_log_write_failures"] += 1
             HEALTH["last_failure_at"] = now_iso()
@@ -819,7 +863,7 @@ async def run_script(name: str, main):
     every entry attributed to `script:<name>` and the operating-system user who ran it. A script run on its own
     never calls start(), so before this its changes left no trace.
 
-        asyncio.run(governance.run_script("purge-test-dealers", main))"""
+        asyncio.run(governance.run_script("seed-test-dealers", main))"""
     import getpass
     try:
         who = getpass.getuser()
@@ -845,13 +889,23 @@ def use_database(db) -> None:
     _db = db
 
 
+async def _log_written() -> None:
+    """Every line logged so far has been written. A logger hands its line to the event loop, which queues it on its
+    next turn (SystemLogHandler.emit), so a turn goes by before the queue is waited for: an empty queue alone doesn't
+    mean that no line is on its way (#1499). The second round is for a line the writer logged with its last one."""
+    for _ in range(2):
+        await asyncio.sleep(0)
+        await _handler.queue.join()
+
+
 async def flush(timeout: float = 5.0) -> None:
-    """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    """Wait until the system log lines logged so far are written, including one being written right now (shutdown,
+    tests)."""
     say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
     try:
-        await asyncio.wait_for(_handler.queue.join(), timeout)
+        await asyncio.wait_for(_log_written(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
     if _log_backlog:

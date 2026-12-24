@@ -1,5 +1,8 @@
 """Seed two test dealers under a single test dealership for Phase 1.
 
+For a local database only (#1499): the test dealers have known addresses, so it refuses a hosted database, and refuses
+to run without TRADEAPP_TEST_DAVE_PASSWORD and TRADEAPP_TEST_DEALER_PASSWORD (backend/.env or the command line).
+
 Runs idempotently — if the dealership or users already exist they are
 upserted so the script can be re-run safely.
 
@@ -23,6 +26,8 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from urllib.parse import urlparse
 
 import bcrypt
 from docstore import AsyncIOMotorClient  # Postgres
@@ -106,7 +111,19 @@ DEALERS = [
 ]
 
 
+def refusal() -> str:
+    """Why this must not run here, or "". Checked before anything is opened; never repeats the address or a password."""
+    if urlparse(os.environ.get("DATABASE_URL", "")).hostname not in ("127.0.0.1", "localhost", "::1"):
+        return "DATABASE_URL is not a local database. Test dealers are never made on a hosted one."
+    if (os.environ.get("APP_ENV") or "production").strip().lower() == "production":
+        return "APP_ENV is production (the default). Set APP_ENV=development for a local database."
+    unset = [n for n in ("TRADEAPP_TEST_DAVE_PASSWORD", "TRADEAPP_TEST_DEALER_PASSWORD") if not os.environ.get(n, "").strip()]
+    return f"set {' and '.join(unset)} first: the test dealers sign in with them." if unset else ""
+
+
 async def main() -> None:
+    if why := refusal():
+        sys.exit(f"Refusing: {why}")
     mongo_url = os.environ["DATABASE_URL"]
     db_name = os.environ["DB_NAME"]
     client = AsyncIOMotorClient(mongo_url)

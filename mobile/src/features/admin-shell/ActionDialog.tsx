@@ -35,9 +35,10 @@ type Props = {
   testPrefix: string;
 };
 
+/** The operations routes send `step_up` inside `detail`, the others beside it. */
 export const needsStepUp = (e: unknown) => {
-  const err = e as { status?: number; data?: { step_up?: string } } | undefined;
-  return err?.status === 428 || !!err?.data?.step_up;
+  const err = e as { status?: number; data?: { step_up?: string; detail?: { step_up?: string } } } | undefined;
+  return err?.status === 428 || !!err?.data?.step_up || !!err?.data?.detail?.step_up;
 };
 
 export function ActionDialog({ visible, title, message, children, confirmLabel = "Confirm", confirmDisabled, run, onClose, note, testPrefix, generation }: Props) {

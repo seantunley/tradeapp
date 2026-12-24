@@ -32,7 +32,7 @@ flowchart TD
 
 | Panel | Red | Amber |
 | --- | --- | --- |
-| Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived in the last seven days |
+| Operations | An open P0 to P2 incident. One that a stopped server handed over and one of the same kind on a running server count as two (#1499) | An open P3 incident, or a technical alert that never arrived in the last seven days |
 | Security | An open critical finding, or the audit trail failed its check | An open high finding, the security scan is failing, or the audit trail has no verdict: not checked yet since a restart, or not fully checked |
 | Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list, or no result yet from the sync or the daily checks since a restart |
 | Running costs | The monthly estimate is over budget | It reached 80% of budget, or a service can't be read |
@@ -81,7 +81,7 @@ No new setting or secret. `OPS_DATABASE_URL` switches on the 30-second watch of 
 - Emails name the problem and never an amount. They go only to active administrators who are not locked or on a security hold.
 - Figures such as the overdue balance appear only on the signed-in page.
 - A failed read logs the class of the error only, at most once an hour for each panel, because a database message can carry an address.
-- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. Only Operations and Backups use them, because every administrator may see those two. A Running costs alert goes to its owner alone, through the queue. The tokens are never logged or returned.
+- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. Only Operations and Backups use them, because every administrator may see those two. They are rung side by side, up to 20 at once and within 20 seconds in all, so one slow push service doesn't hold up the rest (#1499). A Running costs alert goes to its owner alone, through the queue. The tokens are never logged or returned.
 
 ## Performance and scale
 

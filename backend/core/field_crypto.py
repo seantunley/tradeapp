@@ -124,6 +124,15 @@ def seal_bytes(data: bytes, field: str) -> bytes:
     return f"{PREFIX}:{_kid(KEYS[0])}:".encode() + nonce + AESGCM(KEYS[0]).encrypt(nonce, data, field.encode())
 
 
+LABEL = len(PREFIX) + 1 + 8 + 1  # the bytes in front of a sealed file that name its key
+
+
+def label_kid(label: bytes) -> Optional[str]:
+    """The id of the key a sealed file's first bytes name, or None when they are not a sealed file's."""
+    prefix, _, rest = label[:LABEL].partition(b":")
+    return rest[:8].decode("ascii", "replace") if prefix == PREFIX.encode() and rest[8:9] == b":" else None
+
+
 def open_bytes(sealed: bytes, field: str) -> bytes:
     """The file sealed by seal_bytes. Raises ValueError when it can't be opened (another name, a changed byte, an
     unknown key): a file is never half-trusted."""

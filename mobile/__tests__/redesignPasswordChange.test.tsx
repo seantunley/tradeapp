@@ -34,6 +34,7 @@ describe("passwordProblem", () => {
     expect(passwordProblem("old", "short", "short")).toMatch(/at least 12/);
     expect(passwordProblem("old", "Long-enough-pw-1", "Long-enough-pw-2")).toMatch(/don't match/);
     expect(passwordProblem("Long-enough-pw-1", "Long-enough-pw-1", "Long-enough-pw-1")).toMatch(/different/);
+    expect(passwordProblem("Long-enough-pw-1 ", "Long-enough-pw-1 ", "Long-enough-pw-1 ")).toMatch(/different/);
     expect(passwordProblem("old", "Long-enough-pw-1", "Long-enough-pw-1")).toBeNull();
   });
 });

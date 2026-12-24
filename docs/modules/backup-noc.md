@@ -55,7 +55,7 @@ The [independent configuration verifier](../../infrastructure/recovery/kit/verif
 
 | Method and path | Contract |
 | --- | --- |
-| GET /api/backups/pulse | Enabled flag, heartbeat and compact revision. A visible console checks every 30 seconds unless manual monitoring is enabled. |
+| GET /api/backups/pulse | Enabled flag, heartbeat, compact revision and, for each source, when it was last checked and last answered (`checks`, #1499). A visible console checks every 30 seconds unless manual monitoring is enabled. |
 | GET /api/backups/overview | Stored evidence, limits, active findings, recent feed and at most 750 events over 30 days. A truncation indicator accompanies a full window. |
 | GET /api/backups/logs | Pages of 20, exact source, kind, outcome, run and time filter. A point also finds its earlier task starts. An attempt finds the matching outcome. Follow the returned cursor. |
 | POST /api/backups/export | Filtered CSV up to 2,000 records. Oversized requests must be narrowed. Timestamps are UTC. The request is journalled before delivery. |
@@ -126,7 +126,7 @@ when collection is off, without opening a database connection. A 404 on that req
 deployed routes and [threat classification](../../backend/core/threat.py) before investigating storage (#1185).
 A 503 with collection on warrants checking the independent database, schema and restricted grants.
 
-The independent API cannot operate if its monitoring store is unavailable. Status isolates this failure from ordinary outage reporting. Acknowledgements do not clear evidence or suppress delivery. Critical conditions feed the existing incident path after distinct observations. Warnings remain visible. Inspect the provider timestamp and source status before using a cached reading. Do not treat deployment availability or a successful capture as restore evidence.
+The independent API cannot operate if its monitoring store is unavailable. Status isolates this failure from ordinary outage reporting. Acknowledgements do not clear evidence or suppress delivery. Critical conditions feed the existing incident path after distinct observations. Warnings remain visible. Inspect the provider timestamp and source status before using a cached reading. The check times on screen follow the pulse, so an unchanged source no longer looks unread. A missed reading keeps the alert-limits form open with what was typed; only Save waits (#1499). Do not treat deployment availability or a successful capture as restore evidence.
 
 ## Offsite diagnostics and recovery (#1286)
 

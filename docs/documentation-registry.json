@@ -424,7 +424,6 @@
         "backend/scripts/measure_car_open.py",
         "backend/scripts/migrate_email_snapshots.py",
         "backend/scripts/migrate_recon_categories_2026_08.py",
-        "backend/scripts/purge_test_dealers.py",
         "backend/scripts/rebrand_fourbuy_to_tradeapp.py",
         "backend/scripts/schema_gate.py",
         "backend/scripts/seed_test_dealers.py",

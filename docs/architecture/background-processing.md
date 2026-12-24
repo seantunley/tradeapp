@@ -94,7 +94,7 @@ Enqueue inserts within a nested docstore transaction/savepoint. Duplicate event 
 
 ### Ops alert outbox (separate SQL schema)
 
-[ops_outbox.py](../../backend/core/ops_outbox.py) operates on ops.alert_events, not notify_outbox. Lifecycle event created with incident transition; dispatch picks earliest outstanding event per incident and orders across incidents by severity/id. SELECT FOR UPDATE SKIP LOCKED claim, token, next_attempt lease 60s and attempts increment; dead-letter expired attempts >=12. Max batch 10, HTTP client timeout 3s, no redirects, 15s whole dispatch deadline, 2s pool acquisition. Send Authorization Bearer and Idempotency-Key with ID built from ops.meta namespace, event row ID and created_at microseconds. Payload: id, event, incident, service, severity, message, instance, sequence, occurred_at, replayed. 2xx means receiver accepted; downstream idempotency still required. Successful and failed updates token-fenced, untried batch members release claim and refund count. Backoff same 30s exponential cap 3600s. Replay dead rows oldest first resets attempts, marks replayed_at; receiver must apply increasing sequence not blindly overwrite current state with replay. health returns pending/dead counts and oldest age in seconds. No native ops schema ordinary tables observed in inspected main Neon database; actual ops database configuration remains unverified.
+[ops_outbox.py](../../backend/core/ops_outbox.py) operates on ops.alert_events, not notify_outbox. Lifecycle event created with incident transition; dispatch picks earliest outstanding event per incident and orders across incidents by severity/id. SELECT FOR UPDATE SKIP LOCKED claim, token, next_attempt lease 60s and attempts increment; dead-letter expired attempts >=12. Max batch 10, HTTP client timeout 3s, no redirects, 15s whole dispatch deadline, 2s pool acquisition. Send Authorization Bearer and Idempotency-Key with ID built from ops.meta namespace, event row ID and created_at microseconds. Payload: id, event, incident, service, severity, message, instance, sequence, occurred_at, replayed. 2xx means receiver accepted; downstream idempotency still required. Successful and failed updates token-fenced, untried batch members release claim and refund count. Backoff same 30s exponential cap 3600s. Replay dead rows oldest first resets attempts, marks replayed_at; receiver must apply increasing sequence not blindly overwrite current state with replay. While no webhook is set, the collector's retention pass removes undelivered events older than two days (#1499); with one set, an event that can't be delivered is still retried, then kept as dead. health returns pending/dead counts and oldest age in seconds. No native ops schema ordinary tables observed in inspected main Neon database; actual ops database configuration remains unverified.
 
 ### Repeating job scheduler
 
@@ -129,7 +129,7 @@ The [daily verification job](audit-and-logging.md#daily-fingerprints-in-developm
 | Economy idle and new work | Work wake correctly; no unnecessary periodic DB reads |
 | Shutdown with pending jobs | Persistent work survives; transient work identified separately |
 
-Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
+Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. `governance.flush` at shutdown also waits for log lines that are still on their way to the queue (#1499). Lines logged after it reach only the console. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
 
 ## Dedicated module contracts
 
@@ -188,6 +188,10 @@ In a running server, the post-commit signal and the explicit delivery request wa
 
 When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now sends a fixed label for what happened (never the event's own title, which may hold a dealer's text) and, if its link names a car, "On {reference}. Tap to see it." instead of one generic line (owner, 20 Dec 2026). That costs one projected read of the car's `reference` per push event, inside the same delivery pass; retries and backoff are unchanged. The message itself (who, how much) is still only stored as the push event.
 
+A person's devices are sent to side by side, up to 20 at once, and all of them share 20 seconds of the 30 that the whole notice has (#1499). A device that hasn't answered by then is tried again on its own, and what was delivered is kept, so one slow provider no longer repeats the notice on a phone that already has it.
+
+A notice's destination is checked again before it is sent. The fingerprint it was queued with may have been made with any key still listed in `FIELD_ENCRYPTION_KEY`, so a key change doesn't stop what was already queued (#1499).
+
 ## Worker separation and drain (#1304)
 
 `TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
@@ -225,7 +229,7 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 - `noc_alerts` reads Security, Billing and Running costs. It has the `activity` schedule, at most every five minutes, so in economy mode it runs only after a write, while the database is still awake from it.
 - `noc_watch` reads Operations and Backups every 30 seconds. Its schedule is `always`, because it reads the operations store alone, which economy mode doesn't put to sleep. It starts only when `OPS_DATABASE_URL` is set.
 
-A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
+A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later. Those devices are rung side by side too, up to 20 at once and within 20 seconds in all, each once: with the database down nothing can be queued to try again (#1499).
 
 ## Fewer database round trips (#1444)
 

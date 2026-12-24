@@ -2,6 +2,7 @@ import { trackRead } from "./readMeter";
 import { manualMonitoring, monitoringTimeout, OperationsRefresh, ReadScope } from "./economy";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
+import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
 import { hidden } from "./noc/useInsight";
 
 const POLL_MS = 15000;
@@ -52,9 +53,6 @@ export type Target =
 
 export type Outcome = { tone: "ok" | "error" | "unknown"; text: string };
 
-/** The dialog stays open when the server wants a passkey or authenticator code (`mfa`), or closes (`closed`). */
-export type SubmitResult = { step: "mfa"; message: string } | { step: "closed" };
-
 export const VERB: Record<UserAction | "address" | "event", string> = {
   lock: "Lock",
   unlock: "Unlock",
@@ -95,7 +93,6 @@ export function useSecurityData(enabled: boolean) {
   const [failing, setFailing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [needsMfa, setNeedsMfa] = useState(false);
   const [older, setOlder] = useState<SecurityEvent[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined); // undefined: not started
   const [refreshKey, setRefreshKey] = useState(0);
@@ -167,19 +164,17 @@ export function useSecurityData(enabled: boolean) {
     }
   }, [cursor]);
 
+  /** Throws only when the server wants a passkey or authenticator code first: the dialog asks, then sends it again. */
   const submit = useCallback(
-    async (t: Target, reason: string): Promise<SubmitResult> => {
+    async (t: Target, reason: string, generation: number): Promise<void> => {
       const what = `${verbFor(t)} ${t.label}`;
       setBusy(true);
       setOutcome(null);
       try {
-        await withTimeout((signal) => apiFetch(pathFor(t), { method: "POST", body: JSON.stringify({ reason }), signal }));
+        await withTimeout((signal) => apiFetch(pathFor(t), { method: "POST", body: JSON.stringify({ reason }), signal, generation }));
         setOutcome({ tone: "ok", text: `Done: ${what}.` });
       } catch (e: any) {
-        if (e?.data?.step_up) {
-          setNeedsMfa(true);
-          return { step: "mfa", message: e.message };
-        }
+        if (needsStepUp(e)) throw e;
         setOutcome(
           e?.status
             ? { tone: "error", text: `Not done: ${what}. ${e.message}` }
@@ -189,7 +184,6 @@ export function useSecurityData(enabled: boolean) {
         setBusy(false);
       }
       refresh(); // whatever happened, the lists are read again (an unknown outcome is reconciled there)
-      return { step: "closed" };
     },
     [refresh],
   );
@@ -205,7 +199,6 @@ export function useSecurityData(enabled: boolean) {
     stale: failing || !receivedAt,
     failing,
     busy,
-    needsMfa,
     outcome,
     refresh,
     submit,

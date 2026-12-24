@@ -281,6 +281,9 @@ class OperationsStore:
                     await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
                     await conn.execute("DELETE FROM ops.alert_events WHERE (sent_at < now()-interval '30 days') "
                                        "OR (dead_at < now()-interval '90 days')")
+                    if not _webhook():  # nobody to send them to: old news, never sent all at once when one is set later
+                        await conn.execute("DELETE FROM ops.alert_events WHERE sent_at IS NULL AND dead_at IS NULL "
+                                           "AND created_at < now()-interval '2 days'")
                     self.pruned_at = time.monotonic()
         if minutes:
             self.written_through = minutes[-1]["minute"]
@@ -350,7 +353,8 @@ class OperationsStore:
         if not await self.connect():
             return None
         async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""SELECT service, severity, left(message, 300) AS message FROM ops.incidents
+            rows = await conn.fetch("""SELECT service, severity, left(message, 300) AS message,
+                    handed_over_at IS NOT NULL AS handed_over FROM ops.incidents
                 WHERE resolved_at IS NULL ORDER BY severity, opened_at LIMIT 200""")
             state = await conn.fetchrow(f"""SELECT
                 coalesce((SELECT max(observed_at) FROM ops.snapshots) >= now()-interval '{STALE}', false) AS reporting,
@@ -480,10 +484,16 @@ class OperationsStore:
 
     async def notify(self):
         """Sends due alert events (core/ops_outbox: durable, leased, retried, dead-lettered)."""
-        url = os.getenv("OPS_ALERT_WEBHOOK_URL")
-        secret = os.getenv("OPS_ALERT_WEBHOOK_TOKEN")
-        if not url or not secret or urlsplit(url).scheme != "https" or not await self.connect():
+        hook = _webhook()
+        if not hook or not await self.connect():
             return None
-        return await ops_outbox.dispatch(self.pool, url, secret, client=httpx.AsyncClient)
+        return await ops_outbox.dispatch(self.pool, *hook, client=httpx.AsyncClient)
+
+
+def _webhook() -> Optional[tuple[str, str]]:
+    """Where technical alerts go and its token, or None when the pair is not set (both are optional)."""
+    url, secret = os.getenv("OPS_ALERT_WEBHOOK_URL"), os.getenv("OPS_ALERT_WEBHOOK_TOKEN")
+    return (url, secret) if url and secret and urlsplit(url).scheme == "https" else None
+
 
 store = OperationsStore()

@@ -15,7 +15,7 @@ import X from "lucide-react-native/icons/x";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
-import { downloadCsv, rangeBounds, usePaged, when, type Range } from "./data";
+import { downloadCsv, rangeBounds, rangeProblem, usePaged, when, type Range } from "./data";
 import { Changes, Chips, Field, Json, Line, Problem, RangePicker } from "./parts";
 
 export type AuditLink = { request_id?: string; collection?: string; entity_id?: string };
@@ -45,7 +45,8 @@ export function AuditPanel({ link, onLink, onOpenLogs }: { link: AuditLink; onLi
 
   const bounds = useMemo(() => rangeBounds(range), [range]);
   const params = { ...applied, event, since: bounds.since, until: bounds.until, errors_only: errorsOnly };
-  const list = usePaged<any>("/api/admin/audit", params);
+  const held = !!rangeProblem(range);
+  const list = usePaged<any>("/api/admin/audit", params, held);
   const events = groups.find((g) => g.group === group)?.events || [];
 
   const apply = () => setApplied(draft);
@@ -95,7 +96,7 @@ export function AuditPanel({ link, onLink, onOpenLogs }: { link: AuditLink; onLi
               variant={errorsOnly ? "danger" : "secondary"} onPress={() => setErrorsOnly(!errorsOnly)} />
             <View style={{ flex: 1 }} />
             <Button testID="audit-refresh" icon={RefreshCw} accessibilityLabel="Refresh" onPress={list.reload} />
-            <Button testID="audit-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={Platform.OS !== "web"} />
+            <Button testID="audit-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={held || Platform.OS !== "web"} />
           </View>
           {linked ? (
             <Text testID="audit-linked" style={{ color: c.textSecondary, fontSize: 12 }}>
@@ -105,7 +106,7 @@ export function AuditPanel({ link, onLink, onOpenLogs }: { link: AuditLink; onLi
         </View>
       </Card>
       <Problem text={list.error} />
-      {!list.items.length && !list.loading && !list.error ? (
+      {!list.items.length && !list.loading && !list.error && !held ? (
         <Card><EmptyState icon={ScrollText} title="Nothing recorded for these filters" detail="Widen the period or clear a filter." /></Card>
       ) : null}
       <View style={{ gap: 8 }}>

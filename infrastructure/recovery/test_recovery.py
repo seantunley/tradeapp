@@ -334,6 +334,76 @@ def test_interrupted_upload_never_commits_and_can_resume_without_rewriting(monke
     assert "points/" + resumed["run"] in s3.items
 
 
+def changing_media(monkeypatch, change):
+    """A copy during which `change(r2, name, read)` runs before each file of the source is read, `read` counting them."""
+    r2, _, _ = fixture_sources()
+    s3, service, dumps, reads = Store(), KeyService(os.urandom(32)), [], []
+    get = r2.get_object
+
+    def dump(params, folder):
+        (folder / "database.dump").mkdir()  # fails if an earlier attempt left its files
+        (folder / "database.dump" / "toc.dat").write_bytes(b"test")
+        dumps.append(1)
+        return {"tables": {}}
+
+    def read(Key, **kwargs):
+        reads.append(Key)
+        change(r2, Key, len(reads))
+        if Key not in r2.items:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        if vault.digest(r2.items[Key]) != kwargs["IfMatch"]:
+            raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "GetObject")
+        return get(Key=Key, **kwargs)
+
+    monkeypatch.setattr(database, "dump", dump)
+    monkeypatch.setattr(r2, "get_object", read)
+    monkeypatch.setattr(run.time, "sleep", lambda _: None)
+    return (lambda: capture(s3, service, r2, {})), s3, dumps, reads
+
+
+def test_a_photo_added_during_the_copy_waits_for_the_next_one(monkeypatch):
+    def add(r2, name, read):
+        r2.items["brand-assets/new-" + str(read) + ".jpg"] = b"new"
+
+    copy, s3, dumps, reads = changing_media(monkeypatch, add)
+    result = copy()
+    assert result["objects"] == 2 and len(dumps) == 1 and "points/" + result["run"] in s3.items
+    assert copy()["objects"] == 4
+
+
+def test_a_photo_replaced_or_deleted_before_it_is_read_starts_the_copy_again(monkeypatch):
+    def once(r2, name, read):
+        if read == 1:
+            r2.items[name] = r2.items[name] + b"."  # stored again under the same name
+        elif name.startswith("brand-assets") and len(dumps) == 2:
+            r2.items.pop(name)
+
+    copy, s3, dumps, reads = changing_media(monkeypatch, once)
+    result = copy()
+    assert len(dumps) == 3 and result["objects"] == 1
+    assert [k for k in s3.items if k.startswith("points/")] == ["points/" + result["run"]]  # only the finished one
+
+
+def test_media_that_never_settles_fails_with_its_reason_and_no_point(monkeypatch):
+    def always(r2, name, read):
+        r2.items[name] = r2.items[name] + b"."
+
+    copy, s3, dumps, _ = changing_media(monkeypatch, always)
+    with pytest.raises(incremental.MediaChanged) as error:
+        copy()
+    assert run.failure_reason(error.value) == "media" and len(dumps) == 3
+    assert not any(k.startswith(("points/", "state/")) for k in s3.items)
+
+
+@pytest.mark.parametrize("limit,value,reason", [("MAX_FILES", 1, "limit_files"), ("HALF", 1000, "limit_size")])
+def test_a_source_over_a_limit_says_which(monkeypatch, limit, value, reason):
+    copy, s3, dumps, reads = changing_media(monkeypatch, lambda *_: None)
+    monkeypatch.setattr(archive, limit, value)
+    with pytest.raises(incremental.OverLimit) as error:
+        copy()
+    assert run.failure_reason(error.value) == reason and len(dumps) == 1 and not reads  # not retried, nothing read
+
+
 @pytest.mark.parametrize("interrupt", [signal.SIGALRM, signal.SIGTERM])
 def test_task_interruption_releases_own_lock(interrupt):
     s3 = Store()

@@ -25,8 +25,8 @@ beforeEach(() => {
     path === LIST ? Promise.resolve(unresolved) : mockQueue(path, options));
 });
 
-test("shows SAST, distinguishes no sample from zero and limits edits to verified operators", async () => {
-  mockApiFetch.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "mfa" });
+test("shows SAST, distinguishes no sample from zero and limits edits to operators", async () => {
+  mockApiFetch.mockResolvedValueOnce({ ...reading, can_change: false, change_needs: "operator" });
   await render(<OwnershipView />);
   expect(await screen.findByText("Service closed")).toBeTruthy();
   expect(screen.getByText("Next opening · 21 Dec, 08:00 SAST")).toBeTruthy();
@@ -34,7 +34,7 @@ test("shows SAST, distinguishes no sample from zero and limits edits to verified
   expect(screen.getByText("—")).toBeTruthy();
   expect(screen.getByText("0%")).toBeTruthy();
   expect(screen.queryByText("Edit schedule")).toBeNull();
-  expect(screen.getByText(/MFA/)).toBeTruthy();
+  expect(screen.getByText("Only operators can change the schedule.")).toBeTruthy();
 });
 
 test("validates hours and holidays and submits a reason against the original revision", async () => {

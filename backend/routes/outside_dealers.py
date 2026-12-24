@@ -1,8 +1,6 @@
 """Private manager directory, outside-sale drill-down and invitation management (#991)."""
 from __future__ import annotations
 
-import hashlib
-import hmac
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -80,8 +78,7 @@ async def store_contact(body: Contact, person: dict, contact_id: str, owner: str
             raise HTTPException(409, "Buyer unavailable or changed. Refresh the list.")
     else:
         contact_id = secrets.token_hex(16)
-    material = (owner + "/" + person["email"] + "/" + person["mobile"]).encode()
-    fingerprints = [hmac.new(k, material, hashlib.sha256).hexdigest() for k in field_crypto.KEYS]
+    fingerprints = [sales.contact_fingerprint(owner, person, k) for k in field_crypto.KEYS]
     if await db.outside_contacts.find_one({"tenant": owner, "fingerprint": {"$in": fingerprints},
                                             "id": {"$ne": contact_id}}, {"id": 1}):
         raise HTTPException(409, "This buyer is already in your active or archived directory.")

@@ -1,15 +1,15 @@
 """Operations console, Security: what threat detection found (core/threat.py) and the responses to it.
 
 Reading is for admins. Every action (on a user, an address or a finding) needs a reason, a security operator, and a
-passkey or authenticator-code sign-in in the last 10 minutes (routes/security_operators.py; no password fallback, so
-until passkeys and MFA (#80) are live the actions are unavailable). Acting on another admin also needs a second
-operator's approval, and nobody locks themselves. The last admin who can sign in is never locked: the actor is
-re-checked as an unlocked admin under a row lock, and every security action takes one advisory lock, so two admins
-can't lock each other at once. The target is re-read under its row lock too, and the change and its audit record
-commit together or not at all.
+passkey or authenticator-code sign-in in the last 10 minutes (routes/security_operators.py; no password fallback).
+The console takes the passkey or code in place when an action is refused for want of one. Acting on another admin
+also needs a second operator's approval, and nobody locks themselves. The last admin who can sign in is never locked:
+the actor is re-checked as an unlocked admin under a row lock, and every security action takes one advisory lock, so
+two admins can't lock each other at once. The target is re-read under its row lock too, and the change and its audit
+record commit together or not at all.
 
-Address blocks are per process (core/threat.py): run one backend replica. An operator can also block an address by
-hand for up to a day (#96)."""
+An operator can also block an address by hand for up to a day (#96). That block, a release and an unlock hold on every
+server (core/threat.py), and a block made by hand also outlives a restart."""
 from __future__ import annotations
 
 import ipaddress
@@ -132,7 +132,7 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
         event = docstore._load(raw)
         event.pop("_id", None)
         events.append({**event, "email": email})
-    addresses = sorted(threat.blocked_addresses(time.time()), key=lambda a: -a[1])
+    addresses = sorted(await threat.blocked_addresses(db, time.time()), key=lambda a: -a[1])
     return {
         "since": since.isoformat(),
         "summary": {"events": found["events"], "open": found["open"],
@@ -178,7 +178,7 @@ async def security_user_action(user_id: str, action: UserAction, body: ActionBod
                                 entity_id=user_id, details={"reason": body.reason, "approval_id": approval,
                                                             "second_approver_id": approval and body.second_approver_id})
     if action in ("unlock", "release"):
-        threat._blocked.pop(user_id, None)  # this server's throttle too
+        await threat.release(user_id)  # the throttle too, on every server
     return {"ok": True, "user_id": user_id, "action": action}
 
 
@@ -201,10 +201,13 @@ async def close_security_event(event_id: str, body: ReasonBody, request: Request
 async def release_address(ip: str, body: ReasonBody, request: Request, current: dict = Depends(require_admin)):
     if (ask := step_up(request)) is not None:
         return ask
+    key = governance.limit_ip(ip)
+    await docstore.prepare(db, ["operations_settings"])
     async with operator_transaction(request, current):
+        await threat.keep_block(db, key, None, time.time())
         await governance.record("security.address_released", f"Security: released {ip}", entity_type="addresses",
                                 details={"reason": body.reason})
-    threat._blocked.pop(f"ip:{governance.limit_ip(ip)}", None)  # after the audit record commits
+    await threat.release(f"ip:{key}")  # after the audit record commits
     return {"ok": True}
 
 
@@ -232,8 +235,11 @@ async def block_address(ip: str, body: BlockBody, request: Request, current: dic
         raise HTTPException(400, "That is the address you are using now.")
     if (ask := step_up(request)) is not None:
         return ask
+    now, seconds = time.time(), body.hours * 3600
+    await docstore.prepare(db, ["operations_settings"])
     async with operator_transaction(request, current):
+        await threat.keep_block(db, key, now + seconds, now)  # a restart loads it again
         await governance.record("security.address_blocked", f"Security: blocked {shown} for {body.hours} h",
                                 entity_type="addresses", details={"reason": body.reason, "hours": body.hours})
-    threat.block(f"ip:{key}", body.hours * 3600, time.time())  # after the audit record commits
+    await threat.refuse(f"ip:{key}", seconds, now)  # after the audit record commits
     return {"ok": True, "ip": key, "hours": body.hours}

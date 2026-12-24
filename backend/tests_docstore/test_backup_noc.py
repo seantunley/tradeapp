@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -191,6 +192,16 @@ def test_journal_is_append_only_and_idempotent():
                 await db.put(conn, "events", {"at": 3, "data": {"rejected": 1}})
                 assert await conn.fetchval(stamp) > first
                 assert await db.claim(conn, "test", 60) and not await db.claim(conn, "test", 60)
+
+                @asynccontextmanager
+                async def connected():
+                    yield conn
+                with patch.object(noc, "session", connected), patch.object(monitor, "enabled", lambda: True):
+                    before = await noc.pulse({})
+                    await db.put(conn, "events", {"at": 9, "data": {"rejected": 1}})  # read again, nothing new
+                    after = await noc.pulse({})
+                assert before["checks"]["events"] == [3, None] and after["checks"]["events"] == [9, None]
+                assert after["revision"] == before["revision"] and "alerts" not in after["checks"]
                 raise Rollback()
         finally:
             await conn.close()
@@ -417,11 +428,11 @@ def test_handed_over_archive_recovers_while_latest_build_awaits_a_test():
 
 
 def test_pulse_reads_a_consistent_revision_in_one_query(monkeypatch):
-    from contextlib import asynccontextmanager
     from unittest.mock import AsyncMock
 
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"rev": 17, "latest": NOW, "beat": json.dumps({"at": NOW + 10})}
+    conn.fetchrow.return_value = {"rev": 17, "latest": NOW, "beat": json.dumps({"at": NOW + 10}),
+                                  "checks": json.dumps({"vault": [NOW + 9, NOW + 9]})}
 
     @asynccontextmanager
     async def connected():
@@ -429,8 +440,9 @@ def test_pulse_reads_a_consistent_revision_in_one_query(monkeypatch):
 
     monkeypatch.setattr(noc, "session", connected)
     monkeypatch.setattr(monitor, "enabled", lambda: True)
-    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": f"17-{NOW}", "at": NOW + 10}
+    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": f"17-{NOW}", "at": NOW + 10,
+                                          "checks": {"vault": [NOW + 9, NOW + 9]}}
     conn.fetchrow.assert_awaited_once()
     conn.fetchval.assert_not_awaited()
-    conn.fetchrow.return_value = {"rev": 0, "latest": None, "beat": None}
-    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": "0-None", "at": None}
+    conn.fetchrow.return_value = {"rev": 0, "latest": None, "beat": None, "checks": None}
+    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": "0-None", "at": None, "checks": {}}

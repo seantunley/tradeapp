@@ -129,6 +129,9 @@ identity header chooses a budget key. An invalid download grant is refused
 before any allowance is charged. An admitted request still requires the route's
 ordinary role and object authorization.
 
+Threat detection keeps to the same rule. A picture or PDF link counts for the person its signed grant was made
+for, once the route has checked it, and no longer for the office's shared address (#1499).
+
 The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` and the other list pages in `core/read_budget.py` as reads before group resolution. The admin lists of dealerships and users no longer stop at 500 and 2,000 ([admin_dealers](../../backend/routes/admin_dealers.py)), so no dealership drops out of sight as the number grows (#1444, in review).
 An authorised manager can page across their live dealerships in All mode. Selecting one dealership limits the page to
 that dealership and the same personal legacy rows as My Valuations. Other POSTs retain the write rule.
@@ -305,6 +308,10 @@ The offer adds no access and changes no dealership scope. A passkey belongs to t
 ## Acting dealerships and sign-in reads (#1302)
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
+
+## Leaving a dealership
+
+Deleting your own account is refused for the last active person of a dealership. Since #1499 the others are counted with their rows locked, in the transaction that deletes, so two people who leave at the same moment can't both go: the second waits, is counted as the last one and gets the same message as before.
 
 ## Granting wider access (#1459, in review)
 

@@ -125,7 +125,7 @@ Logical row fields: id, submission_id, kind, audience, version, fingerprint (fp:
 | ADMISSION_WAIT / BUILD_TIMEOUT | 30/120s |
 | PRUNE_BATCH | 200 |
 
-Footprint calculation base64 4×ceil(size/3) used in total check; not exact physical R2/DB billed size. Projection reads sizes, not bytes. Prune newest created_at/version first, keep newest per kind/audience within count and per-car total, delete excess permanently; restore also prunes and may temporarily exceed total, logs and prevents further stored builds. R2 sweep includes trash. No unlimited permanent report-version guarantee.
+Footprint calculation base64 4×ceil(size/3) used in total check; not exact physical R2/DB billed size. Projection reads sizes, not bytes. Prune newest created_at/version first, keep newest per kind/audience within count and per-car total, delete excess permanently; restore also prunes and may temporarily exceed total, logs and prevents further stored builds. R2 sweep includes trash. It lists the store without a lock and deletes 200 files at a time under it, reading the references again before each batch, so it no longer holds up photo saves while it lists (#1499). No unlimited permanent report-version guarantee.
 
 ## 5. Certificate seal and supplier ownership reports
 

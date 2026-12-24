@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -34,6 +35,7 @@ import web_push
 logger = logging.getLogger(__name__)
 
 _fcm: dict = {}   # cached OAuth token + project id
+_fcm_lock = threading.Lock()  # devices are sent to at the same time: one of them fetches a new token, the rest wait
 _apns: dict = {}  # cached provider JWT
 
 
@@ -66,17 +68,18 @@ def _fcm_token() -> tuple[str, str] | None:
     path = os.environ.get("FCM_SERVICE_ACCOUNT_FILE", "").strip()
     if not path:
         return None
-    if _fcm.get("expires", 0) - 60 > time.time():
-        return _fcm["token"], _fcm["project"]
-    from google.auth.transport.requests import Request
-    from google.oauth2 import service_account
+    with _fcm_lock:  # runs in a thread (_send_fcm), never on the event loop
+        if _fcm.get("expires", 0) - 60 > time.time():
+            return _fcm["token"], _fcm["project"]
+        from google.auth.transport.requests import Request
+        from google.oauth2 import service_account
 
-    creds = service_account.Credentials.from_service_account_file(
-        path, scopes=["https://www.googleapis.com/auth/firebase.messaging"]
-    )
-    creds.refresh(Request())
-    _fcm.update(token=creds.token, project=creds.project_id, expires=creds.expiry.replace(tzinfo=timezone.utc).timestamp())
-    return _fcm["token"], _fcm["project"]
+        creds = service_account.Credentials.from_service_account_file(
+            path, scopes=["https://www.googleapis.com/auth/firebase.messaging"]
+        )
+        creds.refresh(Request())
+        _fcm.update(token=creds.token, project=creds.project_id, expires=creds.expiry.replace(tzinfo=timezone.utc).timestamp())
+        return _fcm["token"], _fcm["project"]
 
 
 def _apns_jwt() -> str | None:
@@ -245,17 +248,45 @@ def _sender(row: dict):
 
 
 async def ring(rows: list[dict], title: str) -> int:
-    """Only for when the database itself is down (core/noc_alerts): a fixed label to devices read earlier. No event can
-    be stored, so a tap opens the app at its first page. Returns how many devices were reached."""
-    reached = 0
+    """Only for when the database itself is down (core/noc_alerts): a fixed label to devices read earlier, all rung
+    together, each once. No event can be stored, so a tap opens the app at its first page. Returns how many devices
+    were reached."""
+    answers = await _send_all(rows, safe_title(title) or NOTIFICATION_TITLE, LOCK_SCREEN_BODY, {})
+    return sum(answer is True for answer in answers)
+
+
+AT_ONCE = 20  # devices sent to at the same time
+SEND_S = 20   # for all of them; under the outbox's own limit (notify_outbox.SEND_TIMEOUT_S), so what was sent is kept
+
+
+async def _send_all(rows: list[dict], title: str, body: str, extra: dict) -> list:
+    """Each device's answer, in the order of `rows`. One that hasn't answered within SEND_S is "retry": a slow provider
+    never holds up the other devices, or makes the notice go to them again."""
+    turn = asyncio.Semaphore(AT_ONCE)
+
+    async def one(client, row):
+        platform = (row.get("platform") or "").lower()
+        try:
+            async with turn:
+                return await _sender(row)(client, row["device_token"], title, body, extra)
+        except httpx.HTTPStatusError as e:  # web push raises for its error statuses
+            logger.warning("push to %s device failed: %s", platform, e)
+            return "retry" if _transient(e.response.status_code) else "refused"
+        except Exception as e:  # network trouble: worth another go
+            logger.warning("push to %s device failed: %s", platform, e)
+            return "retry"
+
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
-        for row in rows:
-            try:
-                reached += await _sender(row)(client, row["device_token"], safe_title(title) or NOTIFICATION_TITLE,
-                                              LOCK_SCREEN_BODY, {}) is True
-            except Exception as e:
-                logger.warning("push without the database failed: %s", type(e).__name__)
-    return reached
+        sends = [asyncio.ensure_future(one(client, row)) for row in rows]
+        try:
+            _, late = await asyncio.wait(sends, timeout=SEND_S)
+        finally:  # also when this send itself is stopped
+            for s in sends:
+                s.cancel()
+            await asyncio.gather(*sends, return_exceptions=True)
+    if late:
+        logger.warning("push: %d of %d device(s) had no answer in %d seconds", len(late), len(rows), SEND_S)
+    return ["retry" if s.cancelled() else s.result() for s in sends]
 
 
 async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
@@ -285,27 +316,17 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
     await db[EVENTS].insert_one(event)
     (title, body), extra = await lock_screen(db, data), {"event_id": event["id"]}
     skipped = set()
-    async with httpx.AsyncClient(http2=True, timeout=10) as client:
-        for row in rows:
-            platform = (row.get("platform") or "").lower()
-            try:
-                ok = await _sender(row)(client, row["device_token"], title, body, extra)
-            except httpx.HTTPStatusError as e:  # web push raises for its error statuses
-                logger.warning("push to %s device failed: %s", platform, e)
-                ok = "retry" if _transient(e.response.status_code) else "refused"
-            except Exception as e:  # network trouble: worth another go
-                logger.warning("push to %s device failed: %s", platform, e)
-                ok = "retry"
-            if ok is None:
-                skipped.add(platform or "android")
-            elif ok is False:
-                await db.push_tokens.delete_one({"device_token": row["device_token"]})
-            elif ok == "refused":  # the provider turned it down for good (a bad payload, not the device)
-                summary["refused"] += 1
-            elif ok == "retry":
-                summary["retry"].append(row["device_token"])
-            else:
-                summary["delivered"] += 1
+    for row, ok in zip(rows, await _send_all(rows, title, body, extra)):
+        if ok is None:
+            skipped.add((row.get("platform") or "").lower() or "android")
+        elif ok is False:
+            await db.push_tokens.delete_one({"device_token": row["device_token"]})
+        elif ok == "refused":  # the provider turned it down for good (a bad payload, not the device)
+            summary["refused"] += 1
+        elif ok == "retry":
+            summary["retry"].append(row["device_token"])
+        else:
+            summary["delivered"] += 1
     if skipped:
         logger.warning("Push skipped for %s: credentials not configured (see push_direct.py, web_push.py)",
                        ", ".join(sorted(skipped)))

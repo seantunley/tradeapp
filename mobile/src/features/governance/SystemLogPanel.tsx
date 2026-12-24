@@ -10,7 +10,7 @@ import TerminalSquare from "lucide-react-native/icons/terminal-square";
 import X from "lucide-react-native/icons/x";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
-import { downloadCsv, rangeBounds, usePaged, when, type Range } from "./data";
+import { downloadCsv, rangeBounds, rangeProblem, usePaged, when, type Range } from "./data";
 import { Chips, Field, Line, Problem, RangePicker } from "./parts";
 
 const LEVELS = [{ value: "", label: "All" }, { value: "CRITICAL", label: "Critical" }, { value: "ERROR", label: "Errors" }, { value: "WARNING", label: "Warnings" }] as const;
@@ -35,7 +35,8 @@ export function SystemLogPanel({ requestId, onOpenRequest, onClearRequest }: {
 
   const bounds = useMemo(() => rangeBounds(range), [range]);
   const params = { level, scope: area || applied.scope, request_id: applied.request_id, q: applied.q, since: bounds.since, until: bounds.until };
-  const list = usePaged<any>("/api/admin/system-logs", params);
+  const held = !!rangeProblem(range);
+  const list = usePaged<any>("/api/admin/system-logs", params, held);
   const apply = () => setApplied(draft);
   const clear = () => {
     const empty = { q: "", scope: "", request_id: "" };
@@ -69,12 +70,12 @@ export function SystemLogPanel({ requestId, onOpenRequest, onClearRequest }: {
             <Button testID="logs-clear" icon={X} label="Clear" onPress={clear} />
             <View style={{ flex: 1 }} />
             <Button testID="logs-refresh" icon={RefreshCw} accessibilityLabel="Refresh" onPress={list.reload} />
-            <Button testID="logs-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={Platform.OS !== "web"} />
+            <Button testID="logs-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={held || Platform.OS !== "web"} />
           </View>
         </View>
       </Card>
       <Problem text={list.error} />
-      {!list.items.length && !list.loading && !list.error ? (
+      {!list.items.length && !list.loading && !list.error && !held ? (
         <Card><EmptyState icon={TerminalSquare} title="No warnings or errors for these filters" detail="Entries are kept for 90 days." /></Card>
       ) : null}
       <View style={{ gap: 8 }}>

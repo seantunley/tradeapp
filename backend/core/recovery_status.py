@@ -34,6 +34,17 @@ REMEDIES = {
     "mirror": ("Media mirror", "Check media authentication and mirror write permission before retrying."),
     "publish_verified_point": ("Restore reporting", "Check state write permission and rerun the verifier."),
 }
+# A reason the task gives for a failed run (infrastructure/recovery/run.py failure_reason), and what to do about it.
+REASONS = {
+    "counters": "Counters changed during capture. Retry in a quieter interval.",
+    "permission": "Access denied. Check the reader grants and the failing task role.",
+    "timeout": None,  # the stage's own advice
+    "media": "Photos were replaced or deleted during three attempts. Run a new copy in a quieter interval.",
+    "limit_files": "More files than one backup may hold. Check the task's time, disk and memory, then raise MAX_FILES in"
+                   " infrastructure/recovery/archive.py. A new copy fails until then.",
+    "limit_size": "More data than one backup may hold, or one file over 32 MiB. Check the task's time, disk and memory, then"
+                  " raise LIMIT in infrastructure/recovery/archive.py. A new copy fails until then.",
+}
 _meter = {"served": 0, "errors": 0, "last_served": None}
 _lock = threading.Lock()
 _pointer_lock = threading.Lock()
@@ -87,7 +98,7 @@ def record(kind, now):
     if not doc["ok"]:
         return {"ok": False, "at": doc["at"],
                 "stage": doc.get("stage") if doc.get("stage") in REMEDIES else None,
-                "reason": doc.get("reason") if doc.get("reason") in ("permission", "counters", "timeout") else None}
+                "reason": doc.get("reason") if doc.get("reason") in REASONS else None}
     if not RUN.fullmatch(doc["run"]) or int(doc["run"][:10]) > doc["at"]:
         raise ValueError()
     if any(type(doc[k]) is not int or not 0 <= doc[k] < 10**12 for k in ("tables", "rows", "objects", "mirrored")):
@@ -227,11 +238,7 @@ def report(now):
         if doc["stage"]:
             label, action = REMEDIES[doc["stage"]]
             title += " · " + label
-        if doc.get("reason") == "counters":
-            action = "Counters changed during capture. Retry in a quieter interval."
-        elif doc.get("reason") == "permission":
-            action = "Access denied. Check the reader grants and the failing task role."
-        return result("failed", title, action)
+        return result("failed", title, REASONS.get(doc.get("reason")) or action)
 
     copy, verified, restore = (load(k) for k in ("copy", "verified", "restore"))
     if verified and verified["ok"]:

@@ -29,6 +29,7 @@ import os
 import re
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import HTTPException
@@ -268,11 +269,7 @@ async def put(sub_id: str, prepared: dict, *, timings: Optional[dict] = None) ->
         locked = time.monotonic()
         await _claim_uploads(prepared.get("uploads") or [])
         storing = time.monotonic()
-        hold = prepared.get("hold")
-        # The hold still there means the sweep kept its files: the manifest names them from this commit on. A hold
-        # gone (expired, or never staged) stores the files here, under the lock, as before.
-        if not (hold and (await db[UPLOADS].delete_one({"id": hold})).deleted_count):
-            await BLOBS.put_many(prepared["blobs"])
+        await _take_over(prepared["blobs"], prepared.get("hold"))
         if timings is not None:  # the outer transaction ends the lock, so the caller measures its full hold
             timings.update(wait=locked - waiting, locked=locked, storage=time.monotonic() - storing)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
@@ -327,6 +324,25 @@ async def stage(prepared: dict, *, timings: Optional[dict] = None) -> None:
     prepared["hold"] = hold
     if timings is not None:
         timings.update(hold=held - started, staged=time.monotonic() - held)
+
+
+@asynccontextmanager
+async def staged(prepared: dict):
+    """`stage` before the write inside the `async with`, and `release` if that write fails (#1499)."""
+    await stage(prepared)
+    try:
+        yield
+    except BaseException:
+        await release(prepared)  # nothing names the staged files: the sweep may take them
+        raise
+
+
+async def _take_over(blobs: dict, hold: Optional[str]) -> None:
+    """Under SWEEP_LOCK, in the transaction whose row names `blobs`. The hold still there means the sweep kept its
+    files: the row names them from this commit on. A hold gone (expired, or never staged) stores the files here,
+    under the lock, as before."""
+    if not (hold and (await db[UPLOADS].delete_one({"id": hold})).deleted_count):
+        await BLOBS.put_many(blobs)
 
 
 async def _claim_uploads(claims: list) -> None:
@@ -403,15 +419,16 @@ async def prepare_values(values: dict, display: bool = True, edge: Optional[int]
     return await image_pool.run(run)
 
 
-async def store_blobs(blobs: dict) -> None:
+async def store_blobs(blobs: dict, hold: Optional[str] = None) -> None:
     """Store prepared bytes, inside the caller's transaction, which writes (or has locked) the row naming them: row
-    locks first, then the sweep lock, as `put` takes them, so the sweep never sees the bytes without their reference."""
+    locks first, then the sweep lock, as `put` takes them, so the sweep never sees the bytes without their reference.
+    Bytes `stage`d first (`hold`) are only handed over to that row, so nothing is uploaded under the lock."""
     if not blobs:
         return
     import docstore
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)
-        await BLOBS.put_many(blobs)
+        await _take_over(blobs, hold)
 
 
 async def rebuild_values(entries: dict, strict: bool = False) -> dict:
@@ -1529,23 +1546,40 @@ async def _restamped_ai(rec: dict) -> dict:
     return {f"{k}.input_fp": after for k in keys if rec[k]["input_fp"] == before}
 
 
+SWEEP_BATCH = 200  # files deleted under the lock at a time: about a second and a half in R2
+
+
+async def delete_unnamed(store, named, *locks: str) -> int:
+    """Delete the files in `store` that `named()` doesn't give; the number deleted. For the two sweeps (#1499): the
+    bucket is listed and the unnamed files are found with no lock held, so a run with nothing to delete never makes a
+    photo save wait. Then `locks` are held for one batch at a time, in which the names are read again before
+    deleting: a file named meanwhile (saved again, or its row moved between live and the trash) is kept."""
+    import docstore
+    unused, gone = sorted(await store.keys() - await named()), 0
+    for start in range(0, len(unused), SWEEP_BATCH):
+        async with docstore.transaction(db):
+            for lock in locks:
+                await docstore.lock(lock)
+            batch = set(unused[start:start + SWEEP_BATCH]) - await named()
+            await store.delete(batch)
+        gone += len(batch)
+    return gone
+
+
 async def sweep() -> int:
     """Delete the blobs nothing names: THE one sweep for every kind of photo bytes (#587 review), so no build's sweep can
     know fewer of them than another's. Kept: a car's photos (submission_media), a person's pictures (user_media,
     #585), a photo uploaded and not used yet (photo_uploads, #565), and any of the first two in the trash (it may be
     restored). Through BLOBS, so both stores when R2 is on (#593). Returns how many it deleted.
-    ponytail: reads every manifest and trash entry once per run; a reference count when there are many."""
+    ponytail: reads every manifest and trash entry once per run, and once more per batch it deletes; a reference count
+    when there are many."""
     import docstore
     import governance
     await tables()
     await docstore.prepare(db, [governance.TRASH_COLLECTION, USER_MEDIA, UPLOADS, *ROW_REFS])
-    async with docstore.transaction(db):
-        await docstore.lock(SWEEP_LOCK)  # every put and every trash move or restore of
-        # a manifest (trash.py) has committed or not started, so live and trash are read whole (#552 review)
-        wanted = await _wanted(governance.TRASH_COLLECTION)
-        gone = await BLOBS.keys() - wanted
-        await BLOBS.delete(gone)
-    return len(gone)
+    # Under SWEEP_LOCK every put and every trash move or restore of a manifest (trash.py) has committed or not started,
+    # so live and trash are read whole before anything is deleted (#552 review).
+    return await delete_unnamed(BLOBS, lambda: _wanted(governance.TRASH_COLLECTION), SWEEP_LOCK)
 
 
 async def _wanted(trash: str) -> set:

@@ -146,7 +146,11 @@ export default function AdminNotificationsScreen() {
       confirm("Check the connection?", `Signs in to the ${PROVIDER_NAME[provider].toLowerCase()} without sending anything. If it passes, waiting messages go out.`,
         "Check connection", async () => {
           setChecking(provider);
-          try { return (await send(`/providers/${provider}/check`, "POST")) as SettingsView; } finally { setChecking(null); }
+          try { return (await send(`/providers/${provider}/check`, "POST")) as SettingsView; } catch (e) {
+            // The check failed and the server keeps that result: read it, so an older pass is not left on screen.
+            if ((e as { status?: number })?.status === 422) void load();
+            throw e;
+          } finally { setChecking(null); }
         }, "Connection checked.");
     },
     test: (provider: Provider) => {

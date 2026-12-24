@@ -29,6 +29,7 @@ const SETTINGS = () => ({
 const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", provider: "smtp", destination: "a•••@example.com",
   status: "uncertain", reason: "no_final_reply", attempts: 1, created_at: "2026-12-14T07:40:37Z" };
 
+let mockCheckError: unknown = null; // the answer of the next connection check
 let mockPutError: unknown = null;
 let mockPutErrorOnce = false;
 let mockPatchError: unknown = null; // thrown once by the next PATCH
@@ -73,6 +74,10 @@ jest.mock("@/src/api", () => ({
       }
       return { ...SETTINGS(), revision: 5 };
     }
+    if (p === "/providers/smtp/check") {
+      if (mockCheckError) throw mockCheckError;
+      return mockSaved || SETTINGS();
+    }
     if (p === "/providers/smtp/test" || p === "/providers/postmark/test") return { delivery_id: "admin_test:email:x" };
     if (p === "/providers/postmark/credentials" && method === "PUT") return { ...SETTINGS(), revision: 5 };
     if (mockPageError && p.includes(`cursor=${mockPageError.cursor}`)) {
@@ -107,6 +112,7 @@ const calls = (method: string, part: string) => mockCalls.filter((c) => c.method
 
 beforeEach(() => {
   mockCalls.length = 0;
+  mockCheckError = null;
   mockPutError = null;
   mockPutErrorOnce = false;
   mockPatchError = null;
@@ -151,6 +157,26 @@ describe("channels and providers", () => {
     expect(screen.getByText("Not set up")).toBeTruthy();
     expect(screen.getByTestId("notifications-bulksms-edit")).toBeTruthy();
     expect(screen.queryByTestId("notifications-bulksms-test")).toBeNull(); // nothing to test until it is set up
+  });
+
+  test("the last check has its date, can be run again after a pass, and a failed one replaces the pass (#1499)", async () => {
+    await open();
+    // Not the time the state began without a date, which looked like today's.
+    expect(screen.getByText(/^TLS and sign-in OK · 14 Dec 2026, 07:12 SAST$/)).toBeTruthy();
+    const later = SETTINGS();
+    (later.providers.smtp as any).health = { ...later.providers.smtp.health, checked_at: "2026-12-20T09:30:00Z" };
+    mockSaved = later;
+    await fireEvent.press(screen.getByTestId("notifications-smtp-check"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    expect(await screen.findByText(/^TLS and sign-in OK · 20 Dec 2026, 11:30 SAST$/)).toBeTruthy();
+    const failed = SETTINGS();
+    (failed.providers.smtp as any).health = { state: "needs_attention", code: "auth_failed", at: "2026-12-21T06:00:00Z", checked_at: "2026-12-21T06:00:00Z" };
+    mockSaved = failed;
+    mockCheckError = Object.assign(new Error("x"), { status: 422, data: { detail: { code: "auth_failed", detail: "The server refused the sign-in." } } });
+    await fireEvent.press(screen.getByTestId("notifications-smtp-check"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    expect(await screen.findByText(/21 Dec 2026, 08:00 SAST$/)).toBeTruthy();
+    expect(screen.queryByText(/^TLS and sign-in OK/)).toBeNull();
   });
 
   test("email shows both providers, marks the one sending, and switching provider is a confirmed change (#1127)", async () => {

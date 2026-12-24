@@ -134,8 +134,8 @@ export function IssueRow({
           <FixForm testID={"ops-assign-" + id}
             intro="Recorded in the incident's history with your name and the time. It doesn't acknowledge or close the incident."
             placeholder="For example: please check the storage provider's status"
-            actions={[{ label: "Assign", primary: true, run: (note) => assignee
-              ? remediate("/api/operations/incidents/assign", { incident_id: id, assignee_id: assignee, note })
+            actions={[{ label: "Assign", primary: true, run: (note, generation) => assignee
+              ? remediate("/api/operations/incidents/assign", { incident_id: id, assignee_id: assignee, note }, generation)
               : Promise.resolve("Pick who takes it first.") }]}
             onDone={() => { setOperators(null); setAssignee(null); if (open) loadHistory(); }}
             onCancel={() => { setOperators(null); setAssignee(null); }} />

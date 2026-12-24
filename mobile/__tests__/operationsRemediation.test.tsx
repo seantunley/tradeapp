@@ -1,7 +1,8 @@
 /**
  * Operations console, fixing from the console (#96): kill switches pulled and released with a reason, Railway links
  * for restarting or rolling back, stopping the exact statement the operator saw, and blocking an address. A refusal
- * from the server is shown and the form stays open.
+ * from the server is shown and the form stays open. An operator whose last passkey or code is too old gets the same
+ * buttons, here and on every operations screen with a form, and is asked for it in place (#1499).
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -10,9 +11,25 @@ import { Linking } from "react-native";
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+let mockFresh = false; // has this session just used its passkey or code?
+jest.mock("@/src/features/profile/StepUpPrompt", () => {
+  const { Pressable } = require("react-native");
+  return function MockStepUpPrompt({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+    return <>
+      <Pressable testID="check-done" onPress={() => { mockFresh = true; require("@/src/context/authGeneration").bumpAuthGeneration(); onDone(); }} />
+      <Pressable testID="check-cancel" onPress={onCancel} />
+    </>;
+  };
+});
 
 const { ControlsView } = require("@/src/features/operations/views/ControlsView");
 const { DatabaseView } = require("@/src/features/operations/views/DatabaseView");
+const { IncidentsView } = require("@/src/features/operations/views/IncidentsView");
+const { OwnershipView } = require("@/src/features/operations/views/OwnershipView");
+const { ThresholdsView } = require("@/src/features/operations/views/ThresholdsView");
+const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
+const { DesktopConsole } = require("@/src/features/operations/ui");
+const { useOperationsData } = require("@/src/features/operations/useOperationsData");
 
 const REMEDIATION = {
   switches: [
@@ -112,11 +129,109 @@ describe("Fixing from the console", () => {
       { mode: "cancel", execution_id: "a1b2c3d4e5f60718", reason: "The new one is stuck too" });
   });
 
-  test("no stop button without operator access", async () => {
+  test("without operator access there is no button, and the screen says why", async () => {
     mockApiFetch.mockImplementation(async (path: string) => path === "/api/operations/remediation"
-      ? { ...REMEDIATION, can_act: false, act_needs: "mfa" } : DATABASE);
-    await render(<DatabaseView />);
+      ? { ...REMEDIATION, can_act: false, act_needs: "operator" } : DATABASE);
+    const database = await render(<DatabaseView />);
     await screen.findByText(/statement abc123def456/);
+    expect(await screen.findByText(/^Operator access required/)).toBeTruthy();
     expect(screen.queryByTestId("db-stop-4242")).toBeNull();
+    await database.unmount();
+    await render(<ControlsView openView={() => {}} />);
+    expect(await screen.findByText(/^Operator access required/)).toBeTruthy();
+    expect(screen.queryByTestId("ops-switch-open-live_listings")).toBeNull();
+  });
+});
+
+const OWNERSHIP = {
+  calendar: { weekdays: { start: "08:00", end: "17:00" }, saturday: null, sunday: null, closed_dates: [] },
+  revision: 2, is_open: true, next_open: "2026-12-21T06:00:00Z", as_of: "2026-12-20T19:00:00Z", scheduled: 0,
+  processing: 0, overdue: 0, reorders_today: 0, average_minutes: null, success_percent: null,
+};
+const SNAPSHOT = { observed_at: "2026-12-20T08:00:00Z", incidents: [], services: [], jobs: [], instance: { id: "now" },
+  controls: { can_acknowledge: true }, shared_status: "available",
+  shared: { incidents: [], instances: [{ id: "old-1", stale: true }, { id: "old-2", stale: true }] } };
+function Incidents() {
+  const ops = useOperationsData(true);
+  return <>{ops.prompt}<IncidentsView ops={ops} issues={[]} onOpenView={() => {}} /></>;
+}
+const thresholds = (desktop: boolean) => ({
+  view: <DesktopConsole.Provider value={desktop}><ThresholdsView /></DesktopConsole.Provider>,
+  path: "/api/operations/thresholds", reason: "th-reason", go: "th-save", done: /^Saved: 1 measure changed/,
+  open: async () => { await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "400"); },
+});
+const SCREENS: Record<string, { view: React.ReactElement; path: string; reason: string; go: string; done: RegExp | null; open: () => Promise<void> }> = {
+  Controls: { view: <ControlsView openView={() => {}} />, path: "/api/operations/switches/live_listings", done: null,
+    reason: "ops-switch-live_listings-reason", go: "ops-switch-live_listings-go-0",
+    open: async () => { await fireEvent.press(await screen.findByTestId("ops-switch-open-live_listings")); } },
+  Database: { view: <DatabaseView />, path: "/api/operations/queries/4242/stop", done: null,
+    reason: "db-stop-4242-reason", go: "db-stop-4242-go-0",
+    open: async () => { await fireEvent.press(await screen.findByTestId("db-stop-4242")); } },
+  "Thresholds on a phone": thresholds(false),
+  "Thresholds on a desktop": thresholds(true),
+  "Ownership History": { view: <OwnershipView />, path: "/api/operations/ownership", done: /^Service hours saved/,
+    reason: "own-reason", go: "own-save", open: async () => {
+      await fireEvent.press(await screen.findByText("Edit schedule"));
+      await fireEvent.changeText(screen.getByLabelText("Closed dates"), "2026-12-25");
+    } },
+  Incidents: { view: <Incidents />, path: "/api/operations/incidents/retire-stopped", done: /^2 stopped servers retired/,
+    reason: "ops-retire-all-reason", go: "ops-retire-all", open: async () => { await screen.findByTestId("ops-retire-all"); } },
+};
+
+describe.each(Object.keys(SCREENS))("%s, with a passkey or code over 10 minutes old", (name) => {
+  const { view, path, reason, go, done, open } = SCREENS[name];
+  const sent = () => mockApiFetch.mock.calls.filter(([p, o]) => p === path && ["POST", "PATCH"].includes(o?.method));
+
+  beforeEach(() => {
+    mockFresh = false;
+    const needs = () => (mockFresh ? null : "mfa");
+    mockApiFetch.mockReset();
+    mockApiFetch.mockImplementation(async (p: string, o?: any) => {
+      if (p === "/api/auth/mfa") return { totp: true, passkeys: 0, recent: mockFresh };
+      if (["POST", "PATCH"].includes(o?.method)) {
+        // As these routes answer (core/ops_operator): the request for a check is inside `detail`.
+        if (!mockFresh) throw Object.assign(new Error("x"), { status: 403, data: { detail: { step_up: "mfa", message: "Sign in" } } });
+        return { ok: true, retired: 2 };
+      }
+      if (p === "/api/operations/remediation") return { ...REMEDIATION, can_act: mockFresh, act_needs: needs() };
+      if (p === "/api/operations/database") return DATABASE;
+      if (p.startsWith("/api/operations/thresholds"))
+        return { thresholds: DEFAULT_THRESHOLDS, revision: 3, can_change: mockFresh, change_needs: needs() };
+      if (p === "/api/operations/ownership") return { ...OWNERSHIP, can_change: mockFresh, change_needs: needs() };
+      if (p === "/api/operations/ownership/unresolved") // the orders to sort out, on the same page
+        return { orders: [], reports: [], can_change: mockFresh, change_needs: needs() };
+      if (p.startsWith("/api/operations/snapshot")) return SNAPSHOT;
+      return { points: [] };
+    });
+  });
+
+  test("the change is offered, the check is taken in place and the change is sent once more", async () => {
+    const { authGeneration } = require("@/src/context/authGeneration");
+    const before = authGeneration();
+    const { unmount } = await render(view);
+    await open();
+    await fireEvent.changeText(screen.getByTestId(reason), "A good reason");
+    await fireEvent.press(screen.getByTestId(go));
+    await fireEvent.press(await screen.findByTestId("check-done"));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    if (done) expect(await screen.findByText(done)).toBeTruthy();
+    else await waitFor(() => expect(screen.queryByTestId(reason)).toBeNull()); // the form closes
+    expect(sent().map(([, o]) => o.generation)).toEqual([before, before + 1]);
+    expect(JSON.parse(sent()[1][1].body)).toEqual(JSON.parse(sent()[0][1].body));
+    expect(JSON.parse(sent()[1][1].body).reason).toBe("A good reason");
+    await unmount();
+  });
+
+  test("cancelling the check changes nothing and keeps what was typed", async () => {
+    const { unmount } = await render(view);
+    await open();
+    await fireEvent.changeText(screen.getByTestId(reason), "A good reason");
+    await fireEvent.press(screen.getByTestId(go));
+    await fireEvent.press(await screen.findByTestId("check-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("check-cancel")).toBeNull());
+    expect(sent()).toHaveLength(1); // the refused one
+    expect(screen.getByTestId(reason).props.value).toBe("A good reason");
+    await waitFor(() => expect(screen.getByTestId(go).props.accessibilityState?.disabled).toBeFalsy());
+    await unmount();
   });
 });

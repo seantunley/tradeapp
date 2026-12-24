@@ -30,7 +30,8 @@ def test_calendar_permissions_validation_revision_audit_and_wake(monkeypatch):
         assert (await api.patch(URL, headers=strong, json=edit)).status_code == 403
         await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
         assert (await api.get(URL, headers=stale)).json()["change_needs"] == "mfa"
-        assert (await api.patch(URL, headers=stale, json=edit)).status_code == 403
+        refused = await api.patch(URL, headers=stale, json=edit)
+        assert refused.status_code == 403 and refused.json()["detail"]["step_up"] == "mfa"  # the app reads it there
         for bad in ({"reason": "     "}, {"calendar": {}}, {"calendar": {**calendar, "weekdays": None}},
                     {"calendar": {**calendar, "weekdays": {"start": "08:00", "end": "08:15"}}},
                     {"calendar": {**calendar, "closed_dates": ["2026-12-25"] * 2}}):

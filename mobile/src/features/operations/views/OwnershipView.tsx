@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { formatDateTime, parseTime } from "../model";
 import { useInsight } from "../noc/useInsight";
+import { FixForm, NEEDS, offered, remediate } from "../remediation";
 import { Button, Card, DesktopBadge, useOpsStyles } from "../ui";
-import { FixForm, NEEDS, remediate } from "../remediation";
 
 const PATH = "/api/operations/ownership";
 const DAYS = [["weekdays", "Monday to Friday"], ["saturday", "Saturday"], ["sunday", "Sunday"]] as const;
@@ -43,8 +45,10 @@ function Schedule({ data, failing, reload }: { data: Reading; failing: boolean; 
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const stepUp = useStepUp();
   const conflict = draft && draft.revision !== data.revision;
-  const editable = data.can_change && !busy && !failing && !conflict;
+  const canEdit = offered(data.can_change, data.change_needs);
+  const editable = canEdit && !busy && !failing && !conflict;
   const calendar = draft ? { ...draft.calendar, closed_dates: draft.dates.split(/[\s,]+/).filter(Boolean).sort() } : data.calendar;
   const issue = problem(calendar);
   const changed = DAYS.some(([day]) => calendar[day]?.start !== data.calendar[day]?.start
@@ -56,11 +60,19 @@ function Schedule({ data, failing, reload }: { data: Reading; failing: boolean; 
     if (!canSave || !draft) return;
     setBusy(true);
     setMessage("");
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      await apiFetch(PATH, { method: "PATCH", signal: controller.signal,
-        body: JSON.stringify({ calendar, revision: draft.revision, reason: reason.trim() }) });
+      const saved = await stepUp.send(authGeneration(), async (generation) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        try {
+          await apiFetch(PATH, { method: "PATCH", signal: controller.signal, generation,
+            body: JSON.stringify({ calendar, revision: draft.revision, reason: reason.trim() }) });
+          return true;
+        } finally {
+          clearTimeout(timeout);
+        }
+      });
+      if (!saved) return; // the check was cancelled: nothing was saved, and the edits stay
       reset();
       setMessage("Service hours saved.");
     } catch (error) {
@@ -68,16 +80,16 @@ function Schedule({ data, failing, reload }: { data: Reading; failing: boolean; 
         ? "The schedule changed. Discard your edits and review the latest hours."
         : "Could not confirm the change. Check the latest hours before retrying.");
     } finally {
-      clearTimeout(timeout);
       setBusy(false);
       reload();
     }
   }
   return <Card title="Service hours" hint="South African time · Closed dates override the weekly schedule."
-    right={!draft && data.can_change ? <Button label="Edit schedule" disabled={!editable} onPress={() => {
+    right={!draft && canEdit ? <Button label="Edit schedule" disabled={!editable} onPress={() => {
       setMessage("");
       setDraft({ calendar, dates: calendar.closed_dates.join(", "), revision: data.revision });
     }} /> : undefined}>
+    {stepUp.prompt}
     {DAYS.map(([day, label]) => {
       const hours = calendar[day];
       function update(next: Hours | null) {
@@ -100,17 +112,16 @@ function Schedule({ data, failing, reload }: { data: Reading; failing: boolean; 
         <TextInput style={input} accessibilityLabel="Closed dates" multiline editable={editable} value={draft.dates}
           onChangeText={dates => setDraft({ ...draft, dates })} />
         <Text style={s.bodyStrong}>Reason for change · 5–300 characters</Text>
-        <TextInput style={input} accessibilityLabel="Reason for change" maxLength={300} editable={editable}
+        <TextInput testID="own-reason" style={input} accessibilityLabel="Reason for change" maxLength={300} editable={editable}
           value={reason} onChangeText={setReason} />
         {(conflict || issue) && <Text style={[s.body, { color: c.warning }]}>{conflict
           ? "Schedule updated elsewhere. Discard edits to see the latest version." : issue}</Text>}
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Button label={busy ? "Saving…" : "Save schedule"} primary disabled={!canSave} onPress={save} />
+          <Button testID="own-save" label={busy ? "Saving…" : "Save schedule"} primary disabled={!canSave} onPress={() => void save()} />
           <Button label="Discard edits" disabled={busy} onPress={() => { reset(); setMessage(""); }} />
         </View>
       </> : <Text style={s.body}>{calendar.closed_dates.join(", ") || "None scheduled"}</Text>}
-      {!data.can_change && <Text style={s.hint}>{data.change_needs === "mfa"
-        ? "Verify your identity with MFA to edit the schedule." : "Only operators can change the schedule."}</Text>}
+      {!canEdit && <Text style={s.hint}>Only operators can change the schedule.</Text>}
       {!!message && <Text accessibilityRole="alert" style={s.bodyStrong}>{message}</Text>}
     </View>
   </Card>;
@@ -134,11 +145,11 @@ function UnresolvedCards() {
   const [open, setOpen] = useState<string | null>(null);
   if (!data) return <Card title={failing ? "Unconfirmed orders unavailable" : "Loading unconfirmed orders…"}
     right={failing ? <Button label="Retry" onPress={reload} /> : undefined} />;
-  const act = (path: string, body: object) => (reason: string) => remediate(PATH + path, { ...body, reason });
+  const act = (path: string, body: object) => (reason: string, generation: number) =>
+    remediate(PATH + path, { ...body, reason }, generation);
   const done = () => { setOpen(null); reload(); };
   const cancel = () => setOpen(null);
-  // An operator whose last passkey or code is too old still gets the buttons: the server asks for it on the change.
-  const canAct = data.can_change || data.change_needs === "mfa";
+  const canAct = offered(data.can_change, data.change_needs);
   const start = (key: string, label: string) => canAct && open !== key
     ? <Button label={label} testID={"own-" + key} onPress={() => setOpen(key)} /> : null;
   const block = { ...s.row, flexDirection: "column" as const, alignItems: "stretch" as const, gap: 6 };

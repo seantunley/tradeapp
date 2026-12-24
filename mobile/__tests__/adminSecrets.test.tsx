@@ -113,6 +113,17 @@ describe("the register's model", () => {
 });
 
 describe("the register screen", () => {
+  test("shows the later of the written day and the install day (#1499)", async () => {
+    mockView = VIEW();
+    mockView.entries[1].last_changed = "2026-11-20"; // written down before the newer key was installed
+    mockView.entries.push(entry({ id: "sms", group: "messages", name: "SMS key", installed_in_cockpit: true,
+      installed_at: "2026-12-02T07:00:00Z", last_changed: "2026-12-18" }));
+    await render(<SecretsRegisterScreen />);
+    expect(await screen.findByText("Installed 15 Dec 2026")).toBeTruthy();
+    expect(screen.queryByText("20 Nov 2026")).toBeNull();
+    expect(screen.getByText("18 Dec 2026")).toBeTruthy();
+  });
+
   test("shows what is recorded, invents nothing and counts what is missing", async () => {
     await render(<SecretsRegisterScreen />);
     await waitFor(() => expect(screen.getByTestId("secrets-row-jwt-signing")).toBeTruthy());

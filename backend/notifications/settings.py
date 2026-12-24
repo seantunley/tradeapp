@@ -189,14 +189,20 @@ async def write(expected_revision: int, changes: dict, actor_id: str) -> bool:
     return bool(res.modified_count)
 
 
-async def record_health(provider: str, state: str, code: Optional[str] = None) -> bool:
+async def record_health(provider: str, state: str, code: Optional[str] = None, *, checked: bool = False) -> bool:
     """Health after a check or a send. True when this call moved the provider into "needs_attention" (the caller
-    raises the alert once). Not a settings change, so no revision bump."""
+    raises the alert once). Not a settings change, so no revision bump. `at` is when this state began: a send that
+    changes nothing writes nothing. `checked`: an admin asked for this check, so its time is kept too (#1499)."""
     doc = await db[COLL].find_one({"id": ID}, {"_id": 0, "health": 1})
     before = ((doc or {}).get("health") or {}).get(provider) or {}
-    if before.get("state") == state and before.get("code") == code:
+    same, now = before.get("state") == state and before.get("code") == code, _now()
+    if same and not checked:
         return False
-    entry = {"state": state, "code": code, "at": _now()}
+    entry = {"state": state, "code": code, "at": (before.get("at") if same else None) or now}
+    if checked:
+        entry["checked_at"] = now
+    elif before.get("checked_at"):
+        entry["checked_at"] = before["checked_at"]
     if doc is None:
         row = default()
         row["health"][provider] = entry

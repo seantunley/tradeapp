@@ -26,16 +26,23 @@ a minute: MAX_URGENT_PER_MINUTE critical and high findings, MAX_EVENTS_PER_MINUT
 distinct keys can't write unbounded rows. A dropped finding is not acted on either. The first drop of each signal in a
 minute is logged as an error at once; when the minute rolls over (on the next API request) one "dropped" finding
 (high) is written with the count per signal. An address is only ever restricted for requests nobody is signed in on:
-many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
+many people can share one address (an office or mobile network), and signed-in requests are keyed by the user. That
+includes a photo or PDF link, which carries a signed grant instead of a session: it counts for the person it was made
+for once the route has checked it, and for the address when it is forged or refused (M42 of #1499).
 
-Shared mode coordinates the windows, throttles, address blocks and write cap. Local mode keeps them in memory,
+Shared mode coordinates the windows, throttles, address blocks and write cap: the shared list alone decides who is
+refused, so a release on one server counts on all of them. A block it didn't take is enforced by the server that made
+it and handed over once the list answers, unless it was released since. Local mode keeps them in memory,
 and bounded (MAX_KEYS each, least
 recently used dropped first, expired entries swept every minute). Events, holds and locks are in the database, so
-every server sees and enforces those. Every finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
+every server sees and enforces those. An address an operator blocks by hand is in the database too (one small
+`operations_settings` row, BLOCKS) and is loaded again at start-up, so a release of the server doesn't end it. Every
+finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
 Operations console with the actions to lock, release or sign the user out everywhere."""
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 import re
 import time
@@ -78,6 +85,11 @@ IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready
 # In shared mode only local operational summaries use these counters and block details.
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
+# Shared mode: blocks the shared list didn't take -> when each was made (monotonic). This server enforces them itself
+# until it can hand them over (_hand_over).
+_unshared: dict[str, float] = {}
+HAND_OVER = 500  # at a time
+BLOCKS = "address-blocks"  # operations_settings: {"blocks": [{"ip", "until"}]}, the addresses blocked by hand
 _state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
 _indexed_for = None
 
@@ -111,11 +123,13 @@ def sweep(now: float, force: bool = False) -> None:
     _state["swept"] = now
     for k in [k for k, t in _blocked.items() if t <= now]:
         del _blocked[k]
+    for k in [k for k in _unshared if k not in _blocked]:
+        del _unshared[k]
     for k in [k for k, w in _seen.items() if not w["req"] or w["req"][-1] < now - WINDOW_S]:
         del _seen[k]
 
 
-def block(key: str, seconds: int, now: float) -> None:
+def block(key: str, seconds: float, now: float) -> None:
     _blocked.pop(key, None)
     if len(_blocked) >= MAX_KEYS:
         sweep(now, force=True)
@@ -134,8 +148,108 @@ def blocked(key: str, now: float) -> bool:
     return False
 
 
-def blocked_addresses(now: float) -> list[tuple[str, float]]:
-    return [(k[3:], t) for k, t in _blocked.items() if k.startswith("ip:") and t > now]
+async def refused(now: float, *keys: str) -> list[bool]:
+    """Whether each of these users or addresses is refused now. In shared mode the shared list decides, for every server
+    alike, in one call. A second one hands over what this server blocked while the list didn't answer."""
+    if not scale_store.enabled():
+        return [blocked(k, now) for k in keys]
+    held = [k for k in keys if k in _unshared]  # now: another request may hand them over while this one asks
+    left = await shared_limits.blocks_left(keys)
+    if _unshared:
+        left |= await _hand_over(now, keys)
+    return [bool(left[k]) or ((k in held or k in _unshared) and blocked(k, now)) for k in keys]
+
+
+async def _hand_over(now: float, first: tuple = ()) -> dict[str, int]:
+    """Give the shared list the blocks it didn't take when they were made, now that it answers again. It keeps each for
+    the time it has left, unless the address or person was released since, on any server; from then on it alone
+    decides, here too. HAND_OVER at a time, with `first` (whom the request is about) before the rest, so nobody is
+    refused for a block that was released, however many wait. Returns the seconds each is still refused for; {} while
+    it doesn't take them, and this server goes on enforcing them."""
+    for k in [k for k in _unshared if not blocked(k, now)]:
+        del _unshared[k]  # its time is over
+    turn = dict.fromkeys([*(k for k in first if k in _unshared), *itertools.islice(_unshared, HAND_OVER)])
+    made, at = {k: _unshared[k] for k in itertools.islice(turn, HAND_OVER)}, time.monotonic()
+    if not made:
+        return {}
+    try:
+        left = await shared_limits.take_over({k: (_blocked[k] - now, at - since) for k, since in made.items()})
+    except HTTPException:  # silent-ok: still enforced here, and handed over with a later request
+        return {}
+    for k, since in made.items():
+        if _unshared.get(k) == since:  # not one made again meanwhile
+            del _unshared[k]
+            if not left[k]:
+                _blocked.pop(k, None)
+    return left
+
+
+async def refuse(key: str, seconds: int, now: float) -> None:
+    """Refuse this user or address for `seconds`, on every server."""
+    block(key, seconds, now)
+    if scale_store.enabled():
+        made = time.monotonic()
+        try:
+            await shared_limits.block(key, seconds)
+            _unshared.pop(key, None)
+        except HTTPException:
+            _unshared[key] = made  # never lost because the shared list didn't answer
+            raise
+
+
+async def release(key: str) -> None:
+    """Stop refusing this user or address, on every server."""
+    _blocked.pop(key, None)
+    _unshared.pop(key, None)
+    if scale_store.enabled():
+        await shared_limits.unblock(key)
+
+
+async def _kept_blocks(db, now: float, *, locked: bool = False) -> list:
+    rows = db.operations_settings
+    row = ((await rows.find_locked({"id": BLOCKS}) or [None])[0] if locked
+           else await rows.find_one({"id": BLOCKS}, {"_id": 0, "blocks": 1}))
+    return [b for b in (row or {}).get("blocks") or [] if b["until"] > now]
+
+
+async def keep_block(db, ip: str, until: float | None, now: float) -> None:
+    """In the operator's transaction: record (or, with no `until`, forget) an address blocked by hand."""
+    kept = [b for b in await _kept_blocks(db, now, locked=True) if b["ip"] != ip]
+    if until:
+        kept.append({"ip": ip, "until": until})
+    await db.operations_settings.update_one({"id": BLOCKS}, {"$set": {"id": BLOCKS, "blocks": kept}}, upsert=True)
+
+
+async def load_blocks(db) -> None:
+    """At start-up: the addresses blocked by hand, for the time each has left. One released on another server while this
+    one starts stays released (_hand_over)."""
+    now, made = time.time(), time.monotonic()
+    try:
+        kept = await _kept_blocks(db, now)
+    except Exception:  # silent-ok: logged as an error; the server still starts, and an operator can block again
+        return logger.exception("security: the addresses blocked by hand could not be loaded")
+    for b in kept:
+        block(f"ip:{b['ip']}", b["until"] - now, now)
+        if scale_store.enabled():
+            _unshared[f"ip:{b['ip']}"] = made
+    if _unshared and not await _hand_over(now):
+        logger.warning("security: the blocks made by hand are enforced on this server only, until the shared list answers")
+
+
+async def blocked_addresses(db, now: float) -> list[tuple[str, float]]:
+    """(address, refused until) for the console. In shared mode the shared list answers for every address this server
+    knows of: its own blocks, those made by hand, and those in the last hour's findings (an automatic block may have
+    been made by another server, or before a restart)."""
+    if not scale_store.enabled():
+        return [(k[3:], t) for k, t in _blocked.items() if k.startswith("ip:") and t > now]
+    import governance
+    while _unshared and await _hand_over(now):  # all of them, so the list below knows every block this server enforces
+        pass
+    since = datetime.fromtimestamp(now - ADDRESS_BLOCK_S, timezone.utc)
+    found = await db[EVENTS].find({"at": {"$gte": since}, "user_id": None}, {"_id": 0, "ip": 1}).limit(1000).to_list(1000)
+    keys = {k for k in _blocked if k.startswith("ip:")} | {f"ip:{b['ip']}" for b in await _kept_blocks(db, now)}
+    keys |= {f"ip:{governance.limit_ip(e['ip'])}" for e in found if e.get("ip")}
+    return [(k[3:], now + left) for k, left in (await shared_limits.blocks_left(sorted(keys))).items() if left]
 
 
 def mask_ip(ip: str) -> str:
@@ -216,9 +330,7 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False, 
         if restrict:
             await db.users.update_one({"id": uid}, restrict)  # a whole update (end_sessions wraps one)
     if block_s:
-        block(key, block_s, now)
-        if scale_store.enabled():
-            await shared_limits.block(key, block_s)
+        await refuse(key, block_s, now)
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),
                    ctx["path"][:120], action)
     return event
@@ -306,9 +418,12 @@ class ThreatMiddleware:
         sub = _token_sub(scope)
         # Signed in: never the address, which others may share. Not signed in: the address, IPv6 by its network.
         key = sub or f"ip:{governance.limit_ip(ctx['ip'])}"
+        named = None if sub else _grant_sub(scope, path)  # a photo or PDF link carries its grant, not a header
         shared = scale_store.enabled()
         try:
-            denied = blocked(key, now) or (shared and await shared_limits.blocked(key))
+            denied, *person = await refused(now, *filter(None, (key, named)))
+            if named:  # a blocked address never refuses a signed-in person: only then is the grant's signature read here
+                denied = person[0] or (denied and not _grant_holds(scope, path, named))
         except HTTPException:
             if path == "/api/auth/logout" and scope["method"] == "POST":
                 return await self.app(scope, receive, send)  # keep database revocation available
@@ -336,7 +451,7 @@ class ThreatMiddleware:
         kind = who = None
         if not shared and read_budget.MODE != "off":  # per account (#896), never per address
             kind = read_budget.classify(path, scope["method"])
-            who = kind and (sub or _grant_sub(scope, path))  # a photo or PDF link carries its grant, not a header
+            who = kind and (sub or named)
             over = who and read_budget.refused(who, kind, now)
             if over:
                 wait, first = over
@@ -362,6 +477,8 @@ class ThreatMiddleware:
         if who and actor.get("id") == who and actor.get("role") != "admin":
             read_budget.count(who, kind, now)
             read_budget.sweep(now)
+        if named and actor.get("id") == named:
+            key = named  # the route checked the grant: this is that person's request, not the address's
         if shared:
             record = RECORD_ID.search(path)
             try:
@@ -397,6 +514,15 @@ def _grant_sub(scope, path: str) -> str | None:
     sub = claims.get("sub")
     # Unchecked input: only a short string is a name to count under (a list, a number or a huge value is just refused).
     return sub if isinstance(sub, str) and 0 < len(sub) <= 128 else None
+
+
+def _grant_holds(scope, path: str, sub: str) -> bool:
+    """Whether the grant is one this server signed, for this person and exactly this path, and still valid."""
+    try:
+        claims = jwt_keys.decode(_grant(scope))
+    except Exception:  # silent-ok: not a valid grant: the caller is treated as signed out
+        return False
+    return claims.get("typ") == "download" and claims.get("path") == path and claims.get("sub") == sub
 
 
 async def _identify(scope) -> None:

@@ -81,30 +81,39 @@ ENTRIES: tuple = (
            "then remove it. After a leak leave the old one out: every session ends at once and everyone signs in again.",
            variables=("JWT_SECRET", "JWT_PREVIOUS_SECRETS")),
     _entry("field-encryption", "core", "Record encryption key",
-           "Encrypts ID numbers, bank account numbers, stored supplier reports, the notification keys installed in the "
-           "cockpit and files in private storage. Without it none of those can be read again.",
+           "Encrypts ID numbers, bank account numbers, stored supplier reports, support tickets, dealer applications, "
+           "external buyers' contacts, the notification keys installed in the cockpit, the cost book and files in "
+           "private storage. Without it none of those can be read again.",
            ("railway",),
-           "Never replace it outright. Add the new key first in the comma-separated list (the first encrypts, all "
-           "read), run python -m core.key_rotation to verify and rewrap, and remove the old key only when that reports "
-           "nothing left on it. Keep an offline copy: losing this key loses the data.",
+           "Never replace it outright. Add the new key last in the comma-separated list and redeploy, so every server "
+           "can read it. Then move it to first place and redeploy (the first encrypts, all read). Run python -m "
+           "core.key_rotation: it checks every database store and the files in private storage, and says what it could "
+           "not check. Add --apply, with RECORD_ENCRYPTION_V2 on, to re-encrypt the database records. Files are "
+           "counted, not re-encrypted, so the old key stays listed while any file, backup or independent copy still "
+           "needs it. Keep an offline copy: losing this key loses the data.",
            variables=("FIELD_ENCRYPTION_KEY",)),
     _entry("mfa-encryption", "core", "Authenticator secrets key",
            "Encrypts each person's authenticator-app secret. Without it nobody's authenticator code can be checked.",
            ("railway",),
-           "Comma-separated Fernet keys: put the new one first (it writes, all read), run python -m core.key_rotation, "
-           "then remove the old one. Losing it means every person enrols two-factor again.",
+           "Comma-separated Fernet keys: add the new one last and redeploy, then move it to first place and redeploy "
+           "(the first writes, all read). Run python -m core.key_rotation --kind mfa --apply, with "
+           "RECORD_ENCRYPTION_V2 on, then the same without --apply. Remove the old one when that reports nothing left "
+           "on it. Losing it means every person enrols two-factor again.",
            variables=("MFA_ENCRYPTION_KEY",)),
     _entry("ai-credentials-key", "core", "AI credentials key",
            "Encrypts the AI keys and sign-ins loaded in the cockpit (the Anthropic key, the ChatGPT sign-in).",
            ("railway",),
-           "Comma-separated Fernet keys: put the new one first, run python -m core.key_rotation, then remove the old "
-           "one. If it is lost, load the AI key in the cockpit again.",
+           "Comma-separated Fernet keys: add the new one last and redeploy, then move it to first place and redeploy. "
+           "Run python -m core.key_rotation --kind credentials --apply, with RECORD_ENCRYPTION_V2 on, then the same "
+           "without --apply. Remove the old one when that reports nothing left on it. If it is lost, load the AI key "
+           "in the cockpit again.",
            variables=("AI_TOKEN_ENCRYPTION_KEY",)),
     _entry("audit-seal", "core", "Audit trail seal key",
            "Signs the seals on the audit trail, so rewriting the trail needs this key as well as the database.",
            ("railway",),
-           "Move the current value to AUDIT_SEAL_KEY_PREVIOUS and put the new one in AUDIT_SEAL_KEY, so existing seals "
-           "still verify.",
+           "Add the current value to the end of AUDIT_SEAL_KEY_PREVIOUS (comma-separated) and put the new one in "
+           "AUDIT_SEAL_KEY. Never remove an earlier key: seals are not signed again, so the entries sealed with it "
+           "could no longer be checked.",
            variables=("AUDIT_SEAL_KEY", "AUDIT_SEAL_KEY_PREVIOUS")),
     _entry("public-pdf-links", "core", "Public valuation link key",
            "Signs the links to public valuation PDFs. SECRET_KEY is used when PUBLIC_PDF_SECRET is not set.",
@@ -475,7 +484,8 @@ ENTRIES: tuple = (
            "with it set.",
            ("tests",), "Leave it empty on every hosted server.", variables=("TURNSTILE_TEST_BYPASS_TOKEN",)),
     _entry("test-passwords", "testing", "Live-server test account passwords",
-           "Passwords of real accounts used by the older live-server tests. Never set on a hosted server.",
+           "Passwords of the accounts used by the older live-server tests, and of the local test dealers the seeding "
+           "script makes (it refuses a hosted database). Never set on a hosted server.",
            ("tests",), "Change the accounts' passwords in the app and update the test machine.",
            variables=("TRADEAPP_TEST_ADMIN_PASSWORD", "TRADEAPP_TEST_DAVE_PASSWORD", "TRADEAPP_TEST_DEALER_PASSWORD")),
 )
