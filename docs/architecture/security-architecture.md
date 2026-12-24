@@ -90,7 +90,7 @@ The locked account used to mint a session can contain credentials. The response 
 
 ## Dealer list access and response minimisation (#914)
 
-In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
+In `backend/routes/auth.py`, the optional startup flag removes the dealer picture lookup after authentication and adds `start`, the caller's own features, desk access and unread count (#1444). It is read for the account that was just checked, never from a value the caller sends, and it grants nothing: every route still checks access. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
 
 Reset, sign-in lock and regional invitation emails go through `notifications.dispatch.send_email_now` ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). A provider's refusal is logged by its fixed code or the error type only, never with the recipient or the provider's text; a test checks this.
 
@@ -620,6 +620,12 @@ The diagnostic store uses a fixed ring of 900 one-second slots per process. Each
 - The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
 - A failed panel read logs the class of the error only.
 - The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
+
+### Nothing over plain http or old TLS (#1503)
+
+The [gateway](../../infrastructure/cloudflare/worker.mjs) and the [buyer-confirmation worker](../../infrastructure/cloudflare/outside-guest/worker.mjs) check the connection before anything else. A page asked for over `http:` gets a 308 to the same address over https. On the buyer worker the only such page is the confirmation page with its two fonts. Any other `http:` request, including every other `/api` call, gets a 403 and never reaches the API, so a client that sends its session in the clear is noticed. A connection over TLS 1.0 or 1.1 (`request.cf.tlsVersion`) gets a 403. The workers do this themselves because a `workers.dev` address has no such settings. On the production domain, also set the zone's minimum TLS version to 1.2 and turn on Always Use HTTPS, which refuse earlier.
+
+Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. The change takes effect only once both workers are released. Tests: `worker.test.mjs` for each.
 
 ## Small gaps closed by the endpoint sweep (#1510)
 

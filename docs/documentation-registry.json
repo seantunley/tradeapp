@@ -632,6 +632,7 @@
         "mobile/src/hooks/use-icon-fonts.ts",
         "mobile/src/hooks/useLoadOnOpen.ts",
         "mobile/src/hooks/usePrefersReducedMotion.ts",
+        "mobile/src/navigation/pageCode.ts",
         "mobile/src/navigation/returnTo.ts",
         "mobile/src/pwa/**",
         "mobile/src/redesign/CoverList.tsx",
