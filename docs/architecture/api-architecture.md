@@ -191,6 +191,7 @@ flowchart TD
 | Cloudflare | Fixed origins; blocked method/path checks; per-IP rate bindings; strips caller private and proxy headers; 400/403/429/503 or 502 on fetch exception; no shared API caching |
 | OriginGuardMiddleware | Validates configuration at import; off/enforce, single secret, authenticated visitor identity; strips private headers; 403 no-store in enforce mode or WS close 1008; exact GET/HEAD health exceptions |
 | _BodyLimit | MAX_REQUEST_BYTES default 48 MiB; rejects oversized declared length 413; chunked without valid length 411; counts refusal; does not itself stream-count every body |
+| SessionBodyLimit | [By endpoint and session](../../backend/core/body_limit.py) (#1508), from the headers, before any of the body is read or parsed. Without a valid session signature: 64 KB. With one: 1 MB, or MAX_REQUEST_BYTES on the endpoints in `UPLOADS`, which take photos and files. Endpoints in `OPEN` are opened by a secret in the request and stop at their own limit. Over the limit is 413; a large upload without a session is 401, as the endpoint would answer. A new endpoint that takes photos or files must be added to `UPLOADS`. |
 | _operations_metrics | Monotonic elapsed/status, registered route templates only; excludes /api/operations/ from endpoint/module metrics; default failure status 500 |
 | _admission | MAX_CONCURRENT_REQUESTS=200 default, per-event-loop semaphore, wait 5s; busy 503 Retry-After:5. Exact live/ready paths excluded. Permit released when call_next returns, not necessarily at end of streaming body |
 | _no_cache_for_authed_api | /api/* private,no-store,max-age=0 except reviewed 200/304 photo/ad responses. nosniff, DENY, no-referrer, JSON CSP; HSTS in production |
@@ -258,6 +259,8 @@ GET binary resources often cannot attach bearer headers (browser image/open-tab)
 ## Dealer sign-in response (#962)
 
 The optional `startup=1` query applies to POST /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enrol/confirm and /api/auth/passkey/verify. An unfinished challenge still returns only its next step. On success the user matches GET /api/auth/me?startup=1, with province and available dealerships. The final account check supplies the home dealership without another lookup. Omitting the flag keeps the original pictures and legacy null fields.
+
+With the flag, sign-in, `GET /api/auth/me` and `POST /api/auth/access` also return `start` (#1444): `features` as `GET /api/app-config` gives them and, for a dealer, `desk` as `GET /api/trading-desk/access` gives it and `unread`, the number of unread alerts. The answers come from the same functions as those routes, for the account just checked. If one can't be read, `start` is `{}`, a warning is logged and the sign-in still succeeds. The app then asks each route as before.
 
 POST /api/auth/forgot-password, the sign-in lock notice and POST /api/admin/regional-managers send their emails through the notification layer's email provider (`notifications.dispatch.send_email_now`, [#1297](https://github.com/seantunley/tradeapp/issues/1297)). The regional invitation answers 503 while email is switched off, paused or not set up. The forgot-password answer is the same whether or not the email went.
 
@@ -474,7 +477,7 @@ Each source still reads the permitted submission fields and checks access. Appro
 
 ### Vehicle dropdown lists (#1019)
 
-`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) needs a sign-in (#1510) and returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
 
 ## 10. Change polling, health and lifecycle
 
@@ -833,6 +836,8 @@ Both routes are for the car's own dealership and are checked with `owns`.
   - The messages are the dealer's words, never a supplier's text: "No records were found for this car. Nothing was charged.", "This report isn't available right now. Nothing was charged.", or the reason the report is unavailable.
 - **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call. While such an order is still being placed, it returns 409.
 - **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying.
+  - `submission_id` is required for everyone, and the VIN must be that car's own. Otherwise it returns 400 and no supplier is called (#1509). The stored history is what every report on the car prints, so another car's must never replace it.
+  - `refresh` looks it up again only when the stored answer is a day old or more. Before that it returns the stored answer and charges nothing.
 - **`GET /api/kredo/cartrust/status/{id}`** answers a dealer `not_ordered`, and the ownership PDF returns 404, while the report is bought as finance history alone. Bought as the ownership report alone, this answer, the car's own detail and the ownership PDF leave out the title holders and financial interest. In the PDF, owner rows are read before headings, so a bold cell in the middle of a row never starts a section of its own. A section of the supplier's report then prints only the lines recognised as something other than finance when it mentions finance, when it lists owners in a report that mentions finance anywhere, when a title holder's row may have been cut by a bold cell read as the next heading, or when it has an owner row that doesn't add up. Those lines are complete owner rows (one broken over several lines is put back together first), labelled fields, vehicle fields and column headers. Any other line there is left out, because it may be part of the finance house's name. Under a heading that is itself about finance, which may be only a bold cell of the title holder's row, complete owner rows and the vehicle's own fields stay and nothing else does. The pick list offers Finance history separately.
 - **`POST /api/submissions/{id}/tyre-estimate`** and **`/vehicle-insights`** answer a dealer 403 while billing is on. They charge nothing, and the app calls them from the admin page only.
 - **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
@@ -975,6 +980,10 @@ The admin-only `GET /api/operations/database` details include the migration prep
 ### Report PDFs carry no price (#848, in part)
 
 `GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
+
+### Report answers carry no supplier cost (#1500)
+
+`GET /api/submissions/{id}`, `GET /api/submissions/{id}/reports` and the answer to ordering a car report no longer hold `cost_zar`, what TradeAPP paid the supplier. Orders placed before 23 December 2026 may still store it; the reads leave it out in the database. The app never showed the field.
 
 ## VIN match warning (#1044)
 
@@ -1160,6 +1169,17 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 ## Own year first in live listings (#1483)
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
+## Tighter endpoints after the sweep (#1510)
+
+- **Removed**, because nothing called them: `GET /api/reports/catalog`, `GET /api/kredo/makes`, `/models`, `/years` and `/derivatives`, and `POST /api/kredo/value`. Any signed-in person could make each of the last five call a supplier.
+- `GET /api/vehicles/options` answers 401 without a sign-in. The app always sent one.
+- `GET` and `PATCH /api/my-dealership` return only the fields the company details form shows. The dealership's internal notes, documents and contacts are no longer in the answer. A change to the address, email or invoice notes by someone who isn't a manager is refused with 403, as a change to the bank details already was. Sending those fields unchanged is fine, because the form sends every field.
+- `POST /api/vin-reports/order` returns the stored order when the same person asks for the same report on the same VIN again within a day, whatever `request_id` is sent. A stored "no records" answers 404 again. An order the supplier couldn't answer is tried again. The repeat's `request_id` is kept on the order (`repeat_request_ids`), so `GET /api/vin-reports/request/{request_id}` and a retry with that key return the same order after the day is over too. A new `request_id` then places a new order.
+- `GET /api/vin-reports/mine` accepts a `limit` of 1 to 200 and answers 422 to any other.
+- `GET /api/history` accepts a `since` as early as year 1. A date before 1970 counts as 1970.
+- A repeated `POST /api/submissions` with the same key returns the stored car without its supplier report, like every other answer to a dealer.
+- A webhook signature or a PDF link's token holding characters outside ASCII is refused instead of answering 500.
 
 ## Fewer database round trips (#1444)
 

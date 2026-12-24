@@ -175,7 +175,8 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
         try:
             await lago.ok("POST", "/add_ons", {"add_on": {
                 "name": credits.ADDON_NAME, "invoice_display_name": credits.ADDON_NAME, "code": credits.ADDON,
-                "amount_cents": 0, "amount_currency": config.CURRENCY, "tax_codes": [config.TAX_CODE],
+                "amount_cents": 1,  # Lago refuses 0 (422). Never charged: every credit invoice gives its bundle's price
+                "amount_currency": config.CURRENCY, "tax_codes": [config.TAX_CODE],
                 "description": "Prepaid credits for reports and the Trust Report fee."}})
         except LagoRefused:  # a retried create whose first answer was lost: the code is taken, by us
             if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:

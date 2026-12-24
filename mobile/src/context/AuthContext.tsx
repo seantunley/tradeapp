@@ -7,6 +7,7 @@ import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken,
 import { authGeneration } from "./authGeneration";
 import { isHelpdesk, type DeskRole } from "@/src/navigation/helpdesk";
 import { launchRead } from "@/src/features/session/launch";
+import { applyStart, type Start } from "@/src/features/session/start";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
@@ -45,7 +46,7 @@ export type User = {
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
 export type SecondStep = { method: "totp" | "enrol"; ticket: string };
 /** A finished sign-in from the server. `passkey_offer`: this sign-in may be offered a passkey (#1308). */
-export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean };
+export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean; start?: Start };
 
 type AuthContextType = {
   user: User | null;
@@ -150,6 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (generation !== authGeneration()) return {};
         if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
         else registerForPush();
+        applyStart(data.start, generation);
         return { user: data.user };
       } catch (e: any) {
         await release;
@@ -190,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
+    applyStart(data.start, authGeneration());
     setUser(data.user);
     if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
   }, [registerForPush]);

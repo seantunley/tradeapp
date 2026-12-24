@@ -1,0 +1,4 @@
+docs/architecture/billing.md	| 2026-12-23 | {version} | Credits add-on created at 1 cent, as Lago refuses 0; credit invoices checked against the deployed Lago (#1479). |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | No supplier cost in the Trust Report's Ordered reports table (#1500). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Report answers no longer carry the supplier cost (#1500). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | A car's report order no longer records the supplier cost (#1500). |

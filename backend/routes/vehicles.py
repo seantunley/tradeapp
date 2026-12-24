@@ -15,38 +15,17 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from core import vin_match
-from core.auth import _resolve_user_from_token, get_current_user, require_admin
+from core.auth import get_current_user, require_admin
 from core.config import KREDO_SPECS_PATH, logger
 from core.tenancy import dealership_scope
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
 
 router = APIRouter()
-
-
-async def get_optional_user(
-    authorization: Optional[str] = Header(None),
-) -> Optional[dict]:
-    """Best-effort auth. Returns the user if a valid Bearer token is
-    present, otherwise returns None WITHOUT raising. Used by public-ish
-    GET endpoints (e.g. `/vehicles/options`) that want to serve
-    unauthenticated callers with the default rules but apply role-based
-    tweaks when the caller happens to be logged in.
-    """
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    token = authorization.split(" ", 1)[1]
-    try:
-        return await _resolve_user_from_token(token)
-    except HTTPException:  # invalid or expired token: treat as signed out
-        return None
-    except Exception:
-        logger.warning("Optional sign-in lookup failed; treating the caller as signed out", exc_info=True)
-        return None
 
 
 def _write_kredo_specs(rows: list) -> None:
@@ -253,7 +232,7 @@ async def vehicle_options(
     transmission: Optional[str] = None,
     model: Optional[str] = None,
     derivative: Optional[str] = None,
-    current: Optional[dict] = Depends(get_optional_user),
+    current: dict = Depends(get_current_user),
 ):
     """Progressive filter over the seeded Disk Drive-shaped vehicle spec DB.
 
@@ -269,7 +248,7 @@ async def vehicle_options(
     The derivatives and their M&M codes are read and sent only once a model (or a derivative) is chosen: before that
     they are thousands of names no picker shows (#1019).
 
-    Admin-visibility filter: dealers (and unauthenticated callers) never
+    Admin-visibility filter: dealers never
     see makes or models that the admin has disabled in the Make
     Catalogue. Admins bypass the filter so they can still see the full
     flatfile for review purposes.
@@ -288,7 +267,7 @@ async def vehicle_options(
     if derivative:
         query["derivative"] = derivative
 
-    is_admin = bool(current and current.get("role") == "admin")
+    is_admin = current.get("role") == "admin"
     cache_key = (tuple(sorted(query.items())), is_admin)
     if cache_key in _VEHICLE_OPTIONS_CACHE:
         return _VEHICLE_OPTIONS_CACHE[cache_key]
