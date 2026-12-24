@@ -197,7 +197,7 @@ The [waiting list](../../backend/routes/cover.py) without pictures, the queue be
 
 ## Photos for the rows on screen (#1444)
 
-The trading desk's Giving side asks for its rows without photos and reads them from `GET /api/cover/thumbnails`, which applies the Waiting rules again. Covers given and cover deadlines read theirs from `GET /api/cover/given/photos`, for cars the agent gave a cover on. Selection, order and page contents are unchanged.
+The trading desk's Giving side asks for its rows without photos and reads them from `GET /api/cover/thumbnails`, which applies the Waiting rules again. Covers given and cover deadlines read theirs from `GET /api/cover/given/photos`, for cars the agent gave a cover on. Selection, order and page contents are unchanged. Waiting and Given rows say when their photo changes (`thumbnail_rev`).
 
 Give cover's Cover deadlines sheet reads `POST /api/cover/deadlines`, one page of the covers the agent gave. It takes no part in the ranking and reads no preferences. The sheet's search looks through every cover, not only the rows already loaded.
 

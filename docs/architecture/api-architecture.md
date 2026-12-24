@@ -1181,7 +1181,7 @@ Every list of cars can now send its rows first. With `pictures=0` a row has no p
 | `GET /api/admin/dealer-directory/cars` | `GET /api/admin/dealer-directory/car-photos` (new, regional managers only) |
 | `GET /api/admin/submissions?limit=...&omit_images=1` | `GET /api/admin/submissions/photos` (as before; the queue now asks for it) |
 
-Both new reads answer `submissions`, each with `id` and `thumbnail`. A car outside the caller's reach is left out of the answer, with no error. For another dealership's car `thumbnail_rev` is a keyed code, not the time the record changed.
+Both new reads answer `submissions`, each with `id` and `thumbnail`. A car outside the caller's reach is left out of the answer, with no error. So is an ID that legacy records leave unclear: one kept in a list, or shared by two cars. `GET /api/cover/submissions?window=...` and `GET /api/cover/mine?window=...`, which Home's worklist reads, send `thumbnail_rev` too for a row whose photo is still to come. For another dealership's car `thumbnail_rev` is a keyed code, not the time the record changed.
 
 ## Revision history
 
