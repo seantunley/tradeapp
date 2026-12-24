@@ -66,7 +66,7 @@ The billing wall labels the vin_report fee category VIN reports to distinguish i
 
 | Action | Key | Where it is recorded |
 |---|---|---|
-| A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`) |
+| A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`). An accident history asked for again within a day is the stored one, with no charge (#1509) |
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
 | The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
 | The finance history section, item `finance_history` | `finance:<car id>` | Target: the Trust Report pick list of #1479 (in progress) calls `capture.record`. Today nothing records it. |
