@@ -436,7 +436,7 @@ async def order_vin_report(
                         "vehicle_condition": condition,
                     }},
                 )
-            except BaseException as exc:
+            except BaseException as exc:  # silent-ok: raised, or logged and kept for staff by _keep_unconfirmed
                 from routes.cartrust import never_accepted
                 if never_accepted(exc):
                     raise
