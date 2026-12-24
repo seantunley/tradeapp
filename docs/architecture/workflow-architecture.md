@@ -833,3 +833,7 @@ A dealer can listen to a saved recording from the draft. Once the vehicle is sub
 ### Private TradeApp Cover Certificate (#1379)
 
 The certificate unlock follows a successful server-side cover placement, not a price typed into the form. Withdrawn, expired, declined, cancelled or invalid covers and closed/archived/retracted cars are refused. A standing cover is not itself expired merely because new covers are no longer accepted (#454). An amended active cover invalidates the earlier PDF fingerprint.
+
+### Ordering a report never records its cost (#1500)
+
+The report catalogue (`core/report_catalog.py`) holds each report's name and the makes it supports. It has no prices: what a dealer is charged is set in Billing (`billing/items.py`), and what TradeAPP pays its supplier isn't written on the car's report order.

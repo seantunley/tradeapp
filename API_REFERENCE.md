@@ -656,7 +656,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/reports/catalog` | signed in | Return the list of available VIN reports and their costs. |
+| GET | `/api/reports/catalog` | signed in | Return the list of available VIN reports. No prices: those are on billing screens only (#848). |
 
 ## rewards
 
