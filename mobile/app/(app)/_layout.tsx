@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -23,6 +23,20 @@ import { desktopViewport } from "@/src/redesign/ScrollRegion";
 import { RegionalWorkspace } from "@/src/redesign/regional/RegionalWorkspace";
 import { TradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
+/**
+ * The wide admin shell and the tabs are different navigators for this one group. A closing navigator clears its
+ * history just after it closes; one opened in the same moment reads the other kind's and crashes (#1505). So when the
+ * window crosses the limit, nothing is drawn for one tick. Null: between the two.
+ */
+function useSettled(wide: boolean): boolean | null {
+  const [shown, setShown] = useState(wide);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(wide), 0);
+    return () => clearTimeout(timer);
+  }, [wide]);
+  return shown === wide ? wide : null;
+}
+
 export default function AppLayout() {
   const colors = useThemeColors();
   const { user, loading } = useAuth();
@@ -39,6 +53,7 @@ export default function AppLayout() {
     Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
   const t = useTokens();
   const regional = user?.role === "regional_manager";
+  const adminShell = useSettled(Platform.OS === "web" && isAdmin && width >= 1024);
   const fontsReady = useRedesignAssets(redesign || regional);
   useEffect(() => (isDealer ? warmDealerPages() : undefined), [isDealer]); // the next page opens at once (#1444)
   useToastPill(redesign || regional); // the redesign's toast look while a dealer is in it
@@ -54,7 +69,8 @@ export default function AppLayout() {
   if (regional) return <RegionalWorkspace key={user.id} />;
 
   // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
-  if (Platform.OS === "web" && isAdmin && width >= 1024) {
+  if (adminShell === null) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (adminShell) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <AdminShell />

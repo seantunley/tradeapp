@@ -77,6 +77,14 @@ describe("return to a scan link after signing in", () => {
     expect(rootRedirect({ ...signedIn, params: { view: "covers" } })).toBe(HOME);
   });
 
+  it("the splash keeps an admin's section on a refresh, and only a plain name (#1505)", () => {
+    const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/", canCover: false, isAdmin: true };
+    expect(rootRedirect({ ...splash, params: { view: "recon-review" } })).toBe(`${HOME}?view=recon-review`);
+    expect(rootRedirect({ ...splash, isAdmin: false, params: { view: "billing" } })).toBe(HOME);
+    for (const view of ["", "../x", "billing&next=1", "//evil.example", ["billing", "ai"]])
+      expect(rootRedirect({ ...splash, params: { view } })).toBe(HOME);
+  });
+
   it("public pages are never redirected", () => {
     expect(rootRedirect({ ...base, inPublic: true, inApp: false, pathname: "/privacy", params: {} })).toBeNull();
   });
