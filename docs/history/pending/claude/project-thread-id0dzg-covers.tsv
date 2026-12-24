@@ -15,3 +15,5 @@ docs/architecture/notifications-architecture.md	| 2026-12-23 | The notice that a
 docs/architecture/audit-and-logging.md	| 2026-12-23 | {version} | Work the system does during a request (#1499, in review). Only this section was checked. |
 docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | Fields on the covers of a deleted account (#1499, in review). Only this passage was checked. |
 docs/modules/cover-picks.md	| 2026-12-23 | Which cars are candidates (#1499, in review). Only this section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | A connection whose statement was cut off is cleaned before it is reused (#1499). Only that paragraph was checked. |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | The same, in the pooled connections section (#1499). Only that paragraph was checked. |
