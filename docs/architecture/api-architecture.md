@@ -666,6 +666,8 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 
 GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
 
+Creating, changing or deleting a group, and restoring one from the trash, also answer `billing`: plain sentences on what changed for billing, empty (left out on a restore) when nothing did or billing is off. A change that would put a payer on higher prices is refused with 409. Only a dealership being added has to be active. See [billing](billing.md#when-a-dealer-group-changes-1499) (#1499).
+
 ## Dealer management centre
 
 Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.

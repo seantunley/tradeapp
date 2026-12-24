@@ -135,29 +135,49 @@ async def fetch_incomplete(lago: Lago) -> None:
 
 
 async def run_checks() -> None:
-    for inv in await db[invoices.COLL].find({"check": "pending"}, {"_id": 0}).to_list(500):
-        await invoices.check_missed(inv)
+    for inv in await db[invoices.COLL].find({"check": "pending"}, {"_id": 0, "id": 1}).to_list(500):
+        await invoices.check_missed(inv["id"])
 
 
 async def send_late(lago: Lago) -> None:
-    while True:
-        rows = await db[capture.CHARGES].find({"late.state": "pending"}, {"_id": 0, "id": 1, "item": 1, "payer": 1,
-                                                                          "dealership_id": 1, "late": 1}).to_list(BATCH_MAX)
-        if not rows:
-            return
-        at = datetime.now(timezone.utc)
-        events = [{"transaction_id": f"{r['id']}:late", "code": r["item"], "external_subscription_id": clients.sub_id(r["payer"]),
-                   "timestamp": round(at.timestamp(), 3), "properties": {"dealership_id": r.get("dealership_id")}} for r in rows]
-        _, _, rejected = await lago.send_events(events)
-        bad = {e["transaction_id"][:-len(":late")]: reason for e, reason in rejected}
-        for r in rows:
-            late = {**r["late"], "state": "refused", "reason": bad[r["id"]]} if r["id"] in bad \
-                else {**r["late"], "state": "sent", "at": at.isoformat()}
-            await db[capture.CHARGES].update_one({"_id": r["id"]}, {"$set": {"late": late}})
+    """The charges an invoice missed (invoices.check_missed), and those of a client stopped before Lago knew it
+    (sync._never_sent), as new events dated now, for the next invoice. Lago takes an
+    event for a subscription that has ended without a word and never bills it, so a charge whose payer it no longer runs
+    is not sent: the owner is told to invoice it by hand. A payer that is started but not set up yet waits for the sync."""
+    rows = await db[capture.CHARGES].find({"late.state": "pending"}, {"_id": 0, "id": 1, "item": 1, "payer": 1, "status": 1,
+                                                                      "dealership_id": 1, "late": 1}).to_list(5000)
+    if not rows:
+        return
+    running = await clients.running()
+    ended = {p for p in {r["payer"] for r in rows} - running if not await clients.billed_by(p)}
+    bad = {r["id"]: "the client is no longer billed" for r in rows if r["payer"] in ended}
+    await _late_done([r for r in rows if r["payer"] in ended], bad, None)
+    send = [r for r in rows if r["payer"] in running]
+    try:
+        for i in range(0, len(send), BATCH_MAX):
+            batch, at = send[i:i + BATCH_MAX], datetime.now(timezone.utc)
+            _, _, rejected = await lago.send_events([
+                {"transaction_id": f"{r['id']}:late", "code": r["item"], "external_subscription_id": clients.sub_id(r["payer"]),
+                 "timestamp": round(at.timestamp(), 3), "properties": {"dealership_id": r.get("dealership_id")}} for r in batch])
+            bad.update({e["transaction_id"][:-len(":late")]: reason for e, reason in rejected})
+            await _late_done(batch, bad, at.isoformat())
+    finally:  # also when a later batch gets no answer
         if bad:
             await notices.to_owner("late-refused", sorted(bad)[0], "Charges that could not be carried to a next invoice",
-                                   [f"{len(bad)} charge(s) missed by an invoice could not be billed on the next one "
-                                    "(the client may no longer be billed). Invoice them by hand: " + ", ".join(sorted(bad)[:20])])
+                                   [f"{len(bad)} charge(s) that no invoice has could not be billed on a next one "
+                                    "(the client may no longer be billed). Invoice them by hand, then say so under Billing, "
+                                    "Balances: " + ", ".join(sorted(bad)[:20])])
+
+
+async def _late_done(rows: list[dict], bad: dict, at: str | None) -> None:
+    """Keep what became of each: sent, so billed on the next invoice, or refused with the reason (`bad`)."""
+    for r in rows:
+        if r["id"] in bad:
+            sets = {"late": {**r["late"], "state": "refused", "reason": bad[r["id"]]},
+                    **({} if r["status"] == "sent" else {"status": "rejected"})}
+        else:
+            sets = {"late": {**r["late"], "state": "sent", "at": at}, "status": "sent"}
+        await db[capture.CHARGES].update_one({"_id": r["id"]}, {"$set": sets})
 
 
 async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
@@ -181,7 +201,9 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
         except LagoRefused:  # a retried create whose first answer was lost: the code is taken, by us
             if await lago.find(f"/add_ons/{credits.ADDON}", "add_on") is None:
                 raise
-    await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"attempted_at": now_utc()}})
+    if not (await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
+                                                  {"$set": {"attempted_at": now_utc()}})).matched_count:
+        return None  # an admin has just cancelled it (credits.cancel)
     # Once only: Lago has no idempotency key here, so a lost answer is settled by the lookup above on the next pass.
     return (await lago.ok("POST", "/invoices", {"invoice": {
         "external_customer_id": r["payer"], "currency": config.CURRENCY, "purchase_order_number": r["id"],
@@ -259,12 +281,21 @@ async def issue_credit_invoices(lago: Lago) -> None:
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "issuing", "lago_id": str(inv["lago_id"])}})
 
 
+async def _credit_invoice_due() -> bool:
+    """A credit request that can go to Lago now. One whose payer Lago doesn't know yet waits for the sync, which wakes the
+    loop once it has set that payer up (sync._provision), so it never wakes the database every RETRY_S meanwhile."""
+    asked = await db[credits.REQUESTS].find({"state": {"$in": list(credits.WAITING)}}, {"_id": 0, "payer": 1}).to_list(1000)
+    return bool(asked and await db[clients.COLL].find_one({"synced": {"$in": sorted({r["payer"] for r in asked})}},
+                                                          {"_id": 0, "id": 1}))
+
+
 async def pending_lago() -> bool:
     return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}},
                                                           {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
-                or await db[credits.REQUESTS].find_one({"state": {"$in": list(credits.WAITING)}}, {"_id": 1})
-                or await db[capture.CHARGES].find_one({"late.state": "pending"}, {"_id": 1})
+                or await _credit_invoice_due()
+                or await db[capture.CHARGES].find_one({"late.state": "pending", "payer": {"$in": sorted(await clients.running())}},
+                                                      {"_id": 1})
                 or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))
                 or (config.webhook_url() and (await db[STATE].find_one({"id": "webhook"}, {"_id": 0, "url": 1}) or {}).get("url")
                     != config.webhook_url()))
@@ -287,25 +318,42 @@ async def daily(now: datetime | None = None) -> None:
     today = today_sast(now)
     if now.astimezone(SAST).hour < DAILY_HOUR_UTC + 2:
         return
-    fields = {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1, "vat_cents": 1, "paid_cents": 1}
-    for inv in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
-                                            fields).to_list(None):
-        due = inv["due_date"]
-        reminder = (datetime.fromisoformat(due) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
-        if today >= invoices.hold_date(inv):
-            await _step(f"dun:hold:{inv['id']}", lambda inv=inv: _suspend(inv))
-        elif today >= reminder:
-            await _step(f"dun:overdue:{inv['id']}", lambda inv=inv: _overdue(inv))
-        else:
-            await _step(f"dun:due:{inv['id']}", lambda inv=inv: notices.to_client("due", inv["payer"], inv, inv["id"]))
+    for row in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
+                                            {"_id": 0, "id": 1}).to_list(None):
+        await _dun(row["id"], today)
     await _step(f"dun:summary:{today}", lambda: _summary(now))
+
+
+async def _dun(invoice_id: str, today: str) -> None:
+    """One invoice's reminder or hold, once each. The list above is old by the time its turn comes: a payment or a void
+    may have settled the invoice since, and nothing would lift a hold put on after that. So it is read again under the
+    locks a settlement takes, in the same order (invoice, then payer: invoices._release), and only what it needs now is
+    done (#1499)."""
+    await docstore.prepare(db, invoices.TABLES)
+    async with docstore.transaction(db):
+        await invoices.lock(invoice_id)
+        inv = await db[invoices.COLL].find_one({"id": invoice_id, "state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
+                                               {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1,
+                                                "vat_cents": 1, "paid_cents": 1})
+        if not inv:
+            return
+        reminder = (datetime.fromisoformat(inv["due_date"]) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
+        if today >= invoices.hold_date(inv):
+            await invoices.lock_payer(inv["payer"])
+            if await _claim(f"dun:hold:{invoice_id}"):
+                await _suspend(inv)
+        elif today >= reminder:
+            if await _claim(f"dun:overdue:{invoice_id}"):
+                await _overdue(inv)
+        elif await _claim(f"dun:due:{invoice_id}"):
+            await notices.to_client("due", inv["payer"], inv, invoice_id)
 
 
 async def _overdue(inv: dict) -> None:
     await notices.to_client("overdue", inv["payer"], inv, inv["id"])
     await notices.to_owner("overdue", inv["id"], f"Invoice {inv['number']} is overdue ({inv['payer']})",
                            [f"{inv['payer']}: invoice {inv['number']} for {notices.rands(inv['total_cents'])} was due on "
-                            f"{notices.sast(inv['due_date'])}. It goes on hold on {notices.sast(invoices.hold_date(inv))}."])
+                            f"{notices.sast(inv['due_date'])}.{notices.part_paid(inv)} It goes on hold on {notices.sast(invoices.hold_date(inv))}."])
 
 
 async def _suspend(inv: dict) -> None:
@@ -313,7 +361,8 @@ async def _suspend(inv: dict) -> None:
         await notices.to_client("suspended", inv["payer"], inv, inv["id"])
         await notices.to_owner("suspended", inv["id"], f"Account on hold: {inv['payer']}",
                                [f"{inv['payer']} is on hold for invoice {inv['number']} "
-                                f"({notices.rands(inv['total_cents'])}, due {notices.sast(inv['due_date'])})."])
+                                f"({notices.rands(inv['total_cents'])}, due {notices.sast(inv['due_date'])})."
+                                f"{notices.part_paid(inv)}"])
 
 
 async def _summary(now: datetime) -> None:

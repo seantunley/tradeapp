@@ -81,6 +81,20 @@ describe("User Manager: dealer groups panel", () => {
     jest.restoreAllMocks();
   });
 
+  test("says what a change did to billing", async () => {
+    const note = "A Motors: own billing stops, with a final invoice. North pays from now.";
+    jest.spyOn(api, "apiFetch").mockImplementation((async (_path: string, options?: any) => options?.method
+      ? { group: {}, billing: [note] } : { groups: [{ id: "g1", name: "North", dealership_ids: [], managers: [] }] }) as any);
+    const { DealerGroupsModal } = require("@/src/features/dealers/sections/DealerGroupsModal");
+    await render(<DealerGroupsModal visible onClose={() => {}} dealers={[]} dealerships={[{ id: "DA", name: "A Motors" }]} />);
+    const chip = await screen.findByTestId("group-g1-dealership-DA");
+    expect(screen.queryByTestId("dealer-groups-billing")).toBeNull();
+    await fireEvent.press(chip);
+    expect(await screen.findByTestId("dealer-groups-billing")).toBeTruthy();
+    expect(screen.getByText(note)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
   test("lists groups and creates one with the chosen dealerships", async () => {
     const calls: [string, any][] = [];
     jest.spyOn(api, "apiFetch").mockImplementation((async (path: string, options?: any) => {

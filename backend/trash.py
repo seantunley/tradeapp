@@ -116,7 +116,10 @@ def summary(entry: dict) -> dict:
 
 async def restore(db, trash_id: str) -> Optional[dict]:
     """Put a trash entry's documents back, all or nothing. Raises RestoreConflict if any of them would collide
-    with a record that exists now; in that case (or any other failure) nothing is restored."""
+    with a record that exists now; in that case (or any other failure) nothing is restored. A restored dealer group
+    changes who its dealerships are billed with: `billing` on the answer says what that did (billing/groups.py)."""
+    from billing import groups as group_billing
+    await docstore.prepare(db, group_billing.tables())
     async with docstore.transaction(db):
         found = await db[TRASH].find_locked({"id": trash_id})  # a second restore or a purge waits for this one
         if not found:
@@ -131,6 +134,9 @@ async def restore(db, trash_id: str) -> Optional[dict]:
             raise RestoreConflict("Protected content could not be verified. Nothing was restored.") from None
         if any(p["collection"] in _holders() for p in entry["bundle"]):
             await _hold_photo_sweep()  # a reference to photo store files moves from the trash to live: never mid-sweep
+        members = sorted({i for p in entry["bundle"] if p["collection"] == "dealer_groups"
+                          for g in p["documents"] for i in g.get("dealership_ids") or []})
+        was = await group_billing.before(members) if members else {}
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
@@ -145,6 +151,7 @@ async def restore(db, trash_id: str) -> Optional[dict]:
                 await db[part["collection"]].insert_many(part["documents"])
         except DuplicateKeyError as e:  # rolled back with the transaction
             raise RestoreConflict(f"Restoring would duplicate a unique value ({e}).") from None
+        billing = await group_billing.changed(was) if members else []
         for part in entry["bundle"]:  # stored PDFs come back within their bounds, never more (core/stored_documents)
             if part["collection"] == "stored_documents":
                 from core import stored_documents as sd
@@ -160,7 +167,7 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         await governance.record("trash.restored", f"{entry['label']} restored from trash", entity_type=entry["collection"],
                                 entity_id=entry["entity_id"], dealership_id=entry.get("dealership_id"),
                                 details={"trash_id": trash_id, "counts": entry["counts"]}, db=db)
-    return summary(entry)
+    return {**summary(entry), **({"billing": billing} if billing else {})}
 
 
 async def purge(db, trash_id: str, reason: str) -> Optional[dict]:

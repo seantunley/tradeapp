@@ -105,6 +105,26 @@ def test_isolation_notes_concurrent_claims_resolution_and_alerts(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_the_same_message_sent_again_opens_one_ticket(monkeypatch):
+    async def scenario(api, tokens, db):
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        await team(db)
+        key = {"Idempotency-Key": "attempt-0001"}
+        first, twin = await asyncio.gather(*(submit(api, {**a, **key}) for _ in range(2)))
+        assert twin == first and len(first["events"]) == 1
+        assert await db.notify_outbox.count_documents({"channel": "helpdesk_email"}) == 4  # one ticket's mail
+        # Another message, another dealer and an older app without a key each open their own.
+        ids = {t["id"] for t in [first, await submit(api, {**a, **key}, message="Something else"),
+                                 await submit(api, {**b, **key}), await submit(api, a), await submit(api, a)]}
+        assert len(ids) == 5 and await db.helpdesk_tickets.count_documents({}) == 5
+        await db.helpdesk_tickets.update_many({"requester_id": "ub"}, {"$set": {"requester_id": "ua"}})
+        for _ in range(5):
+            await submit(api, a)
+        assert (await api.post(ROOT, headers=a, json=NEW)).status_code == 429
+        assert (await submit(api, {**a, **key}))["id"] == first["id"]  # at the day's limit a repeat still gets its ticket
+    with_governance(monkeypatch, scenario)
+
+
 def test_audit_failure_rolls_everything_back_and_rejects_bad_files(monkeypatch):
     async def scenario(api, tokens, db):
         import governance

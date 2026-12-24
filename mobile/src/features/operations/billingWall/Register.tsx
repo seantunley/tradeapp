@@ -126,7 +126,7 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
     <div className="line"><span>Collected</span><b className="mint">{exact(row.paid)}</b></div>
     <div className="line"><span>Balance</span><b>{exact(row.balance)}</b></div>
     <div className="line"><span>Due</span><b>{dateLabel(row.due)}</b></div>
-    {row.balance > 0 && <div className="line"><span>Hold eligibility</span><b>{dateLabel(row.hold_on)}</b></div>}
+    {row.balance > 0 && <div className="line"><span>Hold eligibility</span><b>{row.credit ? "Never, a credit bundle" : dateLabel(row.hold_on)}</b></div>}
     <div className="line"><span>Invoice PDF</span><b>{row.pdf}</b></div>
   </>;
   if (kind === "person" && payer) return <>

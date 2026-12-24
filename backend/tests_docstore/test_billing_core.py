@@ -86,6 +86,7 @@ class FakeLago:
             return self._plan(m, path, body)
         if path.startswith("/customers"):
             c = body.get("customer") or {}
+            c = {**self.customers.get(c["external_id"], {}), **c}  # as Lago: a field left out keeps its value, null empties it
             self.customers[c["external_id"]] = c
             return httpx.Response(200, json={"customer": c})
         if path.startswith("/subscriptions"):

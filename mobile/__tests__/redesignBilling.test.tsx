@@ -59,6 +59,13 @@ const answer = async (path: string, value: unknown) => {
   await act(async () => { p.resolve(value); });
 };
 
+const fail = async (path: string, error: Error) => {
+  const p = mockPending.find((x) => x.path === path);
+  if (!p) throw new Error(`no request for ${path}`);
+  mockPending = mockPending.filter((x) => x !== p);
+  await act(async () => { p.reject(error); });
+};
+
 beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
@@ -140,14 +147,22 @@ describe("billing in Profile", () => {
     await act(async () => { fireEvent.press(screen.getByTestId("credits-request-b1")); });
     expect(mockApiFetch.mock.calls.filter((c) => c[0] === "/api/billing/credits/requests")).toEqual([]); // not before the confirm
     await act(async () => { fireEvent.press(screen.getByTestId("credits-confirm-b1")); });
-    const asked = mockApiFetch.mock.calls.find((c) => c[0] === "/api/billing/credits/requests")!;
-    expect(asked[1]).toEqual({ method: "POST", body: JSON.stringify({ bundle_id: "b1" }) });
+    const asks = () => mockApiFetch.mock.calls.filter((c) => c[0] === "/api/billing/credits/requests").map((c) => c[1] as any);
+    expect(asks()[0]).toEqual({ method: "POST", headers: { "Idempotency-Key": expect.any(String) }, body: JSON.stringify({ bundle_id: "b1" }) });
+    // No answer comes back: asking again is the same request (#1499), not a second invoice.
+    await fail("/api/billing/credits/requests", new Error("Network request failed"));
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-confirm-b1")); });
+    expect(asks()).toHaveLength(2);
+    expect(asks()[1]).toEqual(asks()[0]);
     await answer("/api/billing/credits/requests", { request: { id: "cr-1", state: "requested" } });
     await answer("/api/billing/credits", {
       available: true, balance: 3, bundles: [{ id: "b1", name: "Starter", credits: 10, price_cents: 45000 }], history: [],
       requests: [{ id: "cr-1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-23T10:00:00Z", state: "requested" }],
     });
     expect(screen.getByText("Invoice being prepared")).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-request-b1")); });
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-confirm-b1")); });
+    expect(asks()[2].headers["Idempotency-Key"]).not.toBe(asks()[0].headers["Idempotency-Key"]); // answered: the next is a new one
     await act(async () => { fireEvent.press(screen.getByTestId("credits-invoice-c1")); });
     expect(screen.getByText("Invoice TRA-0002")).toBeTruthy(); // the same invoice sheet, with Download once its PDF is stored
   });

@@ -10,7 +10,9 @@ A pass, under a lease so only one server runs it at a time (renewed before every
    never counted twice). Lago's refusals are kept on the row, with its reason. A charge paid with credits (status
    "credits", #1479) is never pending, sent or reconciled: it never reaches Lago or the monthly invoice;
 5. subscriptions of stopped clients, and of payers a client no longer bills through, are ended once all their usage has
-   reached Lago (Lago invoices the days used); until then they stay known and their charges keep being sent.
+   reached Lago (Lago invoices the days used); until then they stay known and their charges keep being sent. A payer that
+   another started client bills through now (its dealership joined or left a group, groups.py) moves to that client:
+   its subscription is never ended.
 A call Lago couldn't answer ends the pass with the circuit open: nothing more is called until the next pass (later, and
 later again while it keeps failing), nothing is raised into the app, and no charge is lost: it stays pending."""
 from __future__ import annotations
@@ -27,7 +29,7 @@ import governance
 from core.db import db
 from core.util import now_utc
 
-from billing import capture, clients, config, items, provision
+from billing import capture, clients, config, invoices, items, provision
 from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
 
 logger = logging.getLogger(__name__)
@@ -106,15 +108,19 @@ async def _since(payer: str) -> str:
 
 
 async def _unresolved(payer: str) -> bool:
-    """Usage of this payer still to reach Lago: pending, or refused with retries left (reconciliation puts it back)."""
+    """Usage of this payer still to reach Lago: pending, refused with retries left (reconciliation puts it back), or
+    missed by an invoice and on its way to the next (dunning.send_late)."""
     rows = await db[capture.CHARGES].find({"payer": payer, "$or": [
-        {"status": "pending"}, {"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}}]}, {"_id": 0, "id": 1}).to_list(1)
+        {"status": "pending"}, {"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}, "late": None},
+        {"late.state": "pending"}]}, {"_id": 0, "id": 1}).to_list(1)
     return bool(rows)
 
 
 async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> list[str]:
     """End the subscriptions of payers no longer wanted (the client stopped, or who pays changed), each only once all its
     usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent.
+    A payer another started client bills through now keeps its subscription: it is left to that client, once it is set up
+    there.
 
     Each ending is kept on the client for the Balances tab (#1188), one per subscription lifecycle, in `ended.<payer>`:
     `{"asked": when, "at": Lago's termination time}`. It is written before Lago is asked, with `at` None, so an ending
@@ -124,16 +130,21 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
     attempt (a DELETE failing over a month end), so only `at` is matched; an ending Lago never confirmed (it answered
     that it had no such subscription) stays unconfirmed, and the tab keeps waiting for it."""
     waiting = []
-    ended, started = rec.get("ended") or {}, rec.get("started") or {}
+    ended = rec.get("ended") or {}
     for pid in synced:
         if pid in keep:
+            continue
+        other = await clients.billed_by(pid)
+        if other and other["id"] != rec["id"]:
+            if pid not in (other.get("synced") or []):
+                waiting.append(pid)
             continue
         if await _unresolved(pid):
             waiting.append(pid)
             continue
         await _hold()
         entries = list(ended.get(pid) or [])
-        if not entries or (started.get(pid) and entries[-1]["asked"] < started[pid]):  # none yet for this lifecycle
+        if not clients.ending(rec, pid):  # none yet for this lifecycle
             entries.append({"asked": now_utc(), "at": None})
             await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": entries}})
         at = await provision.end_payer(lago, pid)
@@ -141,6 +152,15 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
             entries[-1] = {**entries[-1], "at": at}
             await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": entries}})
     return waiting
+
+
+async def _finished(rec: dict, waiting: list[str], **sets) -> None:
+    """Record a client's sync. `sync_pending` is cleared only when nobody changed the client while Lago was being called
+    (stopped, started or edited it): that change is still to be done, by the next pass."""
+    await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {**sets, "lago_error": None}})
+    if not waiting:
+        same = {k: rec.get(k) for k in ("active", "started_at", "stopped_at", "updated_at")}
+        await db[clients.COLL].update_one({"id": rec["id"], **same}, {"$set": {"sync_pending": False}})
 
 
 async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
@@ -161,9 +181,10 @@ async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
             if digest:
                 prices[p["id"]] = digest
         waiting = await _retire(lago, rec, synced, set(wanted))
-        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
-            "synced": wanted + waiting, "lago_prices": {k: v for k, v in prices.items() if k in wanted},
-            "sync_pending": bool(waiting), "lago_error": None, "synced_at": now_utc()}})
+        await _finished(rec, waiting, synced=wanted + waiting, synced_at=now_utc(),
+                        lago_prices={k: v for k, v in prices.items() if k in wanted})
+        if set(wanted) - set(synced):
+            invoices._wake()  # what waited for this payer to be set up in Lago goes now (dunning.py)
     except LagoRefused as e:
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
         logger.warning("billing: Lago refused to set up client %s (%s)", rec["id"], e)
@@ -174,8 +195,7 @@ async def _end(lago: Lago, rec: dict) -> None:
     and its charges keep being sent (a pass sends at most MAX_PAGES batches)."""
     try:
         waiting = await _retire(lago, rec, list(rec.get("synced") or []), set())
-        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
-            "synced": waiting, "lago_prices": {}, "sync_pending": bool(waiting), "lago_error": None}})
+        await _finished(rec, waiting, synced=waiting, lago_prices={})
     except LagoRefused as e:
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
         logger.warning("billing: Lago refused to end client %s (%s)", rec["id"], e)
@@ -207,20 +227,35 @@ async def _send(lago: Lago, payers: set[str]) -> None:
             return
 
 
+async def _never_sent(payers: set[str]) -> None:
+    """Charges waiting for a payer Lago doesn't know and no started client bills through: it was stopped before its first
+    sync (#1499), so nothing would ever send them. They take the way of a charge whose subscription has ended
+    (dunning.send_late): the owner is told to invoice them by hand, or the next invoice has them if it was started again."""
+    rows = await db[capture.CHARGES].find({"status": "pending", "payer": {"$nin": sorted(payers)}},
+                                          {"_id": 0, "id": 1, "payer": 1}).to_list(5000)
+    left = {p for p in {r["payer"] for r in rows} if not await clients.billed_by(p)}
+    if left:
+        await db[capture.CHARGES].update_many({"_id": {"$in": [r["id"] for r in rows if r["payer"] in left]}, "status": "pending"},
+                                              {"$set": {"status": "rejected", "late": {"state": "pending", "from_invoice": None, "at": None}}})
+        invoices._wake()
+
+
 async def _reconcile(lago: Lago, payers: set[str]) -> None:
     """Once a day: charges Lago refused go back to pending (a few times), and the last RESEND_DAYS' sent charges are sent
-    again. Lago keeps one event per transaction_id, so only a charge it never got is new (counted as reconciled)."""
+    again. Lago keeps one event per transaction_id, so only a charge it never got is new (counted as reconciled). Never
+    one an invoice missed (`late`): its month is invoiced, so it goes once, under its late key (dunning.send_late)."""
     mark = await db[STATE].find_one({"id": "reconcile"}, {"_id": 0, "at": 1}) or {}
     if not mark.get("at"):  # the first pass starts the day's clock: nothing is older than that yet
         await db[STATE].update_one({"id": "reconcile"}, {"$set": {"at": now_utc()}}, upsert=True)
         return
     if datetime.now(timezone.utc) - datetime.fromisoformat(mark["at"]) < timedelta(seconds=RECONCILE_EVERY_S):
         return
-    await db[capture.CHARGES].update_many({"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}}, {"$set": {"status": "pending"}})
+    await db[capture.CHARGES].update_many({"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}, "late": None},
+                                          {"$set": {"status": "pending"}})
     since = (datetime.now(timezone.utc) - timedelta(days=RESEND_DAYS)).isoformat()
     # ponytail: one read of the last two days' charges (a few thousand at most); page it if volume ever needs it
-    rows = await db[capture.CHARGES].find({"status": "sent", "at": {"$gte": since}, "payer": {"$in": sorted(payers)}},
-                                          {"_id": 0}).sort("at", 1).to_list(10_000)
+    rows = await db[capture.CHARGES].find({"status": "sent", "at": {"$gte": since}, "payer": {"$in": sorted(payers)},
+                                           "late": None}, {"_id": 0}).sort("at", 1).to_list(10_000)
     for i in range(0, len(rows), BATCH_MAX):
         await _hold()
         batch = rows[i:i + BATCH_MAX]
@@ -266,8 +301,9 @@ async def run_pass(lago: Lago) -> None:
             await _reconcile(lago, payers)  # before the send, so a refused charge put back is sent in this pass
             await _send(lago, payers)
         for rec in todo:
-            if not rec.get("active") and rec.get("synced"):
+            if not rec.get("active"):
                 await _end(lago, rec)
+        await _never_sent(payers)
         # One write: the finished pass and whether it stopped at its limit, so a restart before the follow-on pass
         # still sends the rest (first_wait) instead of counting the slot as done (#1254 review).
         await db[STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": started, "more": bool(STATUS["more"])}}, upsert=True)
@@ -310,6 +346,8 @@ async def first_wait(now: datetime) -> float:
     month's last day. Otherwise wait for the next slot, so a restart never sends the day's charges early."""
     row = await db[STATE].find_one({"id": "schedule"}, {"_id": 0, "last_ok_at": 1, "more": 1}) or {}
     last = row.get("last_ok_at")
+    if last and not STATUS["last_pass_at"]:  # the cockpit shows that pass, not "Not run yet", until the next one
+        STATUS.update(last_pass_at=last, last_done_at=last, last_pass_ok=True)
     if month_end(now) or row.get("more") or not last or datetime.fromisoformat(last) < due_slot(now):
         return 0.0
     from core import ops_jobs

@@ -76,6 +76,25 @@ def test_a_restart_shows_the_last_good_pass_instead_of_unknown(monkeypatch):
     assert kept["in_progress"] and "last_success" not in kept
 
 
+def test_the_billing_screen_shows_the_last_good_pass_after_a_release(monkeypatch):
+    async def scenario(api, tokens, db):
+        async def shown(row, status):
+            monkeypatch.setattr(sync, "STATUS", {**sync.STATUS, "last_pass_at": None, "last_done_at": None, "last_pass_ok": None, **status})
+            if row:
+                await db[sync.STATE].update_one({"id": "schedule"}, {"$set": {"id": "schedule", "last_ok_at": row}}, upsert=True)
+            await sync.first_wait(utc("2026-12-16T16:00:00"))
+            return tuple(sync.STATUS[k] for k in ("last_pass_at", "last_done_at", "last_pass_ok"))
+
+        failed = {"last_pass_at": "2026-12-16T15:00:00+00:00", "last_done_at": "2026-12-16T15:00:01+00:00", "last_pass_ok": False}
+        return await shown(None, {}), await shown("2026-12-16T13:00:04+00:00", {}), await shown("2026-12-16T13:00:04+00:00", failed)
+
+    monkeypatch.setattr(ops_jobs, "_readings", {})
+    never, after, failed = run(monkeypatch, scenario)
+    assert never == (None, None, None)  # it really hasn't run
+    assert after == ("2026-12-16T13:00:04+00:00", "2026-12-16T13:00:04+00:00", True)
+    assert failed == ("2026-12-16T15:00:00+00:00", "2026-12-16T15:00:01+00:00", False)  # a pass here is newer
+
+
 def test_a_restart_between_a_pass_at_its_limit_and_the_rest_still_sends_the_rest(monkeypatch):
     """2 charges, 1 a pass: the first pass stops at its limit after the day's slot. A restart before the follow-on pass
     runs a pass at once; once the rest is sent, a restart waits for tomorrow again."""

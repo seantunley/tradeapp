@@ -71,7 +71,8 @@ async def _ledger(conn, db, start, stop, oldest, details):
                (doc->>'vat_cents')::bigint AS vat, coalesce((doc->>'paid_cents')::bigint,0) AS paid,
                CASE WHEN doc->>'pdf_at' IS NOT NULL THEN 'sealed'
                     WHEN doc->>'pdf_error' IS NOT NULL THEN 'blocked' ELSE 'waiting' END AS pdf,
-               doc->>'lago_mark' AS mark, coalesce(doc->>'check','incomplete') AS check_state
+               doc->>'lago_mark' AS mark, coalesce(doc->>'check','incomplete') AS check_state,
+               doc->>'credit_request' IS NOT NULL AS credit
                {extra}
         FROM {table} WHERE {valid} AND (doc->>'state'='open' OR {selected})""", *params]
     mix = [f"""
@@ -160,22 +161,26 @@ async def _accounts(conn, db, details):
 
 
 async def _pipeline(conn, db, start, stop, failed_since):
+    # A charge paid with credits never goes to Lago (#1479), so it is counted apart from what Lago should have accepted.
+    # One the owner invoiced by hand (#1499, capture.by_hand) is settled: Lago is no longer expected to accept it.
     charges = [f"""
-        SELECT doc->>'item' AS code, count(*) AS total,
+        SELECT doc->>'item' AS code, count(*) FILTER (WHERE coalesce(doc->>'status','') NOT IN ('credits','by_hand')) AS total,
+               count(*) FILTER (WHERE doc->>'status'='credits') AS credits,
                count(*) FILTER (WHERE doc->>'status'='sent') AS sent,
                count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
                count(*) FILTER (WHERE doc->>'status'='rejected') AS rejected
         FROM {db['billing_charges']._tbl}
         WHERE doc->>'at' >= $1 AND doc->>'at' < $2 GROUP BY 1 ORDER BY 1""", start, stop]
-    # Check for the optional webhook table once alongside the aggregate, including an empty ledger.
+    # Check for the optional webhook table once alongside the aggregate, including an empty ledger. A refused charge
+    # that an invoice missed is counted with the late ones, not with the refused ones too.
     deliveries = db["billing_webhook_deliveries"]._tbl
     backlog = [f"""
         SELECT to_regclass($4::text) IS NOT NULL AS has_register,
                count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
                min(doc->>'at') FILTER (WHERE doc->>'status'='pending') AS oldest,
-               count(*) FILTER (WHERE doc->>'status'='rejected') AS rejected,
-               min(doc->>'at') FILTER (WHERE doc->>'status'='rejected') AS oldest_rejected,
-               count(*) FILTER (WHERE doc->>'status'='rejected' AND (doc->>'attempts')::int >= $1) AS exhausted,
+               count(*) FILTER (WHERE doc->>'status'='rejected' AND doc->'late' IS NULL) AS rejected,
+               min(doc->>'at') FILTER (WHERE doc->>'status'='rejected' AND doc->'late' IS NULL) AS oldest_rejected,
+               count(*) FILTER (WHERE doc->>'status'='rejected' AND doc->'late' IS NULL AND (doc->>'attempts')::int >= $1) AS exhausted,
                count(*) FILTER (WHERE doc->'late'->>'state'='pending') AS late,
                count(*) FILTER (WHERE doc->'late'->>'state'='refused') AS late_failed,
                count(*) FILTER (WHERE doc->'late'->>'state'='sent'

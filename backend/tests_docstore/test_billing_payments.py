@@ -2,21 +2,25 @@
 invoice kept small, the month-end check, manual payments, the reminders on the 7th and the 14th once each, the hold on
 the 21st for group and dealership payers, what a held dealership can and can't do, billing off, admin-only routes and
 dealer tenancy. Lago is faked at the HTTP layer; nothing leaves the machine."""
+import asyncio
 import base64
+import contextvars
 import hashlib
 import hmac
 import json
 import os
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
-from billing import api as _api, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
+import governance
+from billing import api as _api, balances, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
 from billing import client as lago_client
 from test_api_core import RECENT, URL, auth, run
-from test_billing_core import FakeLago, bill
+from test_billing_core import FakeLago, _pass, _seed_prices, bill
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 KEY = "whk-test-key"
@@ -321,7 +325,7 @@ def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told
         rows = {r["id"]: r for r in await db.billing_charges.find({}, {"_id": 0}).to_list(None)}
         inv = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1, "missed": 1})
         # December's invoice carries them: the check counts them in December, so it finds nothing missing.
-        dec_inv = lago_invoice("inv-2", issuing="2027-01-01", units={"vin_report": 2, "trust_report": 1})
+        dec_inv = lago_invoice("inv-2", issuing="2027-01-01", units={"vin_report": 3, "trust_report": 1})
         dec_inv["billing_periods"][0].update(charges_from_datetime="2026-11-30T22:00:00Z", charges_to_datetime="2099-12-31T21:59:59Z")
         await post(api, "invoice.created", dec_inv)
         await dunning.run_checks()
@@ -329,14 +333,15 @@ def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told
         return rows, inv, later, await outbox(db, "billing:owner:missed")
 
     rows, inv, later, owner = with_app(monkeypatch, scenario)
-    assert inv == {"check": "done", "missed": {"vin_report": 1, "trust_report": 1}}
+    assert inv == {"check": "done", "missed": {"vin_report": 2, "trust_report": 1}}
     late = {k: r["late"] for k, r in rows.items() if r.get("late")}
-    assert sorted(late) == ["report:v2", "trust:s1"]                        # the newest VIN report, and the one never sent
+    # The VIN report Lago refused, the newest of the others, and the one never sent (#1499: a refused one is carried too).
+    assert sorted(late) == ["report:bad", "report:v2", "trust:s1"] and {rows[k]["status"] for k in late} == {"sent"}
     assert {v["state"] for v in late.values()} == {"sent"} and all(v["from_invoice"] == "inv-1" for v in late.values())
-    assert sorted(fake.events) == ["report:v2:late", "trust:s1:late"] and fake.paths("POST").count("/events/batch") == 1
+    assert sorted(fake.events) == ["report:bad:late", "report:v2:late", "trust:s1:late"] and fake.paths("POST").count("/events/batch") == 1
     e = fake.events["trust:s1:late"]
     assert (e["code"], e["external_subscription_id"]) == ("trust_report", "sub-dlr-DA") and e["timestamp"] > 1_790_000_000
-    assert "late" not in rows["report:dec"] and "late" not in rows["report:bad"]  # December's own and a refused one: untouched
+    assert "late" not in rows["report:dec"]  # December's own: untouched
     assert len(owner) == 1 and "Spec data report" in owner[0]["payload"]["html"] and owner[0]["to"] == "owner@tradeapp.example"
     assert later == {"missed": None, "check": "done"}
 
@@ -358,6 +363,250 @@ def test_a_charge_that_cant_be_carried_is_kept_and_the_owner_told(monkeypatch):
 
     late, owner = with_app(monkeypatch, scenario)
     assert late["state"] == "refused" and late["reason"] and len(owner) == 1
+
+
+def _month_end_charge(db, key="report:bad", **extra):
+    return db.billing_charges.insert_one({"_id": key, "id": key, "item": "vin_report", "payer": "dlr-DA", "dealership_id": "DA",
+                                          "at": "2026-11-30T20:00:00+00:00", "status": "rejected", "attempts": 1,
+                                          "reason": "code: does_not_exist", **extra})
+
+
+def _november(n, status, minute=0):
+    """`n` VIN reports of one November day; a higher `minute` is newer."""
+    return [{"_id": f"report:{status}{minute}-{i}", "id": f"report:{status}{minute}-{i}", "item": "vin_report", "payer": "dlr-DA",
+             "dealership_id": "DA", "at": f"2026-11-20T08:{minute:02d}:00+00:00", "status": status} for i in range(n)]
+
+
+async def _checked(db):
+    """(how many of each status are marked late, the invoice's check) after one more pass."""
+    await dunning.run_checks()
+    marked = Counter(r["status"] for r in await db.billing_charges.find({"late.from_invoice": "inv-1"}, {"_id": 0, "status": 1}).to_list(None))
+    return dict(marked), await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1, "missed": 1})
+
+
+@pytest.mark.parametrize("charges, units, marked", [
+    (_november(5001, "rejected"), 0, {"rejected": 5001}),  # more than the old limit of 5,000, none of them billed
+    (_november(1, "rejected") + _november(5000, "sent", 9), 5000, {"rejected": 1}),  # the one refused is the oldest
+], ids=["5001 refused", "one refused before 5000 billed"])
+def test_the_month_end_check_carries_every_missed_charge_and_no_billed_one(monkeypatch, charges, units, marked):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(charges)
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": units}))
+        return await _checked(db)
+
+    got, inv = with_app(monkeypatch, scenario)
+    assert got == marked and inv == {"check": "done", "missed": {"vin_report": sum(marked.values())}}
+
+
+def test_a_month_end_check_that_stops_half_way_goes_on_where_it_was(monkeypatch):
+    """Five to carry, two at a time. The pass stops after the first page, then a page finds its charges changed. No
+    charge is marked twice, the check stays open until all five are, and the owner is told of all five."""
+    from docstore import Collection
+    monkeypatch.setattr(invoices, "CARRY_PAGE", 2)
+    real, pages = Collection.update_many, []
+
+    async def update_many(self, flt, update, **kw):
+        if self.name == "billing_charges":
+            pages.append(len(flt["_id"]["$in"]))
+            if len(pages) == 2:
+                raise ConnectionError("the database went away")
+        return await real(self, flt, update, **kw)
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(4, "rejected") + _november(3, "sent", 9))
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": 2}))
+        monkeypatch.setattr(Collection, "update_many", update_many)
+        with pytest.raises(ConnectionError):
+            await dunning.run_checks()
+        half = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1})
+        return half, await _checked(db), await _checked(db), await outbox(db, "billing:owner:missed")
+
+    half, first, again, owner = with_app(monkeypatch, scenario)
+    assert half == {"check": "pending"}
+    assert first == again == ({"rejected": 4, "sent": 1}, {"check": "done", "missed": {"vin_report": 5}})
+    assert pages == [2, 2, 2, 1] and len(owner) == 1 and "5 x " in owner[0]["payload"]["html"]
+
+
+def test_the_check_stays_open_while_its_own_charges_are_not_carried_and_says_what_was_lost_before(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(2, "rejected"))
+        # Carried from October's invoice, taken by Lago, and still not on November's.
+        await db.billing_charges.insert_one({**_november(1, "sent", 5)[0], "at": "2026-10-20T08:00:00+00:00", "late": {
+            "state": "sent", "from_invoice": "inv-0", "at": "2026-11-02T08:00:00+00:00"}})
+        await post(api, "invoice.created", lago_invoice(units={}))
+        real = invoices._carry
+
+        async def beaten(mine, want, invoice_id):
+            return 0  # each was changed just before it was marked
+        monkeypatch.setattr(invoices, "_carry", beaten)
+        open_ = await _checked(db)
+        monkeypatch.setattr(invoices, "_carry", real)
+        return open_, await _checked(db), await outbox(db, "billing:owner:missed")
+
+    open_, done, owner = with_app(monkeypatch, scenario)
+    assert open_ == ({}, {"check": "pending"})
+    assert done == ({"rejected": 2}, {"check": "done", "missed": {"vin_report": 2}})
+    assert sorted("by hand (" in r["payload"]["subject"] for r in owner) == [False, True]
+
+
+@pytest.mark.parametrize("stops", ["_carry", "lock"], ids=["after it counted", "before its turn"])
+def test_two_month_end_checks_at_once_carry_only_what_was_refused(monkeypatch, stops):
+    """One report refused, one billed, one unit on the invoice. The loop's lease runs out under the first worker, and the
+    next one checks the same invoice. The first must not go by what it knew before: that billed the second report again."""
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(1, "rejected") + _november(1, "sent", 9))
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": 1}))
+        real, stopped, go = getattr(invoices, stops), asyncio.Event(), asyncio.Event()
+
+        async def slow(*args):
+            if stops == "_carry" and args[0]["item"] != "vin_report":
+                return await real(*args)
+            monkeypatch.setattr(invoices, stops, real)  # only the first worker stands still
+            stopped.set()
+            await go.wait()
+            return await real(*args)
+        monkeypatch.setattr(invoices, stops, slow)
+        first = asyncio.create_task(dunning.run_checks())
+        await asyncio.wait_for(stopped.wait(), 10)
+        second = asyncio.create_task(dunning.run_checks())
+        await asyncio.wait({second}, timeout=1)  # done by then, unless the first holds the invoice
+        go.set()
+        await asyncio.gather(first, second)
+        return await _checked(db), await outbox(db, "billing:owner:missed")
+
+    checked, owner = with_app(monkeypatch, scenario)
+    assert checked == ({"rejected": 1}, {"check": "done", "missed": {"vin_report": 1}})
+    assert len(owner) == 1 and "1 x " in owner[0]["payload"]["html"]
+
+
+def test_a_charge_refused_at_month_end_goes_on_the_next_invoice_once(monkeypatch):
+    """Refused on the month's last day, invoiced without it. It is sent once, dated now; never again under its own date,
+    which Lago would take without a word and never bill."""
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db)
+        await _month_end_charge(db)
+        await _month_end_charge(db, "report:never", status="pending", attempts=0)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        await db.billing_state.update_one({"id": "reconcile"}, {"$set": {"at": old}}, upsert=True)
+        await _pass(fake)  # the daily sync, with its reconciliation, before the late charges went
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+            await dunning.send_late(lago)
+        await db.billing_state.update_one({"id": "reconcile"}, {"$set": {"at": old}}, upsert=True)
+        await _pass(fake)
+        rows = await db.billing_charges.find({}, {"_id": 0, "id": 1, "status": 1, "late.state": 1}).sort("id", 1).to_list(None)
+        return rows, await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "missed": 1}), await dunning.pending_lago()
+
+    rows, inv, waiting = with_app(monkeypatch, scenario)
+    assert inv == {"missed": {"vin_report": 2}}
+    assert sorted(fake.events) == ["report:bad:late", "report:never:late"]  # each once, and only as a late one
+    assert rows == [{"id": i, "status": "sent", "late": {"state": "sent"}} for i in ("report:bad", "report:never")]
+    assert waiting is False
+
+
+@pytest.mark.parametrize("ended", ["left", "ending"])
+def test_a_missed_charge_of_an_ended_subscription_is_never_sent_and_the_owner_invoices_it_by_hand(monkeypatch, ended):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, active=False, synced=[] if ended == "left" else ["dlr-DA"],
+                   ended={"dlr-DA": [{"asked": "2026-11-30T21:00:00+00:00", "at": "2026-11-30T21:00:01Z"}]})
+        await _month_end_charge(db, attempts=5)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+        return await db.billing_charges.find_one({"id": "report:bad"}, {"_id": 0}), await outbox(db, "billing:owner:late-refused")
+
+    row, owner = with_app(monkeypatch, scenario)
+    assert fake.events == {} and row["status"] == "rejected" and row["late"]["state"] == "refused"
+    assert len(owner) == 1 and "report:bad" in owner[0]["payload"]["html"] and "by hand" in owner[0]["payload"]["html"]
+
+
+def test_charges_invoiced_by_hand_leave_the_counts_and_one_still_to_be_sent_never_does(monkeypatch):
+    fake = Lago()
+    monkeypatch.setattr(balances, "Lago", lambda url, key: fake.lago())
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        await _seed_prices(db)
+        await bill(db, "dlr-DB")
+        refused = {"state": "refused", "from_invoice": "inv-1", "at": None, "reason": "the client is no longer billed"}
+        for key, extra in {
+                "report:left": {"late": refused}, "report:late": {"late": refused, "status": "sent"},
+                "report:waits": {"status": "pending"}, "report:again": {}, "report:used up": {"attempts": 5},
+                "report:next": {"late": {**refused, "state": "pending"}}, "report:other": {"late": refused, "payer": "dlr-DB"}}.items():
+            await _month_end_charge(db, key, **extra)
+
+        async def by_hand(*ids, payer="dlr-DA", reference=" INV 77 ", headers=a):
+            return (await api.post(f"/api/admin/billing/payers/{payer}/charges/by-hand", headers=headers,
+                                   json={"ids": list(ids), "reference": reference})).status_code
+
+        async def seen():
+            row = next(r for r in (await api.get("/api/admin/billing/balances?defer=true", headers=a)).json()["payers"]
+                       if r["payer"] == "dlr-DA")
+            status = (await api.get("/api/admin/billing/status", headers=a)).json()
+            return [ch["id"] for ch in row["by_hand"]], row["charges_waiting"], status["rejected_now"]
+        out = {"before": await seen()}
+        before = await charge_rows(db)
+        out["no"] = [await by_hand("report:left", k) for k in ("report:waits", "report:again", "report:used up", "report:next",
+                                                                "report:other", "report:nobody")]
+        out["no"] += [await by_hand("report:left", payer="bogus"), await by_hand("report:left", reference="   "),
+                      await by_hand("report:left", headers=auth(tokens["a"]))]
+        out["untouched"] = await charge_rows(db) == before
+        out["yes"], out["twice"] = await by_hand("report:left", "report:late"), await by_hand("report:left")
+        out["after"], out["rows"] = await seen(), await charge_rows(db)
+        async with fake.lago() as lago:  # nothing ever sends them afterwards
+            await dunning.send_late(lago)
+        await _pass(fake)
+        out["events"] = sorted(fake.events)
+        out["audit"] = await db[governance.AUDIT_COLLECTION].find({"event": "billing.charges_by_hand"}, {"_id": 0, "details": 1, "actor_id": 1}).to_list(None)
+        return out
+
+    async def charge_rows(db):
+        return {r["id"]: r for r in await db.billing_charges.find({}, {"_id": 0}).to_list(None)}
+
+    out = with_app(monkeypatch, scenario)
+    assert out["before"] == (["report:late", "report:left"], 5, 5)
+    assert out["no"] == [409] * 6 + [400, 400, 403] and out["untouched"]
+    assert (out["yes"], out["twice"]) == (200, 409)
+    assert out["after"] == ([], 4, 4)
+    left, late = out["rows"]["report:left"], out["rows"]["report:late"]
+    assert (left["status"], late["status"]) == ("by_hand", "sent")  # what had reached Lago still says so
+    assert {r["late"]["state"] for r in (left, late)} == {"by_hand"} and left["by_hand"]["reference"] == "INV 77"
+    assert not {"report:left", "report:left:late", "report:late:late"} & set(out["events"])
+    assert len(out["audit"]) == 1 and out["audit"][0]["details"] == {"charges": ["report:late", "report:left"], "reference": "INV 77"}
+
+
+def test_a_stopped_client_is_ended_only_once_its_missed_charges_went(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db, synced=[], sync_pending=True)
+        await _pass(fake)
+        await _month_end_charge(db, attempts=5)
+        await post(api, "invoice.created", lago_invoice(units={}))
+        await dunning.run_checks()
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False, "sync_pending": True}})
+        await _pass(fake)
+        before = list(fake.subs)
+        async with fake.lago() as lago:
+            await dunning.send_late(lago)
+        await _pass(fake)
+        return before, list(fake.subs)
+
+    before, after = with_app(monkeypatch, scenario)
+    assert before == ["sub-dlr-DA"] and after == [] and list(fake.events) == ["report:bad:late"]
 
 
 # ---------------------------------------------------------------- payments
@@ -434,6 +683,35 @@ def test_reminders_go_on_the_7th_and_the_14th_once_each(monkeypatch):
                                    ("owner@tradeapp.example", "Invoice TRA-inv-1 is overdue (dlr-DA)")]) == seen["15th"]
 
 
+def test_a_reminder_after_a_part_payment_asks_for_what_is_still_due(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db, "part", paid_cents=5000)
+        await open_invoice(db, "none", payer="dlr-DB")
+        for day in ("2026-12-07", "2026-12-14", "2026-12-21"):
+            await dunning.daily(sast(day))
+        return {f"{'owner-' if 'owner' in r['id'] else ''}{kind}:{inv}": r["payload"]["html"] for r in await outbox(db)
+                for kind in ("due", "overdue", "suspended") for inv in ("part", "none") if f":{kind}:{inv}" in r["id"]}
+
+    sent = with_app(monkeypatch, scenario)
+    kinds = ["due", "overdue", "suspended", "owner-overdue", "owner-suspended"]
+    assert sorted(k for k in sent if k.endswith(":part")) == sorted(f"{k}:part" for k in kinds)
+    for k in kinds:
+        assert "We have received R50.00, so R65.00 is still due." in sent[f"{k}:part"], k
+        assert "received" not in sent.get(f"{k}:none", ""), k  # nothing paid: the words stay as they were
+    assert "is not paid in full yet." in sent["overdue:part"] and "still unpaid" not in sent["overdue:part"]
+
+
+def test_an_invoice_for_nothing_thanks_nobody_for_a_payment(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await post(api, "invoice.created", lago_invoice(total=0, vat=0, payment_status="succeeded"))
+        row = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1})
+        return row["state"], [r["payload"]["subject"] for r in await outbox(db)]
+
+    assert with_app(monkeypatch, scenario) == ("paid", [])
+
+
 def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(monkeypatch):
     async def scenario(api, tokens, db):
         await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA", "DB"]})
@@ -466,6 +744,126 @@ def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(m
     assert out["lift"] == 200 and out["after lift"] == [False, False, True]
     assert out["mail"] == ["Account on hold: dlr-DC", "Account on hold: grp-G1", "Your TradeAPP account is active again",
                            "Your TradeAPP account is on hold"]
+
+
+def test_voiding_the_overdue_invoice_lifts_its_hold(monkeypatch):
+    """Not while another invoice is also past its hold date, and never a hold an admin set."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await open_invoice(db, "inv-2")
+        await dunning.daily(sast("2026-12-21"))
+        out = []
+
+        async def void(iid):
+            await post(api, "invoice.voided", lago_invoice(iid, status="voided", updated="2026-12-21T10:00:00Z"))
+            suspension.forget()
+            out.append(await suspension.on_hold("DA"))
+        await void("inv-1")
+        await void("inv-2")
+        mails = await outbox(db, "billing:reinstated")
+        await open_invoice(db, "inv-3")
+        await suspension.hold("dlr-DA", "admin", None, "adm")
+        await void("inv-3")
+        return out, mails
+
+    held, mails = with_app(monkeypatch, scenario)
+    assert held == [True, False, True] and [m["to"] for m in mails] == ["pay@a.example"]
+
+
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_two_overdue_invoices_settled_at_the_same_moment_lift_the_hold(monkeypatch, how):
+    """Each looks at the payer's other open invoices before the other's transaction has committed."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await open_invoice(db, "inv-2")
+        await dunning.daily(sast("2026-12-21"))
+        held = await suspension.on_hold("DA")
+        await webhooks.docstore.prepare(db, (webhooks.DELIVERIES, *invoices.TABLES))  # set up first, so nothing else makes them queue
+        real, reads, both = invoices.overdue_for_hold, [], asyncio.Event()
+
+        async def overdue(*a, **k):
+            found = await real(*a, **k)
+            reads.append(found)
+            if len(reads) == 2:
+                both.set()
+            try:  # the first waits for the second to read too, as long as nothing makes that one queue
+                await asyncio.wait_for(both.wait(), 1)
+            except asyncio.TimeoutError:
+                pass
+            return found
+        monkeypatch.setattr(invoices, "overdue_for_hold", overdue)
+
+        async def settle(iid):
+            if how == "paid":
+                await invoices.record_payment(iid, 11500, "2026-12-21", f"EFT {iid}", {"id": "adm"})
+            else:
+                await post(api, "invoice.voided", lago_invoice(iid, status="voided", updated="2026-12-21T10:00:00Z"))
+        await asyncio.gather(settle("inv-1"), settle("inv-2"))
+        suspension.forget()
+        states = [r["state"] for r in await db.billing_invoices.find({}, {"_id": 0, "state": 1}).to_list(None)]
+        return held, await suspension.on_hold("DA"), states, len(await outbox(db, "billing:reinstated"))
+
+    state = {"paid": "paid", "voided": "void"}[how]
+    assert with_app(monkeypatch, scenario) == (True, False, [state, state], 1)
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("day, step", [("2026-12-07", "due"), ("2026-12-14", "overdue"), ("2026-12-21", "suspended")])
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_an_invoice_settled_while_the_daily_job_runs_gets_no_reminder_and_no_hold(monkeypatch, how, day, step, by_hand):
+    """The job has listed the open invoices; a payment or a void commits before it reaches this one. A hold an admin set
+    stays as it is."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        if by_hand:
+            await suspension.hold("dlr-DA", "admin", None, "adm")
+        real, listed = dunning._dun, []
+
+        async def settled_first(invoice_id, *rest):
+            listed.append(invoice_id)
+            await post(api, *(("invoice.payment_status_updated", lago_invoice(payment_status="succeeded", updated=f"{day}T10:00:00Z"))
+                              if how == "paid" else ("invoice.voided", lago_invoice(status="voided", updated=f"{day}T10:00:00Z"))))
+            await real(invoice_id, *rest)
+        monkeypatch.setattr(dunning, "_dun", settled_first)
+        await dunning.daily(sast(day))
+        suspension.forget()
+        hold = await suspension.state("dlr-DA")
+        state = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
+        return listed, state, (hold or {}).get("reason"), await outbox(db, f"billing:{step}")
+
+    assert with_app(monkeypatch, scenario) == (["inv-1"], {"paid": "paid", "voided": "void"}[how], "admin" if by_hand else None, [])
+
+
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_a_settlement_that_starts_during_the_hold_waits_and_lifts_it(monkeypatch, how):
+    """The other order: the job holds the invoice's lock when the payment or the void arrives."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await webhooks.docstore.prepare(db, (webhooks.DELIVERIES, *invoices.TABLES))
+        real, tasks = dunning._suspend, []
+
+        async def settle():
+            if how == "paid":
+                await invoices.record_payment("inv-1", 11500, "2026-12-21", "EFT 1", {"id": "adm"})
+            else:
+                await post(api, "invoice.voided", lago_invoice(status="voided", updated="2026-12-21T10:00:00Z"))
+
+        async def suspend(inv):
+            tasks.append(asyncio.create_task(settle(), context=contextvars.Context()))  # a request of its own, not in this transaction
+            done, _ = await asyncio.wait(tasks, timeout=0.5)
+            assert not done  # it waits for the job's transaction to end
+            await real(inv)
+        monkeypatch.setattr(dunning, "_suspend", suspend)
+        await dunning.daily(sast("2026-12-21"))
+        await asyncio.gather(*tasks)
+        suspension.forget()
+        return await suspension.on_hold("DA"), len(await outbox(db, "billing:reinstated"))
+
+    assert with_app(monkeypatch, scenario) == (False, 1)
 
 
 def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):

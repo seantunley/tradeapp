@@ -9,6 +9,8 @@ from typing import Optional
 
 import docstore
 import trash
+from billing import clients as billing_clients
+from billing import config as billing_config
 from fastapi import APIRouter, Depends, HTTPException, Request
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
 from pydantic import BaseModel, EmailStr, Field
@@ -222,7 +224,8 @@ async def admin_update_dealership(
     match, unset = await field_crypto.bank_change(db, dealership_id, updates, stored=d)
     unset.update(stale_lines)
     updates["updated_at"] = now_utc()
-    await docstore.prepare(db, ("dealerships", "users"))
+    billed = bool(contact_updates) or any(k in updates and updates[k] != d.get(k) for k in ("name", "address", "vat_no"))
+    await docstore.prepare(db, ("dealerships", "users", *([billing_clients.COLL] if billing_config.enabled() else [])))
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
@@ -235,6 +238,8 @@ async def admin_update_dealership(
         changed = await db.dealerships.update_one(match, {"$set": updates, **({"$unset": unset} if unset else {})})
         if not changed.matched_count:
             raise HTTPException(409, "The dealership changed. Reload it and try again.")
+        if billed:  # its billing customer carries these, also one that was emptied (#1499)
+            await billing_clients.details_changed(f"dlr-{dealership_id}")
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
         # restores users this switch disabled (DEAL-13..20).
