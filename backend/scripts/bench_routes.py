@@ -457,8 +457,8 @@ async def measure(args, control, direct_url: str) -> list:
         await docstore.index_builds_done()
         await docstore.backfill_raw_only(db)
         pool = await direct._pool.get()
-        async with pool.acquire() as conn:
-            await conn.execute("SET statement_timeout = 0; ANALYZE")
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute(docstore.UNBOUNDED + "; ANALYZE")
         await docstore.prepare(server.db, docstore.runtime.COLLECTIONS)  # as at start-up: no request creates a table
         people, now = {}, time.time()
         for who, user in STAFF.items():
