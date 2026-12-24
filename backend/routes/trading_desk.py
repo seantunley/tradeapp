@@ -45,10 +45,14 @@ async def desk_allowed(current: dict) -> bool:
     return await _get_user_dealership_id(current) in pilot
 
 
-@router.get("/access")
-async def trading_desk_access(current: dict = Depends(get_current_user)):
+async def desk_access(current: dict) -> dict:
     enabled = await desk_allowed(current)
     return {"receiving": enabled, "giving": enabled and is_cover_agent(current)}
+
+
+@router.get("/access")
+async def trading_desk_access(current: dict = Depends(get_current_user)):
+    return await desk_access(current)
 
 
 async def require_trading_desk(current: dict = Depends(get_current_user)):

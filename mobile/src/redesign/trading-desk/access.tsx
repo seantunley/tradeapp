@@ -4,10 +4,10 @@ import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
+import { startDesk, type DeskAccess as Access } from "@/src/features/session/start";
 import { useFeatures } from "@/src/utils/features";
 import { useScopeKey } from "../useScopeKey";
 
-type Access = { receiving: boolean; giving: boolean };
 const denied: Access = { receiving: false, giving: false };
 const DeskAccess = createContext({ ...denied, loading: false, error: false, retry: () => {} });
 
@@ -23,6 +23,10 @@ export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
   const enabled = user?.role === "dealer" && features.tradingDesk === true;
   const [request, setRequest] = useState(0);
   const [state, setState] = useState<{ scope: string; access: Access; error: boolean } | null>(null);
+  // What the session answer said, until this screen's own first check: null once it is old or the session changed.
+  const [came, setCame] = useState(() => ({ scope, access: startDesk(generation) }));
+  if (came.scope !== scope) setCame({ scope, access: startDesk(generation) });
+  const seeded = came.scope === scope && came.access !== null;
   const retry = useCallback(() => setRequest(previous => previous + 1), []);
 
   if (!enabled && state) setState(null);
@@ -42,7 +46,7 @@ export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
         setState(previous => ({ scope, access: !lost && previous?.scope === scope ? previous.access : denied, error: true }));
       }).finally(() => { if (flight === controller) flight = undefined; });
     };
-    check();
+    if (!seeded || request) check(); // the session answer is this check (#1444); Retry and the foreground ask again
     const foreground = AppState.addEventListener("change", state => {
       if (state === "active") check();
       else {
@@ -52,9 +56,9 @@ export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
       }
     });
     return () => { flight?.abort(); foreground.remove(); };
-  }, [enabled, request, scope, generation]);
+  }, [enabled, request, scope, generation, seeded]);
 
-  const current = enabled && state?.scope === scope ? state : null;
+  const current = !enabled ? null : state?.scope === scope ? state : seeded ? { access: came.access!, error: false } : null;
   return <DeskAccess.Provider value={{ ...(current?.access ?? denied), error: current?.error ?? false,
     loading: user?.role === "dealer" && (!features.loaded || (enabled && !current)), retry }}>{children}</DeskAccess.Provider>;
 }

@@ -55,6 +55,8 @@ Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/c
 
 A new group session resolves the live membership with `attach_group` and starts at home. The switcher receives IDs, names and provinces in home-first order. A suspended member stays out. Restore uses the already validated acting context for the selected dealership, so changing dealership updates the province without changing home membership. The displayed list never grants access on a later request.
 
+The `start` part of the session answer (#1444) follows the same scope: desk access and the unread count are read for the acting dealership that was just validated, or for all of them in the all-dealership view. A switch of dealership changes the app's session generation, which drops the earlier answer, and each is asked for again.
+
 ### Admin queue visibility (#1385)
 
 The inbox and its count badge are available to the administrator role. A partial count reflects a bounded snapshot within that scope. The phone uses that response directly, without requesting additional vehicles or substituting an unscoped dealer count. Dealer tiles and submission lists remain separate. The display warning grants no access to older rows.
@@ -71,6 +73,9 @@ The inbox and its count badge are available to the administrator role. A partial
 | recheck_reach | Revalidate session and current dealership/group on locked rows |
 | write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
 | require_owner | 403 on unauthorized |
+
+Only a session starts any of this. `is_session` in `core/auth.py` tells one, or a split sign-in's access credential, from the other tokens TradeAPP signs (download links, renewal credentials, password links), which never open dealership data on their own terms. The request size check uses the same rule (#1508).
+
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
