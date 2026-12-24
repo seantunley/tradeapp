@@ -42,8 +42,15 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   const createKey = newKey();
   let saved = opened;
   // The Idempotency-Key this car is submitted with (#1499): the same for each try, also when its draft is opened again
-  // after a lost answer. The next car has its own writer, so never this key.
+  // after a lost answer. The server knows a create key and `draft-<id>` of the draft it made as one (core/save_runs).
+  // The next car has its own writer, so never this key. Another car sent from this same form is numbered, not random:
+  // opened again from its draft, it comes to the same number.
   let submitKey = usedKey;
+  const firstKey = () => (submitKey ??= saved?.id ? `draft-${saved.id}` : createKey);
+  const nextKey = () => {
+    const [form, number = "1"] = firstKey().split(".");
+    return (submitKey = `${form}.${Number(number) + 1}`);
+  };
   // Saves whose answer was lost, since the last one that came (#1499): the draft may hold any of them.
   const run = saveRun();
   let lost: Values[] = [];
@@ -81,8 +88,7 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };
   return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
-    submitKey: () => (submitKey ??= saved?.id ? `draft-${saved.id}` : createKey), usedKey: () => submitKey,
-    renewSubmitKey: () => (submitKey = newKey()),
+    submitKey: firstKey, usedKey: () => submitKey, nextSubmitKey: nextKey,
     settled: () => pending, snapshot: () => saved, opened: !!opened,
     openedStep: opened?.data?.wizard_step, interrupted };
 }

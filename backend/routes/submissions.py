@@ -20,7 +20,7 @@ from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 from routes import inspection_recordings
 
-from core import business_events, live_changes, photo_store, user_photos, vin_match
+from core import business_events, live_changes, photo_store, save_runs, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -87,7 +87,8 @@ async def create_submission(
         payload, current, sub_id=sub_id, reference=reference, total_recon=total_recon,
     )
     if idempotency_key:
-        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload))
+        doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
+                   idempotency_details=details_mark(payload))
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
@@ -411,7 +412,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     )
     days = feed_days(original)
     if idempotency_key:
-        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload, days))
+        doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
+                   idempotency_details=details_mark(payload, days))
     doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.

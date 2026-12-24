@@ -109,3 +109,40 @@ def test_a_repeated_edit_is_compared_with_the_days_the_original_was_listed_for(m
             assert longer.json()["detail"]["code"] == "already_submitted" and longer.json()["detail"]["id"] == version
 
     run(monkeypatch, scenario)
+
+
+def test_a_car_sent_before_it_had_a_draft_is_known_again_from_that_draft(monkeypatch):
+    """Sent at once under the form's create key, the answer lost; the draft is saved after it and the app is closed.
+    Opened from that draft, the car comes under the draft's key."""
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _dealer(db)
+        send = lambda key, car=CAR_A, who=a: api.post("/api/submissions", headers={**who, "Idempotency-Key": key}, json=car)  # noqa: E731
+        first = await send("form-one-key")
+        assert first.status_code == 200, first.text
+        saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "form-one-key", "data": {"vin": CAR_A["vin"]}})
+        draft = f"draft-{saved.json()['draft']['id']}"
+        for key in (draft, "form-one-key"):
+            again = await send(key)
+            assert again.status_code == 200, again.text
+            assert again.json()["duplicate"] is True and again.json()["id"] == first.json()["id"]
+
+        # Another car from the same form is refused under either key, and saved once under the next number of either.
+        for key in (draft, "form-one-key"):
+            assert (await send(key, CAR_B)).json()["detail"]["other_vehicle"] is True
+        second = await send("form-one-key.2", CAR_B)
+        assert second.status_code == 200 and not second.json().get("duplicate"), second.text
+        assert (await send(f"{draft}.2", CAR_B)).json()["id"] == second.json()["id"]
+        assert await db.submissions.count_documents({"dealer_id": "ua"}) == 2
+
+        # Another dealer's form with the same key has another draft, so it is another car.
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True, "dealer_info": {
+            "first_name": "Bea", "last_name": "B", "phone": "0820000001"}, "company_info": {"company_name": "B Motors"}}})
+        theirs = await send("form-one-key", who=auth(tokens["b"]))
+        assert theirs.status_code == 200 and not theirs.json().get("duplicate"), theirs.text
+
+        # A car kept under the key as it was sent, by a server from before this: still known.
+        await db.submissions.update_one({"id": first.json()["id"]}, {"$set": {"idempotency_key": "older-app-key"}})
+        assert (await send("older-app-key")).json()["id"] == first.json()["id"]
+
+    run(monkeypatch, scenario)

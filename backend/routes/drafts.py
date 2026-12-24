@@ -48,11 +48,6 @@ class Checkpoint(SubmissionDraft):
     create_key: str = Field(min_length=8, max_length=100)
 
 
-def _created_id(user_id: str, create_key: str) -> str:
-    """The id of the draft a create key makes, so a create whose answer was lost is found again."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"draft:{user_id}:{create_key}"))
-
-
 def draft_label(data: dict) -> str:
     vehicle = " ".join(str(x).strip() for x in (
         data.get("year_registered") or data.get("year_of_production") or data.get("year"),
@@ -149,7 +144,7 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             raise conflict
     draft_id = payload.id or str(uuid.uuid4())
     if checkpoint and not payload.id:
-        draft_id = _created_id(current["id"], payload.create_key)
+        draft_id = save_runs.created_id(current["id"], payload.create_key)
     data = dict(payload.data or {})
     on = photo_store.refs_on()
     media = await draft_photos.prepare(data) if on else {"media": [], "blobs": {}}  # off the event loop, before the tx
@@ -227,7 +222,7 @@ async def delete_draft(draft_id: str, current: dict = Depends(get_current_user),
     """Discard a draft. With `revision`, only as the app last knew it, or as its own saves with lost answers left it
     (core/save_runs, #1499). `created`: `draft_id` is the create key of a draft whose first answer never arrived."""
     if created:
-        draft_id = _created_id(current["id"], draft_id)
+        draft_id = save_runs.created_id(current["id"], draft_id)
     match = {"id": draft_id, **inspection_recordings.draft_scope(current)}
     draft = await db.submission_drafts.find_one(match, {"id": 1, "updated_at": 1, "save_mark": 1})
     if not draft:
