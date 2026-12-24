@@ -4,11 +4,14 @@ import { render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 const cover = (id: string, status: string) => ({ id: "car-" + id, make_name: "VW", model_name: "Polo", reference: "TA-" + id,
-  created_at: "2026-12-10T08:00:00Z", open_until: "2026-12-24T08:00:00Z",
+  created_at: "2026-12-10T08:00:00Z", open_until: "2026-12-24T08:00:00Z", group: "history",
   my_cover: { id, price_zar: 200000, status, created_at: "2026-12-11T08:00:00Z" } });
 const mockCars = [cover("1", "cancelled"), cover("2", "closed"), cover("3", "declined")];
-jest.mock("@/src/redesign/useScopedLoad", () => ({ useScopedLoad: () => ({ data: { cars: mockCars, standing: new Set(), truncated: false, historyTruncated: false },
-  loading: false, error: null, reload: () => {} }) }));
+const mockNone = { count: 0, value: 0 };
+const mockPage = { submissions: mockCars, total: 3, next_offset: null, changes_at: null, facets: { all: 3, standing: 0, history: 3 },
+  figures: { standing: mockNone, soon: mockNone, off: mockNone, accepted: mockNone }, groups: { soon: 0, later: 0, off: 0, unknown: 0, history: 3 } };
+jest.mock("@/src/redesign/submissions/useListWindow", () => ({ useListWindow: () => ({ q: "", setQ: () => {}, data: mockPage, last: mockPage,
+  error: null, reload: () => {}, more: () => {} }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 
