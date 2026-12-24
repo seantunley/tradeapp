@@ -1,0 +1,3 @@
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Keep one navigator mounted in the wide admin shell, so menu clicks no longer stack hidden copies or crash after Audit and logs (#1505). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | An administrator's section name survives a refresh; only a plain name is kept (#1505). |
+docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | A refresh keeps the administrator's section (#1505). |

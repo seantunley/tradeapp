@@ -293,7 +293,7 @@ The condition endpoint checks ownership before preparing images and again under 
 
 ## Home views in the address (#978)
 
-For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/returnTo.ts) keeps only two views of Home from the address, by exact match: `worklist`, and `covers` for an account that gives covers. Every other value is dropped. Through a sign-in itself only a texted scan link is remembered (#337). Keeping a view grants nothing: the server checks the cover permission on every read.
+For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/returnTo.ts) keeps only two views of Home from the address, by exact match: `worklist`, and `covers` for an account that gives covers. For an administrator it also keeps the section's name, when it is only lower-case letters and hyphens, up to 24 characters (#1505); the admin area shows the Overview for a name it doesn't know. Every other value is dropped. Through a sign-in itself only a texted scan link is remembered (#337). Keeping a view grants nothing: the server checks the cover permission, and the administrator role, on every read.
 
 ## Dealer sign-in feedback (#398)
 
@@ -631,7 +631,7 @@ The diagnostic store uses a fixed ring of 900 one-second slots per process. Each
 
 The [gateway](../../infrastructure/cloudflare/worker.mjs) and the [buyer-confirmation worker](../../infrastructure/cloudflare/outside-guest/worker.mjs) check the connection before anything else. A page asked for over `http:` gets a 308 to the same address over https. On the buyer worker the only such page is the confirmation page with its two fonts. Any other `http:` request, including every other `/api` call, gets a 403 and never reaches the API, so a client that sends its session in the clear is noticed. A connection over TLS 1.0 or 1.1 (`request.cf.tlsVersion`) gets a 403. The workers do this themselves because a `workers.dev` address has no such settings. On the production domain, also set the zone's minimum TLS version to 1.2 and turn on Always Use HTTPS, which refuse earlier.
 
-Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. The change takes effect only once both workers are released. Tests: `worker.test.mjs` for each.
+Checked on development on 23 December 2026, before this change: `http:` answered 200 for the page and 401 for `/api/auth/me`, and TLS 1.0 and 1.1 connected. Both workers were released on development on 24 December 2026. The same requests now give 308, 403 and 403. Tests: `worker.test.mjs` for each.
 
 ## Small gaps closed by the endpoint sweep (#1510)
 
