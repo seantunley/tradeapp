@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-427 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+421 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -501,13 +501,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
 | GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in, or a download grant for this path | Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate Kredo sends beside the report. |
 | GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
-| GET | `/api/kredo/derivatives` | signed in |  |
-| GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
-| GET | `/api/kredo/models` | signed in |  |
 | POST | `/api/kredo/tu-values` | signed in | A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests (two tabs, a double tap) can't both pay: the second find |
-| POST | `/api/kredo/value` | signed in | Fetch a real Kredo valuation for a fully specified vehicle. |
 | POST | `/api/kredo/vin-history` | signed in | Fetch (or return cached) Kredo VIN history. |
-| GET | `/api/kredo/years` | signed in |  |
 
 ## live-listings
 
@@ -652,12 +647,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/register-push` | signed in |  |
 
-## reports
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| GET | `/api/reports/catalog` | signed in | Return the list of available VIN reports and their costs. |
-
 ## rewards
 
 | Method | Path | Access | Summary |
@@ -801,7 +790,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/vehicles/license-disk/decode` | signed in | The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the outcome, the barcode pass that read it, the time to  |
-| GET | `/api/vehicles/options` | session optional | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+| GET | `/api/vehicles/options` | signed in | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
 | POST | `/api/vehicles/vin-check` | signed in | What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell. Reads the catalogue and the caller's own TransUnion |
 
 ## vin-reports

@@ -864,8 +864,7 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
                     "code": source.get("referred_by_code") or referrer.get("referral_code"),
                 }
     if current.get("dealership_ids"):  # a group manager: the dealerships the app lets them switch between
-        rows = {d["id"]: d for d in await db.dealerships.find(
-            {"id": {"$in": current["dealership_ids"]}}, {"_id": 0, "id": 1, "name": 1, "province": 1}).to_list(100)}
+        rows = {current.get("home_dealership_id"): current.get("dealership") or {}, **source["_group_dealerships"]}
         # province: Submit shows the province of the dealership the car is for, not the home one (#239).
         current["dealer_group"] = {"id": current["dealer_group_id"], "name": current.get("dealer_group_name"),
                                    "dealerships": [{"id": i, "name": (rows.get(i) or {}).get("name") or i,

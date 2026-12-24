@@ -133,7 +133,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | PHOTO_UPLOAD_MAX_MB / PHOTO_UPLOAD_SLOTS | 8 MiB / 2 |
 | PHOTO_UPLOAD_HOURS | 24 h |
 | PHOTO_CACHE_MB / PHOTO_GRANT_HOURS | See code and example; verify actual value |
-| MAX_IMAGE_CHARS / MAX_REQUEST_BYTES | example single base64 photo 8 MB; request 48 MiB |
+| MAX_IMAGE_CHARS / MAX_REQUEST_BYTES | example single base64 photo 8 MB; request 48 MiB, only on the endpoints listed in [body_limit](../../backend/core/body_limit.py) and only with a session (#1508) |
 | IMAGE_URL_HOSTS | Approved image source policy |
 | Original processing | long edge 2400 px; max decoded 40 million pixels |
 | Thumbnail | 480 px |
@@ -234,6 +234,10 @@ Quiet renewal preserves the signed URL inside its existing expiry period by usin
 For ordinary home dealership display galleries, [the account lookup](../../backend/core/auth.py) projects the vehicle and its display descriptors together. The media route rechecks readability and signs the permitted links. Original photos, agent views and legacy inline pictures keep their ordinary reads. Compare metadata latency separately from the bytes downloaded from storage and the time to paint an image.
 
 A light detail request from a home dealer can bundle the display links. The [gallery read](../../backend/routes/submissions.py) checks vehicle ownership and submitter consistency and confirms the absence of orders or covers within its snapshot before omitting those follow-up reads. Populated lists use their normal enrichment. Legacy or malformed descriptors fall back. The browser still revalidates protected photos. Test a removed gallery, an older server and access loss.
+
+## Fewer database round trips (#1444)
+
+Opening a car reads its recordings and the list of its recon photos in the same statement as its covers. The covers on a car come with the [pictures](../../backend/core/user_photos.py) of the people who gave them. The access check on the car still comes before any of them is used. A draft save that adds no photo bytes skips the sweep lock in [photo_store](../../backend/core/photo_store.py). Photo URLs, signatures and cache rules are unchanged.
 
 ## Revision history
 

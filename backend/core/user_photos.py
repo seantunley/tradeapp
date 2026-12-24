@@ -162,13 +162,13 @@ async def links(user_id: str, sub_id: str, sign, fields=FIELDS, agent: bool = Fa
     return _picture_links(doc, user_id, sub_id, sign, fields, agent)
 
 
-async def cover_profiles(user_ids: list[str], sub_id: str, sign) -> dict:
-    """One manifest read for a page of authorised covers. Every grant still names its car and person."""
-    if not user_ids:
-        return {}
-    fields = {"_id": 0, "id": 1, "profile_pic.display.key": 1, "profile_pic.url": 1}
+PROFILE_FIELDS = {"_id": 0, "id": 1, "profile_pic.display.key": 1, "profile_pic.url": 1}
+
+
+def cover_profiles(rows: list[dict], sub_id: str, sign) -> dict:
+    """The pictures of a page of authorised covers, from their COLL rows. Every grant still names its car and person."""
     return {row["id"]: _picture_links(row, row["id"], sub_id, sign, ("profile_pic",), False).get("profile_pic")
-            async for row in db[COLL].find({"id": {"$in": user_ids}}, fields)}
+            for row in rows}
 
 
 def _picture_links(doc: dict, user_id: str, sub_id: str, sign, fields, agent: bool) -> dict:

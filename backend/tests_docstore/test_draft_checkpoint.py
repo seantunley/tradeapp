@@ -3,7 +3,7 @@ from test_api_core import auth, pytestmark, run  # noqa: F401
 from test_draft_photos import DISC, FRONT, DENT
 
 
-def test_checkpoint_and_stale_devices(monkeypatch):
+def test_checkpoint_and_stale_devices(monkeypatch, sent):
     async def scenario(api, tokens, db):
         owner = auth(tokens["b"])
         path = "/api/drafts/checkpoint"
@@ -23,7 +23,11 @@ def test_checkpoint_and_stale_devices(monkeypatch):
             "recon_items": [{"photos": [keep]}]}}
         assert (await api.post(path, headers=auth(tokens["a"]), json=next_body)).status_code == 404
         assert (await api.post(path, headers=owner, json={**next_body, "data": {"photos": {"wrong": keep}}})).status_code == 409
+        sent.clear()
         second = await api.post(path, headers=owner, json=next_body)
+        writes = [s for s in sent if "submission_drafts" in s or s.startswith(("BEGIN", "COMMIT", "SAVEPOINT", "RELEASE"))
+                  or "advisory" in s]
+        assert len(writes) == 5, writes  # the draft, BEGIN, the revision check, the change with its audit entry, COMMIT
         assert second.status_code == 200 and FRONT not in second.text
         assert (await api.post(path, headers=owner, json=body)).status_code == 409
         assert (await api.post(path, headers=owner, json=next_body)).status_code == 409

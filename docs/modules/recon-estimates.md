@@ -155,11 +155,15 @@ Follow #1103 for owner preparation and the restricted database role check before
 
 ## Testing
 
-Use a throwaway PostgreSQL database for [manager access and invoice tests](../../backend/tests_docstore/test_recon_costs.py). Check [pricing](../../backend/tests_docstore/test_recon_pricing.py), [review and cache behaviour](../../backend/tests_docstore/test_recon_research.py) and [photo handling](../../backend/tests_docstore/test_recon_photos.py). Run the client suites for [acceptance](../../mobile/__tests__/reconSuggestions.test.tsx), [manager tools](../../mobile/__tests__/reconManagement.test.tsx) and [admin decisions](../../mobile/__tests__/adminReconReview.test.tsx). Keep live billing and device verification separate.
+Use a throwaway PostgreSQL database for [manager access and invoice tests](../../backend/tests_docstore/test_recon_costs.py). Check [pricing](../../backend/tests_docstore/test_recon_pricing.py), [review and cache behaviour](../../backend/tests_docstore/test_recon_research.py) and [photo handling](../../backend/tests_docstore/test_recon_photos.py). The review tests point every server module at their own database with the shared `use_test_db`, so a module first loaded during one of them does not keep that database for the tests after it. Run the client suites for [acceptance](../../mobile/__tests__/reconSuggestions.test.tsx), [manager tools](../../mobile/__tests__/reconManagement.test.tsx) and [admin decisions](../../mobile/__tests__/adminReconReview.test.tsx). Keep live billing and device verification separate.
 
 ## Known limitations and decisions
 
 The estimate supports valuation. It cannot confirm hidden faults, guarantee plan coverage or authorise workshop work. A single actual per condition line cannot represent multiple separate invoices without consolidation. Margin impact measures only the change in recon cost.
+
+## Fewer database round trips (#1444)
+
+The [rates](../../backend/routes/recon_costs.py) and the lists they are chosen from are one statement after sign-in, and the invoices list takes one statement less. Rates, matching and who may change them are unchanged.
 
 ## Revision history
 

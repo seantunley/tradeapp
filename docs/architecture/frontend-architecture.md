@@ -261,7 +261,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866): channels and providers, Templates (#1130: the wording of each dealer email, previewed in a sandboxed frame at desktop or phone width, tested on yourself and published) and the delivery log, which names every catalogue event, including the cover and feed emails (#1130), and its reasons (`switched_off_by_user` when the dealer turned the email off). See [notifications-architecture](notifications-architecture.md) |
 | admin-overview | [feature](../../mobile/src/features/admin-overview/) |
 | admin-rating | [feature](../../mobile/src/features/admin-rating/) |
-| admin-shell | [feature](../../mobile/src/features/admin-shell/): the cockpit menu scrolls when the window is too short for it, open or collapsed; collapsed, the hovered icon's label is drawn at the sidebar root, outside the scroll area, so it is not clipped |
+| admin-shell | [feature](../../mobile/src/features/admin-shell/): the cockpit menu scrolls when the window is too short for it, open or collapsed; collapsed, the hovered icon's label is drawn at the sidebar root, outside the scroll area, so it is not clipped. The wide shell keeps this group's navigator mounted on every section (#1505), but Audit and logs is the only route it draws. A phone screen such as `/scan` never starts there, so opening its address can't clear a kept scan or ask for the camera: one shell and one dashboard serve the whole visit, and Back, Forward, refresh and a link to `/?view=<section>` work. Other addresses in the group go to the Overview. When the window crosses 1024 px, nothing is drawn for one tick, because the shell and the tabs are different navigators; the admin then starts on the Overview |
 | admin-users | [feature](../../mobile/src/features/admin-users/) |
 | auth | [feature](../../mobile/src/features/auth/) |
 | dealers | [feature](../../mobile/src/features/dealers/) |
@@ -991,6 +991,10 @@ The widget script is shared across mounts. A failed load releases the shared pro
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
+## Fewer database round trips (#1444)
+
+The app needs no change. The [trading desk](../../backend/routes/trading_desk.py), the [Deal Log](../../backend/core/deal_log.py) and [Home's figures](../../backend/services/home_analytics.py) answer the same fields in the same order, read in fewer statements. The covers a dealer gave are ordered from the few fields that decide the order, and only the cars on the page are then read in full.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1145,6 +1149,8 @@ Dealer managers reach External dealers through Settings on desktop and More on p
 Under All dealerships the vehicle passes its own dealership to the buyer status card and sale sheet. The directory discards results from a previous dealership on a switch. The standalone directory and report still require a single dealership. [Vehicle scope tests](../../mobile/__tests__/outsideDealership.test.tsx) cover the two reads, sale actions and switching.
 
 Covers received on the vehicle page, desktop and phone, lists external covers among the others, marked External with their status (#1478). useVehicleScreen adds them to that page's count, and a confirmed one to its highest cover. On desktop, Cover history moved from the heading to the panel's foot to make room for Add external cover. [useExternalCovers](../../mobile/src/redesign/vehicle/useExternalCovers.ts) reads them once after the car's covers load, for managers only, and again after a change or a live signal. It never polls. The add and edit sheet reuses the buyer fields of ExternalDealers.tsx, and Deal Done's buyer list offers the same covers.
+
+The covers received are asked for together with the car, from the address, not after it (#1444, [useVehicleData](../../mobile/src/features/vehicle/hooks/useVehicleData.ts)). They belong to that car, user and acting dealership: a change of any of them cancels the read and drops its answer. When the car's own read fails, the covers go with it, and a retry asks for both. Photos, reports and external covers still wait for the car, so a link to a car that is gone costs two refused reads and no more.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

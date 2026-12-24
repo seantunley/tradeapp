@@ -297,6 +297,12 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 
 [The exceptions file](../../.github/audit-exceptions.json) holds three entries, each until 31 January 2027. One is Pillow's `ImageMath` advisory: no fix is released and the server never uses `ImageMath`. Two are `domutils` advisories (#1489): the icon-drawing library can't take the fixed version yet and the app never calls the affected functions. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
 
+## Audit entries in the statement they describe (#1444)
+
+The [audit hook](../../backend/governance.py) builds the same entries as before. [docstore](../../backend/docstore/__init__.py) stores them in the same SQL statement as the change, so neither can exist without the other. An update written only when the record is still the version that was read records exactly that version as the old value. If nothing changed, no entry is stored.
+
+A change to more than 50 records is written in parts inside one transaction. It is still one act in the trail: one summary with the count and the ids, and one entry per record tied to it by `bulk_id`. A bulk insert that meets a duplicate keeps one summary of what was stored. A named event joins the transaction of its change without a savepoint, because its failure already rolls the change back. [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py) covers the bulk cases.
+
 ## Revision history
 
 | Date | Version | Change |

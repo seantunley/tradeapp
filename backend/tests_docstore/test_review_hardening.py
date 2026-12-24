@@ -117,15 +117,8 @@ def test_only_a_manager_changes_bank_details(monkeypatch):
 
 
 def test_cover_rules(monkeypatch):
-    pushes = []
-
     async def scenario(api, tokens, db):
         import server
-        from routes import cover
-
-        async def push(users, kind, data=None):
-            pushes.append((users, data["title"]))
-        monkeypatch.setattr(cover, "send_push_gated", push)
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         a = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
         base = {"dealership_id": "DB", "dealer_id": "ub", "year": 2020, "make_name": "VW", "model_name": "Polo"}
@@ -144,13 +137,16 @@ def test_cover_rules(monkeypatch):
         r["lowered"] = (await cover_("s-live", price_zar=150000)).status_code
         r["covers"] = await db.cover_offers.count_documents({"agent_user_id": "ua"})
         r["fee rows"] = await db.report_orders.count_documents({})
+        r["told"] = [(row["to"], row["payload"]["title"]) for row in
+                     await db.notify_outbox.find({"channel": "push"}).sort("created_at", 1).to_list(None)]
         return r
 
     r = run(monkeypatch, scenario)
+    told = r.pop("told")
     assert r == {"archived": 409, "retracted": 409, "R1": 400, "huge": 400, "fraction": 422, "true": 422, "text": 422, "long note": 422,
                  "covers so far": 0, "placed": 200, "raised": 200, "lowered": 200, "covers": 1, "fee rows": 0}
     # A raise pushes too since #1130 part C, so the owner hears of every price change.
-    assert [title for _, title in pushes] == ["New Cover Offer", "Cover raised", "Cover reduced"] and pushes[2][0] == ["ub"]
+    assert told == [(["ub"], "New Cover Offer"), (["ub"], "Cover raised"), (["ub"], "Cover reduced")]
 
 
 def test_request_size_limit(monkeypatch):

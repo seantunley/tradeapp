@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, StringConstraints
 from pymongo.errors import DuplicateKeyError
 
+import docstore
 import governance
 from core.auth import hash_password, require_admin, validate_new_password
 from core.db import db
@@ -46,12 +47,13 @@ def _status(u: dict) -> str:
 
 @router.get("/api/admin/staff")
 async def list_staff(current: dict = Depends(require_admin)):
-    admins = await db.users.find({"role": "admin"}, FIELDS).sort("created_at", 1).limit(500).to_text_page()
-    ids = [a["id"] for a in admins]
-    totp = {r["user_id"] async for r in db.user_mfa.find({"user_id": {"$in": ids}, "totp_secret": {"$nin": [None, ""]}},
-                                                         {"_id": 0, "user_id": 1})}
+    admins, factors, passkeys = await docstore.read_together(db, [
+        ("users", {"role": "admin"}), ("user_mfa", {"user_id": docstore.Via(0, "id"), "totp_secret": {"$nin": [None, ""]}}),
+        ("passkeys", {"user_id": docstore.Via(0, "id")}),
+    ], projections=[FIELDS, {"_id": 0, "user_id": 1}, {"_id": 0, "user_id": 1}], pages={0: ([("created_at", 1)], 500)})
+    totp = {r["user_id"] for r in factors}
     keys: dict = {}
-    async for p in db.passkeys.find({"user_id": {"$in": ids}}, {"_id": 0, "user_id": 1}):
+    for p in passkeys:
         keys[p["user_id"]] = keys.get(p["user_id"], 0) + 1
     names = {a["id"]: _name(a) for a in admins}
     rows = [{"id": a["id"], "name": _name(a), "email": a.get("email"), "me": a["id"] == current["id"],

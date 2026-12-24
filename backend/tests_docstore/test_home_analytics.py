@@ -250,7 +250,7 @@ def test_calendar_comparisons_and_revisions():
     assert home._changes({**cover, "history": versions[1:]}, today, now)[1]
 
 
-def test_dashboard_open_totals_and_followups_are_scoped_and_independent_of_preview(monkeypatch):
+def test_dashboard_open_totals_and_followups_are_scoped_and_independent_of_preview(monkeypatch, sent):
     async def scenario(api, tokens, db):
         now = datetime.now(SAST)
         base = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "dealer_offer_zar": 90000,
@@ -276,6 +276,9 @@ def test_dashboard_open_totals_and_followups_are_scoped_and_independent_of_previ
         ids = {r["id"] for r in result["submissions"]}
         assert "gap" in ids and "foreign" not in ids and len(ids) <= 57
         assert result["truncated"] == (len(ids) < 57)
+        sent.clear()
+        assert (await api.get(path, headers=auth(tokens["a"]))).status_code == 200
+        assert len(sent) == 4, sent  # sign-in, every listed car, their covers, the rows shown (#1444)
         monkeypatch.setattr(home, "CAR_LIMIT", 4)
         assert "totals" not in (await api.get(path, headers=auth(tokens["a"]))).json()
 

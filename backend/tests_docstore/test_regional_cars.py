@@ -51,7 +51,7 @@ async def _cars(db):
          "status": "declined", "created_at": _days_ago(1)}])
 
 
-def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(monkeypatch):
+def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(monkeypatch, sent):
     async def scenario(api, tokens, db):
         from core import photo_store
         headers = await _regional(db)
@@ -91,6 +91,13 @@ def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(m
 
         link = car["photos"]["front"]
         assert (await api.get(link)).headers["content-type"] == "image/webp"
+        trips = {}
+        for path, params in ((CARS, {"dealership_id": "DB"}), (CAR, {"id": "sub-b"})):
+            sent.clear()
+            await api.get(path, headers=headers, params=params)
+            trips[path] = len(sent)
+        # Sign-in, the scope, which cars, those cars and their covers; and a car, its photos and covers, the audit entry (#1444).
+        assert trips[CARS] <= 4 and trips[CAR] <= 5, trips
         # A link already handed out stops working when the car is replaced, deleted or goes back to a draft.
         for field, value, restore in (("retracted", True, {"$unset": {"retracted": ""}}),
                                       ("deleted_at", "2026-12-01T00:00:00+00:00", {"$unset": {"deleted_at": ""}}),

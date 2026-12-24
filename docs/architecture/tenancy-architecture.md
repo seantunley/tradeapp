@@ -73,6 +73,9 @@ The inbox and its count badge are available to the administrator role. A partial
 | recheck_reach | Revalidate session and current dealership/group on locked rows |
 | write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
 | require_owner | 403 on unauthorized |
+
+Only a session starts any of this. `is_session` in `core/auth.py` tells one, or a split sign-in's access credential, from the other tokens TradeAPP signs (download links, renewal credentials, password links), which never open dealership data on their own terms. The request size check uses the same rule (#1508).
+
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
@@ -328,6 +331,10 @@ Regional users may exchange a refresh proof and manage their own devices. The se
 The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own sign-in settings and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
+
+## Fewer database round trips (#1444)
+
+[attach_group](../../backend/core/tenancy.py) reads the group and its live dealerships in one statement and still does so on every request; [test_dealer_groups.py](../../backend/tests_docstore/test_dealer_groups.py) checks that a change applies to the next one. A [regional manager's car](../../backend/routes/regional_cars.py) is checked against their scope before its covers, people or photos are read, and opening one is still recorded. The admin lists of dealers, dealerships, groups and staff keep their limits, order and fields.
 
 ## Revision history
 
