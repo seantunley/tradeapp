@@ -329,6 +329,71 @@ def test_a_trashed_vin_order_keeps_its_files_through_the_sweep_the_way_back_and_
     assert opened == (REPORT_PDF, CERT_PDF)
 
 
+def test_a_new_key_moves_report_files_and_every_record_that_names_them(fake, monkeypatch):  # noqa: F811
+    """S10 of #1499: a report file is named by the hash of its sealed bytes, so sealing it with a new key makes a new
+    file. The car, the VIN order and the trash entry naming it are changed with it, what was made from the car stays
+    current, the old file goes with the next sweep, and then nothing needs the earlier key. In R2 and in Postgres."""
+    from routes import submission_ai as ai
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        import docstore
+        import trash
+        from core import field_crypto as fc, key_rotation as rotation, photo_store, storage
+        from services import cartrust_files
+
+        old, new = b"o" * 32, b"n" * 32
+        await cartrust_files.confirm_cutover("test")
+        await docstore.prepare(db, ["vin_report_orders", *cartrust_files.TABLES])
+
+        async def named(coll, **query):
+            return (await db[coll].find_one(query))
+
+        for media in ("r2", "postgres"):
+            monkeypatch.setattr(storage, "MEDIA_STORE", media)
+            monkeypatch.setattr(photo_store, "BLOBS", storage._photo_store())
+            monkeypatch.setattr(fc, "KEYS", [old])
+            blobs: dict = {}
+            report = {**cartrust_files.fields("submissions", "pdf_b64", base64.b64encode(REPORT_PDF).decode(), blobs),
+                      **cartrust_files.fields("submissions", "certificate_b64",
+                                              base64.b64encode(CERT_PDF).decode(), blobs)}
+            async with docstore.transaction(db):
+                await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": report}})
+                for order in ("o-live", "o-trash"):
+                    await db.vin_report_orders.insert_one({"id": order + media, "user_id": "ub", "status": "completed",
+                                                           "report_type": "kredo_cartrust", "result_data": report})
+                await cartrust_files.store(blobs)
+            entry = await trash.move_to_trash(db, "vin_report_orders", {"id": "o-trash" + media}, label="o", reason="test")
+            car = await named("submissions", id="sub-b")
+            stamp = ai._input_fp(car, await ai._reports(car))
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"ad_blurb": {"input_fp": stamp}}})
+
+            monkeypatch.setattr(fc, "KEYS", [new, old])
+            moved = await rotation.move_files(db, 1)
+            assert (moved["files_updated"], moved["partial"]) == (1, 1)
+            moved = await rotation.move_files(db, 100)
+            assert moved["files_updated"] == 1 and not moved["partial"], moved
+            assert not await rotation.move_files(db, 100)  # the old files, named by nothing, are left to the sweep
+            assert (await rotation.scan_files(db))["files_key_2"] == 2
+            assert await photo_store.sweep() == 2
+            assert not (await rotation.scan_files(db))["files_key_2"]
+
+            car = await named("submissions", id="sub-b")
+            trashed = (await named("trash", id=entry["id"]))["bundle"][0]["documents"][0]["result_data"]
+            held = [car["reports"]["kredo_cartrust"], trashed,
+                    (await named("vin_report_orders", id="o-live" + media))["result_data"]]
+            keys = [(r["pdf_key"], r["certificate_key"]) for r in held]
+            assert len(set(keys)) == 1 and not set(keys[0]) & set(blobs)
+            assert car["ad_blurb"]["input_fp"] == ai._input_fp(car, await ai._reports(car)) != stamp
+            monkeypatch.setattr(fc, "KEYS", [new])  # the earlier key is gone, and both documents still open
+            opened = await cartrust_files.resolved(held[0])
+            assert cartrust_files.open_file(opened["pdf_b64"], fc.CARTRUST_PDF) == REPORT_PDF
+            assert cartrust_files.open_file(opened["certificate_b64"], fc.CARTRUST_CERT) == CERT_PDF
+        return True
+
+    assert run(monkeypatch, scenario)
+
+
 def test_the_way_back_never_certifies_a_damaged_value_beside_a_key(monkeypatch):
     """#624 review: a record (live, or in a trash entry) naming a good file by key, with its own value on the record
     damaged, is not safe for an older server, which reads only that value. The way back fails closed on it (failed and

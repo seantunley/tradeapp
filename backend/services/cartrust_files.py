@@ -219,6 +219,70 @@ def bundle_keys(entry: dict) -> set:
     return out
 
 
+# ----------------------------------------------------------------------------- a new encryption key
+
+async def named_by() -> dict:
+    """{file key: [(collection, record id)]} for every record naming a report file, trash entries included. Reads only
+    the key fields of live records, a page at a time, and the trash one entry at a time."""
+    import governance
+    trash, out = governance.TRASH_COLLECTION, {}
+    for coll, prefix in HOLDERS.items():
+        fields, last = {f"{prefix}.{k}": 1 for k, _kind, _f in FILES.values()}, ""
+        while rows := await db[coll].find({**_holding(prefix, False), "id": {"$gt": last}},
+                                          {"_id": 0, "id": 1, **fields}).sort("id", 1).limit(500).to_list(500):
+            for r in rows:
+                for key in _keys(_at(r, prefix)):
+                    out.setdefault(key, []).append((coll, r["id"]))
+            last = rows[-1]["id"]
+    for entry_id in await _trash_entries():
+        for key in bundle_keys(await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1}) or {}):
+            out.setdefault(key, []).append((trash, entry_id))
+    return out
+
+
+async def reseal(key: str, holders: list) -> bool:
+    """One report file sealed again with the first key. A file is named by the hash of its sealed bytes, so this makes a
+    new file, and every one of `holders` (from `named_by`) still naming the old one is changed to it in the same
+    transaction. The old file goes with the next sweep. False when none names it any more. Raises ValueError when it
+    is missing or won't open; nothing is changed then."""
+    import governance
+    trash = governance.TRASH_COLLECTION
+    name = next(n for n, (_k, _kind, folder) in FILES.items() if key.startswith(folder + "/"))
+    key_field, kind, _folder = FILES[name]
+    new, blob = _sealed_file(field_crypto.open_bytes(await _file(key), kind), name)
+    await photo_store.tables()
+    await docstore.prepare(db, [*HOLDERS, "report_orders", trash, governance.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        changed = 0
+        for coll, doc_id in sorted(holders, key=lambda h: (h[0] == trash, h)):  # live rows first, then the trash
+            locked = (await db[coll].find_locked({"id": doc_id}) or [None])[0]
+            sets: dict = {}
+            if coll == trash:
+                reports = [r for _pi, _di, r in _trash_reports(locked) if r.get(key_field) == key]
+                for report in reports:
+                    report[key_field] = new
+                if reports:
+                    sets = {"bundle": locked["bundle"]}
+            else:
+                prefix = HOLDERS[coll]
+                now = _at(locked, prefix)
+                if isinstance(now, dict) and now.get(key_field) == key:
+                    sets = {f"{prefix}.{key_field}": new}
+                    if coll == "submissions":  # what was made from this car stays current: the report is the same
+                        sets |= await _restamped(locked, _changed(locked, prefix, {**now, key_field: new}))
+            if sets:
+                await db[coll].update_one({"id": doc_id}, {"$set": sets})
+                await governance.record("security.keys_rewrapped", "Protected file re-encrypted", entity_type=coll,
+                                        db=db, must_commit_with_change=True)
+                changed += 1
+        if not changed:
+            return False
+        await store({new: blob})
+        if await _file(new) != blob:  # read back before the records let go of the old file
+            raise RuntimeError(f"cartrust files: the new copy of {key} did not verify")  # rolled back
+    return True
+
+
 # ----------------------------------------------------------------------------- the cutover move and the way back
 
 async def _restamped(before: dict, after: dict) -> dict:

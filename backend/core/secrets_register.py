@@ -88,9 +88,10 @@ ENTRIES: tuple = (
            "Never replace it outright. Add the new key last in the comma-separated list and redeploy, so every server "
            "can read it. Then move it to first place and redeploy (the first encrypts, all read). Run python -m "
            "core.key_rotation: it checks every database store and the files in private storage, and says what it could "
-           "not check. Add --apply, with RECORD_ENCRYPTION_V2 on, to re-encrypt the database records. Files are "
-           "counted, not re-encrypted, so the old key stays listed while any file, backup or independent copy still "
-           "needs it. Keep an offline copy: losing this key loses the data.",
+           "not check. Add --apply, with RECORD_ENCRYPTION_V2 on, to re-encrypt the database records and the files, a "
+           "limited number at a time, and repeat it until the check is clean. The old key stays listed while anything "
+           "in that check, a backup or an independent copy still needs it. Keep an offline copy: losing this key loses "
+           "the data.",
            variables=("FIELD_ENCRYPTION_KEY",)),
     _entry("mfa-encryption", "core", "Authenticator secrets key",
            "Encrypts each person's authenticator-app secret. Without it nobody's authenticator code can be checked.",
