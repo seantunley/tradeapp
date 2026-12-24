@@ -340,6 +340,10 @@ Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_repo
 - `GET /api/reports/catalog` is removed. No screen used it. The reports a car can have come from the Trust Report's own pick list.
 - The same VIN report ordered again within a day opens the stored one ([billing](billing.md)).
 
+## Fewer database round trips (#1444)
+
+The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads the car, its reports and the state of its tyre check in one statement: two round trips instead of four, sign-in included. What may be picked, what is charged and the check when the report is made are the same.
+
 ## Revision history
 
 | Date | Version | Change |

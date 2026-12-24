@@ -332,6 +332,10 @@ The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
 
+## Fewer database round trips (#1444)
+
+[attach_group](../../backend/core/tenancy.py) reads the group and its live dealerships in one statement and still does so on every request; [test_dealer_groups.py](../../backend/tests_docstore/test_dealer_groups.py) checks that a change applies to the next one. A [regional manager's car](../../backend/routes/regional_cars.py) is checked against their scope before its covers, people or photos are read, and opening one is still recorded. The admin lists of dealers, dealerships, groups and staff keep their limits, order and fields.
+
 ## Revision history
 
 | Date | Version | Change |

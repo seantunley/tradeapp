@@ -622,6 +622,10 @@ The second test calls every route as 18 kinds of caller, using records that belo
 
 When you add an endpoint, put it in the `ACCESS` group that may call it, and add a sample body or required query value if it needs one to get past validation.
 
+## Counting round trips (#1444)
+
+The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) records every statement the server sends, `BEGIN`, `SAVEPOINT` and `COMMIT` included. A test clears it, calls a route and asserts how many were sent, so a new query on a busy screen fails its test. [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py) does this for a car opened by its dealer, a covering dealer and an admin. For the whole picture run [bench_routes](../../backend/scripts/bench_routes.py) with `--compare`.
+
 ## Revision history
 
 | Date | Version | Change |

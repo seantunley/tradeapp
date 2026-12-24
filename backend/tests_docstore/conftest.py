@@ -56,3 +56,23 @@ def pytest_runtest_logstart(nodeid, location):
     if os.environ.get("CI"):
         sys.__stderr__.write(f"START {nodeid}\n")
         sys.__stderr__.flush()
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Every statement sent to PostgreSQL, BEGIN, SAVEPOINT and COMMIT included: each is one round trip (#1444)."""
+    import asyncpg
+    out, wire = [], asyncpg.connection.Connection
+    query, simple = wire._do_execute, wire.execute
+
+    async def on_query(self, sql, *args, **kwargs):
+        out.append(sql)
+        return await query(self, sql, *args, **kwargs)
+
+    async def on_simple(self, sql, *args, **kwargs):
+        if not args:  # with arguments it goes through _do_execute
+            out.append(sql)
+        return await simple(self, sql, *args, **kwargs)
+    monkeypatch.setattr(wire, "_do_execute", on_query)
+    monkeypatch.setattr(wire, "execute", on_simple)
+    return out

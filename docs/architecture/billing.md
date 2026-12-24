@@ -343,6 +343,10 @@ Reusing a report the Trust Report already includes charges nothing. The Trust Re
 
 A second order for the same report on the same VIN, by the same person at the same dealership within a day, returns the first order. It is one order with one charge, so neither TradeAPP nor the dealer pays twice for a double press or a retry. A different report, VIN, person or dealership is its own order. An order that failed because the supplier couldn't answer is tried again, and a "no records" answer is given again without a charge.
 
+## Fewer database round trips (#1444)
+
+The [client list](../../backend/billing/routes.py) reads the groups, the dealerships and the billing records in one statement, with the same order and limits. The [item prices](../../backend/billing/items.py) and the subscription price are read together. The billing status reads its last reconciliation and its charge counts at the same time, on two connections when two are free. Charges, holds, prices and the Trust Report's once-per-car rule are unchanged. The Trust Report [pick list](../../backend/routes/submission_pdfs.py) reads the car and its reports in one statement.
+
 ## Revision history
 
 | Date | Change | Scope |

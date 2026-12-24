@@ -270,10 +270,12 @@ async def list_alerts(before: Optional[str] = Query(None, max_length=200), curre
     """The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count.
     `next` is the cursor for the following page (`before`), or null on the last one."""
     from core import alerts
+    from core.read_pair import read_pair
     from core.tenancy import dealership_scope
     scope = await dealership_scope(current)  # one lookup for the request
-    items, nxt = await alerts.page(current["id"], scope, before)
-    return {"items": items, "unread": await alerts.unread(current["id"], scope), "next": nxt}
+    (items, nxt), unread = await read_pair(db, lambda: alerts.page(current["id"], scope, before),
+                                           lambda: alerts.unread(current["id"], scope))
+    return {"items": items, "unread": unread, "next": nxt}
 
 
 @router.get("/alerts/unread")

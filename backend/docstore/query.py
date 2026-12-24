@@ -7,7 +7,7 @@ import json
 import math
 import re
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from bson import ObjectId
 from bson.decimal128 import Decimal128
@@ -250,6 +250,18 @@ def not_string(field: str) -> str:
     return f"(jsonb_typeof(doc -> '{field}') NOT IN ('string', 'null'))"
 
 
+class Via(NamedTuple):
+    """In a docstore.read_together() filter, instead of a value: any string that top-level `field` holds (alone or in a
+    list) in the documents of read number `part`, an earlier one of the same call. So a car, its covers, their agents
+    and the agents' dealerships are one read, not four that each wait for the one before."""
+    part: int
+    field: str
+
+    def strings(self, docs) -> list[str]:
+        held = (v for d in docs for v in _expand(_values(d, [self.field])))
+        return list(dict.fromkeys(v for v in held if isinstance(v, str)))
+
+
 class _Where:
     """Translate the parts of a filter SQL can narrow on. The SQL result is always a SUPERSET of the matches
     (rows are re-checked with _match in Python); `exact` stays True only while every clause was translated
@@ -324,11 +336,25 @@ class _Where:
 
     def string_is(self, field: str, values) -> str:
         """The field is one of these strings, or an array holding one."""
-        value, wanted = f"doc -> '{field}'", f"{self.arg(sorted(set(values)))}::text[]"
+        return self._string_among(field, f"{self.arg(sorted(set(values)))}::text[]")
+
+    def string_via(self, field: str, via) -> str:
+        """The field is, or holds, one of the strings an earlier read of this statement found (docstore.Via)."""
+        self.exact = False
+        held = f"doc -> '{via.field}'"
+        return self._string_among(field, (
+            f"ARRAY(SELECT v FROM r{via.part}, jsonb_array_elements_text(CASE jsonb_typeof({held}) WHEN 'array' THEN {held} "
+            f"WHEN 'string' THEN jsonb_build_array({held}) ELSE '[]' END) v)"))
+
+    @staticmethod
+    def _string_among(field: str, wanted: str) -> str:
+        value = f"doc -> '{field}'"
         return (f"(({string_key(field)} = ANY({wanted}) AND jsonb_typeof({value}) = 'string') OR "
                 f"({not_string(field)} AND jsonb_typeof({value}) = 'array' AND ({value}) ?| {wanted}))")
 
     def field(self, key: str, spec: Any) -> str | None:
+        if isinstance(spec, Via):
+            return self.string_via(key, spec)
         if not _is_ops(spec):
             return self.field_eq(key, spec)
         clauses = []

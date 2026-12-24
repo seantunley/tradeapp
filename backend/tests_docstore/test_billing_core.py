@@ -610,7 +610,7 @@ def test_prices_and_items_are_set_by_an_admin_and_start_off_at_nothing(monkeypat
     assert out["on"] == [True, False, False] and out["dirty"] is True
 
 
-def test_clients_payer_mode_details_and_own_prices(monkeypatch):
+def test_clients_payer_mode_details_and_own_prices(monkeypatch, sent):
     async def scenario(api, tokens, db):
         a = auth(tokens["admin"])
         await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA"]})
@@ -634,7 +634,9 @@ def test_clients_payer_mode_details_and_own_prices(monkeypatch):
         out["rec"] = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0, "updated_at": 0, "started_at": 0})
         out["stop"] = (await api.post("/api/admin/billing/clients/grp-G1/stop", headers=a)).status_code
         out["stopped rec"] = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0, "active": 1, "sync_pending": 1})
+        sent.clear()
         out["after"] = {c["id"]: c for c in (await api.get("/api/admin/billing/clients", headers=a)).json()["clients"]}["grp-G1"]
+        assert len(sent) == 2, sent  # sign-in, then the groups, dealerships and clients together (#1444)
         return out
 
     out = _admin_app_scenario(monkeypatch, scenario)

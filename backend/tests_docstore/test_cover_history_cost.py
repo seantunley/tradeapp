@@ -83,7 +83,7 @@ def test_history_page_cost(monkeypatch):
                 milliseconds += plan["Execution Time"]
                 received += count
         assert {w[0] for w in work} == {"cover_offers", "submissions"}
-        assert received <= 401  # 200 covers plus the next-page sentinel, at most 200 cars
+        assert received <= 402  # 200 covers plus the next-page sentinel, each with its car, in one statement (#1444)
         # Run this test with pytest -s for the measurements. CI checks bounds independent of runner load.
         print(f"History fixture #856: median {statistics.median(times[1:]):.2f} ms, "
               f"database {milliseconds:.2f} ms, returned {received} SQL rows, plan {work}")

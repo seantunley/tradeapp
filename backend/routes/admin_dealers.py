@@ -23,6 +23,7 @@ from core.tenancy import recheck_admin
 from core.config import logger
 from core.db import db
 from core.media_execution import images as image_pool
+from core.read_pair import read_pair
 from core.storage import store_image
 from core.util import now_utc
 from routes.security_operators import step_up
@@ -74,8 +75,8 @@ async def admin_list_dealerships(dealership_id: Optional[str] = None, brief: boo
     if brief:
         return {"dealerships": dships}
     ids = [d["id"] for d in dships]
-    tallies = await _submission_tallies("dealership_id", ids)
-    user_counts = await _counts(db.users, "dealership_id", ids, dealers=True)
+    tallies, user_counts = await read_pair(db, lambda: _submission_tallies("dealership_id", ids),
+                                           lambda: _counts(db.users, "dealership_id", ids, dealers=True))
     for d in dships:
         d["user_count"] = user_counts.get(d["id"], 0)
         d["submission_count"] = tallies.get(d["id"], 0)
@@ -363,27 +364,26 @@ async def admin_list_dealers(
     ).sort("created_at", -1).limit(2000).to_list(None)
     if not dealers:
         return {"dealers": []}
+    from core import user_photos
+    ids = [d["id"] for d in dealers]
+    ds_ids = list({d.get("dealership_id") for d in dealers if d.get("dealership_id")})
     # Removal depends on the user's entire history, including other dealerships.
-    tallies = await _submission_tallies("dealer_id", [d["id"] for d in dealers])
+    tallies, (ds_docs, manifests) = await read_pair(db, lambda: _submission_tallies("dealer_id", ids), lambda: docstore.read_together(
+        db, [("dealerships", {"id": {"$in": ds_ids}}), (user_photos.COLL, {"id": {"$in": ids}})],
+        projections=[{"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1},
+                     {"_id": 0, "id": 1, **{f: 1 for f in user_photos.FIELDS}}]))
     for d in dealers:
         d["active"] = d.get("active", True)
         d["archived_at"] = d.get("archived_at")
         d["submission_count"] = tallies.get(d["id"], 0)
     # Enrich with the dealership doc (name + active) so the frontend can group
     # rows without needing a second call.
-    ds_ids = list({d.get("dealership_id") for d in dealers if d.get("dealership_id")})
-    ds_map: dict = {}
-    if ds_ids:
-        ds_docs = await db.dealerships.find({"id": {"$in": ds_ids}}, {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1}).to_list(None)
-        ds_map = {ds["id"]: ds for ds in ds_docs}
+    ds_map = {ds["id"]: ds for ds in ds_docs}
     for d in dealers:
         ds = ds_map.get(d.get("dealership_id") or "")
         d["dealership"] = ds  # {id, name, active, ...} or None
     # Whether a dealer has pictures (the list shows an icon); the pictures live in the photo store (#585) and the
     # photo editor reads them from GET /admin/dealers/{id}.
-    from core import user_photos
-    manifests = await db[user_photos.COLL].find({"id": {"$in": [d["id"] for d in dealers]}},
-                                                {"_id": 0, "id": 1, **{f: 1 for f in user_photos.FIELDS}}).to_list(None)
     with_pics = {m["id"] for m in manifests if any(m.get(f) for f in user_photos.FIELDS)}
     for d in dealers:
         d["has_photos"] = bool(d["id"] in with_pics or d.get("profile_pic") or d.get("cover_photo"))

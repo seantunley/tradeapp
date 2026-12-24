@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Optional
 
+import docstore
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -19,6 +20,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
 from core.notifications import send_push_gated
+from core.read_pair import read_pair
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
 from core.value_estimate import latest_no_price
@@ -434,17 +436,27 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
-async def _highest_covers(matches: list) -> None:
+async def _same_vin(sub_id: str) -> tuple:
+    """(this car's VIN, the ids of the cars whose VIN is the same but for case), or (None, None) when there is no such
+    car. Compared in Postgres: a pattern in a filter is matched in Python, which read every car's row (#1444)."""
+    cars = db.submissions
+    pool = await cars._conn_pool()
+    w = cars._where()
+    this = w.filter({"id": sub_id})
+    async with docstore._acquire(pool) as conn:
+        row = await conn.fetchrow(f"""
+            WITH this AS MATERIALIZED (SELECT doc->>'vin' AS vin FROM {cars._light_tbl} WHERE {this})
+            SELECT vin, ARRAY(SELECT other.doc->>'id' FROM {cars._light_tbl} AS other
+                              WHERE lower(other.doc->>'vin') = lower(btrim(this.vin, E' \\t\\r\\n'))) AS ids FROM this""", *w.args)
+    return (row["vin"], [i for i in row["ids"] if i and i != sub_id]) if row else (None, None)
+
+
+def _highest_covers(matches: list, offers: list) -> None:
     """`highest_cover_zar` for the compare card (#1126): the highest standing cover (not declined or cancelled, the
-    lists' rule in core.deals) of each earlier valuation, from one read of two fields trimmed in Postgres (docstore's
-    aggregate would read whole rows). Not the lists' enrichment, which reads seven fields of every cover and looks up
-    the agents' names (#1126 review: bounded for a VIN with many matches; at most 50 cars)."""
-    ids = [m["id"] for m in matches if m.get("id")]
-    if not ids:
-        return
+    lists' rule in core.deals) of each earlier valuation, from `offers`, two fields of each. Not the lists' enrichment,
+    which reads seven fields of every cover and looks up the agents' names (#1126 review)."""
     high: dict = {}
-    async for c in db.cover_offers.find({"submission_id": {"$in": ids}, "status": {"$nin": ["declined", "cancelled"]}},
-                                        {"_id": 0, "submission_id": 1, "price_zar": 1}):
+    for c in offers:
         price = c.get("price_zar")
         if isinstance(price, (int, float)) and price > (high.get(c["submission_id"]) or 0):
             high[c["submission_id"]] = price
@@ -473,12 +485,14 @@ async def admin_submission_vin_history(
       • Excludes the caller's own submission (the one we're comparing
         FROM).
     """
-    current_sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin"))  # #555
-    if not current_sub:
+    vin, ids = await _same_vin(sub_id)
+    if ids is None:
         raise HTTPException(404, "Submission not found")
-    vin = clean_vin(current_sub.get("vin"))
+    vin = clean_vin(vin)
     if not vin or len(vin) < 5:
         return {"vin": None, "matches": []}
+    if not ids:  # the usual answer: nothing more to read
+        return {"vin": vin, "matches": [], "match_count": 0}
 
     # Case-insensitive VIN match — regex anchored, upper-case source.
     vin_regex = {"$regex": f"^{re.escape(vin)}$", "$options": "i"}
@@ -518,26 +532,24 @@ async def admin_submission_vin_history(
         "deal": 1,
         "notes": 1,
     }
-    cursor = db.submissions.find(
-        {
-            "vin": vin_regex,
-            "id": {"$ne": sub_id},
-        },
-        projection,
-    ).sort("created_at", -1)
-    matches = await cursor.to_list(50)
-    await _highest_covers(matches)
+    from core import photo_store
+    from core.auth import sign_photo_grant
+    matches, manifests, offers = await docstore.read_together(db, [
+        ("submissions", {"vin": vin_regex, "id": {"$in": ids}}), (photo_store.MEDIA, {"id": {"$in": ids}}),
+        ("cover_offers", {"submission_id": {"$in": ids}, "status": {"$nin": ["declined", "cancelled"]}}),
+    ], projections=[projection, {"_id": 0, "id": 1, "photos": 1}, {"_id": 0, "submission_id": 1, "price_zar": 1}])
+    matches = docstore._sorted(matches, [("created_at", -1)])[:50]
+    _highest_covers(matches, offers)
+    manifests = {m["id"]: m for m in manifests}
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
     # matching the enrichment other list endpoints do.
-    from core import photo_store
-    from core.auth import sign_photo_grant
     for m in matches:
         if "photos" not in m:  # links to the display copies (core/photo_store, #546); a record not moved yet has its own
-            m["photos"] = (await photo_store.links(
-                m["id"], lambda p: sign_photo_grant(p, current.get("_session") or {}, current), ("photos",)) or {}
-            ).get("photos")
+            m["photos"] = (photo_store._display_links(
+                m["id"], manifests.get(m["id"]), lambda p: sign_photo_grant(p, current.get("_session") or {}, current),
+                ("photos",), False) or {}).get("photos")
         deal = (m.get("deal") or {}) if isinstance(m.get("deal"), dict) else {}
         if m.get("dealer_offer_zar") is None and deal.get("dealer_offer_zar") is not None:
             m["dealer_offer_zar"] = deal.get("dealer_offer_zar")
@@ -711,5 +723,11 @@ async def admin_submission_records(sub_id: str, current: dict = Depends(require_
         "tu_values_found_by": 1, "reports.kredo_cartrust.ack.client_guid": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),
-            "shares": await _record_shares(sub), "tu_lookups": await _record_tu_lookups(sub)}
+
+    async def made():
+        return await _record_documents(sub), await _record_charges(sub)
+
+    async def asked():
+        return await _record_shares(sub), await _record_tu_lookups(sub)
+    (documents, charges), (shares, tu_lookups) = await read_pair(db, made, asked)
+    return {"documents": documents, "charges": charges, "shares": shares, "tu_lookups": tu_lookups}

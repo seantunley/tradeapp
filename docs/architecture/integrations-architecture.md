@@ -359,6 +359,10 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 - The market guide's catalogue and value lookups are no longer endpoints. [kredo.py](../../backend/routes/kredo.py) keeps only the background work that finds a car in the guide and stores its values.
 - A VIN report asked for twice within a day by the same person at the same dealership calls the supplier once. The order is looked up under a lock, so two requests at the same moment can't both pay. Before, a request without a `request_id`, or with a new one, paid again.
 
+## Fewer database round trips (#1444)
+
+No supplier is called more or less often. [Home's figures](../../backend/services/home_analytics.py) use only the database. They are four statements instead of six: one read finds both the open cars and the cars whose outcome is still listed, and the cover totals counted for the figures also serve the cars shown.
+
 ## Revision history
 
 | Date | Version | Change |

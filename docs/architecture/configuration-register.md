@@ -528,6 +528,10 @@ No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whet
 
 The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer worker source. They add no setting, binding or secret.
 
+## Fewer database round trips (#1444)
+
+This work adds no setting. The connection pool keeps statements of any length prepared; that is fixed in [docstore](../../backend/docstore/__init__.py) and is not configurable. Home's [figures](../../backend/services/home_analytics.py) use at most two of the `DB_POOL_SIZE` connections at a time, and one when no other is free.
+
 ## Revision history
 
 | Date | Version | Change |

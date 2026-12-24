@@ -645,6 +645,12 @@ The sweep (#1502) called every endpoint as each kind of person and found no way 
 
 [test_endpoint_small_gaps.py](../../backend/tests_docstore/test_endpoint_small_gaps.py) holds each of these.
 
+## Fewer database round trips (#1444)
+
+Checks were combined, not removed or remembered. Each request still reads the session, its revocation, the account, the role, the dealership and the billing hold from the database. A [group manager's](../../backend/core/tenancy.py) group and live dealerships are read in one statement, on every request. Where a screen reads a car together with what belongs to it, the car's access check still runs before any of the rest is used, and a refusal returns nothing of it. No session, role or permission is cached. The write guards, rate limits, audit entries and no-store headers are as they were.
+
+An update is written only while the record is still the version that was read. If it changed, the record is locked and matched against the filter again.
+
 ## Revision history
 
 | Date | Version | Change |

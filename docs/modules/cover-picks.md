@@ -191,6 +191,10 @@ Ranking, filtering and the membership check read the light copy of each car, whi
 
 The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Fewer database round trips (#1444)
+
+The [waiting list](../../backend/routes/cover.py) without pictures, the queue behind Previous and Next, and the covers a dealer gave take fewer statements. The preferences row is still read on each personalised request, and the choice and order of cars are the same.
+
 ## Revision history
 
 | Date | Change |

@@ -59,7 +59,13 @@ def _spy_list_reads(monkeypatch, dated: list | None = None) -> list:
     the cars whose dates My submissions read (its _BUCKET_FIELDS read)."""
     import docstore
     from routes.submissions import _BUCKET_FIELDS
-    seen, orig = [], docstore.Collection.find
+    seen, orig, together = [], docstore.Collection.find, docstore.read_together
+
+    async def both(db, reads, *, projections=None, **k):  # a page read with its covers in one statement (#1444)
+        seen.extend(flt for (name, flt), fields in zip(reads, projections or [])
+                    if name == "submissions" and (fields or {}).get("thumbnail"))
+        return await together(db, reads, projections=projections, **k)
+    monkeypatch.setattr(docstore, "read_together", both)
 
     def spy(self, filter=None, projection=None, *a, **k):
         cursor = orig(self, filter, projection, *a, **k)

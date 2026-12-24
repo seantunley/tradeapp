@@ -189,7 +189,7 @@ def test_when_the_reports_cannot_be_read_only_results_built_from_them_are_hidden
                 return getattr(db, name)
 
             def __getitem__(self, name):
-                return db[name]
+                return getattr(self, name)
 
         monkeypatch.setattr(submission_ai, "db", ReportsDown())
         shown = await _shown(db, submission_ai)()

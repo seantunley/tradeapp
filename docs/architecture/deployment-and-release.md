@@ -661,6 +661,10 @@ This needs a release of both workers (`tradeapp-test` and `tradeapp-outside-dev`
 
  To undo it, redeploy the previous worker version; there is no data to restore.
 
+## Route benchmark (#1444)
+
+The documentation map now covers [bench_routes](../../backend/scripts/bench_routes.py). It is a developer tool for a local database: no build, release or pre-deploy step runs it, and it refuses any other host. The work it measures changes no table, index or setting, so it needs no owner job and can be rolled back by deploying the earlier build.
+
 ## Revision history
 
 | Date | Version | Change |

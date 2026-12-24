@@ -1163,6 +1163,10 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 - A repeated `POST /api/submissions` with the same key returns the stored car without its supplier report, like every other answer to a dealer.
 - A webhook signature or a PDF link's token holding characters outside ASCII is refused instead of answering 500.
 
+## Fewer database round trips (#1444)
+
+Routes answer the same fields, order, limits and status codes. What changed is how many statements an answer needs. `POST /api/submissions/{id}/covers` answers with the cover as it was committed, without reading it again. [bench_routes](../../backend/scripts/bench_routes.py) calls every screen's routes through the real app and reports, per route, the round trips, the longest chain of them, the bytes read and sent, and the time at 9 ms per trip. It creates and drops its own local database and refuses any other. The figures are in [performance](performance-architecture.md#database-round-trips-per-screen-1444).
+
 ## Revision history
 
 | Date | Version | Change |

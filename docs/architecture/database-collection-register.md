@@ -234,6 +234,21 @@ New push registrations carry a session_handle for scoped cleanup. Older rows gai
 
 helpdesk_tickets holds the requester and dealership scope, queue state, separate public and staff revisions, protected contact snapshot and issue reference. helpdesk_events holds one action per revision. helpdesk_images stores the reference to the encrypted R2 screenshot under the event identifier. Both child rows carry the parent and visibility boundary. All three register content_enc for field key rotation. Ticket closure leaves history intact. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Collections read together (#1444)
+
+No collection, field or index was added. These are now read in one statement, each with its own projection:
+
+| Screen | Collections in one statement |
+| --- | --- |
+| Beside a car | `submission_media`, `dealerships`, `cover_offers`, `users` |
+| The covers on a car | `submissions`, `cover_offers`, `users`, `dealerships`, `user_photos` |
+| A page of a dealer's list | `submissions`, `cover_offers`, `users`, `dealerships` |
+| A group manager's request | `dealer_groups`, `dealerships` |
+| Admin staff | `users`, `user_mfa`, `passkeys` |
+| Billing clients | `dealer_groups`, `dealerships`, `billing_clients` |
+
+An earlier valuation of the same VIN is now matched in PostgreSQL on the light copy of `submissions`. It scans that copy. An index on the lower-case VIN would avoid the scan and needs an owner migration.
+
 ## Revision history
 
 | Date | Version | Change |
