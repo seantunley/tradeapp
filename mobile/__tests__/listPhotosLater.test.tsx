@@ -28,7 +28,7 @@ beforeEach(() => {
     : { submissions: [{ id: "a", thumbnail: null, thumbnail_pending: true, thumbnail_rev: "1", my_cover: { id: "c", price_zar: 1 } }], next: null });
 });
 
-test.each([["receiving", "/api/submissions/photos"], ["giving", "/api/cover/thumbnails"]] as const)(
+test.each<["receiving" | "giving", string]>([["receiving", "/api/submissions/photos"], ["giving", "/api/cover/thumbnails"]])(
   "the trading desk's %s list draws first and asks for its photos from %s", async (pane, path) => {
     const { result } = await renderHook(() => useDeskFeed(pane, true));
     await act(async () => {});

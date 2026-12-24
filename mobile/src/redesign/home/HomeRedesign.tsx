@@ -10,7 +10,7 @@ import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { warmDealerRoute } from "../nav";
-import { ListPhoto, listPicture, RowPhoto, type ListPicture } from "../ListPhoto";
+import { ListPhoto, listPicture, RowPhoto, type ListPicture, type PhotoCar } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -348,7 +348,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
           accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.quick, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
-              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><RowPhoto car={t.s} path={GIVE_PHOTOS}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</RowPhoto></View>)}
+              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><RowPhoto car={t.s as PhotoCar} path={GIVE_PHOTOS}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</RowPhoto></View>)}
             </View>
           ) : <NavIcon name="giveCover" size={23} color={HOME.tiles.get.light} />}
           <View style={p.grow}>
