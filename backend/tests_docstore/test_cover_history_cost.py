@@ -91,29 +91,36 @@ def test_history_page_cost(monkeypatch):
     run(monkeypatch, scenario)
 
 
+BASE = {"agent_user_id": "ua", "created_at": "2026-12-10", "price_zar": 12, "notes": "private"}
+
+
+async def ambiguous(db):
+    """An older store's cars and covers. Of these covers only `c` and `b` are ua's, on a car their ID names."""
+    await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+    await db.submissions.insert_many([
+        {"id": ["other"], "make_name": "unrelated"},
+        {"id": ["sub-b", "array-only"], "make_name": "array is never the car"},
+        {"id": "duplicate", "make_name": "first"},
+        {"id": "duplicate", "make_name": "second"},
+        {"id": "unrelated", "make_name": "a\x00b"},
+        {"id": "raw", "make_name": "A\x00B", "dealer_id": "ub", "dealership_id": "DB"},
+    ])
+    await db.cover_offers.insert_many([
+        {**BASE, "id": "z", "submission_id": "sub-b", "agent_user_id": ["ua", "ub"]},
+        {**BASE, "id": "y", "submission_id": "sub-b", "agent_user_id": "ub", "created_at": ["later"]},
+        {**BASE, "id": "g", "submission_id": "missing"},
+        {**BASE, "id": "f", "submission_id": "duplicate"},
+        {**BASE, "id": "e", "submission_id": "array-only"},
+        {**BASE, "id": "d", "submission_id": ["sub-b"]},
+        {**BASE, "id": "c", "submission_id": "sub-b"},
+        {**BASE, "id": "b", "submission_id": "raw"},
+    ])
+
+
 def test_history_rejects_ambiguous_car_keys_and_preserves_the_agent_and_page_boundaries(monkeypatch):
     async def scenario(api, tokens, db):
-        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await ambiguous(db)
         headers = auth(tokens["a"])
-        await db.submissions.insert_many([
-            {"id": ["other"], "make_name": "unrelated"},
-            {"id": ["sub-b", "array-only"], "make_name": "array is never the car"},
-            {"id": "duplicate", "make_name": "first"},
-            {"id": "duplicate", "make_name": "second"},
-            {"id": "unrelated", "make_name": "a\x00b"},
-            {"id": "raw", "make_name": "A\x00B", "dealer_id": "ub", "dealership_id": "DB"},
-        ])
-        base = {"agent_user_id": "ua", "created_at": "2026-12-10", "price_zar": 12, "notes": "private"}
-        await db.cover_offers.insert_many([
-            {**base, "id": "z", "submission_id": "sub-b", "agent_user_id": ["ua", "ub"]},
-            {**base, "id": "y", "submission_id": "sub-b", "agent_user_id": "ub", "created_at": ["later"]},
-            {**base, "id": "g", "submission_id": "missing"},
-            {**base, "id": "f", "submission_id": "duplicate"},
-            {**base, "id": "e", "submission_id": "array-only"},
-            {**base, "id": "d", "submission_id": ["sub-b"]},
-            {**base, "id": "c", "submission_id": "sub-b"},
-            {**base, "id": "b", "submission_id": "raw"},
-        ])
 
         async def page(n):
             response = await api.get(f"/api/cover/mine?all=1&activity=1&limit=2&page={n}", headers=headers)
@@ -132,8 +139,8 @@ def test_history_rejects_ambiguous_car_keys_and_preserves_the_agent_and_page_bou
 
         # Exercise legacy ordering in this scope. NUL removal alone must not confer membership or shift the page.
         await db.cover_offers.insert_many([
-            {**base, "id": "zz", "agent_user_id": "u\x00a", "submission_id": "sub-b"},
-            {**base, "id": "a", "submission_id": "sub-b", "created_at": 1},
+            {**BASE, "id": "zz", "agent_user_id": "u\x00a", "submission_id": "sub-b"},
+            {**BASE, "id": "a", "submission_id": "sub-b", "created_at": 1},
         ])
         before_last = await page(2)
         assert before_last["has_more"] and before_last["submissions"] == cards

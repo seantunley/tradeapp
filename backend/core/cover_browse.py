@@ -262,9 +262,12 @@ def _waiting_stock(table, w):
 
 
 def _named_stock(table, ids):
-    """The cars of these ids, by their index, each unpacked once (as in _waiting_stock)."""
-    return f"""(SELECT seq, doc || '{{}}'::jsonb AS doc FROM {table}
-                WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY({ids}) OFFSET 0) stock"""
+    """The cars of these ids, by their index, each unpacked once (as in _waiting_stock). An id kept in a list, or shared
+    by two cars in an older store, names no car (as in Cover History)."""
+    return f"""(SELECT seq, doc || '{{}}'::jsonb AS doc FROM (
+                    SELECT seq, doc, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies FROM {table}
+                    WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY({ids})) named
+                WHERE copies = 1 OFFSET 0) stock"""
 
 
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,

@@ -287,6 +287,9 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
 GROUPS = ("soon", "later", "off", "unknown", "history")  # Cover deadlines, top to bottom
 
 
+_NUL_ID = r'"(agent_user_id|agent_dealership_id|submission_id)"\s*:\s*"[^"]*\\u0000'
+
+
 async def deadline_ids(db, scope: dict, own, r: DeadlinePage):
     """The covers an agent gave (`scope`), grouped by what is left of their cars' days in the live feed, the first to
     end first: a page of them, and what the sheet counts over all of them. `own`: dealerships whose cars are left out.
@@ -294,7 +297,10 @@ async def deadline_ids(db, scope: dict, own, r: DeadlinePage):
     await docstore.prepare(db, ["cover_offers", "submissions", "dealerships"])
     cars, offers = db.submissions, db.cover_offers._tbl
     w = cars._where()
-    given = f"doc @> jsonb_build_object('agent_user_id', {w.arg(scope['agent_user_id'])}::text)"
+    given = (f"doc @> jsonb_build_object('agent_user_id', {w.arg(scope['agent_user_id'])}::text)"
+             " AND jsonb_typeof(doc->'submission_id') = 'string'"
+             # jsonb dropped a NUL from the id, which then reads as another agent's or car's
+             f" AND NOT ({db.cover_offers._nul} AND raw ~ {w.arg(_NUL_ID)})")
     if "agent_dealership_id" in scope:
         desk = scope["agent_dealership_id"]
         desks = desk["$in"] if isinstance(desk, dict) else [desk]

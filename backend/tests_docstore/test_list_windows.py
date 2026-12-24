@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 import pytest
 from test_api_core import URL, auth, run
+from test_cover_history_cost import BASE, ambiguous
 
 import docstore
 import governance
@@ -239,6 +240,35 @@ def test_cover_deadlines_page_as_the_whole_list_did(monkeypatch, desk):
                 assert (page["facets"], page["figures"]) == (first["facets"], first["figures"])  # of all of them, whatever is searched
         assert any("[hidden]" in (c["derivative_name"] or "") for _, c in rows)
     _whole(monkeypatch, check)
+
+
+@pytest.mark.parametrize("path", ["/api/cover/deadlines", "/api/trading-desk/deadlines"])
+def test_cover_deadlines_count_no_cover_whose_car_or_agent_is_unclear(monkeypatch, path):
+    """Two older cars with one ID made one cover of R12 count as two, each with either car's details (#1525 review)."""
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+
+    async def scenario(api, tokens, db):
+        await ambiguous(db)
+        await db.cover_offers.insert_many([
+            {**BASE, "id": "zz", "agent_user_id": "u\x00a", "submission_id": "sub-b"},
+            {**BASE, "id": "zy", "submission_id": "sub\x00-b"}, {**BASE, "id": "zx", "submission_id": "raw", "agent_dealership_id": "D\x00A"}])
+        rows, at = [], 0
+        while at is not None:
+            for q in ("", "vw"):
+                r = await api.post(path, headers=auth(tokens["a"]), json={"offset": at, "limit": 1, "q": q})
+                assert r.status_code == 200, r.text[:300]
+                page = r.json()
+                assert (page["total"], sum(page["groups"].values())) == ((1, 1) if q else (2, 2))
+                assert page["facets"]["all"] == 2 and page["facets"]["standing"] + page["facets"]["history"] == 2
+                assert page["figures"]["standing"] == {"count": page["facets"]["standing"], "value": 12 * page["facets"]["standing"]}
+                rows += [] if q else page["submissions"]
+                at = at if q else page["next_offset"]
+                if at is None:
+                    break
+        assert sorted((c["id"], c["my_cover"]["id"], c["make_name"], c["my_cover"]["price_zar"]) for c in rows) == [
+            ("raw", "b", "A\x00B", 12), ("sub-b", "c", "VW", 12)]
+    run(monkeypatch, scenario)
 
 
 def test_receiving_pages_by_latest_activity_as_when_every_cover_was_read(monkeypatch):

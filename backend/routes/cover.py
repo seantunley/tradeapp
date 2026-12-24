@@ -1642,12 +1642,14 @@ async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships:
 
 async def cards_of(ids: list, fields: dict, keep) -> dict:
     """The allowlisted cards, by id, of those of these cars that `keep` allows: the cars, their dealerships' provinces and
-    whether each has a Trust Report, in one statement. With `_LATER_FIELDS` each says its photo comes later."""
+    whether each has a Trust Report, in one statement. With `_LATER_FIELDS` each says its photo comes later. An id kept in
+    a list or shared by two cars has no card."""
     subs, dealers, reports = await docstore.read_together(db, [
         ("submissions", {"id": {"$in": ids}}), ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
         ("stored_documents", {"submission_id": {"$in": ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)}, "audience": "owner"})],
         projections=[fields, _PROVINCE_FIELDS, {"_id": 0, "submission_id": 1}])
-    subs = [s for s in subs if keep(s)]
+    copies = Counter(s["id"] for s in subs if isinstance(s["id"], str))
+    subs = [s for s in subs if isinstance(s["id"], str) and copies[s["id"]] == 1 and keep(s)]
     sellers = {s.get("dealership_id") for s in subs}
     cards = await _render_cards(subs, [d for d in dealers if d["id"] in sellers], reports, set(), None) if subs else {}
     for sub in subs if fields is _LATER_FIELDS else ():
