@@ -1,6 +1,7 @@
 """Data governance: every change is audited in the same transaction, failures reach the system log, and
 deleted records go to the trash and come back intact."""
 import asyncio
+import asyncpg
 import docstore
 import logging
 import os
@@ -38,11 +39,19 @@ def run(monkeypatch, scenario, keep_early=False):
         finally:
             for t in tasks:
                 t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)  # one may still be using a table of this schema (#1527)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             pool = await client._pool.get()
             async with pool.acquire() as c:
-                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+                try:
+                    await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+                except asyncpg.LockNotAvailableError as e:  # say who holds it: the bare error never did (#1527)
+                    held = await c.fetch(
+                        "SELECT DISTINCT a.pid, a.state, a.wait_event, now() - a.xact_start AS open_for, left(a.query, 200) AS query "
+                        "FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.pid <> pg_backend_pid() AND l.relation IN "
+                        "(SELECT oid FROM pg_class WHERE relnamespace = to_regnamespace($1))", f'"{db._schema}"')
+                    raise AssertionError(f"The test's schema is still in use by {[dict(r) for r in held]}") from e
             await client._pool.close()
             await docstore.close_loop_pools()  # the app's shared clients too
 

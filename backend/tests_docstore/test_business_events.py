@@ -42,6 +42,7 @@ def _with_trail(scenario):
         finally:
             for t in tasks:
                 t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             governance._pending.clear()

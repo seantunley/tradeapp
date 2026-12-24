@@ -312,6 +312,7 @@ def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypa
         finally:
             for t in tasks:
                 t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             governance._pending.clear()
