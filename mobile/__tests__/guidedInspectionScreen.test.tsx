@@ -6,6 +6,7 @@ import type { MarkedPanel } from "@/src/features/submit/options";
 import type { connectInspectionVoice, VoiceConnection } from "@/src/features/submit/inspectionVoice";
 import { GuidedInspection } from "@/src/redesign/submit/GuidedInspection";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { notesHolder } from "@/src/features/submit/guidedInspection";
 
 let mockMode: "guided" | "notes" = "guided";
 const mockApi = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -30,6 +31,7 @@ jest.mock("@/src/features/submit/inspectionVoice", () => ({
 const capture = jest.fn();
 const setFilling = jest.fn<(pending: boolean) => void>();
 const epoch = { current: 0 };
+let kept = notesHolder(); // the form keeps this while the dealer is on another step
 let accepted: MarkedPanel[] = [];
 let heard: Parameters<typeof connectInspectionVoice>[2];
 let status: Parameters<typeof connectInspectionVoice>[3];
@@ -43,12 +45,12 @@ let changeMarks: React.Dispatch<React.SetStateAction<MarkedPanel[]>>;
 function Form({ error = "" }: { error?: string }) {
   const [marks, setMarks] = useState<MarkedPanel[]>([{ panel: "left_front_door", state: "Dents", microns: 110, recon_zar: 600 }]);
   React.useEffect(() => { accepted = marks; changeMarks = setMarks; }, [marks]);
-  return <GuidedInspection vm={{ formEpoch: epoch, inspectionAudio: { capture, setFilling, recording: true, saving: false, error, retry: error ? jest.fn() : undefined }, markedPanels: marks, setMarkedPanels: setMarks,
+  return <GuidedInspection vm={{ formEpoch: epoch, inspectionNotes: kept, inspectionAudio: { capture, setFilling, recording: true, saving: false, error, retry: error ? jest.fn() : undefined }, markedPanels: marks, setMarkedPanels: setMarks,
     pickPhoto: mockPick, pickGuidedPartPhoto: mockDamage, panelPhotos: {} } as unknown as SubmitVehicleVM} />;
 }
 beforeEach(() => {
   setFilling.mockClear();
-  epoch.current = 0; mockMode = "guided"; accepted = []; visibilityState = "visible"; visibility.clear();
+  kept = notesHolder(); epoch.current = 0; mockMode = "guided"; accepted = []; visibilityState = "visible"; visibility.clear();
   mockApi.mockReset(); mockConnect.mockReset(); mockPick.mockReset(); mockDamage.mockReset(); mockDamage.mockResolvedValue(true);
   mockPick.mockResolvedValue(undefined);
   documentBefore = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -217,6 +219,29 @@ it("stops on backgrounding, retains the notes, and waits for explicit Finish", a
   await press("finish-retained");
   expect(mockApi).toHaveBeenCalledTimes(1);
   expect(accepted).toContainEqual(expect.objectContaining({ panel: "bonnet", state: "Scratches" }));
+});
+
+it("an interrupted session's notes are still there after another step, and fill the form (#1499)", async () => {
+  mockApi.mockResolvedValue(findings);
+  await start();
+  await act(async () => { heard("guide", "[[inspection:finding panel=bonnet state=Scratches]]"); status("unconfirmed"); });
+  await screen.unmount(); // Continue or Back
+  expect(kept.get()?.text).toContain("The bonnet is scratched");
+  await render(<Form />);
+  expect(screen.getByTestId("inspection-voice-message")).toHaveTextContent(/Your notes are still here/);
+  await act(async () => { await Promise.resolve(); });
+  await press("finish-retained");
+  expect(JSON.stringify(mockApi.mock.calls[0])).toContain("The bonnet is scratched");
+  expect(accepted).toContainEqual(expect.objectContaining({ panel: "bonnet", state: "Scratches" }));
+  expect(kept.get()).toBeNull(); // used: nothing left to ask about
+});
+
+it("words only the assistant said are not notes", async () => {
+  await render(<Form />);
+  await press("open");
+  await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
+  await act(async () => { heard("guide", "Let us walk around the car."); status("ended"); });
+  expect(kept.get()).toBeNull();
 });
 
 it("keeps the form busy while the last words arrive after tapping Finish", async () => {

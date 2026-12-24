@@ -1,5 +1,7 @@
 # Vehicle Condition editor
 
+The sheet in these captures left the app with #1499, after its Edit button went with #1330. The submit wizard uses the same five tabs.
+
 These captures use the web components with sample data. The same two findings total R4 250 in both Exterior views. Selecting Valet, Polish and Underbody wash adds R1 750, bringing total recon to R6 000.
 
 ## Desktop · 1440 × 900

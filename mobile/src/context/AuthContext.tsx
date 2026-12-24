@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken, setActingDealership } from "@/src/api";
@@ -11,6 +11,7 @@ import { applyStart, type Start } from "@/src/features/session/start";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
+import { offline } from "@/src/utils/connection";
 import { getPasskey } from "@/src/utils/webauthn";
 import { answerOffer } from "@/src/features/auth/passkeyOffer";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
@@ -51,6 +52,12 @@ export type SignedIn = { token: string | null; user: User; passkey_offer?: boole
 type AuthContextType = {
   user: User | null;
   loading: boolean;
+  /** This device holds a sign-in, but the server couldn't be asked about it when the app opened (#1499). Asked again by
+   *  itself until it answers. */
+  unreachable: boolean;
+  retryStart: () => Promise<void>;
+  /** Leave the kept sign-in alone and show the sign-in screen. */
+  signInInstead: () => void;
   /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
   notice: string | null;
   /** Null when signed in; a SecondStep when a code is needed first. `headers`: extra request headers, the web
@@ -77,45 +84,68 @@ const endedNotice = (reason?: string | null) => [reason, holdUnfinished() ? KEPT
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
 const PENDING_RELEASE_KEY = "app.push.pending_release";
+/** On a connection that hangs, a release is given up after this long: it is kept, and tried again at the next launch. */
+const RELEASE_MAX_MS = 8_000;
+/** The same for a device registered without a secret (an older app), which can only be released before the session ends. */
+const OLD_RELEASE_MAX_MS = 3_000;
 
 /** Stop this device getting any account's notifications. Uses the device secret issued at registration, not the
  *  session, so it still works after the session expired (e.g. logged out offline, retried days later). True only
  *  when the server answered (#37 RR-7). */
 async function releaseDevice(deviceToken: string, deviceSecret: string): Promise<boolean> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), RELEASE_MAX_MS);
   try {
     const res = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || ""}/api/push/release`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ device_token: deviceToken, device_secret: deviceSecret }),
+      signal: stop.signal,
     });
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-/** Finish a release that failed at logout (e.g. offline). */
-async function releasePendingPush(): Promise<boolean> {
-  const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
-  if (!raw) return false;
-  try {
-    const { deviceToken, deviceSecret } = JSON.parse(raw);
-    if (!deviceToken || !deviceSecret || (await releaseDevice(deviceToken, deviceSecret))) {
-      await storage.secureRemove(PENDING_RELEASE_KEY);
-    }
-  } catch {
-    await storage.secureRemove(PENDING_RELEASE_KEY);
+let releasing: Promise<boolean> | null = null;
+/** Release the device that was signed out here, and at launch one whose release failed then (e.g. offline). True when
+ *  there was one. The server gives a new secret at each registration, so an answer that comes late never releases the
+ *  person who signed in since. */
+const releasePendingPush = () => (releasing ??= releaseKept().finally(() => { releasing = null; }));
+async function releaseKept(): Promise<boolean> {
+  let tried = "";
+  for (;;) {
+    const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
+    if (!raw || raw === tried) return !!tried;
+    tried = raw;
+    let done = true;
+    try {
+      const { deviceToken, deviceSecret } = JSON.parse(raw);
+      done = !deviceToken || !deviceSecret || (await releaseDevice(deviceToken, deviceSecret));
+    } catch { /* silent-ok: an unreadable record can't be released, so it is dropped */ }
+    // Someone else may have signed in and out meanwhile: theirs is next, never dropped with this one.
+    if (done && (await storage.secureGet<string>(PENDING_RELEASE_KEY, "")) === raw) await storage.secureRemove(PENDING_RELEASE_KEY);
   }
-  return true;
 }
+
+type Checked = { user?: User; notice?: string | null; unreachable?: boolean };
+/** No answer, or one that says nothing about the sign-in: the server is busy, restarting or in trouble. */
+const noAnswer = (status?: number) => !status || status === 408 || status === 429 || status >= 500;
+/** While the app waits for the server at its start it asks again after this long, then less and less often. */
+const ASK_AGAIN_MS = [10_000, 20_000, 40_000, 60_000];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [passkeyOffer, setPasskeyOffer] = useState(false);
   const endPasskeyOffer = useCallback(() => setPasskeyOffer(false), []);
 
   const registerForPush = useCallback(async () => {
+    await releasing;  // never register a shared device before the last person's release was tried
     // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
     // allowed notifications moves to the user now signed in (#178).
     if (Platform.OS === "web") return syncWebPush();
@@ -136,12 +166,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // The saved session, checked once at launch. Only a rejected session (401) signs the user out. A network blip,
-  // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
-  const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
+  // The saved session, checked at launch. Only a rejected session (401) signs the user out. A network blip, timeout or
+  // server restart is retried; after three tries the app says it can't reach the server and keeps trying (#1499).
+  const check = useCallback(async (waits: number[]): Promise<Checked> => {
     const generation = authGeneration();
     const release = releasePendingPush();
-    for (const waitMs of [0, 1500, 4000]) {
+    let unanswered = false;
+    for (const waitMs of waits) {
+      if (waitMs && offline()) break;
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await launchRead(generation);
@@ -160,15 +192,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try { await endSession(); } catch (e: any) { return { notice: e?.message || "Could not clear your sign-in." }; }
           return { notice: e?.message || null };
         }
+        unanswered = noAnswer(e?.status);
       }
     }
-    return {};
+    if (!unanswered) return {};
+    // silent-ok: a sign-in that can't be read is no sign-in to wait for: the sign-in screen shows
+    const kept = await storedToken().catch(() => "");
+    return { unreachable: !!kept && generation === authGeneration() };
   }, [registerForPush]);
-  const applyBootstrap = useCallback((r: { user?: User; notice?: string | null }) => {
+  const bootstrap = useCallback(() => check([0, 1500, 4000]), [check]);
+  const applyBootstrap = useCallback((r: Checked) => {
     if (r.user) setUser(r.user);
     if (r.notice !== undefined) setNotice(r.notice);
+    setUnreachable(!!r.unreachable);
   }, []);
   const loading = useLoadOnOpen(bootstrap, { apply: applyBootstrap });
+
+  const asking = useRef<Promise<void> | null>(null);
+  const waiting = useRef(false);
+  const retryStart = useCallback(() => (asking.current ??= check([0])
+    .then((r) => { if (waiting.current) applyBootstrap(r); }) // not after the person chose to sign in instead
+    .finally(() => { asking.current = null; })), [check, applyBootstrap]);
+  const signInInstead = useCallback(() => setUnreachable(false), []);
+  useEffect(() => {
+    waiting.current = unreachable;
+    if (!unreachable) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const later = () => {
+      timer = setTimeout(async () => {
+        if (AppState.currentState === "active" && !offline()) await retryStart();
+        if (waiting.current) later();
+      }, ASK_AGAIN_MS[Math.min(tries++, ASK_AGAIN_MS.length - 1)]);
+    };
+    later();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") void retryStart(); });
+    const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
+    web?.addEventListener("online", retryStart);
+    return () => {
+      waiting.current = false;
+      clearTimeout(timer);
+      sub.remove();
+      web?.removeEventListener("online", retryStart);
+    };
+  }, [unreachable, retryStart]);
 
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
@@ -177,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
       setNotice(said);
       setPasskeyOffer(false);
+      setUnreachable(false);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -192,6 +260,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
+    setUnreachable(false);
     applyStart(data.start, authGeneration());
     setUser(data.user);
     if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
@@ -229,22 +298,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     dropUnfinished();
-    // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
-    // token and secret remembered at registration, whatever the permission or the session is now. If it can't
-    // be done now (offline), it is kept and retried at the next launch. Never blocks logout. A browser (#178) is
-    // also unsubscribed, so nothing more arrives in it.
+    // Release this device, so a shared phone stops receiving the previous user's notifications. Uses the token and
+    // secret remembered at registration, whatever the permission or the session is now. It is written down first and
+    // sent while the sign-out carries on (#1499): on a connection that hangs, the account must not stay open on
+    // screen. If it can't be done now, it is retried at the next launch. A browser (#178) is also unsubscribed, so
+    // nothing more arrives in it.
     const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
     const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
-    if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
+    if (deviceToken && deviceSecret) {
       await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
-    } else if (deviceToken && !deviceSecret) {
+      void releasePendingPush();
+    } else if (deviceToken) {
       // Registered by an older app version (no secret yet): release with the session while it is still valid.
-      await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-        .catch(() => undefined);  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
+      await Promise.race([
+        apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
+          .catch(() => undefined),  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
+        new Promise((r) => setTimeout(r, OLD_RELEASE_MAX_MS)),
+      ]);
     }
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
-    if (Platform.OS === "web") await unsubscribeWebPush();
+    if (Platform.OS === "web") void unsubscribeWebPush();
     setPasskeyOffer(false);
     try {
       await endSession();
@@ -275,10 +349,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
-      expireSession, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
-      expireSession, refreshUser],
+    () => ({ user, loading, unreachable, retryStart, signInInstead, notice, login, passkeyLogin, finishSignIn, passkeyOffer,
+      endPasskeyOffer, register, logout, expireSession, refreshUser }),
+    [user, loading, unreachable, retryStart, signInInstead, notice, login, passkeyLogin, finishSignIn, passkeyOffer,
+      endPasskeyOffer, register, logout, expireSession, refreshUser],
   );
 
   return (

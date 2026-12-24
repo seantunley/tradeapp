@@ -1,5 +1,5 @@
 /** Covers received, desktop (#4b): the car, the live-feed banner (#454), covers as radio choices, Accept or Record no deal. */
-import React, { useState } from "react";
+import React from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -20,7 +20,6 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
   const t = useTokens();
   const router = useRouter();
   const now = useNow();
-  const [confirm, setConfirm] = useState(false);
   const banner = feedBanner(x.sub?.feed_until, now);
   const n = x.open.length;
   const values = carValues(x.sub);
@@ -55,8 +54,8 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
           <>
             <Panel title={`${n} cover${n === 1 ? "" : "s"} received`} right={x.canEdit ? (
               <View style={s.actions}>
-                <Btn small kind="primary" label={`Accept cover · ${rand(x.pick?.price_zar)}`} onPress={() => setConfirm(true)}
-                  disabled={x.saving} testID="accept-cover" />
+                <Btn small kind="primary" label={x.pick ? `Accept cover · ${rand(x.pick.price_zar)}` : "Choose a cover to accept"} onPress={() => x.setConfirm(true)}
+                  disabled={!x.pick || x.saving} testID="accept-cover" />
                 <Btn small label="Record no deal" onPress={x.sheet.noDeal} disabled={x.saving} testID="record-no-deal" />
               </View>
             ) : null}>
@@ -105,8 +104,8 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
         <DTable label="Cover comparison" defaultSort={{ key: "amount", dir: -1 }} columns={columns} rows={x.open} rowKey={c => c.id}
           initialFocusId={x.focusedCover ?? undefined} onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
       ) : null}
-      <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
-        <Pressable style={s.scrim} onPress={() => setConfirm(false)} />
+      <Modal visible={x.confirm} transparent animationType="fade" onRequestClose={() => x.setConfirm(false)}>
+        <Pressable style={s.scrim} onPress={() => x.setConfirm(false)} />
         <View style={[s.dialog, { backgroundColor: t.bg, borderColor: t.divider }]}>
           <Text style={[heading(600), { fontSize: 24, color: t.text }]}>Accept this cover?</Text>
           <View style={[s.dlgRow, { borderColor: t.divider }]}>
@@ -118,9 +117,9 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
           </View>
           <Text style={[s.text13, { color: t.text65 }]}>The dealer is notified straight away and the other covers close. This records the deal as done.</Text>
           <View style={{ flexDirection: "row", gap: 10, justifyContent: "flex-end" }}>
-            <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ paddingVertical: 10, paddingHorizontal: 16 }} />
+            <Btn label="Cancel" onPress={() => x.setConfirm(false)} style={{ paddingVertical: 10, paddingHorizontal: 16 }} />
             <Btn kind="primary" label="Confirm cover" disabled={x.saving} testID="confirm-cover"
-              onPress={async () => { if (await x.accept()) setConfirm(false); }} style={{ paddingVertical: 10, paddingHorizontal: 18 }} />
+              onPress={async () => { if (await x.accept()) x.setConfirm(false); }} style={{ paddingVertical: 10, paddingHorizontal: 18 }} />
           </View>
         </View>
       </Modal>

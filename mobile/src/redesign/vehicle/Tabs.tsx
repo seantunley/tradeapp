@@ -17,7 +17,6 @@ import { BodyPanels } from "./BodyPanels";
 import { ReconManagement } from "../recon/management/Entry";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
-import type { ConditionOwner } from "./useConditionEdit";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 const LOGOS: Record<string, number> = {
@@ -85,9 +84,9 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
 export const reconCost = (items: { amount_zar?: unknown }[]) =>
   items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
 
-export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt, photoIds, photoSubId }: {
+export function ReconTab({ items, condition, service, extras, panels, unseen, compact, panelsEditedAt, photoIds, photoSubId }: {
   items: any[]; condition?: string | null; service?: string | null; extras: string;
-  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; panelsEditedAt?: string;
+  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; panelsEditedAt?: string;
   photoIds?: string[]; photoSubId?: string;
 }) {
   const total = reconCost(items);
@@ -98,7 +97,7 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
       {condition !== undefined ? <Row compact={compact} label="Overall" value={condition || "—"} /> : null}
       {service !== undefined ? <Row compact={compact} label="Service history" value={service || "—"} /> : null}
       {!compact || (extras && extras !== "—") ? <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" /> : null}
-      <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
+      <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} editedAt={panelsEditedAt}
         photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";

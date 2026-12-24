@@ -14,10 +14,6 @@ let mockScan: unknown = null;
 jest.mock("expo-router", () => ({ useNavigation: () => ({ setParams: jest.fn() }), useRouter: () => ({}),
   useLocalSearchParams: () => ({ resubmit_from: "car" }), useFocusEffect: jest.fn() }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer", role: "dealer" } }) }));
-jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({}) }));
-jest.mock("@/src/utils/useSafeTabBarHeight", () => ({ useBottomTabBarHeight: () => 0 }));
-jest.mock("@/src/theme/ThemeContext", () => ({ useThemeColors: () => ({}) }));
-jest.mock("@/src/features/submit/styles", () => ({ makeStyles: () => ({}) }));
 jest.mock("@/src/utils/photoUploads", () => ({ ...jest.requireActual<object>("@/src/utils/photoUploads"), uploadInBackground: jest.fn() }));
 jest.mock("@/src/api", () => ({ apiFetch: async (path: string) =>
   path === "/api/submissions/car" ? { submission: { id: "car", reference: "TA-1", ...mockCar } }

@@ -167,8 +167,9 @@ function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Commit a returned bearer or cookie reference only for the request that obtained it. */
-export async function keepSession(token?: string | null) {
+/** Commit a returned bearer or cookie reference only for the request that obtained it. `samePerson`: the answer to a
+ *  security check or a change of their own sign-in methods, sent under the session it replaces. */
+export async function keepSession(token?: string | null, { samePerson = false } = {}) {
   if (!token || isReference(token) !== COOKIE_SESSION) throw new SessionChanged();
   const receipt = credentialReceipts.get(token);
   // Real session JWTs must originate from this API's authenticated response.
@@ -193,7 +194,7 @@ export async function keepSession(token?: string | null) {
     locallyBlockedToken = "";
     sessionFamily = null;
     // The new credential is durable before observers learn of the generation.
-    bumpAuthGeneration();
+    bumpAuthGeneration({ samePerson });
     access = receipt?.access;
     offerClock(receipt?.clock, authGeneration());
   }));
@@ -462,11 +463,19 @@ export function setActingDealership(id: string | null) {
   actingDealership = id;
   actingListeners.forEach((l) => l());
 }
-// In "all" view the server accepts changes only for the dealership named, so a screen showing one record (a
-// vehicle) names that record's dealership for the changes made from it. Reads keep "all".
-let recordDealership: string | null = null;
-export function setRecordDealership(id: string | null) {
-  recordDealership = id;
+// In "all" view the server accepts changes only for the dealership named. A screen showing one of the manager's own
+// cars says whose it is, and a change to THAT car (its id in the path or as the body's submission_id) names its
+// dealership. Nothing else does: the car's page stays mounted behind the next tab, and a cover on another dealer's car
+// or a report order must be refused until the manager chooses a dealership (#1499). Reads keep "all".
+const carDealership = new Map<string, string>();
+export function setRecordDealership(carId?: string | null, dealershipId?: string | null) {
+  if (carId && dealershipId) carDealership.set(carId, dealershipId);
+}
+function dealershipOfCar(path: string, body: unknown): string | undefined {
+  const inPath = path.split("?")[0].split("/").find((part) => carDealership.has(part));
+  if (inPath) return carDealership.get(inPath);
+  const inBody = typeof body === "string" && carDealership.size ? /"submission_id":"([^"]+)"/.exec(body)?.[1] : undefined;
+  return inBody && carDealership.get(inBody);
 }
 export function subscribeActingDealership(listener: () => void) {
   actingListeners.add(listener);
@@ -629,7 +638,7 @@ async function apiFetchInner(path: string, { generation, responseKind, ...option
   const rotate = method === "POST" && (endpoint === "/api/auth/renew" || endpoint === "/api/auth/logout");
   let responseToken = "";
   let dispatchedAccess: Access | undefined;
-  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
+  const forRequest = (actingDealership === "all" && writing && dealershipOfCar(path, options.body)) || actingDealership;
   // The credentials, the session and the dealership go on at the moment of sending, never earlier: a sign-in change waits
   // its turn in the queue (below), and what it was asked under is checked again when its turn comes.
   const prepare = async (): Promise<RequestInit> => {

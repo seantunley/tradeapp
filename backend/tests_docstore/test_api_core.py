@@ -539,7 +539,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         await db.saved_searches.insert_many([{"id": f"f{i}", "user_id": "ua", "name": f"f{i}", "filters": {}, "alerts": False}
                                              for i in range(saved_searches.MAX_PER_USER - 1)])
         posts = await asyncio.gather(*(api.post("/api/cover/saved-searches", headers=auth(tokens["a"]),
-                                                json={"name": f"x{i}", "filters": {}}) for i in range(3)))
+                                                json={"name": f"x{i}", "filters": {"y0": 2010 + i}}) for i in range(3)))
         r["cap"] = (sorted(p.status_code for p in posts), await db.saved_searches.count_documents({"user_id": "ua"}))
         return r
 
@@ -556,6 +556,32 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 def saved_searches_max():
     from core.saved_searches import MAX_PER_USER
     return MAX_PER_USER
+
+
+def test_a_search_saved_twice_is_one_search(monkeypatch):
+    """#1499: a double tap, or a second try after a lost answer, gets the search already saved with the latest name and
+    alerts, so its alerts come once. The order makes were picked in doesn't matter; other filters are another search, and
+    another dealer's are theirs."""
+    async def scenario(api, tokens, db):
+        await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
+
+        async def save(user, filters, name="Polos", channels=("Push",)):
+            res = await api.post("/api/cover/saved-searches", headers=auth(tokens[user]),
+                                 json={"name": name, "filters": filters, "channels": list(channels)})
+            return res.json()["saved_search"]
+        r = {"twice": await asyncio.gather(*(save("a", {"q": "polo", "make": ["VW", "Audi"]}) for _ in range(2)))}
+        r["again"] = await save("a", {"q": "polo ", "make": ["Audi", "VW"]}, name="My Polos", channels=("Email",))
+        r["other"] = await save("a", {"q": "polo"})
+        r["theirs"] = await save("b", {"q": "polo"})
+        r["listed"] = (await api.get("/api/cover/saved-searches", headers=auth(tokens["a"]))).json()["saved_searches"]
+        return r
+
+    r = run(monkeypatch, scenario)
+    first, second = r["twice"]
+    assert first == second and "user_id" not in first and "_id" not in first
+    assert r["again"] == {**first, "name": "My Polos", "channels": ["Email"]}
+    assert r["listed"] == [r["again"], r["other"]]
+    assert len({first["id"], r["other"]["id"], r["theirs"]["id"]}) == 3
 
 
 def test_the_car_is_in_the_feed_14_days_and_its_covers_never_expire(monkeypatch):

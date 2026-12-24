@@ -221,9 +221,7 @@
         "backend/server.py",
         "mobile/src/context/**",
         "mobile/src/redesign/trading-desk/**",
-        "mobile/src/redesign/vehicle/ConditionEditor.tsx",
-        "mobile/src/redesign/vehicle/DealLog.tsx",
-        "mobile/src/redesign/vehicle/useConditionEdit.ts"
+        "mobile/src/redesign/vehicle/DealLog.tsx"
       ]
     },
     {
@@ -575,6 +573,8 @@
         "mobile/src/components/brand/Wordmark.tsx",
         "mobile/src/components/feedback/DialogHost.tsx",
         "mobile/src/components/feedback/ErrorBoundary.tsx",
+        "mobile/src/components/feedback/FullNotice.tsx",
+        "mobile/src/components/feedback/ScreenUnavailable.tsx",
         "mobile/src/components/feedback/ToastHost.tsx",
         "mobile/src/components/feedback/WebTooltips.tsx",
         "mobile/src/components/feedback/dialog.ts",
@@ -592,7 +592,6 @@
         "mobile/src/components/vehicle/DealOutcomeCard.tsx",
         "mobile/src/components/vehicle/DealerOfferCard.tsx",
         "mobile/src/components/vehicle/DetailRow.tsx",
-        "mobile/src/components/vehicle/EditResubmitCard.tsx",
         "mobile/src/components/vehicle/HeroPill.tsx",
         "mobile/src/components/vehicle/IdentityLicenseSection.tsx",
         "mobile/src/components/vehicle/LiveListingsResults.tsx",
@@ -725,6 +724,7 @@
         "mobile/src/utils/appVisible.ts",
         "mobile/src/utils/carName.ts",
         "mobile/src/utils/clientPerformance.ts",
+        "mobile/src/utils/connection.ts",
         "mobile/src/utils/coverFeed.ts",
         "mobile/src/utils/dataSources.ts",
         "mobile/src/utils/features.ts",
@@ -739,7 +739,9 @@
         "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/reportError.ts",
         "mobile/src/utils/sast.ts",
+        "mobile/src/utils/saveRun.ts",
         "mobile/src/utils/storage/**",
+        "mobile/src/utils/unsavedWork.ts",
         "mobile/src/utils/updateGate.ts",
         "mobile/src/utils/useSafeTabBarHeight.ts",
         "mobile/src/utils/useScreenPerformance.ts",
@@ -1144,6 +1146,7 @@
         "backend/routes/changes.py",
         "backend/routes/cover.py",
         "backend/routes/deal_log.py",
+        "backend/core/save_runs.py",
         "backend/routes/drafts.py",
         "backend/routes/licence_disc.py",
         "backend/routes/partner_api.py",
@@ -1164,9 +1167,7 @@
         "backend/routes/trading_desk.py",
         "backend/routes/vehicles.py",
         "mobile/src/redesign/trading-desk/**",
-        "mobile/src/redesign/vehicle/ConditionEditor.tsx",
-        "mobile/src/redesign/vehicle/DealLog.tsx",
-        "mobile/src/redesign/vehicle/useConditionEdit.ts"
+        "mobile/src/redesign/vehicle/DealLog.tsx"
       ]
     },
     {

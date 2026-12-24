@@ -17,7 +17,8 @@ import * as Notifications from "expo-notifications";
 import { spacing, radius, fonts } from "@/src/theme";
 import { apiFetch } from "@/src/api";
 import type { Palette } from "@/src/theme/ThemeContext";
-import { enableWebPush, webPushState, type WebPushState } from "@/src/pwa/webPush";
+import { turnOnPush } from "@/src/pwa/useDevicePush";
+import { webPushState, type WebPushState } from "@/src/pwa/webPush";
 import { isIos } from "@/src/pwa/pwa";
 import { reportCaught } from "@/src/utils/reportError";
 
@@ -46,7 +47,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
   useEffect(() => {
     if (Platform.OS === "web") webPushState().then(setWebState);
   }, []);
-  const turnOnWeb = async () => setWebState(await enableWebPush());
+  const turnOnWeb = async () => { const next = await turnOnPush(); if (next) setWebState(next); };
 
   const permRequest = useCallback(async () => {
     if (Platform.OS === "web") return "web" as const;

@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { AppState, Text } from "react-native";
 
-import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration, personGeneration } from "@/src/context/authGeneration";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { IDLE_NOTICE } from "@/src/features/session/keeperRules";
 import { offerClock } from "@/src/features/session/startClock";
@@ -229,6 +229,18 @@ describe("hardening (the review of PR #717)", () => {
     await act(async () => { bumpAuthGeneration(); await Promise.resolve(); });
     await pass(1);
     expect(authGeneration()).toBe(before + 1);
+  });
+
+  it.each([["u1", true], [undefined, false]])("their own new sign-in in another window (named %s) leaves an open form theirs: %s (#1499)", async (user_id, theirs) => {
+    let family = "F1";
+    mockApi.mockImplementation(async (path: string) => ({ ...(path === "/api/auth/renew" ? { token: "t-new" } : {}), ...info(30, 30), family, user_id }));
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+    const [before, person] = [authGeneration(), personGeneration()];
+    family = "F2";
+    await pass(27, { touch: true });                                   // working: the renewal answers with the new sign-in
+    expect(authGeneration()).toBeGreaterThan(before);
+    expect(personGeneration() === person).toBe(theirs);
   });
 
   it("starts again for another person signed in on the same screen", async () => {

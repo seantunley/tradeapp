@@ -74,6 +74,58 @@ def test_lost_create_reply_reuses_only_the_dealers_untouched_draft(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_save_after_lost_answers_goes_on_but_never_over_another_device(monkeypatch):
+    """#1499: the app never heard of the revisions its own saves made."""
+    async def scenario(api, tokens, db):
+        owner = auth(tokens["b"])
+        path = "/api/drafts/checkpoint"
+        mark = lambda m: {**owner, "Idempotency-Key": m}  # noqa: E731
+        body = {"create_key": "lost-update", "data": {"mileage": "1", "photos": {"front": FRONT}}}
+        # Two creates in a row whose answers never arrive, then one that does.
+        for n, mileage in ((1, "1"), (2, "12"), (3, "123")):
+            made = await api.post(path, headers=mark(f"run-aaaa.{n}"), json={**body, "data": {**body["data"], "mileage": mileage}})
+            assert made.status_code == 200, made.text
+        draft = made.json()["draft"]
+        row = f'/api/drafts/{draft["id"]}'
+        save = lambda m, mileage: api.post(path, headers=mark(m), json={  # noqa: E731
+            **body, "id": draft["id"], "revision": draft["updated_at"],
+            "data": {"mileage": mileage, "photos": {"front": {"keep_photo": True}}}})
+
+        # Every one of these names the revision the app last heard of.
+        for n, mileage in ((1, "1234"), (2, "12345"), (3, "123456")):
+            assert (await save(f"run-bbbb.{n}", mileage)).status_code == 200
+        opened = (await api.get(row, headers=owner)).json()["draft"]
+        assert opened["data"] == {"mileage": "123456", "photos": {"front": FRONT}}
+
+        # A save that arrives late, after a newer one of its run, and one of another run change nothing.
+        assert (await save("run-bbbb.2", "9")).status_code == 409
+        assert (await save("run-cccc.1", "9")).status_code == 409
+        assert (await api.post(path, headers=owner, json={**body, "id": draft["id"], "revision": draft["updated_at"]})).status_code == 409
+
+        # Another device saves: this run is over, for a save and for the delete after a submit.
+        there = {**body, "id": draft["id"], "revision": opened["updated_at"], "data": {"mileage": "7"}}
+        assert (await api.post(path, headers=mark("run-dddd.1"), json=there)).status_code == 200
+        assert (await save("run-bbbb.4", "9")).status_code == 409
+        gone = lambda m: api.delete(row, headers=mark(m), params={"revision": draft["updated_at"]})  # noqa: E731
+        assert (await gone("run-bbbb.5")).status_code == 409
+        assert (await api.post("/api/drafts", headers=owner, json={"id": draft["id"], "data": {"mileage": "8"}})).status_code == 200
+        assert (await gone("run-dddd.2")).status_code == 409  # an older app saved it since
+        assert (await api.get(row, headers=owner)).json()["draft"]["data"] == {"mileage": "8"}
+
+        # Submitted after a lost answer: its own draft goes, whether the app knows its id or only its create key.
+        now = (await api.get(row, headers=owner)).json()["draft"]["updated_at"]
+        assert (await api.post(path, headers=mark("run-eeee.1"), json={**there, "revision": now})).status_code == 200
+        assert (await gone("run-eeee.2")).status_code == 200
+        made = await api.post(path, headers=mark("run-ffff.1"), json={**body, "create_key": "only-the-key"})
+        other = "/api/drafts/only-the-key"
+        assert (await api.delete(other, headers=owner, params={"created": True})).status_code == 409
+        assert (await api.delete(other, headers={**auth(tokens["a"]), "Idempotency-Key": "run-ffff.2"}, params={"created": True})).status_code == 404
+        assert (await api.delete(other, headers=mark("run-ffff.2"), params={"created": True})).status_code == 200
+        assert (await api.get(f'/api/drafts/{made.json()["draft"]["id"]}', headers=owner)).status_code == 404
+        assert "save_mark" not in str((await api.get("/api/drafts", headers=owner)).json())
+    run(monkeypatch, scenario)
+
+
 def test_labels_and_tied_page_boundaries(monkeypatch):
     async def scenario(api, tokens, db):
         owner = auth(tokens["b"])

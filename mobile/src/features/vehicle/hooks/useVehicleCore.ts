@@ -68,12 +68,10 @@ export function useVehicleCore() {
   // managerial (`is_pricing_agent`) users on that dealership can EDIT
   // it. Computed as a plain expression so it stays in sync with `sub`
   // on every render — hooks aren't needed here.
-  // Dealer groups: changes made from this screen are for this car's dealership (see api.ts).
-  const subDealership = sub?.dealership_id ?? null;
-  useEffect(() => {
-    setRecordDealership(subDealership);
-    return () => setRecordDealership(null);
-  }, [subDealership]);
+  // Dealer groups: changes to this car are for its own dealership (see api.ts).
+  const subDealership = sub?.dealership_id;
+  const subId = sub?.id;
+  useEffect(() => setRecordDealership(subId, subDealership), [subId, subDealership]);
   const isOwningDealer = !!(
     user?.role === "dealer" &&
     sub &&

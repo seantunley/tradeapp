@@ -6,6 +6,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import type { DraftRow } from "@/src/features/submit/submitTypes";
 import { dayMonthTime } from "../format";
+import { newCar } from "../nav";
 import { Page, PageControls, PageHead } from "../Page";
 import { DSTEPS, draftStep } from "../submit/model";
 import { DTable, sortDate, type Col } from "../Table";
@@ -94,7 +95,7 @@ function DraftsTable() {
     <Page fit testID="saved-drafts">
       <PageControls>
         <PageHead title="Saved drafts" sub="Continue a valuation."
-          right={<Btn kind="primary" icon="plus" label="New valuation" onPress={() => router.push("/submit")} />} />
+          right={<Btn kind="primary" icon="plus" label="New valuation" onPress={() => router.push(newCar())} />} />
         {pager}
       </PageControls>
       <DTable label="Saved valuation drafts" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume} testID="saved-drafts-table"

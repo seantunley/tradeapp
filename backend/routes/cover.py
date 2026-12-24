@@ -502,7 +502,7 @@ def _visible_members(ids, cars, results, scope, tab):
 
 def _plain_dashboard(browse):
     # A mixed request must keep ordinary browsing semantics, including filters.
-    return not browse or (not browse.key and not browse.auto and not browse.since
+    return not browse or (not browse.key and not browse.auto and not browse.since and not browse.car
                           and browse.f == cover_browse.Filters())
 
 

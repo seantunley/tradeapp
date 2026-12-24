@@ -33,7 +33,8 @@ const fetchSettings = (generation = authGeneration()) =>
 type Step = { send: (asked: number) => Promise<any>; keep?: (data: any) => void | Promise<void>; renews?: boolean; done?: [string, string?] };
 
 /** A change that ended the other sessions returns this device's new one. */
-const keepSession = (data: any) => keepToken(data?.token);  // renewed session (none in cookie mode: the server set it)
+// The person's own renewed session (none in cookie mode: the server set it).
+const keepSession = (data: any) => keepToken(data?.token, { samePerson: true });
 
 export default function SecuritySection({ colors, openDevices = false }: { colors: Palette; openDevices?: boolean }) {
   const s = useMemo(() => ({ ...makeMfaStyles(colors), ...makeStyles(colors) }), [colors]);

@@ -76,9 +76,11 @@ The inbox and its count badge are available to the administrator role. A partial
 
 Only a session starts any of this. `is_session` in `core/auth.py` tells one, or a split sign-in's access credential, from the other tokens TradeAPP signs (download links, renewal credentials, password links), which never open dealership data on their own terms. The request size check uses the same rule (#1508).
 
-GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
+GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read. The client names a car's own dealership on a change to that car only, and the server checks it. Opening a car no longer lends its dealership to other work: a cover on another dealer's car or an order on the VIN reports page is refused in all view until the manager chooses a dealership (#1499).
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
+
+An unfinished vehicle form saves only to the dealership it was opened in: the change ends its draft writer. A repeated submission is answered with the earlier car only when the acting dealership is the one that car was sent for. Otherwise it returns 409 (#1499).
 
 ```mermaid
 sequenceDiagram

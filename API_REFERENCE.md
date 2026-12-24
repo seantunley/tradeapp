@@ -439,9 +439,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/drafts` | signed in | The dealer's drafts, newest first, without their photos, disc or recon lines (#590): the lists show a label and a date, and opening a draft reads it whole. Trim |
-| POST | `/api/drafts` | signed in | Create or update a submission draft for the current dealer. |
-| POST | `/api/drafts/checkpoint` | signed in | A separate route so a server predating checkpoints can never store photo markers as data. |
-| DELETE | `/api/drafts/{draft_id}` | signed in |  |
+| POST | `/api/drafts` | signed in | Save a whole draft, as apps from before checkpoints do. See _save. |
+| POST | `/api/drafts/checkpoint` | signed in | A separate route so a server predating checkpoints can never store photo markers as data. The Idempotency-Key header numbers the save (core/save_runs), so one w |
+| DELETE | `/api/drafts/{draft_id}` | signed in | Discard a draft. With `revision`, only as the app last knew it, or as its own saves with lost answers left it (core/save_runs, #1499). `created`: `draft_id` is  |
 | GET | `/api/drafts/{draft_id}` | signed in | One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted it only. Every app reads it as before. |
 
 ## external-dealers

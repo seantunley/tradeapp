@@ -512,6 +512,12 @@ No setting turns the light copy of a car on or off. Code uses it when the column
 
 The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Repeated saves and submissions have no setting (#1499)
+
+Recognising a repeated save or submission is always on. The draft's `save_mark`, the application's `draft_save_mark` and the car's `idempotency_details` are fields inside the stored record, so there is no table, column, index or variable to prepare. An app that sends no save number, and records from before these fields, work as before.
+
+The time limits in the app are fixed in code: eight seconds to release a device at sign-out, three for one registered by an older app, and 10, 20, 40, then 60 seconds between tries when the server can't be reached at start.
+
 ## Node version for native builds (#1453)
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.

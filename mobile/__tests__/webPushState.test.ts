@@ -20,9 +20,23 @@ Object.defineProperty(globalThis, "navigator", {
 });
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { webPushState } = require("@/src/pwa/webPush") as typeof import("@/src/pwa/webPush");
+const { syncWebPush, unsubscribeWebPush, webPushState } = require("@/src/pwa/webPush") as typeof import("@/src/pwa/webPush");
 
 beforeEach(() => { mockSubscription = { endpoint: "https://push.example/1" }; mockToken = "device-1"; mockPermission = "granted"; });
+
+it("the next person's registration waits for the last one's subscription to be dropped (#1499)", async () => {
+  let dropped!: () => void;
+  const read: unknown[] = [];
+  mockSubscription = { toJSON: () => { read.push("registered"); return {}; },
+    unsubscribe: () => new Promise<void>((r) => { dropped = r; }) };
+  void unsubscribeWebPush();                                             // Sign out, which doesn't wait for it
+  const next = syncWebPush();                                            // the next person has signed in
+  await new Promise((r) => setTimeout(r, 0));
+  expect(read).toEqual([]);
+  dropped();
+  await next;
+  expect(read).toEqual(["registered"]);
+});
 
 it("is on with a stored token and a live subscription", async () => {
   expect(await webPushState()).toBe("on");

@@ -80,7 +80,8 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     }
     // The same person signed in again in another window and this tab now holds that sign-in: whatever was open under the
     // old one (a confirmation, a form's pending save) is stale.
-    if (changed) bumpAuthGeneration();
+    // A form they left open can still be saved (#1499), when the server names them.
+    if (changed) bumpAuthGeneration({ samePerson: !!uid && info.user_id === uid });
     return true;
   }, [uid]);
 

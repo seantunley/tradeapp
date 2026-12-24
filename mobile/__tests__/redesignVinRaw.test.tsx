@@ -53,7 +53,7 @@ describe("Get cover, Enter it yourself", () => {
     await render(<GetCoverDesktop />);
     await fireEvent.changeText(screen.getByTestId("enter-vin"), PASTED_GOOD);
     await act(async () => { fireEvent.press(screen.getByTestId("enter-continue")); });
-    expect(mockPush).toHaveBeenCalledWith(`/submit?reg=&vin=${CANONICAL}`);
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^/submit\\?new=\\w+&reg=&vin=${CANONICAL}$`)));
   });
 });
 

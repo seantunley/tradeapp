@@ -57,7 +57,7 @@ function keyBytes(b64url: string): Uint8Array {
 
 /** Subscribe this browser and bind it to the signed-in user. Needs permission already granted. */
 async function subscribeAndRegister(): Promise<boolean> {
-  const [reg, key] = await Promise.all([registration(), publicKey()]);
+  const [reg, key] = await Promise.all([registration(), publicKey(), leaving]);
   if (!reg || !key) return false;
   // ponytail: an existing subscription is reused; if the server's VAPID key is ever rotated, sign-out (which
   // unsubscribes) and turning it on again picks up the new key.
@@ -86,8 +86,17 @@ export async function syncWebPush(): Promise<void> {
   try { await subscribeAndRegister(); } catch (caught) { reportCaught("register web push again")(caught); }
 }
 
-/** At sign-out, after the server release: drop the browser's subscription so nothing more arrives here. */
+// The unsubscribe of the person who signed out last. The next one waits for it (a few seconds at most), or their new
+// registration would be on the subscription that is being dropped.
+let leaving: Promise<unknown> = Promise.resolve();
+
+/** At sign-out, with the server release: drop the browser's subscription so nothing more arrives here. */
 export async function unsubscribeWebPush(): Promise<void> {
   if (!webPushSupported()) return;
-  try { await (await (await registration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* silent-ok: best effort: the server has already released this browser */ }
+  const drop = async () => {
+    try { await (await (await registration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* silent-ok: best effort: the server releases this browser too */ }
+  };
+  const dropped = drop();
+  leaving = Promise.race([dropped, new Promise((r) => setTimeout(r, 8_000))]);
+  await dropped;
 }

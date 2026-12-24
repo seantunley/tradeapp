@@ -136,7 +136,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
-| Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction |
+| Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction; the same unique idempotency (#1499) |
 | Cover feed | GET /cover/submissions | sanitized eligible records, exclude own group |
 | Offer | POST /submissions/{id}/covers | unique submission/agent pair |
 | Feed decline | POST/DELETE /cover/submissions/{id}/decline | cover_declines |
@@ -149,7 +149,7 @@ Paths relative to /api; each route must apply its own authorization.
 
 ### Interrupted valuation (#1385)
 
-The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
+The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. A form whose last answer was lost numbers its saves, so its next save or cleanup is recognised as its own and goes on (#1499). A late save never replaces a newer one, and an edit from another device still wins. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
 
 Generated titles follow vehicle details and include a registration or masked VIN suffix where available. An explicit custom label stays fixed. [API tests](../../backend/tests_docstore/test_draft_checkpoint.py) exercise ownership, repeated creates, stale updates and deletes, media reuse, tied page boundaries and labels.
 
@@ -162,7 +162,7 @@ Four inspected ratings 1–10; service history required; unseen bypasses inspect
 
 An unseen car's `unseen` flag is in the covering dealer's view and the shared link's fields ([cover_view](../../backend/core/cover_view.py), #1330), so every screen that draws its condition and recon shows only "Subject to View" (owner, 18 Dec 2026).
 
-TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
+TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key. The key is tied to the vehicle's details and dealership (#1499): a car sent after a lost answer is never taken for the car before it. The app then sends it under a new key. The same car with changed details is refused with its reference, and the dealer changes it from My Valuations.
 
 Resubmit (the dealer's Edit, #1117) is allowed on an owned record whose deal is still open (pending or priced, no outcome, not archived), not already retracted, no sold stock, from the dealership that loaded it. Active covers need the dealer's confirmation as in a condition change (#873): under the cover-state lock the record is read again and the covers are bound to a token. The confirmed covers are cancelled (reason "vehicle details changed") in the same transaction that inserts the new version, with one logged event each and one push and email per covering dealer, linking to the new version. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds the next -vN reference and the TransUnion value outside any transaction. Then one transaction, under the cover-state lock again, re-checks the claim, dealership, open outcome, exact confirmed covers and unsold stock. It inserts the new version and its media, cancels the covers, removes the stock item and finalises the original, conditional on its own claim. The stock item is the one the car links at that moment, locked; it is trashed only while unsold and linked to this car, and the stock routes take the same locks, so a sale and an edit never both succeed. An error before that commit releases the claim. The same transaction moves the car's bought reports to the new version while the VIN is unchanged, and queues its saved-search scan (#1499). The claim is refused with 423 while a report for the car is being fetched. While a claim is held, deal and offer writes are refused. A claim with no new version older than 15 minutes (a request that died) is released on the next edit.
 
@@ -344,7 +344,7 @@ flowchart TD
   G --> H
 ```
 
-Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
+Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. A dealer who has loaded more than the first 40 cars keeps them all through that read, with the open car and typed amount (#1499). Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
 [cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
 
@@ -395,7 +395,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 ### My Offer and the outcome
 
-The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
+The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. No buyer is chosen for the dealer: the covers page also opens with nobody picked, even from a link to one cover, and Accept waits for a pick (#1499). Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
 
 The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows each car's recorded value. Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
 
@@ -450,7 +450,8 @@ The percentage uses the corresponding counter as its denominator. Missing status
 truncated lists suppress the percentage and mark counts as minimums. Empty lists show
 an empty state. Each deadline list reuses the Worklist window (future through exactly
 24 hours), orders vehicles soonest first and displays deadlines in SAST. These vehicles
-overlap the status counts. They do not form a third group.
+overlap the status counts. They do not form a third group. In Cover history on the same list, a cover
+cancelled because the vehicle changed reads **Cancelled** and **Vehicle changed**, as it does under Covers given (#1499).
 
 ```mermaid
 flowchart TD
@@ -495,11 +496,11 @@ In Tyres & Rims choose either part at a wheel position. Tread depth is optional 
 
 After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new paint measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
-Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
+Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
 ### Changing the overall condition (#1037)
 
-In **Edit condition & recon** the dealer picks the overall word, and the four areas fill in to match. The dealer can change any area before saving. Saving a changed word or area cancels active covers after confirmation, as other condition changes do, and the market estimate is out of date until it is run again. The next Trust Report prints the new word and areas.
+The dealer changes it with Edit on a computer, which opens Submit. The saved ratings of the four areas stay when the overall word changes; **Reset all ratings** replaces them with the suggestions for the new word, and each can be changed on its own before the vehicle is sent again. A changed word or area cancels active covers after confirmation, as other condition changes do. The next Trust Report prints the new word and areas.
 
 ## Regional invitation storage at startup
 
@@ -513,9 +514,10 @@ Cover messages, saved-search alerts and reports name a car with [car_name.py](..
 
 ## Condition changes with active covers (#873)
 
-When the dealer saves a changed inspection, service history, extras, panel or recon line, the
-[condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
-if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
+When a changed inspection, service history, extras, panel or recon line is saved, the
+[condition route](../../backend/routes/submission_condition.py) asks for confirmation only
+if active covers exist. No screen of the app calls that route since its edit buttons went (#1330) and the sheets
+behind them were removed (#1499): the dealer edits the vehicle in Submit, which asks the same question (#1117). Cancel keeps the draft. Confirmation cancels each active cover, restarts
 the live feed for the car's own number of days and queues dealer notices. The dealer must check the updated vehicle
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
@@ -586,6 +588,8 @@ flowchart TD
   G -->|Signed out| I[Sign in, then the car's Give cover page]
   G -->|Not registered| R[Sign up: request access]
 ```
+
+If the browser won't open WhatsApp after the wait for a new link, the sheet shows the link and asks for a second tap (#1499).
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 

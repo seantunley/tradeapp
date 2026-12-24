@@ -251,7 +251,7 @@ it("starts each real capture path, resumes the draft and opens only active valua
   await press("upload-disc");
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/scan", params: { gallery: expect.any(String) } });
   await press("manual-vehicle");
-  expect(mockRouter.push).toHaveBeenLastCalledWith("/submit");
+  expect(mockRouter.push).toHaveBeenLastCalledWith(expect.stringMatching(/^\/submit\?new=\w+$/)); // a clean form (#1499)
   expect(screen.queryByTestId("received-done")).toBeNull();
   await press("received-one");
   expect(mockRouter.push).toHaveBeenLastCalledWith("/vehicle/one");

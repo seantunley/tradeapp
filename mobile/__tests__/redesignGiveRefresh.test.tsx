@@ -308,6 +308,210 @@ describe("whole-feed Give queries", () => {
     expect(mockReplies).toHaveLength(3);
     expect(mockReplies[0].path).not.toContain("visit=1");
   });
+
+  /** Another page opened, the dealer at its last car, then another dealer's change brings new first pages. */
+  async function openPages() {
+    const hook = await openWindows();
+    await act(() => { void hook.result.current.loadMore(); });
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["car41"], { next_start: 80 })));
+    expect(hook.result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    await act(() => hook.result.current.reading("car41"));
+    return hook;
+  }
+  async function liveUpdate(version: string, extra: object = {}) {
+    await act(async () => mockWatch(version));
+    expect(mockReplies).toHaveLength(3);
+    await act(async () => mockReplies.splice(0).forEach((reply, i) => reply.resolve(windowPage([["new", "given", "hidden"][i]],
+      { personalised: i === 0, picks: { toyota: 2 }, change_version: version, ...extra }))));
+  }
+
+  it("keeps the pages already opened through a live update, then shows the refreshed ones at once (#1499)", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd", { total: 82 });
+    // The car being read stays in the list while its page is read again.
+    expect(result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    expect(result.current.listedCar("car41")).toBeTruthy();
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    expect(mockReplies[0].path).toContain("&start=40");
+    // One car more in the list pushed the last one to the next page: that car is asked for by its id.
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["first"], { change_version: "cc.dd", total: 82, next_start: 80 })));
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    expect(mockReplies[0].path).toContain("&car=car41");
+    expect(result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["car41"], { change_version: "cc.dd", total: 1, next_start: null })));
+    expect(result.current.res.map(c => c.id)).toEqual(["new", "first", "car41"]);
+    expect(result.current.total).toBe(82);
+    expect(mockReplies).toHaveLength(0);
+  });
+
+  it("keeps those pages and offers Retry when they can't be read again, and drops them on a refusal", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd");
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    await act(async () => mockReplies.shift()!.reject(new Error("offline")));
+    expect(result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    expect(result.current.error).toBeTruthy();
+    await act(() => { result.current.retry(); });
+    await act(async () => mockReplies.splice(0).forEach((reply, i) =>
+      reply.resolve(windowPage([["new", "given", "hidden"][i]], { personalised: i === 0, picks: { toyota: 2 }, change_version: "cc.dd" }))));
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    await act(async () => mockReplies.shift()!.reject(Object.assign(new Error("no access"), { status: 403 })));
+    expect(result.current.listedCar("car41")).toBeUndefined();
+  });
+
+  it("says a car has left the lists only when every list was read to its end", async () => {
+    const { result } = await openPages();
+    expect(result.current.leftLists("car42")).toBe(false);
+    await liveUpdate("cc.dd", { total: 1, next_start: null });
+    expect(result.current.leftLists("car41")).toBe(true);
+    expect(result.current.leftLists("given")).toBe(false);
+  });
+
+  describe("the car being read (#1520 review)", () => {
+    const names = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `car${from + i}`);
+    /** A list of real 40-car pages, as the server cuts it. */
+    const cut = (list: string[], start: number, version: string) => windowPage(list.slice(start, start + 40), {
+      total: list.length, unfiltered_total: list.length, change_version: version, personalised: false, picks: {},
+      next_start: start + 40 < list.length ? start + 40 : null,
+    });
+    const answerNext = async (body: object) => {
+      await waitFor(() => expect(mockReplies).toHaveLength(1));
+      const { path, resolve } = mockReplies.shift()!;
+      await act(async () => resolve(body));
+      return path;
+    };
+    const firstPages = async (list: string[], version: string) => {
+      expect(mockReplies).toHaveLength(3);
+      await act(async () => mockReplies.splice(0).forEach((reply, i) => reply.resolve(i ? windowPage([], { total: 0, unfiltered_total: 0,
+        next_start: null, change_version: version }) : cut(list, 0, version))));
+    };
+    /** 80 of 81 cars read, the dealer at car 80. */
+    async function atCar80() {
+      const hook = await renderHook(() => useGiveCover());
+      await firstPages(names(1, 81), "aa.bb");
+      await act(() => { void hook.result.current.loadMore(); });
+      await answerNext(cut(names(1, 81), 40, "aa.bb"));
+      expect(hook.result.current.res.map(c => c.id)).toEqual(names(1, 80));
+      await act(() => hook.result.current.reading("car80"));
+      return hook;
+    }
+    const refreshed = ["new", ...names(1, 80)]; // one car in at the front, car 81 out: still 81
+
+    it("stays when one car came in and another left, and is asked for once", async () => {
+      const { result } = await atCar80();
+      await act(async () => mockWatch("cc.dd"));
+      await firstPages(refreshed, "cc.dd");
+      expect(await answerNext(cut(refreshed, 40, "cc.dd"))).toContain("&start=40");
+      expect(result.current.res.map(c => c.id)).toEqual(names(1, 80)); // nothing moves while it is looked up
+      const path = await answerNext(windowPage(["car80"], { change_version: "cc.dd", total: 1, next_start: null }));
+      expect(path).toContain("window=1&");
+      expect(path).toContain("&car=car80");
+      expect(path).not.toContain("&start=");
+      expect(result.current.res.map(c => c.id)).toEqual(["new", ...names(1, 80)]);
+      expect(mockReplies).toHaveLength(0);
+
+      // It counts for no page of its own: the next update reads as far as before, and the next page is the third.
+      await act(async () => mockWatch("ee.ff"));
+      await firstPages(refreshed, "ee.ff");
+      await answerNext(cut(refreshed, 40, "ee.ff"));
+      await answerNext(windowPage(["car80"], { change_version: "ee.ff", total: 1, next_start: null }));
+      expect(result.current.res).toHaveLength(81);
+      let next: { id: string } | undefined;
+      await act(() => { void (result.current.loadMore() as Promise<any>).then(car => { next = car; }); });
+      expect(await answerNext(windowPage(["car80", "car82"], { change_version: "ee.ff", next_start: null }))).toContain("&start=80");
+      expect(next?.id).toBe("car82");
+      expect(result.current.res.map(c => c.id).slice(-2)).toEqual(["car80", "car82"]);
+    });
+
+    it("stays when only the order changed, on the first page too", async () => {
+      const { result } = await renderHook(() => useGiveCover());
+      await firstPages(names(1, 81), "aa.bb");
+      await act(() => result.current.reading("car7"));
+      const moved = names(1, 81).filter(id => id !== "car7").concat("car7");
+      await act(async () => mockWatch("cc.dd"));
+      await firstPages(moved, "cc.dd");
+      expect(result.current.listedCar("car7")).toBeTruthy();
+      expect(await answerNext(windowPage(["car7"], { change_version: "cc.dd", total: 1, next_start: null }))).toContain("&car=car7");
+      expect(result.current.res.map(c => c.id)).toEqual([...moved.slice(0, 40), "car7"]);
+      expect(mockReplies).toHaveLength(0);
+      // Another car: its own place is in the first page, so nothing is asked.
+      await act(() => result.current.reading("car9"));
+      await act(async () => mockWatch("ee.ff"));
+      await firstPages(moved, "ee.ff");
+      expect(result.current.res.map(c => c.id)).toEqual(moved.slice(0, 40));
+      expect(mockReplies).toHaveLength(0);
+    });
+
+    it("goes when it really left the list", async () => {
+      const { result } = await atCar80();
+      const without = ["new", ...names(1, 79), "car81"];
+      await act(async () => mockWatch("cc.dd"));
+      await firstPages(without, "cc.dd");
+      await answerNext(cut(without, 40, "cc.dd"));
+      expect(result.current.listedCar("car80")).toBeTruthy();
+      await answerNext(windowPage([], { change_version: "cc.dd", total: 0, next_start: null }));
+      expect(result.current.listedCar("car80")).toBeUndefined();
+      expect(result.current.res.map(c => c.id)).toEqual(without.slice(0, 80));
+      expect(mockReplies).toHaveLength(0);
+    });
+
+    it("stays as it was with an older server, which can't say", async () => {
+      const { result } = await atCar80();
+      await act(async () => mockWatch("cc.dd"));
+      await firstPages(refreshed, "cc.dd");
+      await answerNext(cut(refreshed, 40, "cc.dd"));
+      await answerNext(cut(refreshed, 0, "cc.dd")); // `car` ignored: the list's first page
+      expect(result.current.res.map(c => c.id)).toEqual(["new", ...names(1, 80)]);
+    });
+
+    it("stays when it can't be looked up, with Retry", async () => {
+      const { result } = await atCar80();
+      await act(async () => mockWatch("cc.dd"));
+      await firstPages(refreshed, "cc.dd");
+      await answerNext(cut(refreshed, 40, "cc.dd"));
+      await waitFor(() => expect(mockReplies).toHaveLength(1));
+      await act(async () => mockReplies.shift()!.reject(new Error("offline")));
+      expect(result.current.res.map(c => c.id)).toEqual(names(1, 80));
+      expect(result.current.error).toBeTruthy();
+    });
+
+    it("starts over once per check on a list that keeps changing, with the cars still on screen", async () => {
+      jest.useFakeTimers();
+      try {
+        const { result } = await atCar80();
+        await act(async () => mockWatch("cc.01"));
+        for (const [i, version] of ["cc.01", "cc.02", "cc.03"].entries()) {
+          await firstPages(refreshed, version);
+          await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+          await answerNext(cut(refreshed, 40, `cc.0${i + 2}`)); // changed again before its second page
+          expect(result.current.res.map(c => c.id)).toEqual(names(1, 80));
+          expect(result.current.error).toBeNull();
+          if (i) { // the first start again is at once, the later ones wait for their turn
+            await act(async () => { await jest.advanceTimersByTimeAsync(4000); });
+            expect(mockReplies).toHaveLength(0);
+            await act(() => { void result.current.loadMore(); }); // nor does Next join the two lists meanwhile
+            expect(mockReplies).toHaveLength(0);
+          }
+          await act(async () => { await jest.advanceTimersByTimeAsync(i ? 1000 : 1); });
+          expect(mockReplies).toHaveLength(3);
+        }
+      } finally { jest.useRealTimers(); }
+    });
+  });
+
+  it("starts a new filter from its first page after a live update", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd");
+    await act(() => result.current.setAll({ ...result.current.f, prov: "Gauteng" }));
+    expect(result.current.res).toEqual([]);
+    await waitFor(() => expect(mockReplies.some(r => r.path.includes("filters="))).toBe(true));
+    const filtered = mockReplies.splice(0).filter(r => r.path.includes("filters="));
+    expect(filtered).toHaveLength(1);
+    await act(async () => filtered[0].resolve(windowPage(["match"], { change_version: "cc.dd", total: 1, next_start: null })));
+    expect(result.current.res.map(c => c.id)).toEqual(["match"]);
+  });
 });
 
 describe("Give cover refresh", () => {

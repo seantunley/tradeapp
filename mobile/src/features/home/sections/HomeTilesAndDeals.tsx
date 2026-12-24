@@ -14,7 +14,6 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
     styles,
     isNativeMobile,
     NATIVE_PALETTE,
-    isAdmin,
     isWide,
     colors,
     coversTotal30d,
@@ -94,10 +93,8 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
           ) : null}
 
           {/* -------- Deal Outcomes reporting tile --------
-              Shows PENDING / DEAL DONE / NO DEAL DONE counts for the
-              caller's dealership (admins see the global roll-up).
-              Renders as three coloured pills + a "sold" callout so the
-              dealer can spot pending outcomes at a glance. */}
+              Shows PENDING / DEAL DONE / NO DEAL DONE counts for all
+              dealerships, as three coloured pills + a "sold" callout. */}
           {dealOutcomes && dealOutcomes.total > 0 ? (
             <View style={styles.dealStatWrap} testID="deal-outcomes-tile">
               <Pressable
@@ -107,7 +104,7 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
               >
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.dealStatEyebrow}>
-                    {isAdmin ? "ALL DEALERSHIPS" : "YOUR DEALERSHIP"}
+                    ALL DEALERSHIPS
                   </Text>
                   <Text style={styles.dealStatTitle}>Deal Outcomes</Text>
                   <Text style={styles.dealStatSub}>

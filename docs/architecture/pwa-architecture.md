@@ -85,7 +85,7 @@ sequenceDiagram
   API-->>A: Authorized result
 ```
 
-AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
+AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. The release is written down first and sent beside the sign-out, for eight seconds at most, so a connection that hangs no longer keeps the account open on screen (#1499). A device registered by an older app without a secret needs the session for its release and holds the sign-out for three seconds at most. The next person's registration waits for both the release and the browser's unsubscribe. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
 
 Dealer application documents (#728) and the admin's copies of them are fetched with the sign-in and opened from memory (`openAuthedPdf` now takes the file's MIME type); neither the upload nor the download is cached by the worker, and the draft capability is sent only as a request header.
 
@@ -103,6 +103,12 @@ A session ends one idle window after the person's last work, whether the device 
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
 memory of its own tab and returns only when the same person signs in there again. It is never written to the device, so
 closing or reloading the tab loses it. A saved draft is on the server and is not affected.
+
+The installed app opened without a signal by someone who is signed in shows "Can’t reach TradeApp" and opens by itself
+when the server answers. It no longer asks for a password (#1499). A screen that was never fetched shows "No connection"
+in its own place, and the unfinished vehicle stays open behind it. While that vehicle holds unsaved changes the app never
+reloads the page by itself. See
+[Screens that can't be fetched](frontend-architecture.md#screens-that-cant-be-fetched-1499).
 
 Release verification: install on Android and iOS, test first load and repeat load, offline shell and reconnect, no-store/API cache exclusion, expired sessions, logout/login as another user, worker update, push tap and offline release. Measure cold start separately from screen navigation and API latency; avoid relaxing security to hide a spinner.
 
@@ -145,7 +151,7 @@ sequenceDiagram
  R->>API: Load screen data
  API-->>R: Authorized response
 ```
-api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view an explicitly chosen record dealership can be sent for a write. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
+api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view a change to one of the manager's own cars names that car's dealership, and a cover on another dealer's car or an order on the VIN reports page is sent as all, which the server refuses until a dealership is chosen (#1499). The open car's page stays mounted behind the other tabs, so what is open says nothing about what a change is for. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
 Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. An administrator's section (`/?view=billing`) is kept the same way (#1505). Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
 
@@ -222,6 +228,10 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 ## Shared valuation page on the web (#1092)
 
 The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
+
+## Browser tabs opened after a wait (#1499, in review)
+
+A browser may refuse a tab that is not opened straight from the press. The dealer's own report PDF now goes through [the shared PDF delivery](../../mobile/src/utils/guardedPdf.ts): it takes the tab at the press, fills it when the file arrives and says so when the browser refused it. The admin phone's valuation and reconditioning PDFs go the same way, and an error is told in plain words instead of the server's reply. The Trust Report sheet opens its link itself, from the press, and also says so when the tab was refused. The message offers Download only on a screen that has that button. Sharing a car has to make its link first, so [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx) checks whether WhatsApp's tab opened. If it didn't, the sheet says the link is ready, shows it and asks for a second tap, which opens it from the press. A browser doesn't tell the page whether an email opened, so after the first try the sheet only offers to tap Email again.
 
 ## Focus ring on framed fields (#1132, in review)
 

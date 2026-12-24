@@ -38,6 +38,10 @@ function feedLabel(row: DeadlineRow) {
 function OfferStatus({ row }: { row: DeadlineRow }) {
   if (row.standing) return <Tag label="Standing" tone="green" />;
   const status = row.car.my_cover.status;
+  if (status === "cancelled") return <View style={s.cancelled}>{/* as Covers given says it: the car may take a new cover (#1499) */}
+    <Tag label="Cancelled" tone="dim" />
+    <Text style={s.label}>Vehicle changed</Text>
+  </View>;
   return <Tag label={status === "accepted" ? "Accepted" : status === "declined" ? "Declined" : status === "expired" ? "Expired" : "Closed"}
     tone={status === "accepted" ? "green" : status === "declined" ? "red" : "dim"} />;
 }
@@ -199,6 +203,7 @@ const s = StyleSheet.create({
   placed: { flexGrow: 1, flexBasis: 135, gap: 2 },
   deadline: { flexGrow: 1, flexBasis: 165, gap: 1 },
   status: { width: 102, alignItems: "flex-start" },
+  cancelled: { alignItems: "flex-start", gap: 2 },
   expiring: { color: C.amber },
   panel: { gap: 10, padding: 12, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   detailScroll: { flex: 1, minHeight: 0 },

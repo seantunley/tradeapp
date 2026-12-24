@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 DRAFTS = "submission_drafts"
 DISC = ("license_disk_data", "license_disk_photo")
 # What a drafts list leaves out: the photos, the disc and the recon lines (which hold photos); no list screen shows them.
-LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "recording_dealership_id": 0, "data.inspection_recording_ids": 0,
+LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "recording_dealership_id": 0, "save_mark": 0, "data.inspection_recording_ids": 0,
                    "data.photos": 0, "data.recon_items": 0, "data.license_disk_info": 0,
                    "data.panel_photos": 0, **{f"data.{k}": 0 for k in DISC}}
 

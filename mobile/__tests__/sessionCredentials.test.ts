@@ -21,7 +21,7 @@ jest.mock("expo-sharing", () => ({}));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const api = require("@/src/api");
-const { authGeneration } = require("@/src/context/authGeneration");
+const { authGeneration, personGeneration } = require("@/src/context/authGeneration");
 const { lastActivityAt, markActivity } = require("@/src/features/session/activity");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -47,6 +47,20 @@ afterEach(async () => {                                              // nothing 
   replies.forEach((r) => r(200));
   replies = [];
   await flush();
+});
+
+test("a new sign-in or another dealership is a new person for an open form. A confirmed sign-in is not (#1499)", async () => {
+  await api.keepSession("tokB");
+  const signedIn = personGeneration();
+  expect(signedIn).toBe(authGeneration());
+  await api.keepSession("tokC", { samePerson: true });
+  expect(personGeneration()).toBe(signedIn);
+  expect(authGeneration()).toBe(signedIn + 1);
+  api.setActingDealership("d2");
+  expect(personGeneration()).toBe(authGeneration());
+  api.setActingDealership(null);
+  await api.endSession();
+  expect(personGeneration()).toBe(authGeneration());
 });
 
 describe("a renewal is fenced by the session it was asked under", () => {

@@ -8,15 +8,10 @@ import type { HomeScreenVM } from "@/src/features/home/useHomeScreen";
 /** Hero, greeting and quick actions (phone). */
 export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
   const {
-    rewards,
     firstName,
-    dealershipName,
-    handleGuardedNavigate,
     router,
     styles,
     isNativeMobile,
-    NATIVE_PALETTE,
-    isAdmin,
     heroPlayer,
     heroEnded,
     quickActions,
@@ -25,27 +20,18 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
   } = view;
   return (
     <>
-      {/* Welcome header — greets the user by first name + dealership
-              (Aug 2026 client request). Sub-copy removed per same
-              request; the dealership name below the greeting grounds
-              the page contextually. */}
+      {/* Welcome header: greets the admin by first name. */}
           <View style={styles.welcomeRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.welcomeEyebrow}>
-                {isAdmin ? "ADMIN COCKPIT" : "DEALER PORTAL"}
+                ADMIN COCKPIT
               </Text>
               <Text style={styles.welcomeTitle} numberOfLines={1}>
                 {firstName ? `Welcome ${firstName}` : "Welcome"}
               </Text>
-              {!isAdmin && dealershipName ? (
-                <Text style={styles.welcomeSub} numberOfLines={2}>
-                  from {dealershipName}
-                </Text>
-              ) : isAdmin ? (
-                <Text style={styles.welcomeSub} numberOfLines={2}>
-                  {view.incomingPartial ? QUEUE_SCOPE : "Manage submissions, dealers and rewards from one place."}
-                </Text>
-              ) : null}
+              <Text style={styles.welcomeSub} numberOfLines={2}>
+                {view.incomingPartial ? QUEUE_SCOPE : "Manage submissions, dealers and rewards from one place."}
+              </Text>
             </View>
           </View>
 
@@ -97,12 +83,8 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
             </View>
           </View>
 
-          {/* Quick-nav tiles — the primary secondary-destinations
-              (Billing, History, Rewards, Dealers, Kredo, Give Cover…).
-              Redesigned 2026-08 as iOS-inspired app-icon "squircles" so
-              the grid stays clean on both mobile and web and reads at
-              a glance. Rewards uses the same app-icon look, with the
-              live points balance surfaced as the icon badge. */}
+          {/* Quick-nav tiles: iOS-inspired app-icon "squircles" (2026-08), so the grid stays clean and reads at a
+              glance on both mobile and web. */}
           <View style={styles.appIconGrid}>
             {quickActions.map((qa) => (
               <View
@@ -113,44 +95,9 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
                   label={qa.label}
                   hint={qa.hint}
                   icon={qa.icon}
-                  iconLib={qa.iconLib}
-                  tint={
-                    // Native-only visual refresh (Dave Feb 2026):
-                    //   • Get Cover  → pure white tile, charcoal glyph
-                    //   • Give Cover → silver tile, charcoal glyph
-                    //   • Every other dealer tile stays on the shared
-                    //     monochrome charcoal tint (TILE_TINT_MONO).
-                    // Narrow web + admin cockpit keep their original
-                    // tint untouched because `isNativeMobile` is false
-                    // on web.
-                    isNativeMobile && qa.key === "get-cover"
-                      ? "#FFFFFF"
-                      : isNativeMobile && qa.key === "cover"
-                        ? NATIVE_PALETTE.silver
-                        : qa.tint
-                  }
-                  iconColor={
-                    isNativeMobile &&
-                    (qa.key === "get-cover" || qa.key === "cover")
-                      ? NATIVE_PALETTE.card
-                      : undefined
-                  }
-                  badge={
-                    qa.key === "rewards" && rewards?.balance
-                      ? String(rewards.balance)
-                      : qa.badge
-                  }
-                  onPress={() => {
-                    // Suspension guard: Get Cover (submit valuations)
-                    // and Give Cover (place cover offers) both require
-                    // an active account. Other tiles are informational
-                    // (Billing, History, Rewards…) and remain open.
-                    if (qa.key === "get-cover" || qa.key === "cover") {
-                      handleGuardedNavigate(qa.to, qa.label);
-                      return;
-                    }
-                    router.push(qa.to as never);
-                  }}
+                  tint={qa.tint}
+                  badge={qa.badge}
+                  onPress={() => router.push(qa.to as never)}
                   colors={colors}
                   testID={`app-icon-tile-${qa.key}`}
                 />

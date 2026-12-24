@@ -23,6 +23,18 @@ export function missing(f: Form) {
   return null;
 }
 
+const same = (a: string, b: string) => !!a && a.toUpperCase().replace(/[^A-Z0-9]/g, "") === b.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** The order form after a disc scan, by the TransUnion lookup's rule (home afterScan): one disc is one car. What the
+ * form held stays only for the same car (its VIN, or its plate when either VIN is missing) or when no VIN or plate was
+ * entered yet; another car's plate, mileage or make never goes out with this VIN. */
+export function afterDisc<F extends { vin: string; plate: string; km: string; make: string }>(form: F, disc: { vin: string; plate: string; make: string }) {
+  const { vin, plate } = disc;
+  const sameCar = vin && form.vin ? same(vin, form.vin) : same(plate, form.plate) || (!form.vin && !form.plate);
+  const kept = sameCar ? form : { vin: "", plate: "", km: "", make: "" };
+  return { vin: vin || kept.vin, plate: plate || kept.plate, km: kept.km, make: kept.make || disc.make, sameCar };
+}
+
 /** A failure that may still have placed the order (timeout, network, 408, 5xx): its outcome must be looked up. */
 export const ambiguous = (e: any) => {
   const status = e?.status;

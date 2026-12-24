@@ -8,7 +8,7 @@ import Lock from "lucide-react-native/icons/lock";
 import { StyleSheet, Text, type TextInput, View } from "react-native";
 
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { dayMonth, parseRand, rand } from "../format";
+import { dayMonth, rand } from "../format";
 import { TransUnionWordmark } from "../DesktopValuation";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
@@ -17,20 +17,18 @@ import { valueTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone } from "../Phone";
 import { C } from "../tokens";
-import { Btn, Field, Labelled } from "../ui";
+import { Btn, Labelled, RandField } from "../ui";
 import type { CarDetail } from "./useCarDetail";
 import { coverGauge } from "./view";
 
 const ADJ: [string, number][] = [["−5k", -5000], ["−1k", -1000], ["+1k", 1000], ["+5k", 5000]];
-const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
 /** `hint`: where the cover sits, under the field (off where the gauge's caption already says it). */
 export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean }) {
   return (
     <>
       <Labelled label="Your cover" hint={(hint && d.hint) || undefined}>
-        <Field testID="cover-value" prefix="R" value={d.val ? group(d.val) : ""} keyboardType="number-pad"
-          onChangeText={(v) => d.setVal(parseRand(v))} style={TYPE.displaySm} />
+        <RandField testID="cover-value" value={d.val} onValue={d.setVal} style={TYPE.displaySm} />
       </Labelled>
       <View style={s.adj}>
         {ADJ.map(([l, n]) => <Btn key={l} small label={l} onPress={() => d.adjust(n)} style={{ flex: 1 }} accessibilityLabel={`${n > 0 ? "Add" : "Take off"} R ${Math.abs(n) / 1000} 000`} />)}
@@ -102,8 +100,8 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
       <View style={s.stepper}>
         <View style={s.inlineField}>
           <Text style={[s.amount, s.currency, detail && s.detailAmount]} pointerEvents="none">R</Text>
-          <Field ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad" placeholder={app ? "Amount" : undefined}
-            onChangeText={n => d.setVal(parseRand(n))} style={[s.inlineInput, detail && s.detailInput]} />
+          <RandField ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" prefix={undefined} placeholder={app ? "Amount" : undefined}
+            value={d.val} onValue={d.setVal} style={[s.inlineInput, detail && s.detailInput]} />
         </View>
         <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
         <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />

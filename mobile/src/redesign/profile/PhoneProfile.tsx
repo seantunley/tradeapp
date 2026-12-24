@@ -105,7 +105,10 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
       </View>
       <PhoneCard>
         {v.invoiceLoading ? <Text role="status" style={p.meta}>Loading dealership details…</Text>
-          : v.loadFailed ? <Text role="alert" style={p.small}>Couldn’t load dealership details. Reopen Profile to try again.</Text>
+          : v.loadFailed ? <View style={p.row}>
+            <Text role="alert" style={[p.small, p.grow]}>Couldn’t load dealership details.</Text>
+            <Btn small label="Retry" onPress={v.retryDetails} testID="profile-details-retry" />
+          </View>
           : groups.map(({ id, title, Icon, rows }) => {
             const empty = rows.every(row => row.v === NOT_SET);
             const summary = id === "banking" ? rows[0].v : rows.find(row => row.v !== NOT_SET)?.v;

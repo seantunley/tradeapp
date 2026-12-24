@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { draftWriter } from "../draftCheckpoint";
+import { draftFinishing } from "../finishDraft";
 import { clipId, MAX_CLIPS } from "../inspectionRecording";
-import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { offerUnfinished, takeUnfinished } from "@/src/features/session/unfinished";
+import { guardWork } from "@/src/utils/unsavedWork";
 import { toast } from "@/src/components/feedback/toast";
-import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
@@ -17,11 +17,8 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
-  const { user } = useAuth();
-  const uid = user?.id;
-  const dealer = user?.role === "dealer";
+  const uid = useAuth().user?.id;
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
-  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     setMake,
     setFuelType,
@@ -57,6 +54,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasOther,
     setMarkedPanels,
     setRecordingIds,
+    inspectionNotes,
     setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
@@ -72,13 +70,12 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setResubmitDealershipId,
     setResubmitLoading,
     setManualEntry,
-    setResetPromptOpen,
-    reloadDrafts,
     resetAll,
     collectDraftPayload,
     bumpForm,
     setLicenseDiskInfo,
     setManualLicenseNumber,
+    setPendingScannedMake,
     resubmitFromId,
     resubmitFromRef,
     resubmitDealershipId,
@@ -87,8 +84,10 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
+    inspectionNotes.set(null);
     setRecordingIds(Array.isArray(d.inspection_recording_ids)
       ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
+    setPendingScannedMake(null);
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);
@@ -185,27 +184,35 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, [bumpForm, setRecordingIds]);
+  }, [bumpForm, setRecordingIds, inspectionNotes]);
   // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts).
   // Keep the last confirmed revision too, so a later edit from another device cannot be overwritten.
   useEffect(() => offerUnfinished(() => {
     const draft = collectDraftPayload();
-    if (!uid || JSON.stringify(draft) === blank) return null;
-    return { uid, data: { draft, saved: writer?.snapshot(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
-  }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
-  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
-  const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
+    const notes = inspectionNotes.get();
+    if (!uid || (JSON.stringify(draft) === blank && !notes)) return null;
+    return { uid, data: { draft, notes, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+  }), [uid, blank, writer, collectDraftPayload, inspectionNotes, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
+  // What the form holds that its draft doesn't: the page is not reloaded over it (#1499).
+  useEffect(() => guardWork(() => {
+    const data = collectDraftPayload();
+    return !!inspectionNotes.get() || (JSON.stringify(data) !== blank && (!writer?.live() || writer.leaves(data)));
+  }), [blank, writer, collectDraftPayload, inspectionNotes]);
+  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in, a disc just scanned, #1499): the kept
+  // one waits for a visit that brings nothing, New valuation or Enter manually.
+  const asked = ["draft", "resubmit_from", "link", "reg", "vin", "scan"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
   useEffect(() => {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
     applyDraft(kept.draft);
-    setWriter(draftWriter(kept.saved, true));
+    inspectionNotes.set(kept.notes ?? null);
+    setWriter(draftWriter(kept.saved, true, kept.key));
     setLoadedDraftId(kept.saved?.id ?? kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);
     setResubmitDealershipId(kept.resubmitDealershipId ?? null);
     toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
-  }, [uid, asked, applyDraft]);
+  }, [uid, asked, applyDraft, inspectionNotes]);
   const restore = useCallback((draft: any) => {
     applyDraft(draft.data);
     setWriter(draftWriter(draft));
@@ -222,6 +229,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const generation = authGeneration();
     (async () => {
       try {
+        await draftFinishing(id);
         const res = await apiFetch(`/api/drafts/${encodeURIComponent(id)}`, { signal: request.signal });
         if (request.signal.aborted || generation !== authGeneration()) return;
         if (!res?.draft?.data) throw new Error("Draft not available");
@@ -293,42 +301,16 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       }
     })();
   }, [params?.resubmit_from, applyDraft]);
-  // The dealer wizard opens Saved drafts separately. Only the old inline card uses this list.
-  useFocusEffect(useCallback(() => {
-    if (!dealer) reloadDrafts();
-  }, [dealer, reloadDrafts]));
-  /** Load a specific draft into the form (used by the inline drafts card). */
-  const openDraft = useCallback(async (id: string) => {
-    try {
-      const res = await apiFetch(`/api/drafts/${id}`);
-      if (res?.draft?.data) restore(res.draft);
-    } catch {
-      toast.warning("Draft not found", "This draft may have been deleted.");
-      reloadDrafts();
-    }
-  }, [restore, reloadDrafts]);
-  /** Delete a draft from the inline card (with a lightweight confirm). */
-  const deleteDraft = useCallback(async (id: string) => {
-    const generation = authGeneration(); // the delete goes out under this session or not at all
-    const proceed = await dlg.confirm({
-      title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
-    });
-    if (!proceed) return;
-    try {
-      await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
-      if (loadedDraftId === id) resetAll();
-      reloadDrafts();
-    } catch (e: any) {
-      toast.error("Couldn't delete the draft", e);
-    }
-  }, [dlg, loadedDraftId, reloadDrafts, resetAll]);
   /** Save the current in-progress form as a draft and then reset the form. */
   const latest = useRef(collectDraftPayload);
   useEffect(() => { latest.current = collectDraftPayload; }, [collectDraftPayload]);
   const saveAsDraft = useCallback(async (wizardStep?: number) => {
-    if (!writer.live() || resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
+    if (!writer.live()) {
+      toast.warning("Draft not saved", "Your sign-in changed while this form was open, so it can’t be saved as a draft. Submit the vehicle to keep it.");
+      return false;
+    }
+    if (resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
     setSavingDraft(true);
-    setResetPromptOpen(false);
     try {
       const data = { ...collectDraftPayload(), wizard_step: wizardStep };
       if (loadedDraftId && !writer.snapshot()?.updated_at) {
@@ -339,8 +321,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       }
       if (!writer.live() || latest.current !== collectDraftPayload) return false;
       resetAll();
-      // Refresh the inline drafts list so the new entry appears immediately.
-      if (!dealer) reloadDrafts();
       toast.success("Draft saved", "You can resume this valuation from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
@@ -349,34 +329,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } finally {
       setSavingDraft(false);
     }
-  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll, reloadDrafts, dealer]);
-  /**
-   * Prompt: Reset (wipe) vs Save-to-Drafts vs Cancel.
-   *
-   * Uses a custom Modal instead of Alert.alert because React Native Web's
-   * Alert implementation ignores the buttons array (it only shows the
-   * title/message via window.alert), making 3-option prompts non-functional
-   * on the web platform. The modal renders identically on iOS, Android and
-   * Web.
-   */
-  const handleResetPress = useCallback(() => {
-    setResetPromptOpen(true);
-  }, []);
-  /** Confirm-reset action from the modal. */
-  const confirmHardReset = useCallback(() => {
-    setResetPromptOpen(false);
-    resetAll();
-  }, [resetAll]);
+  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll]);
 
   return {
     blank,
     failedDraft,
     applyDraft,
     loadedWizardStep: writer?.openedStep,
-    openDraft,
-    deleteDraft,
     saveAsDraft,
-    handleResetPress,
-    confirmHardReset,
   };
 }
