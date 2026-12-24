@@ -90,7 +90,7 @@ The locked account used to mint a session can contain credentials. The response 
 
 ## Dealer list access and response minimisation (#914)
 
-In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
+In `backend/routes/auth.py`, the optional startup flag removes the dealer picture lookup after authentication and adds `start`, the caller's own features, desk access and unread count (#1444). It is read for the account that was just checked, never from a value the caller sends, and it grants nothing: every route still checks access. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
 
 Reset, sign-in lock and regional invitation emails go through `notifications.dispatch.send_email_now` ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). A provider's refusal is logged by its fixed code or the error type only, never with the recipient or the provider's text; a test checks this.
 
