@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -368,6 +369,87 @@ def _month_end_charge(db, key="report:bad", **extra):
     return db.billing_charges.insert_one({"_id": key, "id": key, "item": "vin_report", "payer": "dlr-DA", "dealership_id": "DA",
                                           "at": "2026-11-30T20:00:00+00:00", "status": "rejected", "attempts": 1,
                                           "reason": "code: does_not_exist", **extra})
+
+
+def _november(n, status, minute=0):
+    """`n` VIN reports of one November day; a higher `minute` is newer."""
+    return [{"_id": f"report:{status}{minute}-{i}", "id": f"report:{status}{minute}-{i}", "item": "vin_report", "payer": "dlr-DA",
+             "dealership_id": "DA", "at": f"2026-11-20T08:{minute:02d}:00+00:00", "status": status} for i in range(n)]
+
+
+async def _checked(db):
+    """(how many of each status are marked late, the invoice's check) after one more pass."""
+    await dunning.run_checks()
+    marked = Counter(r["status"] for r in await db.billing_charges.find({"late.from_invoice": "inv-1"}, {"_id": 0, "status": 1}).to_list(None))
+    return dict(marked), await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1, "missed": 1})
+
+
+@pytest.mark.parametrize("charges, units, marked", [
+    (_november(5001, "rejected"), 0, {"rejected": 5001}),  # more than the old limit of 5,000, none of them billed
+    (_november(1, "rejected") + _november(5000, "sent", 9), 5000, {"rejected": 1}),  # the one refused is the oldest
+], ids=["5001 refused", "one refused before 5000 billed"])
+def test_the_month_end_check_carries_every_missed_charge_and_no_billed_one(monkeypatch, charges, units, marked):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(charges)
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": units}))
+        return await _checked(db)
+
+    got, inv = with_app(monkeypatch, scenario)
+    assert got == marked and inv == {"check": "done", "missed": {"vin_report": sum(marked.values())}}
+
+
+def test_a_month_end_check_that_stops_half_way_goes_on_where_it_was(monkeypatch):
+    """Five to carry, two at a time. The pass stops after the first page, then a page finds its charges changed. No
+    charge is marked twice, the check stays open until all five are, and the owner is told of all five."""
+    from docstore import Collection
+    monkeypatch.setattr(invoices, "CARRY_PAGE", 2)
+    real, pages = Collection.update_many, []
+
+    async def update_many(self, flt, update, **kw):
+        if self.name == "billing_charges":
+            pages.append(len(flt["_id"]["$in"]))
+            if len(pages) == 2:
+                raise ConnectionError("the database went away")
+        return await real(self, flt, update, **kw)
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(4, "rejected") + _november(3, "sent", 9))
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": 2}))
+        monkeypatch.setattr(Collection, "update_many", update_many)
+        with pytest.raises(ConnectionError):
+            await dunning.run_checks()
+        half = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1})
+        return half, await _checked(db), await _checked(db), await outbox(db, "billing:owner:missed")
+
+    half, first, again, owner = with_app(monkeypatch, scenario)
+    assert half == {"check": "pending"}
+    assert first == again == ({"rejected": 4, "sent": 1}, {"check": "done", "missed": {"vin_report": 5}})
+    assert pages == [2, 2, 2, 1] and len(owner) == 1 and "5 x " in owner[0]["payload"]["html"]
+
+
+def test_the_check_stays_open_while_its_own_charges_are_not_carried_and_says_what_was_lost_before(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_many(_november(2, "rejected"))
+        # Carried from October's invoice, taken by Lago, and still not on November's.
+        await db.billing_charges.insert_one({**_november(1, "sent", 5)[0], "at": "2026-10-20T08:00:00+00:00", "late": {
+            "state": "sent", "from_invoice": "inv-0", "at": "2026-11-02T08:00:00+00:00"}})
+        await post(api, "invoice.created", lago_invoice(units={}))
+        real = invoices._carry
+
+        async def beaten(mine, short, invoice_id):
+            return short  # another pass had them
+        monkeypatch.setattr(invoices, "_carry", beaten)
+        open_ = await _checked(db)
+        monkeypatch.setattr(invoices, "_carry", real)
+        return open_, await _checked(db), await outbox(db, "billing:owner:missed")
+
+    open_, done, owner = with_app(monkeypatch, scenario)
+    assert open_ == ({}, {"check": "pending"})
+    assert done == ({"rejected": 2}, {"check": "done", "missed": {"vin_report": 2}})
+    assert sorted("by hand (" in r["payload"]["subject"] for r in owner) == [False, True]
 
 
 def test_a_charge_refused_at_month_end_goes_on_the_next_invoice_once(monkeypatch):

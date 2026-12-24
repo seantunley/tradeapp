@@ -26,6 +26,7 @@ so a part payment lives in TradeAPP only. Xero matching later records payments t
 from __future__ import annotations
 
 import hashlib
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -37,6 +38,8 @@ from core.db import db
 from core.util import now_utc
 
 from billing import capture, config, credits, items, notices, suspension
+
+logger = logging.getLogger(__name__)
 
 COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_pdfs"  # PDFS: {id, pdf}, read only to serve one
 # Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers; a
@@ -250,12 +253,34 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
 
 # ---------------------------------------------------------------- the month-end check
 
+CARRY_PAGE = 500  # charges marked late at a time
+
+
+async def _carry(mine: dict, short: int, invoice_id: str) -> int:
+    """Mark `short` of an invoice's own charges as late, a page at a time. Over the whole period, those Lago never took
+    come first, then the newest of the others. Returns how many it found no charge for. Only a charge really changed
+    counts, and one marked no longer matches, so a pass that stopped half-way goes on where it was."""
+    unsent = {"$nin": ["sent", capture.PAID_WITH_CREDITS]}
+    for status, sets in ((unsent, {"status": "rejected"}), ("sent", {})):
+        left = {**mine, "status": status}
+        while short > 0:
+            rows = await db[capture.CHARGES].find(left, {"_id": 0, "id": 1}).sort("at", -1).limit(min(short, CARRY_PAGE)).to_list(None)
+            if not rows:
+                break
+            late = {"state": "pending", "from_invoice": invoice_id, "at": None}
+            short -= (await db[capture.CHARGES].update_many({**left, "_id": {"$in": [r["id"] for r in rows]}},
+                                                            {"$set": {"late": late, **sets}})).modified_count
+    return short
+
+
 async def check_missed(inv: dict) -> dict:
     """Compare TradeAPP's charges for this invoice's payer and period with the invoice's units, item by item; mark any
     missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}. A
     charge Lago refused is missing too: sent again under its own date it would be accepted, and never billed, since its
-    month is invoiced. One marked before it reached Lago is `rejected` until it goes, so only the late event is sent."""
+    month is invoiced. One marked before it reached Lago is `rejected` until it goes, so only the late event is sent.
+    The invoice stays to be checked while any of its own charges that should be carried is not."""
     missed: dict[str, int] = {}
+    lost: dict[str, int] = {}  # carried here from an earlier invoice, and not on this one either
     if inv.get("type") == "subscription" and inv.get("period_from") and inv.get("period_to") and inv.get("state") != "void":
         # Lago's period ends on its last second (…T21:59:59Z): everything before the next second is in it.
         span = {"$gte": _utc(inv["period_from"]), "$lt": _utc(inv["period_to"], 1)}
@@ -269,25 +294,30 @@ async def check_missed(inv: dict) -> dict:
             mine = {**base, "at": span, "status": {"$ne": capture.PAID_WITH_CREDITS}, "late": None}
             own = await db[capture.CHARGES].count_documents(mine)
             carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
-            short = own + carried - int(round(billed.get(code, 0)))
-            if short <= 0:
-                continue
-            # The likeliest late ones: those not yet sent, then the newest.
-            rows = await db[capture.CHARGES].find(mine, {"_id": 0, "id": 1, "status": 1, "at": 1}) \
-                .sort("at", -1).to_list(5000)
-            rows.sort(key=lambda r: r["status"] == "sent")
-            for r in rows[:short]:
-                await db[capture.CHARGES].update_one({"_id": r["id"], "late": None}, {"$set": {
-                    "late": {"state": "pending", "from_invoice": inv["id"], "at": None},
-                    **({} if r["status"] == "sent" else {"status": "rejected"})}})
-            missed[code] = min(short, len(rows))
+            units = int(round(billed.get(code, 0)))
+            left = await _carry(mine, own + carried - units, inv["id"])
+            if left > max(0, carried - units):  # its own charges changed meanwhile: the next pass counts again
+                logger.warning("billing: %d %s charge(s) of invoice %s not carried yet; checked again", left, code, inv["id"])
+                return missed
+            if left > 0:
+                lost[code] = left
+            if n := await db[capture.CHARGES].count_documents({**base, "late.from_invoice": inv["id"]}):
+                missed[code] = n  # with those an earlier, interrupted pass marked
+
+    def named(counts: dict) -> str:
+        return ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in counts.items())
+
     await docstore.prepare(db, TABLES)
     async with docstore.transaction(db):
         await db[COLL].update_one({"id": inv["id"]}, {"$set": {"check": "done", "missed": missed or None}})
+        if lost:
+            await notices.to_owner("missed", f"{inv['id']}:lost", f"Charges to invoice by hand ({inv['payer']})",
+                                   [f"Invoice {inv.get('number')} for {inv['payer']} should also have carried {named(lost)} "
+                                    "from an earlier month, and does not. They are not sent again: check them in the "
+                                    "billing system, then invoice them by hand."])
         if missed:
-            names = ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in missed.items())
             await notices.to_owner("missed", inv["id"], f"Charges carried to the next invoice ({inv['payer']})",
-                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {names}: the "
+                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {named(missed)}: the "
                                     "billing system refused them, or got them after the month was invoiced.",
                                     "They are being billed on this client's next invoice. Check the client is still "
                                     "billed; if not, they have to be invoiced by hand."])
