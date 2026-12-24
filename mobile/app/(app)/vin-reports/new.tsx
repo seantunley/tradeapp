@@ -15,7 +15,7 @@
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Modal, RefreshControl } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -27,6 +27,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { takeScan } from "@/src/features/scan/discScan";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -111,10 +112,16 @@ function VinReportsNewScreen() {
 
   // If entered with an orderId, fetch and display that order in read-only mode.
   const viewOrderId = params?.orderId;
+  const [viewRound, setViewRound] = useState(0);
+  const [viewFailed, setViewFailed] = useState(false); // the read failed: not the same as an order that isn't there
   const viewRequest = useCallback(
-    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined), [viewOrderId]);
-  const applyView = useCallback((o: any) => { if (o !== undefined) setViewOrder(o); }, []);
-  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => console.warn("order fetch failed:", e) });
+    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined),
+    [viewOrderId, viewRound]); // eslint-disable-line react-hooks/exhaustive-deps -- `viewRound` reads again
+  const applyView = useCallback((o: any) => { setViewFailed(false); if (o !== undefined) setViewOrder(o); }, []);
+  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => {
+    console.warn("order fetch failed:", e);
+    setViewFailed(e?.status !== 404);
+  } });
   const viewLoading = viewOpening && !!viewOrderId;
 
   // Load available reports whenever make changes (none without a make; a bad answer keeps the last list).
@@ -291,9 +298,15 @@ function VinReportsNewScreen() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top"]}>
         <ScreenBackButton />
-        <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
-          {viewLoading ? (
+        <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }} testID="vin-order-scroll"
+          refreshControl={<RefreshControl refreshing={viewLoading && !!viewOrder} onRefresh={() => setViewRound((n) => n + 1)} tintColor={colors.primary} />}>
+          {viewFailed && viewOrder && !viewLoading ? (
+            <LoadFailed stale testID="vin-order-stale" what="this report" onRetry={() => setViewRound((n) => n + 1)} />
+          ) : null}
+          {viewLoading && !viewOrder ? (
             <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
+          ) : !viewOrder && viewFailed ? (
+            <LoadFailed testID="vin-order-failed" what="this report" onRetry={() => setViewRound((n) => n + 1)} />
           ) : !viewOrder ? (
             <Text style={{ color: colors.textSecondary, textAlign: "center" }}>Order not found.</Text>
           ) : (
@@ -375,9 +388,15 @@ function VinReportsNewScreen() {
                   </View>
                 </>
               ) : (
-                <Text style={{ color: colors.textSecondary, textAlign: "center", marginTop: spacing.md }}>
-                  Order is still pending. Pull down to refresh.
-                </Text>
+                <View style={{ alignItems: "center", marginTop: spacing.md, gap: spacing.sm }}>
+                  <Text style={{ color: colors.textSecondary, textAlign: "center" }}>
+                    This report is still being prepared.
+                  </Text>
+                  <TouchableOpacity testID="vin-order-check" accessibilityRole="button" disabled={viewLoading}
+                    onPress={() => setViewRound((n) => n + 1)} style={{ paddingVertical: 10, paddingHorizontal: 16 }}>
+                    <Text style={{ color: colors.primary, fontSize: 14, fontWeight: "800" }}>{viewLoading ? "Checking…" : "Check again"}</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           )}

@@ -15,12 +15,10 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
     colors,
     sub,
     isAdmin,
-    dealSaving,
+    coverOffers,
     effectiveDealDone,
-    setDealOutcomeOptimistic,
     downloadingRecon,
     handleDownloadReconditioningPdf,
-    setAssignSuppliersOpen,
     loadingAdBlurb,
     handleFetchAdBlurb,
     adBlurbCollapsed,
@@ -30,47 +28,22 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
   } = view;
   return (
     <>
-      {/* ==================== DEAL OUTCOME ====================
-            Dealer picks Deal Done / No Deal (mutually exclusive, both
-            toggleable — tap the active one again to clear back to
-            pending). Deal Done unlocks the Reconditioning Sheet PDF,
-            the Assign Suppliers pill (managerial), and the
-            Advertising Blurb card above. Hidden in cover-mode. The
-            previous "Transfer to Stock" affordance was retired with
-            the Stock module in Feb 2027 — the backend `/api/stock/*`
-            routes are untouched but no longer called from the app. */}
+      {/* The outcome the submitting dealership recorded, read-only: this page is the admins' alone (#622), and the server
+          takes an outcome and a supplier choice from that dealership only (#1499). */}
         {!isCoverMode && isAdmin ? (
-          (() => {
-            const canEdit = true; // an admin; this page is the admins' alone (#622)
-            return (
-              <DealOutcomeCard
-                dealDone={effectiveDealDone}
-                updating={dealSaving}
-                onSetDealOutcome={(val) => setDealOutcomeOptimistic(val)}
-                canEdit={canEdit}
-                downloadingRecon={downloadingRecon}
-                onDownloadReconPdf={handleDownloadReconditioningPdf}
-                supplierAssignmentSummary={{
-                  total: sub?.reconditioning_items?.length || 0,
-                  assigned: (sub?.reconditioning_items || []).filter(
-                    (r: any) => r?.supplier?.id,
-                  ).length,
-                }}
-                onAssignSuppliers={canEdit ? () => setAssignSuppliersOpen(true) : undefined}
-                colors={colors}
-              />
-            );
-          })()
+          <DealOutcomeCard
+            deal={sub.deal}
+            covers={coverOffers}
+            downloadingRecon={downloadingRecon}
+            onDownloadReconPdf={handleDownloadReconditioningPdf}
+            colors={colors}
+          />
         ) : null}
 
         {/* ==================== ADVERTISING BLURB ====================
             Rendered ONLY when Deal Done is confirmed (Feb 2027 Change
             11 supersedes the earlier locked-state behavior — the card
-            now hides entirely instead of dimming). Reacts live via
-            `effectiveDealDone` so toggling Deal Done on/off snaps the
-            card in and out in the same render cycle. Any server-side
-            blurb previously generated is preserved; this only toggles
-            visibility client-side. */}
+            now hides entirely instead of dimming). */}
         {effectiveDealDone === true && isAdmin && !isCoverMode ? (
           <AdBlurbCard
             blurb={(sub as any).ad_blurb}

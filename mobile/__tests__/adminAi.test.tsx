@@ -222,7 +222,8 @@ describe("cockpit AI page", () => {
     await fireEvent.press(await screen.findByTestId("ai-model-gpt-5.6-terra"));
     await fireEvent.press(screen.getByTestId("ai-save"));
     await confirmIt();
-    await waitFor(() => expect(screen.getByText("ChatGPT subscription (your own requests, testing) · gpt-5.6-terra")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("ChatGPT subscription (every user's requests, testing) · gpt-5.6-terra")).toBeTruthy());
+    expect(screen.queryByText(/your own requests/)).toBeNull(); // every user's run on that admin's plan (#1499)
     expect(mockCalls.find((c) => c.method === "PUT")!.body).toEqual(
       { provider: "chatgpt", model: "gpt-5.6-terra", revision: 3 });
 
@@ -292,6 +293,19 @@ describe("cockpit AI page", () => {
     mockStatus = old;
     await open();
     expect(screen.getByTestId("ai-provider-anthropic_api").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  test("a refresh that fails says the settings may be out of date, until one works (#1499)", async () => {
+    await open();
+    expect(screen.queryByText("Not yet tested")).toBeNull(); // nothing on this page tests that key
+    mockFail = { message: "The server is restarting." };
+    await fireEvent.press(screen.getByText("Refresh"));
+    await waitFor(() => expect(screen.getByTestId("ai-stale")).toBeTruthy());
+    expect(screen.getByText(/may be out of date. The server is restarting/)).toBeTruthy();
+    expect(screen.getByTestId("ai-save")).toBeTruthy(); // the page stays
+    mockFail = null;
+    await fireEvent.press(screen.getByText("Refresh"));
+    await waitFor(() => expect(screen.queryByTestId("ai-stale")).toBeNull());
   });
 
   test("a failed load says so and offers a retry", async () => {

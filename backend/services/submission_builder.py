@@ -12,7 +12,7 @@ from models.submission import VehicleSubmission
 
 from core.config import COVER_FEED_DAYS, logger
 from core.db import db
-from core.dealerships import _get_user_dealership_id
+from core.dealerships import _get_user_dealership_id, live_names
 from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
@@ -251,7 +251,10 @@ async def _build_submission_doc(
         "dealer_name": f"{dealer_first} {dealer_last}",
         "dealer_first_name": dealer_first,
         "dealer_phone": current["dealer_info"].get("phone", ""),
-        "company_name": current["company_info"]["company_name"],
+        # The car's dealership, not the submitter's own copy: that one goes stale at a rename and, for a group
+        # manager loading a car for another branch, names their home dealership (#1499).
+        "company_name": (await live_names([dealership_id])).get(dealership_id)
+        or (current.get("company_info") or {}).get("company_name"),
         # Vehicle spec (progressive filter)
         "make_name": payload.make,
         "model_name": payload.model,

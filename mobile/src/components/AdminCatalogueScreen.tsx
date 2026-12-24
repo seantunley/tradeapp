@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
@@ -6,14 +6,14 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  Platform,
 } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
-import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import Car from "lucide-react-native/icons/car";
@@ -43,18 +43,81 @@ type CataloguePayload = {
   enabled_makes: number;
 };
 
-// -----------------------------------------------------------------------------
-// Batch C3b — Web admin cockpit charcoal palette.
-//
-// This screen is only imported from WebAdminDashboard (no native route),
-// but uses the C2 Platform.OS === "web" COCKPIT_PALETTE ternary idiom for
-// codebase consistency. COCKPIT_PALETTE adds a `surface` key (not on the
-// Palette type) because this file reads colors.card for several
-// backgrounds (search box, bulk CTAs, make cards, chips).
+/** One switch: a whole make, or one model of it. */
+type Change = { make: string; model?: string; enabled: boolean };
 
+function applied(data: CataloguePayload, changes: Change[]): CataloguePayload {
+  const makes = data.makes.map((mk) => {
+    const mine = changes.filter((c) => c.make === mk.name);
+    if (!mine.length) return mk;
+    const models = new Map(mine.filter((c) => c.model !== undefined).map((c) => [c.model, c.enabled]));
+    return {
+      ...mk,
+      enabled: mine.find((c) => c.model === undefined)?.enabled ?? mk.enabled,
+      models: mk.models.map((md) => (models.has(md.name) ? { ...md, enabled: models.get(md.name)! } : md)),
+    };
+  });
+  return { ...data, makes, enabled_makes: makes.filter((m) => m.enabled).length };
+}
+
+/** What the server says is hidden after a save. */
+type Hidden = { disabled_makes: string[]; disabled_models: Record<string, string[]> };
+
+function withHidden(data: CataloguePayload, hidden: Hidden): CataloguePayload {
+  const makes = data.makes.map((mk) => ({
+    ...mk,
+    enabled: !hidden.disabled_makes.includes(mk.name),
+    models: mk.models.map((md) => ({ ...md, enabled: !hidden.disabled_models[mk.name]?.includes(md.name) })),
+  }));
+  return { ...data, makes, enabled_makes: makes.filter((m) => m.enabled).length };
+}
+
+/** What "Hide these" and "Offer these" change: exactly what the list shows. A search that matched a make's models, not
+ * its name, switches those models only (#1499). `makes` and `models` name what changes, for the question. */
+function bulkChanges(listed: CatalogueMake[], q: string, enabled: boolean) {
+  const changes: Change[] = [], makes: string[] = [], models: string[] = [];
+  for (const mk of listed) {
+    const wrong = mk.models.filter((md) => md.enabled !== enabled);
+    const matched = (md: CatalogueModel) => md.name.toLowerCase().includes(q);
+    if (!q || mk.name.toLowerCase().includes(q)) {
+      if (mk.enabled !== enabled) {
+        changes.push({ make: mk.name, enabled });
+        makes.push(mk.name);
+      }
+      if (enabled) changes.push(...wrong.map((md) => ({ make: mk.name, model: md.name, enabled })));
+      if (enabled && mk.enabled) models.push(...wrong.map((md) => `${mk.name} ${md.name}`));
+    } else if (mk.enabled) {
+      changes.push(...wrong.filter(matched).map((md) => ({ make: mk.name, model: md.name, enabled })));
+      models.push(...wrong.filter(matched).map((md) => `${mk.name} ${md.name}`));
+    } else if (enabled) {
+      // The whole make is hidden, its models with it. Offering some of them switches the make on with only those.
+      changes.push({ make: mk.name, enabled }, ...mk.models.filter((md) => md.enabled !== matched(md))
+        .map((md) => ({ make: mk.name, model: md.name, enabled: matched(md) })));
+      models.push(...mk.models.filter(matched).map((md) => `${mk.name} ${md.name}`));
+    }
+  }
+  return { changes, makes, models };
+}
+
+/** The question before a bulk change: how many makes and models, and the first few by name. */
+function bulkQuestion({ makes, models }: ReturnType<typeof bulkChanges>, enabled: boolean, everything: boolean) {
+  const names = [...makes, ...models];
+  const count = [makes.length && `${makes.length} make${makes.length === 1 ? "" : "s"}`,
+    models.length && `${models.length} model${models.length === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+  const verb = enabled ? "Offer" : "Hide";
+  return {
+    title: everything ? `${verb} every make?` : `${verb} ${count}?`,
+    message: (everything ? "" : names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "") + ". ")
+      + (enabled ? "Every dealer can pick them when submitting a car."
+        : "Dealers can no longer pick them when submitting a car. Cars already submitted stay as they are."),
+    confirmLabel: verb,
+    destructive: !enabled,
+  };
+}
 
 /**
- * AdminCatalogueScreen — "Make Catalogue" tab under Web Admin Dashboard.
+ * AdminCatalogueScreen — "Make Catalogue" tab under Web Admin Dashboard
+ * (the web cockpit only; no phone route opens it).
  *
  * The admin sees every make + model from the Kredo flatfile and can
  * toggle visibility for the dealer submission dropdown. Storage is
@@ -65,17 +128,15 @@ type CataloguePayload = {
  * UX rules:
  *  - Search filter narrows makes AND their models
  *  - Expanding a make row loads the inline model checklist
- *  - Bulk actions: Select all / Deselect all (respects current search)
- *  - Debounced auto-save on every toggle (patch is idempotent)
+ *  - Bulk actions: Offer or hide what the list shows, asked first
+ *  - Every tick is saved at once, one save after another
  *  - Warning icon on makes with live submissions
  */
 export default function AdminCatalogueScreen() {
-  const _themeColors = useCockpitColors();
-  // Platform-gated palette (idiom identical to Batch C2a/C2b/C3a):
-  // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = _themeColors;
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const dlg = useDialog();
   const [refreshing, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,11 +162,12 @@ export default function AdminCatalogueScreen() {
   const loading = refreshing || opening;
 
   /**
-   * Push the current disabled-sets to the backend. `nextData` is the
-   * optimistic in-memory catalogue AFTER the toggle — we recompute the
-   * disabled sets from it so the patch is trivially idempotent.
+   * Save what was switched, one save at a time and in the order it was pressed (#1499). The page then shows what the
+   * last answer says is hidden, another admin's changes too. `nextData` is the catalogue after the switch: the complete
+   * sets go along for a server that doesn't take `changes` yet.
    */
-  const persist = useCallback(async (nextData: CataloguePayload) => {
+  const saves = useRef({ queue: Promise.resolve(), waiting: 0, failed: false });
+  const persist = (changes: Change[], nextData: CataloguePayload) => {
     const disabled_makes: string[] = [];
     const disabled_models: Record<string, string[]> = {};
     for (const mk of nextData.makes) {
@@ -115,53 +177,40 @@ export default function AdminCatalogueScreen() {
         disabled_models[mk.name] = disabledModelNames;
       }
     }
+    const s = saves.current;
+    s.waiting++;
     setSaving(true);
-    try {
-      await apiFetch("/api/admin/makes-catalogue", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ disabled_makes, disabled_models }),
-      });
-      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
-    } catch (e: any) {
-      // Roll back the optimistic view on failure
-      toast.error("Couldn't save the catalogue", e);
-      load();
-    } finally {
+    s.queue = s.queue.then(async () => {
+      let hidden: Hidden | undefined;
+      try {
+        hidden = await apiFetch("/api/admin/makes-catalogue", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ changes, disabled_makes, disabled_models }),
+        });
+      } catch (e: any) {
+        s.failed = true;
+        toast.error("Couldn't save the catalogue", e);
+      }
+      if (--s.waiting) return; // the next one says how it ends
       setSaving(false);
-    }
-  }, [load]);
-
-  const toggleMake = (name: string) => {
-    if (!data) return;
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) =>
-        mk.name === name ? { ...mk, enabled: !mk.enabled } : mk
-      ),
-    };
-    next.enabled_makes = next.makes.filter((m) => m.enabled).length;
-    setData(next);
-    persist(next);
+      const failed = s.failed;
+      s.failed = false;
+      if (failed) { void load(); return; } // roll back the optimistic view
+      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
+      if (hidden?.disabled_makes) setData((d) => d && withHidden(d, hidden));
+    });
   };
 
-  const toggleModel = (makeName: string, modelName: string) => {
+  const change = (changes: Change[]) => {
     if (!data) return;
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) => {
-        if (mk.name !== makeName) return mk;
-        return {
-          ...mk,
-          models: mk.models.map((md) =>
-            md.name === modelName ? { ...md, enabled: !md.enabled } : md
-          ),
-        };
-      }),
-    };
+    const next = applied(data, changes);
     setData(next);
-    persist(next);
+    persist(changes, next);
   };
+  const toggleMake = (mk: CatalogueMake) => change([{ make: mk.name, enabled: !mk.enabled }]);
+  const toggleModel = (makeName: string, md: CatalogueModel) =>
+    change([{ make: makeName, model: md.name, enabled: !md.enabled }]);
 
   const toggleExpanded = (name: string) => {
     setExpanded((prev) => {
@@ -187,18 +236,13 @@ export default function AdminCatalogueScreen() {
     });
   }, [data, search, show]);
 
-  const setAllInFilter = (enabled: boolean) => {
-    if (!data) return;
-    const filterSet = new Set(filteredMakes.map((m) => m.name));
-    const next: CataloguePayload = {
-      ...data,
-      makes: data.makes.map((mk) =>
-        filterSet.has(mk.name) ? { ...mk, enabled } : mk
-      ),
-    };
-    next.enabled_makes = next.makes.filter((m) => m.enabled).length;
-    setData(next);
-    persist(next);
+  const setAllInFilter = async (enabled: boolean) => {
+    const bulk = bulkChanges(filteredMakes, search.trim().toLowerCase(), enabled);
+    if (!bulk.changes.length) {
+      toast.info("Nothing to change", enabled ? "Dealers can already pick everything listed here." : "Everything listed here is already hidden.");
+      return;
+    }
+    if (await dlg.confirm(bulkQuestion(bulk, enabled, !search.trim() && show === "all"))) change(bulk.changes);
   };
 
   if (loading) {
@@ -295,7 +339,7 @@ export default function AdminCatalogueScreen() {
                 <View style={styles.makeRow}>
                   <TouchableOpacity
                     testID={`catalogue-make-toggle-${mk.name}`}
-                    onPress={() => toggleMake(mk.name)}
+                    onPress={() => toggleMake(mk)}
                     style={styles.checkboxTap}
                     hitSlop={8}
                   >
@@ -306,7 +350,7 @@ export default function AdminCatalogueScreen() {
                       ]}
                     >
                       {mk.enabled && (
-                        <Ionicons name="checkmark" size={14} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
+                        <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
                       )}
                     </View>
                   </TouchableOpacity>
@@ -351,7 +395,7 @@ export default function AdminCatalogueScreen() {
                         <TouchableOpacity
                           key={md.name}
                           testID={`catalogue-model-toggle-${mk.name}-${md.name}`}
-                          onPress={() => toggleModel(mk.name, md.name)}
+                          onPress={() => toggleModel(mk.name, md)}
                           style={styles.modelRow}
                           hitSlop={4}
                         >
@@ -364,7 +408,7 @@ export default function AdminCatalogueScreen() {
                             ]}
                           >
                             {md.enabled && mk.enabled && (
-                              <Ionicons name="checkmark" size={11} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
+                              <Ionicons name="checkmark" size={11} color={colors.onPrimary} />
                             )}
                           </View>
                           <Text
@@ -457,7 +501,7 @@ const makeStyles = (colors: Palette) =>
       alignItems: "center",
       gap: 8,
       paddingHorizontal: 10,
-      paddingVertical: Platform.OS === "web" ? 8 : 6,
+      paddingVertical: 8,
       borderRadius: radius.sm,
       backgroundColor: colors.card,
       borderWidth: 1,
@@ -467,7 +511,7 @@ const makeStyles = (colors: Palette) =>
       flex: 1,
       color: colors.text,
       fontSize: 13,
-      ...(Platform.OS === "web" ? ({ outlineStyle: "none" as any } as any) : {}),
+      ...({ outlineStyle: "none" } as any),
     },
     bulkBtn: {
       flexDirection: "row",

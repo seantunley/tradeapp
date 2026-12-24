@@ -6,7 +6,7 @@
 
 ## 1. Module architecture and current commercial boundary
 
-[Advertising routes](../../backend/routes/ads.py), [ad image adapter](../../backend/core/ad_images.py), [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx), [media architecture](media-architecture.md). Ten fixed home advertising positions, assigned by an admin to a dealership, image and duration. Billing was removed in December 2026; no advertising charge, automatic refund or entitlement provider is implemented by these routes. Old clear-route comment about prepaid placement is historical, not an active payment policy. No click/impression attribution, auction or dynamic campaign engine established by this source.
+[Advertising routes](../../backend/routes/ads.py), [ad image adapter](../../backend/core/ad_images.py), [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx), [media architecture](media-architecture.md). Ten fixed home advertising positions, assigned by an admin to a dealership, image and duration. No dealer screen shows them today: only the administrator's phone home reads the active list. A dealer-facing advert module is #216. Billing was removed in December 2026; no advertising charge, automatic refund or entitlement provider is implemented by these routes. Old clear-route comment about prepaid placement is historical, not an active payment policy. No click/impression attribution, auction or dynamic campaign engine established by this source.
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ stateDiagram-v2
  Trash --> Expired: Restore after expiry
 ```
 
-Expired slots may remain in database; active list excludes them. Clearing moves complete record into shared trash, preserving media references; not a direct permanent deletion or refund. Restore must consider slot uniqueness and current date; collision should use generic trash restore conflict handling.
+Expired slots may remain in database; active list excludes them. Clearing moves complete record into shared trash, preserving media references; not a direct permanent deletion or refund. One advert a slot is not held by a unique index. [Restoring](../../backend/trash.py) a cleared advert into a slot that has been booked again is refused with 409, which says to clear that slot first, and the entry stays in the trash. A save and a restore of one slot both take the transaction lock `ad-slot:<number>`, so they wait for each other (#1499).
 
 ## 3. API and media contracts
 
@@ -110,9 +110,9 @@ The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx)
 
 Scoped source review on 16 December 2026 against main `50be7158` and #1193. [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx) appears in Labs with a Beta label. An admin can still update real placements. The label does not switch on a sandbox or change the server-side authorisation described above.
 
-Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /api/admin/dealerships?brief=true`. Counters and filters use this response locally. Unassigned slots are free, assigned inactive slots have ended, and active assignments split by image presence. An active booking without an image has its own warning. The upload guide reads the returned spec. Text uses the shared admin default, with the duration stepper retaining its numeric font. Filtering, sorting and opening the guide do not fetch image bytes. A failed initial read shows an error rather than an inventory of free slots.
+Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /api/admin/dealerships?brief=true`. Counters and filters use this response locally. Unassigned slots are Free, assigned inactive slots have Ended, and active assignments split by image presence into Booked and Booked, no image. A notice at the top says that dealers don't see adverts yet, so no slot is called live (#1499). The upload guide reads the returned spec. Text uses the shared admin default, with the duration stepper retaining its numeric font. Filtering, sorting and opening the guide do not fetch image bytes. A failed initial read shows an error rather than an inventory of free slots.
 
-Selecting a slot still fetches its full record by number before editing. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
+Only the web cockpit opens this screen. Selecting a slot still fetches its full record by number before editing. Of two quick presses only the last slot pressed opens, whichever answer comes first, and the editor starts afresh for each slot, so one slot's picture and advertiser can't be saved into another (#1499). Closing the file window without a picture leaves the upload button ready. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
 
 ## Revision history
 

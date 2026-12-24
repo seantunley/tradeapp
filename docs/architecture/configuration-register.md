@@ -542,6 +542,10 @@ The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer w
 
 This work adds no setting. The connection pool keeps statements of any length prepared; that is fixed in [docstore](../../backend/docstore/__init__.py) and is not configurable. Home's [figures](../../backend/services/home_analytics.py) use at most two of the `DB_POOL_SIZE` connections at a time, and one when no other is free.
 
+## Dealership names and switched-off dealerships (#1499, in review)
+
+No new setting, secret or switch. A new valuation takes the dealership's present name from its record ([submission builder](../../backend/services/submission_builder.py)). An admin's existing Active switch on a dealership now also decides whether its cars are in Give Cover. The saved-search scan after a car's first Trust Report runs only while `STORED_DOCUMENTS_ENABLED` is on.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -340,6 +340,10 @@ Stored supplier answers stay where they were on the car's record: `reports`, the
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Dealership name on a new valuation (#1499, in review)
+
+[The submission builder](../../backend/services/submission_builder.py) reads the car's dealership once by id and stores its present name on the car. The read is of our own database: no supplier is asked, and nothing sent to a supplier changed.
+
 ## Ownership orders for the Trust Report (#1479, in review)
 
 The ownership order record (`reports.kredo_cartrust`) now carries `sections`, which says what the order is for: `ownership`, `finance` or both. One supplier call delivers both, because finance history is the report's title holders (#1087).

@@ -99,19 +99,6 @@ function normaliseMake(raw?: string): string | null {
   return toTitleCase(cleaned);
 }
 
-// Model / derivative Title Case. WeBuyCars models are Title-Cased in
-// their nav ("Corolla Cross", "Ranger", "3 Series") so match that.
-// Kept as a helper for future re-use; the current build path routes
-// through `deriveModelKeyword` (which also handles chassis-code /
-// grouped-family cleanup) instead.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function normaliseModel(raw?: string): string | null {
-  if (!raw) return null;
-  const cleaned = cleanText(raw);
-  if (!cleaned) return null;
-  return toTitleCase(cleaned);
-}
-
 // Derive the best WeBuyCars-friendly model keyword from BOTH the Kredo
 // `model_name` and `derivative_name` fields.
 //

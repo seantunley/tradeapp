@@ -25,7 +25,7 @@ from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
-from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.dealerships import _can_access_submission, _get_user_dealership_id, name_cars, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
@@ -869,6 +869,7 @@ async def _activity_rows(now, start, limit, today):
             # Legacy rows have only submitted_at. Apply the same window and limit before merging.
             legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
             dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
+        await name_cars(dealer_docs)
         return dealer_docs
 
     # Public (non-dealer) valuation requests — exclude soft-deleted.
@@ -1056,16 +1057,15 @@ async def submission_history(
         dealer_ids = list({s["dealer_id"] for s in results if s.get("dealer_id")})
         dealers = await db.users.find(
             {"id": {"$in": dealer_ids}},
-            {"_id": 0, "id": 1, "email": 1, "dealer_info": 1, "company_info": 1},
+            {"_id": 0, "id": 1, "email": 1, "dealer_info": 1},
         ).to_list(2000)
         dmap = {d["id"]: d for d in dealers}
         for s in results:
             d = dmap.get(s.get("dealer_id"), {})
             info = d.get("dealer_info") or {}
-            co = d.get("company_info") or {}
             s["dealer_email"] = d.get("email")
             s["dealer_name"] = f"{info.get('first_name', '')} {info.get('last_name', '')}".strip()
-            s["company_name"] = co.get("company_name") or ""
+        await name_cars(results)
 
     await _enrich_submissions_with_covers(results, found=found)
     reuse_thumbnails(results, "front_photo", accept, current["id"])
@@ -1121,7 +1121,7 @@ async def _agent_view(current: dict, sub: dict) -> bool:
 class _Detail:
     submission: dict
     gallery: Optional[dict]
-    province: Optional[str]
+    home: dict  # its dealership: name and province
     no_orders: bool
     no_covers: bool
     no_recordings: bool
@@ -1148,15 +1148,15 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
             return None
         fields = {"_id": 0, **_STORED_MEDIA}
         record = docstore._read_col(fields, {"id": sub_id}, None, where.args, cars._flags_tbl, left_out=cars._light)
-        province = docstore._read_col({"_id": 0, "province": 1}, {"id": did}, None,
-                                       where.args, db.dealerships._flags_tbl)
+        home_fields = docstore._read_col({"_id": 0, "name": 1, "province": 1}, {"id": did}, None,
+                                         where.args, db.dealerships._flags_tbl)
         columns = gallery.columns(where)
         if not columns:
             return None
         where.args.append(did)
         row = await reader.fetchrow(f"""
             SELECT u.raw,
-                (SELECT {province} FROM {db.dealerships._tbl} WHERE {home} ORDER BY seq + 0 LIMIT 1) AS home,
+                (SELECT {home_fields} FROM {db.dealerships._tbl} WHERE {home} ORDER BY seq + 0 LIMIT 1) AS home,
                 NOT EXISTS (SELECT 1 FROM {db.report_orders._tbl} WHERE {related}) AS no_orders,
                 NOT EXISTS (SELECT 1 FROM {db.cover_offers._tbl} WHERE {related}) AS no_covers
                 {columns}
@@ -1177,7 +1177,7 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
         vehicle, manifest = gallery.rows
         if vehicle.get("dealership_id") == did and _submitter(vehicle) == _submitter(sub):
             rows = manifest
-    return _Detail(sub, rows, dealer.get("province"), row["no_orders"], row["no_covers"],
+    return _Detail(sub, rows, dealer, row["no_orders"], row["no_covers"],
                    bool(rows and gallery.no_recordings))
 
 
@@ -1193,7 +1193,7 @@ async def _beside_the_car(sub: dict, detail: Optional[_Detail]) -> tuple[list, l
     fields = [{"_id": 0, "recordings": 1, **({photo_store.RECON: 1} if recon else {})}] if media else []
     if home := not detail and bool(sub.get("dealership_id")):
         reads.append(("dealerships", {"id": sub["dealership_id"]}))
-        fields.append({"_id": 0, "province": 1})
+        fields.append({"_id": 0, "name": 1, "province": 1})
     if covers := not (detail and detail.no_covers):
         more = cover_reads([sub["id"]], at=len(reads))
         reads, fields = reads + more[0], fields + more[1]
@@ -1242,10 +1242,10 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
         sub.update((await _submitter_pictures(sub, _photo_signer(current), False))[1])  # on the record: checked below
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
-    if detail:
-        sub["dealership_province"] = detail.province
-    elif sub.get("dealership_id"):
-        sub["dealership_province"] = home[0].get("province") if home else None
+    if detail or sub.get("dealership_id"):
+        dship = detail.home if detail else home[0] if home else {}
+        sub["dealership_province"] = dship.get("province")
+        sub["company_name"] = dship.get("name") or sub.get("company_name")  # as it is called now (#1499)
     # A valuation holds until the car archives (core.deals.open_until).
     from core.deals import open_until
     sub["valuation_valid_until"] = open_until(sub)

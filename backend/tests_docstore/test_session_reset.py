@@ -2,6 +2,7 @@
 trip on every request. The source check keeps the shortcut true, and the rest proves nothing leaks between users."""
 import ast
 import asyncio
+import os
 import re
 from pathlib import Path
 
@@ -136,6 +137,39 @@ def test_an_abandoned_transaction_or_query_never_reaches_the_next_user(monkeypat
             await task
         async with docstore._pooled(pool) as conn:
             assert await _state(conn) == normal and not conn.is_in_transaction()
+
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+    run(monkeypatch, scenario)
+
+
+@needs_database
+def test_a_read_cut_off_between_its_two_steps_leaves_no_lock_behind(monkeypatch):
+    """The driver prepares a new statement in one step and runs it in the next. Cut off in between, the server still waits
+    for the second step and keeps the table locked, and the driver sees nothing to undo (#1499)."""
+    async def scenario(api, tokens, db):
+        pool = await db.client._pool.get()
+        await db.users.find_one({"id": "ua"})
+        real = asyncpg.Connection._get_statement
+
+        async def cut_off(self, *args, **kwargs):
+            await real(self, *args, **kwargs)
+            raise asyncio.CancelledError  # the request ended just as the first step was answered
+
+        async with docstore._pooled(pool) as conn:
+            pid = await conn.fetchval("SELECT pg_backend_pid()")
+        monkeypatch.setattr(asyncpg.Connection, "_get_statement", cut_off)
+        with pytest.raises(asyncio.CancelledError):
+            await db.users.find_one({"email": "never asked before"})
+        monkeypatch.setattr(asyncpg.Connection, "_get_statement", real)
+        other = await asyncpg.connect(os.environ["DATABASE_URL"])
+        try:
+            held = await other.fetchval("SELECT count(*) FROM pg_locks WHERE pid = $1", pid)
+            state = await other.fetchval("SELECT state FROM pg_stat_activity WHERE pid = $1", pid)
+        finally:
+            await other.close()
+        assert (held, state) == (0, "idle")
+        async with docstore._pooled(pool) as conn:
+            assert await conn.fetchval("SELECT pg_backend_pid()") == pid  # the same connection, not a new one
 
     monkeypatch.setenv("DB_POOL_SIZE", "1")
     run(monkeypatch, scenario)

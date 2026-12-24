@@ -32,7 +32,8 @@ def add_header(ctx: PdfContext) -> None:
     ] if x)
     ref = sub.get("reference") or (sub.get("id") or "")[:8].upper()
     requester = (sub.get("dealer_name") or sub.get("submitted_by_name") or sub.get("dealer_first_name") or "").strip()
-    dealership = (sub.get("company_name") or "").strip()
+    # The name the dealership block prints, so one report never shows two (#1499).
+    dealership = ((ctx.dealership or {}).get("name") or sub.get("company_name") or "").strip()
 
     # Both halves are set on the same lines, top to bottom: label beside label, the vehicle beside the reference,
     # then each detail line beside its neighbour (one style per line, shared by the two halves).
@@ -118,9 +119,10 @@ def add_header(ctx: PdfContext) -> None:
     # ============ EXPIRED SNAPSHOT BANNER ============
     # A PDF asked for after the submission moved to the archive is a snapshot of historical data: say so.
     if ctx.expired:
-        archived_iso = sub.get("archived_at") or sub.get("priced_at") or sub.get("submitted_at") or ""
+        from core.deals import archives_at
         from core.sast import sast_date
-        archived_display = sast_date(archived_iso, str(archived_iso or ""))  # SAST (#671)
+        archived = archives_at(sub)  # the day it left the lists, by the same rule (#1499); no date when it can't be told
+        archived_display = sast_date(archived.isoformat()) if archived else ""  # SAST (#671)
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'
             "VALUATION EXPIRED — Snapshot of the record as it was at archival"

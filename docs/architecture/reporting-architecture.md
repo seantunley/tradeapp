@@ -350,6 +350,13 @@ The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads th
 
 Each server start derives again every completed ownership report that an older version derived. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks for a page of those car IDs through the car's index, and [`rederive_stored_ownership`](../../backend/routes/cartrust_reports.py) then reads and checks each report by itself, as before. The search used to open every car in full, photos and stored PDFs included. Its cost now follows the number of completed ownership reports, not the number of cars. Reports ordered on their own, without a car, use the general filter as before.
 
+## Names and dates on the printed documents (#1499, in review)
+
+- **One dealership name.** The Trust Report's [header](../../backend/pdf_valuation/header.py) prints the same present name as its dealership block. The valuation layout version moved on, so a stored report with the older name is built again when it is next opened.
+- **The archive date.** An archived car's report gives the day the car left the lists, worked out by [the same rule](../../backend/core/deals.py) as the lists. It used to print the day the car was loaded or priced.
+- **The panel.** The [reconditioning sheet](../../backend/pdf_documents/reconditioning.py) names the panel on each panel line, as the Trust Report does.
+- **Invoice details.** The dealer's own [invoice details PDF](../../backend/routes/account.py) prints names, addresses and notes exactly as typed, including `&` and `<`.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -114,7 +114,7 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 `stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
 
-`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change.
+`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction.
 
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
@@ -125,6 +125,10 @@ In `submissions`, `cover_revision` tracks the last change affecting a cover, and
 `created_at` remains the age and reporting anchor. In `cover_offers`, status `cancelled`
 stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
 previous price's history. The independent audit event retains the closure after renewal.
+
+When a dealer's account is deleted or archived (#1499, in review), an open cover becomes `closed` with `closed_reason` `account removed`. A
+cover that an outcome had settled keeps its status and gets `account_removed: true`, which keeps it closed if that outcome is
+undone. Both are fields inside the stored document: no table, column or index changed.
 
 ## Recon photos in photo_uploads (#1029)
 

@@ -144,3 +144,52 @@ def test_every_accident_and_claim_history_lookup_shows_once(monkeypatch):
     body = run(monkeypatch, scenario)
     lines = [e["what"] for e in body["entries"] if e["kind"] == "reports"]
     assert lines == ["Looked up the accident and claim history"] * 2, lines
+
+
+def test_an_automatic_close_is_nobodys_doing(monkeypatch):
+    """Review M19 (#1499). A car past its time closes by itself when somebody opens a list of outcomes. The log said that
+    person had recorded "No Deal Done". It is TradeAPP's now, in entries recorded before the fix too."""
+    from datetime import datetime, timedelta, timezone
+    import docstore
+    import governance
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # the trail, as at server start
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True, "dealer_info": {"first_name": "Pieter", "last_name": "Botha"}}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Lesedi", "last_name": "Moloi"}}})
+        ago = lambda days: (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()  # noqa: E731
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"status": "priced", "created_at": ago(40), "priced_at": ago(40)}})
+        await db.cover_offers.insert_many([{"id": f"cov-{n}", "submission_id": "sub-b", "agent_user_id": "ua", "agent_dealership_id": "DA",
+                                            "price_zar": 100000, "status": "active", "created_at": ago(39), "updated_at": ago(39)} for n in (1, 2)])
+        owner = {**auth(tokens["b"]), "User-Agent": CHROME}
+        await db.audit_events.delete_many({})
+        assert (await api.get("/api/stats/deal-outcomes/list", headers=owner)).status_code == 200
+        kept = await db.audit_events.find({"op": "update"}, {"_id": 0}).to_list(None)
+        new = (await api.get(LOG, headers=owner)).json()["entries"]
+        # The same change as the older server recorded it, with one the reader did make in another request.
+        await db.audit_events.delete_many({})
+        seen = {"actor_id": "ub", "actor_dealership_id": "DB", "user_agent": CHROME}
+        await _entry(db, id="o1", at=ago(3), event="submissions.update", collection="submissions", entity_id="sub-b",
+                     request_id="r1", changed_fields=["deal"], changes={"deal": [None, {"done": False, "auto_expired": True}]}, **seen)
+        await _entry(db, id="o2", at=ago(3), event="cover_offers.update", collection="cover_offers", entity_id="cov-1",
+                     request_id="r1", changed_fields=["status"], changes={"status": ["active", "closed"]}, **seen)
+        await _entry(db, id="o3", at=ago(2), event="submissions.update", collection="submissions", entity_id="sub-b",
+                     request_id="r2", changed_fields=["deal"], changes={"deal": [
+                         {"done": False, "auto_expired": True}, {"done": False, "auto_expired": False, "no_deal_reason": "Other"}]}, **seen)
+        await _entry(db, id="o4", at=ago(1), event="submissions.update", collection="submissions", entity_id="sub-b",
+                     request_id="r3", changed_fields=["deal"], changes={"deal": [{"done": None}, {"done": False, "no_deal_reason": "Other"}]}, **seen)
+        old = (await api.get(LOG, headers=owner)).json()["entries"]
+        return kept, new, old
+
+    kept, new, old = run(monkeypatch, scenario)
+    line = lambda e: (e["who"], e["what"], e["device"])  # noqa: E731
+    closed = "Cover from Lesedi Moloi · A Motors closed"
+    assert {(e["actor_type"], e["actor_id"], e["actor_name"], e.get("ip"), e.get("user_agent")) for e in kept
+            if e["collection"] in ("submissions", "cover_offers")} == {("system", None, "outcome-expiry", None, None)}
+    assert [line(e) for e in new if e["kind"] in ("deal", "covers")] == [
+        ("TradeAPP", "Closed automatically, no outcome recorded", ""), ("TradeAPP", closed, ""), ("TradeAPP", closed, "")]
+    old = [line(e) for e in old]
+    assert old[:2] == [("TradeAPP", "Closed automatically, no outcome recorded", ""), ("TradeAPP", closed, "")]
+    assert ("Pieter Botha", "Recorded the outcome: No Deal Done", "Chrome on Windows") in old
+    assert not any(who == "TradeAPP" for who, _, _ in old[2:])

@@ -135,6 +135,11 @@ async def restore(db, trash_id: str) -> Optional[dict]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
                 raise RestoreConflict(f"A {part['collection']} record from this entry already exists again.")
+            if part["collection"] == "advertising_slots":  # one advert a slot; no unique index holds that (#1499)
+                for n in sorted({d.get("slot_number") for d in part["documents"]}):
+                    await docstore.lock(f"ad-slot:{n}")  # as a save of the slot takes it (routes/ads.py)
+                    if await db.advertising_slots.find_one({"slot_number": n}, {"_id": 1}):
+                        raise RestoreConflict(f"Advertising slot {n} holds another advert now. Clear that slot first, then restore this one.")
         try:
             for part in entry["bundle"]:
                 await db[part["collection"]].insert_many(part["documents"])

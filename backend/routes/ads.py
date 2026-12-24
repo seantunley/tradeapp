@@ -273,6 +273,7 @@ async def admin_upsert_ad(
     import docstore
     await docstore.prepare(db, ["advertising_slots"])
     async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
+        await docstore.lock(f"ad-slot:{slot_number}")  # an empty slot has no row to lock: a restore takes this too
         await db.advertising_slots.update_one(
             {"slot_number": slot_number},
             {"$set": doc, **({"$unset": unset} if unset else {})},

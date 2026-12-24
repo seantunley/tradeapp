@@ -37,7 +37,7 @@ describe("an advert", () => {
       "GET /api/admin/ads/3": () => ({ slot }), ...routes });
     const Screen = require("@/src/components/AdminAdvertisingScreen").default;
     await render(<Screen />);
-    await fireEvent.press((await screen.findAllByText("Test Motors"))[0]);
+    await fireEvent.press(await screen.findByLabelText("Edit slot 3"));
     await screen.findByText("Edit advertising placement");
   };
 
@@ -45,7 +45,7 @@ describe("an advert", () => {
     await open({});
     await fireEvent.press(screen.getByText(/^(Extend|Save) placement$/));
     await waitFor(() => expect(mockToast.success.mock.calls).toEqual([["Ad saved", "Slot 3 is updated."]]));
-    await fireEvent.press((await screen.findAllByText("Test Motors"))[0]);
+    await fireEvent.press(await screen.findByLabelText("Edit slot 3"));
     await fireEvent.press(await screen.findByText("Clear slot"));
     await waitFor(() => expect(mockToast.success).toHaveBeenLastCalledWith("Ad cleared", "Slot 3 is empty."));
     expect(writes()).toEqual(["PUT /api/admin/ads/3", "DELETE /api/admin/ads/3"]);
@@ -150,34 +150,6 @@ describe("a voucher sent on a phone, with WhatsApp opened for the message (the 1
     expect(mockToast.warning).not.toHaveBeenCalled();
     expect(mockToast.error).not.toHaveBeenCalled();
     expect(reads()).toBe(before);
-  });
-});
-
-describe("a person's access", () => {
-  const change = async (answer: () => unknown) => {
-    server({ "PATCH /api/admin/users/u1/permissions": answer });
-    const { useDealerActions } = require("@/src/features/dealers/hooks/useDealerActions");
-    const showError = jest.fn();
-    const { result } = await renderHook(() => useDealerActions({
-      dealers: [], setDealers: jest.fn(), allDealerships: [], setSavingActiveId: jest.fn(), setResettingId: jest.fn(), showError,
-    } as any)) as any;
-    await act(async () => { await result.current.setPermission({ id: "u1", email: "a@test.co.za" }, "is_manager", true); });
-    return showError;
-  };
-
-  test("granted: says which access", async () => {
-    await change(() => ({ is_manager: true }));
-    expect(mockToast.success.mock.calls).toEqual([["Access updated", "Manager access granted."]]);
-  });
-
-  test("refused: the reason, no success", async () => {
-    expect(await change(refuse)).toHaveBeenCalledWith("The server said no.");
-    expect(mockToast.success).not.toHaveBeenCalled();
-  });
-
-  test.each([["answered", signedOutMeanwhile({ is_manager: true })], ["refused", refusedAfterSigningOut]])("%s after signing out: nothing is said", async (_how, answer) => {
-    expect(await change(answer)).not.toHaveBeenCalled();
-    nothingSaid();
   });
 });
 

@@ -468,3 +468,135 @@ def test_the_admin_lists_take_one_read_each(monkeypatch, sent):
     assert [m["id"] for m in group["managers"]] == ["ua"]
     me = next(a for a in staff["admins"] if a["me"])
     assert me["two_factor"] == {"totp": True, "passkeys": 2}
+
+
+def test_a_car_and_a_cover_carry_the_name_of_the_dealership_they_belong_to(monkeypatch):
+    """Review S6 (#1499). The name came from the person's own copy: a group manager's car for another branch went out
+    under their home dealership's name, and a renamed dealership kept its old one. Now a new car is stamped from its own
+    dealership, a car stamped before shows the present name wherever it's shown, and so do the cover notices."""
+    import io
+    import pdfplumber
+    import notifications
+    from test_lifecycle import CAR
+    monkeypatch.setenv("PDF_SEAL_ALLOW_UNSIGNED", "true")
+    told = []
+
+    async def email(event, **kw):
+        told.append(kw["data"].get("who"))
+    monkeypatch.setattr(notifications, "email", email)
+
+    async def scenario(api, tokens, db, g):
+        import server
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "is_manager": True, "is_cover_agent": True, "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        adm, branch = auth(tokens["admin"]), acting(tokens["a"], "DB")
+        r = {}
+        sid = (await api.post("/api/submissions", headers=branch, json=CAR)).json()["id"]
+        r["stamped"] = (await db.submissions.find_one({"id": sid}))["company_name"]
+        await db.submissions.update_one({"id": sid}, {"$set": {"company_name": "A Motors"}})  # as stamped before the fix
+        assert (await api.patch("/api/admin/dealerships/DB", headers=adm, json={"name": "Bravo Motors"})).status_code == 200
+
+        row = lambda resp: next(s for s in resp.json()["submissions"] if s["id"] == sid)  # noqa: E731
+        shown = r["shown"] = {}
+        admin_row = row(await api.get("/api/admin/submissions", headers=adm))
+        shown["admin list"], shown["admin list copy"] = admin_row["dealership_name"], admin_row["company_name"]
+        shown["admin search"] = row(await api.get("/api/history", headers=adm))["company_name"]
+        shown["admin car"] = (await api.get(f"/api/submissions/{sid}", headers=adm)).json()["submission"]["company_name"]
+        shown["owner's car"] = (await api.get(f"/api/submissions/{sid}", headers=branch)).json()["submission"]["company_name"]
+        home = (await api.get(f"/api/submissions/{sid}?light=1&gallery=1", headers=auth(tokens["b"]))).json()
+        shown["owner's page"] = home["submission"]["company_name"]
+        ticker = (await api.get("/api/dealer/recent-submissions-ticker", headers=auth(tokens["b"]))).json()["entries"]
+        shown["activity"] = next(e["dealership_name"] for e in ticker if e["id"] == sid)
+        cee = auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True,
+                                   "is_cover_agent": True, "is_manager": True})
+        shown["give cover"] = (await api.get(f"/api/cover/submissions/{sid}", headers=cee)).json()["submission"]["company_name"]
+        link = (await api.post(f"/api/submissions/{sid}/share", headers=branch)).json()["url"].split("#", 1)[1]
+        await db.share_links.update_one({}, {"$set": {"shared_by.company": "A Motors"}})  # a link made before the rename
+        shown["share page"] = (await api.get("/api/share", params={"token": link})).json()["shared_by"]["company"]
+        pdf = await api.get(f"/api/submissions/{sid}/valuation.pdf", headers=branch)
+        with pdfplumber.open(io.BytesIO(pdf.content)) as doc:
+            r["report"] = "\n".join(page.extract_text() or "" for page in doc.pages)
+
+        # The same manager gives a cover for the branch, raises it, and prices again after a decline.
+        for price in (150000, 160000):
+            made = (await api.post("/api/submissions/sub-c/covers", headers=branch, json={"price_zar": price})).json()["cover"]
+        await api.post(f"/api/submissions/sub-c/covers/{made['id']}/decline", headers=cee, json={"expected_version": made["updated_at"]})
+        told.append((await api.post("/api/submissions/sub-c/covers", headers=branch, json={"price_zar": 170000})).status_code)
+        told.extend(p["payload"]["message"] for p in await db.notify_outbox.find({"channel": "push"}).to_list(None))
+        return r
+
+    r = with_group(monkeypatch, scenario)
+    assert r["stamped"] == "B Motors"
+    assert set(r["shown"].values()) == {"Bravo Motors"}, r["shown"]
+    assert "Bravo Motors" in r["report"] and "A Motors" not in r["report"]
+    who = [t for t in told if isinstance(t, str) and "Ann" in t]
+    assert len(who) >= 5 and all("Ann · Bravo Motors" in t for t in who), told
+
+
+def test_the_owner_sees_the_dealership_each_cover_was_given_for(monkeypatch):
+    """Review M11 (#1499). The owner saw the covering dealer's own dealership, so a group manager's cover for a branch,
+    and a cover from a dealer who has since moved, showed the wrong one."""
+    async def scenario(api, tokens, db, g):
+        import server
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_info": {"first_name": "Ann"}}})
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+        cee = auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))
+        placed = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], "DB"), json={"price_zar": 150000})
+        assert placed.status_code == 200
+        await db.cover_offers.insert_one({"id": "old", "submission_id": "sub-c", "agent_user_id": "ua", "price_zar": 90000,
+                                          "status": "active", "created_at": RECENT})  # from before the dealership was stored
+        book = (await api.get("/api/submissions/sub-c/covers", headers=cee)).json()["covers"]
+        home = (await api.get("/api/cover/received-batch?ids=sub-c", headers=cee)).json()["covers"]["sub-c"]
+        return book, home
+
+    for rows in with_group(monkeypatch, scenario):
+        assert [(c["agent_dealership_name"], c["agent_dealership_province"], c["agent_name"]) for c in rows] == [
+            ("B Motors", "Gauteng", "Ann"), ("A Motors", None, "Ann")]
+    assert all("agent_dealership_id" not in c for c in rows)  # the Home answer stays compact
+
+
+def test_a_group_manager_hears_that_a_branch_cover_was_cancelled(monkeypatch):
+    """Review M15 (#1499). A cover cancelled because the car changed told only a dealer whose own dealership gave it, so
+    a group manager who covered for a branch heard nothing. Someone who no longer acts for that dealership still doesn't."""
+    async def scenario(api, tokens, db, g):
+        import docstore
+        from core import condition_covers
+        from core.util import now_utc
+        from routes.submission_edits import cover_state_lock
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "is_manager": True}})
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True})
+        placed = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], "DB"), json={"price_zar": 150000})
+        assert placed.status_code == 200
+        base = {"submission_id": "sub-c", "price_zar": 90000, "status": "active", "created_at": RECENT, "updated_at": RECENT}
+        await db.cover_offers.insert_many([
+            {**base, "id": "own", "agent_user_id": "ub", "agent_dealership_id": "DB"},
+            {**base, "id": "legacy", "agent_user_id": "ub"},
+            {**base, "id": "moved", "agent_user_id": "ub", "agent_dealership_id": "DA"}])  # given before moving to DB
+        car = await db.submissions.find_one({"id": "sub-c"}, {"_id": 0})
+        covers = await db.cover_offers.find({"submission_id": "sub-c"}, {"_id": 0}).to_list(None)
+        await docstore.prepare(db, ["cover_offers", "notify_outbox"])
+        async with docstore.transaction(db):
+            await docstore.lock(cover_state_lock("sub-c"))
+            await condition_covers.cancel_covers(car, covers, 1, now_utc())
+        rows = await db.notify_outbox.find({"channel": "push", "payload.kind": "lost"}, {"_id": 0}).to_list(None)
+        return {r["id"].split(":")[3]: r["payload"]["dealership_id"] for r in rows}, placed.json()["cover"]["id"]
+
+    told, branch = with_group(monkeypatch, scenario)
+    assert told == {branch: "DB", "own": "DB", "legacy": None}
+
+
+def test_a_new_price_is_given_for_the_dealership_acting_now(monkeypatch):
+    """Review L19 (#1499). A group manager who covered for one branch and priced again for another left the cover under
+    the first, which the owner then saw and whose figures it counted in."""
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        out = []
+        for branch, price in (("DB", 150000), ("DA", 160000)):
+            r = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], branch), json={"price_zar": price})
+            out.append((r.status_code, r.json()["cover"]["agent_dealership_id"]))
+        return out, await db.cover_offers.count_documents({"submission_id": "sub-c"})
+
+    assert with_group(monkeypatch, scenario) == ([(200, "DB"), (200, "DA")], 1)

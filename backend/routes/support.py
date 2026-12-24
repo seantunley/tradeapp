@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.auth import get_current_user
 from core.config import SUPPORT_EMAIL
 from core.db import db
+from core.dealerships import live_names
 import docstore
 from routes import helpdesk, helpdesk_issues, helpdesk_staff
 
@@ -53,7 +54,8 @@ async def send_feedback(body: FeedbackIn, current: dict = Depends(get_current_us
     await _take_quota(current["id"])
     info = current.get("dealer_info") or {}
     who = " ".join(x for x in (info.get("first_name"), info.get("last_name")) if x) or current.get("name") or current.get("email", "")
-    dealership = (current.get("dealership") or {}).get("name") or (current.get("company_info") or {}).get("company_name") or "—"
+    acting = current.get("dealership_id")
+    dealership = (await live_names([acting])).get(acting) or (current.get("company_info") or {}).get("company_name") or "—"
     rows = [("From", who), ("Email", current.get("email", "")), ("Dealership", dealership), ("Page", body.page or "—")]
     if body.vehicle_reference:
         rows.append(("Vehicle reference", body.vehicle_reference))
