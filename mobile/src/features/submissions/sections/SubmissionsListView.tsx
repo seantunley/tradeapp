@@ -102,6 +102,7 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
           ) : (
             <FlatList
               data={visibleItems}
+              windowSize={5}
               keyExtractor={(i) => i.id}
               renderItem={renderItem}
               contentContainerStyle={[styles.list, { paddingBottom: tabBarHeight + spacing.md }]}

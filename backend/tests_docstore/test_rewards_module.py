@@ -27,6 +27,30 @@ def test_rewards_are_off_unless_switched_on(monkeypatch):
     assert out["on"] == {"rewards": True, "dealer": 200, "admin": 200, "points": 1}
 
 
+def test_the_admin_list_adds_up_each_persons_points(monkeypatch):
+    """The balances are summed in SQL (#1444), whatever a ledger row looks like, and dealers can't read the list."""
+    monkeypatch.setenv("REWARDS_ENABLED", "1")
+
+    async def scenario(api, tokens, db):
+        await db.users.insert_many([
+            {"id": "u1", "role": "dealer", "email": "one@example.com", "dealership_id": "DA", "active": False,
+             "dealer_info": {"first_name": "Ann", "job_title": "Buyer", "phone": "1"}},
+            {"id": "u2", "role": "dealer", "email": "two@example.com", "dealer_info": None}])
+        await db.reward_ledger.insert_many([{"user_id": uid, "delta": delta, "note": "a\x00b"} for uid, delta in (
+            ("u1", 5), ("u1", -2), ("u1", 1.7), ("u1", None), ("u2", 1), ("u2", -4), (None, 9), ("gone", 9))])
+        await db.reward_ledger.insert_one({"user_id": "u1"})
+        rows = (await api.get("/api/admin/rewards/users", headers=auth(tokens["admin"]))).json()["users"]
+        return {u["id"]: u for u in rows}, (await api.get("/api/admin/rewards/users", headers=auth(tokens["a"]))).status_code
+
+    users, dealer = run(monkeypatch, scenario)
+    assert dealer == 403 and users["ua"]["balance"] == 0 and "gone" not in users
+    assert users["u1"] == {"id": "u1", "email": "one@example.com", "name": "Ann", "job_title": "Buyer", "active": False,
+                           "dealership_id": "DA", "dealership_name": users["ua"]["dealership_name"], "balance": 4,
+                           "ledger_negative": False}
+    assert users["u2"] == {"id": "u2", "email": "two@example.com", "name": "two@example.com", "job_title": None, "active": True,
+                           "dealership_id": None, "dealership_name": None, "balance": 0, "ledger_negative": True}
+
+
 def test_a_point_queued_before_switching_off_waits_and_is_awarded_when_on_again(monkeypatch):
     """Review of #441: a point queued while rewards was on and delivered while it is off is never lost: it waits,
     without using up its attempts, and is awarded once rewards is on again."""

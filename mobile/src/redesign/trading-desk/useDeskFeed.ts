@@ -3,10 +3,12 @@ import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import { manualMonitoring } from "@/src/features/operations/economy";
+import { photosFrom } from "../ListPhoto";
 import { readDealerList } from "../submissions/listThumbnails";
 import type { DeskCar, Pane } from "./model";
 
 const PAGE_SIZE = 40;
+const PHOTOS = { receiving: "/api/submissions/photos", giving: "/api/cover/thumbnails" };
 type Cursor = Record<string, string | number> | null;
 type Response = { submissions: DeskCar[]; next: Cursor; truncated: boolean };
 const blank = { rows: [] as DeskCar[], next: null as Cursor, truncated: false, at: null as string | null, error: false, denied: false };
@@ -30,12 +32,12 @@ export function useDeskFeed(pane: Pane, enabled: boolean) {
       let cursor = more ? previous.next : null;
       let truncated = false;
       do {
-        const params = new URLSearchParams({ limit: String(Math.min(200, target - rows.size)) });
+        const params = new URLSearchParams({ limit: String(Math.min(200, target - rows.size)), pictures: "0" });
         for (const [key, value] of Object.entries(cursor ?? {})) params.set(key, String(value));
         const path = `/api/trading-desk/${pane}?${params}`;
         const page: Response = await readDealerList(path, "thumbnail", controller.signal);
         if (controller.signal.aborted) return;
-        for (const row of page.submissions) rows.set(row.id, row);
+        for (const row of photosFrom(PHOTOS[pane], page.submissions)) rows.set(row.id, row);
         const advanced = page.next && JSON.stringify(page.next) !== JSON.stringify(cursor);
         cursor = advanced ? page.next : null;
         truncated ||= page.truncated;

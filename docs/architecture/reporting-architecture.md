@@ -233,6 +233,10 @@ The [display copy reader](../../backend/core/photo_store.py) coalesces concurren
 
 A report a dealer ordered never prints what it cost, as the billing rule says (reports show no prices). The car report's footer (`pdf_documents/report.py`) reads "Delivered via TradeAPP · Order ID: …" with no "Report Cost", and the VIN reports page PDF (`pdf_documents/vin_report.py`) has no COST row. `REPORT_PDF_VERSION` in `routes/vehicle_reports.py` moved to 2026-12-16, so stored car reports are rebuilt when next opened; VIN report PDFs are built on each download. Moving these builders onto the Trust Report design is the rest of #848, still open. Test: `tests_docstore/test_report_pdf_no_price.py`.
 
+### No supplier cost in the Trust Report (#1500)
+
+The Trust Report's Ordered reports table (`add_report_index` in `pdf_valuation/history.py`) lists the report, its status and its date. It used to add a Cost column when an order carried `cost_zar`, which is what TradeAPP paid the supplier. New report orders no longer store that amount, and orders that already hold it never print it. `VALUATION_PDF_VERSION` moved to 2026-12-23, so a stored Trust Report is rebuilt once when it is next opened. Test: `tests_docstore/test_report_pdf_no_price.py`.
+
 ## Ownership report without its ownership section (#1114)
 
 A car's ownership report delivered with no ownership section gets a 15-minute service-hours check, one eligible automatic reorder free to the dealer and a second service-hours check. The hold is a record on the report, open until the check closes it, so the completed vehicle report remains available to the dealer, cover page and PDFs throughout. If the owners are still missing at the end, the hold closes, the available report remains visible, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The checks are done by one job (`cartrust_reorder`, started with the server and shown in the operations console). Each pass reads the open holds that are due, in one small projected query paged by id, and in economy mode the job sleeps until the earliest is due, so an idle database stays asleep. Outside economy mode (production) the job reads every minute even when no hold is open: one small query, and it does not keep a database awake that is never asleep. Each check runs as its own task, so a cancelled or failed check ends only itself; the job's own cancellation (the server shutting down) still ends the job and its running check. The job does not depend on any one request or timer, so a hold is never left waiting for a restart. A standalone VIN order keeps its 30-minute hold. For vehicle submissions, completed PDFs are available during the hold; standalone VIN orders continue to use the bounded hold.
@@ -331,6 +335,20 @@ Charges follow the billing rule. Each is recorded only for what the dealer recei
 - There is no new table, index or setting.
 
 Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
+
+## Odd text in a PDF, and repeated VIN reports (#1510)
+
+- [SafeParagraph](../../backend/pdf_safety.py) prints text as plain characters when ReportLab can't read it as markup. It now also covers markup that ends in an `IndexError`, such as `<para></para>`, so a typed note can't stop a report from being built.
+- `GET /api/reports/catalog` is removed. No screen used it. The reports a car can have come from the Trust Report's own pick list.
+- The same VIN report ordered again within a day opens the stored one ([billing](billing.md)).
+
+## Fewer database round trips (#1444)
+
+The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads the car, its reports and the state of its tyre check in one statement: two round trips instead of four, sign-in included. What may be picked, what is charged and the check when the report is made are the same.
+
+## Finding stored ownership reports to derive again (#1444, in review)
+
+Each server start derives again every completed ownership report that an older version derived. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks for a page of those car IDs through the car's index, and [`rederive_stored_ownership`](../../backend/routes/cartrust_reports.py) then reads and checks each report by itself, as before. The search used to open every car in full, photos and stored PDFs included. Its cost now follows the number of completed ownership reports, not the number of cars. Reports ordered on their own, without a car, use the general filter as before.
 
 ## Revision history
 

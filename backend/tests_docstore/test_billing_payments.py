@@ -578,6 +578,17 @@ def test_invoice_payment_and_hold_routes_are_for_admins_only(monkeypatch):
     assert out["admin"] == [200, 200, 200, 200, 200, 200] and out["payments"] == 1  # the admin's only
 
 
+def test_the_admin_list_is_the_newest_invoices_up_to_the_limit(monkeypatch):
+    async def scenario(api, tokens, db):
+        for n, issued in enumerate(("2026-11-01", "2026-12-01", None, "2026-12-01", "2026-10-01")):
+            await open_invoice(db, f"i{n}", "dlr-DA")
+            await db.billing_invoices.update_one({"id": f"i{n}"}, {"$set": {"issuing_date": issued}})
+        return [[i["id"] for i in (await api.get(f"/api/admin/billing/invoices?limit={n}", headers=auth(tokens["admin"]))).json()["invoices"]]
+                for n in (1, 3, 500)]
+
+    assert with_app(monkeypatch, scenario) == [["i1"], ["i1", "i3", "i0"], ["i1", "i3", "i0", "i4", "i2"]]
+
+
 def test_dealers_see_only_their_own_invoices_and_hold(monkeypatch):
     async def scenario(api, tokens, db):
         await open_invoice(db, "inv-a", "dlr-DA")

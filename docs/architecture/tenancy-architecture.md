@@ -73,6 +73,9 @@ The inbox and its count badge are available to the administrator role. A partial
 | recheck_reach | Revalidate session and current dealership/group on locked rows |
 | write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
 | require_owner | 403 on unauthorized |
+
+Only a session starts any of this. `is_session` in `core/auth.py` tells one, or a split sign-in's access credential, from the other tokens TradeAPP signs (download links, renewal credentials, password links), which never open dealership data on their own terms. The request size check uses the same rule (#1508).
+
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read. The client names a car's own dealership on a change to that car only, and the server checks it. Opening a car no longer lends its dealership to other work: a cover on another dealer's car or an order on the VIN reports page is refused in all view until the manager chooses a dealership (#1499).
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
@@ -126,7 +129,7 @@ identity header chooses a budget key. An invalid download grant is refused
 before any allowance is charged. An admitted request still requires the route's
 ordinary role and object authorization.
 
-The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` as a read before group resolution.
+The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` and the other list pages in `core/read_budget.py` as reads before group resolution. The admin lists of dealerships and users no longer stop at 500 and 2,000 ([admin_dealers](../../backend/routes/admin_dealers.py)), so no dealership drops out of sight as the number grows (#1444, in review).
 An authorised manager can page across their live dealerships in All mode. Selecting one dealership limits the page to
 that dealership and the same personal legacy rows as My Valuations. Other POSTs retain the write rule.
 
@@ -330,6 +333,14 @@ Regional users may exchange a refresh proof and manage their own devices. The se
 The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own sign-in settings and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
+
+## Fewer database round trips (#1444)
+
+[attach_group](../../backend/core/tenancy.py) reads the group and its live dealerships in one statement and still does so on every request; [test_dealer_groups.py](../../backend/tests_docstore/test_dealer_groups.py) checks that a change applies to the next one. A [regional manager's car](../../backend/routes/regional_cars.py) is checked against their scope before its covers, people or photos are read, and opening one is still recorded. The admin lists of dealers, dealerships, groups and staff keep their limits, order and fields.
+
+## Photos for the rows on screen (#1444)
+
+The photo reads take car IDs from the request, so each applies its own scope: the agent's own covers, in the same statement, for `GET /api/cover/given/photos`, and the assigned dealerships, checked on each car read, for `GET /api/admin/dealer-directory/car-photos`. An agent, car or dealership ID kept in a list never matches, and an ID two cars share names neither. Another agent's cover, another region's car and a car that does not exist all give the same answer: nothing. See the [scope tests](../../backend/tests_docstore/test_list_photos_later.py).
 
 ## Revision history
 

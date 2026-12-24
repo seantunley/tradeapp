@@ -20,7 +20,7 @@ def _entry(db, **fields):
     return db.audit_events.insert_one({**base, **fields})
 
 
-def test_deal_log_is_for_managers_and_tells_who_what_where_when(monkeypatch):
+def test_deal_log_is_for_managers_and_tells_who_what_where_when(monkeypatch, sent):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Lesedi", "last_name": "Moloi"},
                                                          "is_manager": True}})
@@ -63,7 +63,10 @@ def test_deal_log_is_for_managers_and_tells_who_what_where_when(monkeypatch):
                                                                      "buyer": {"kind": "cover", "cover_id": "cov-1"}}]})
         await _entry(db, id="e7", at="2026-12-10T13:05:00+00:00", event="api.request", collection="app",
                      path="/api/submissions/sub-b/valuation.pdf", method="GET", actor_id="ub", details={"status": 403})
+        await api.get(LOG, headers=owner)
+        sent.clear()
         response = await api.get(LOG, headers=owner)
+        assert len(sent) == 5, sent  # sign-in, the car, what is on it, its trail, the people named (#1444)
         return refused, response.status_code, response.json()
 
     refused, status, body = run(monkeypatch, scenario)

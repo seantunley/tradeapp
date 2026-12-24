@@ -152,11 +152,15 @@ def _stale():
     raise HTTPException(409, "These costs changed. Refresh and check the amounts before saving again.")
 
 
-async def _options(dealer, *, invoices=False):
-    suppliers = await db.suppliers.find(
-        {"dealership_id": dealer, "deleted_at": {"$in": [None, False]}}, _fields("id", "name")
-    ).sort([("name", 1)]).limit(MAX_SUPPLIERS).to_text_page()
-    return {"operations": INVOICE_OPERATIONS if invoices else OPERATIONS,
+async def _with_options(dealer, reads, pages, *, invoices=False):
+    """What `reads` found, and the choices of a cost form with the dealership's workshops, in one statement.
+    reads: [(filter on recon_costs, fields)]; pages: {read: (sort, limit)}, as docstore.read_together."""
+    *found, suppliers = await docstore.read_together(
+        db, [*(("recon_costs", flt) for flt, _ in reads),
+             ("suppliers", {"dealership_id": dealer, "deleted_at": {"$in": [None, False]}})],
+        projections=[*(fields for _, fields in reads), _fields("id", "name")],
+        pages={**pages, len(reads): ([("name", 1)], MAX_SUPPLIERS)})
+    return *found, {"operations": INVOICE_OPERATIONS if invoices else OPERATIONS,
             "panel_operations": INVOICE_PARTS if invoices else PARTS, "suppliers": suppliers}
 
 
@@ -184,10 +188,10 @@ async def _replace(where, revision, values, current):
 
 
 async def _rates(dealer):
-    rows = await db.recon_costs.find(
-        _scope(dealer, "rate"), _fields(*Rate.model_fields, "id")
-    ).sort([("as_of", -1), ("id", 1)]).limit(MAX_RATES).to_text_page()
-    return {**await _options(dealer), "provinces": PROVINCES, "network": await _participation(dealer),
+    rows, network, options = await _with_options(
+        dealer, [(_scope(dealer, "rate"), _fields(*Rate.model_fields, "id")), (_scope(dealer, "network"), _NETWORK)],
+        {0: ([("as_of", -1), ("id", 1)], MAX_RATES)})
+    return {**options, "provinces": PROVINCES, "network": network[0] if network else _NOT_IN_NETWORK,
             "panels": {p: panel_name(p) for p in PANELS}, "rates": rows}
 
 
@@ -197,9 +201,12 @@ class Participation(BaseModel):
     revision: Revision
 
 
+_NETWORK = _fields("enabled", "revision")
+_NOT_IN_NETWORK = {"enabled": False, "revision": 0}
+
+
 async def _participation(dealer):
-    return await db.recon_costs.find_one(_scope(dealer, "network"), _fields("enabled", "revision")) or {
-        "enabled": False, "revision": 0}
+    return await db.recon_costs.find_one(_scope(dealer, "network"), _NETWORK) or _NOT_IN_NETWORK
 
 
 @router.put("/network")
@@ -285,7 +292,8 @@ def _actual_scope(sub):
 async def _actuals(dealer, submission_id):
     sub = await _car(dealer, submission_id)
     items = sub.get("reconditioning_items") or []
-    rows = await db.recon_costs.find(_actual_scope(sub), _fields(*Actual.model_fields, "index")).to_list(len(items))
+    rows, options = await _with_options(dealer, [(_actual_scope(sub), _fields(*Actual.model_fields, "index"))], {},
+                                        invoices=True)
     by_index = {row.pop("index"): row for row in rows}
     lines = []
     for index, item in enumerate(items):
@@ -294,7 +302,7 @@ async def _actuals(dealer, submission_id):
                       "area": item.get("area"), "estimate": item.get("amount_zar") or 0,
                       "supplier_id": supplier.get("id"), "supplier_name": supplier.get("name"),
                       "actual": by_index.get(index)})
-    return {**await _options(dealer, invoices=True), "lines": lines, "condition_revision": sub.get("condition_revision") or 0}
+    return {**options, "lines": lines, "condition_revision": sub.get("condition_revision") or 0}
 
 
 @router.get("/actuals/{submission_id}")

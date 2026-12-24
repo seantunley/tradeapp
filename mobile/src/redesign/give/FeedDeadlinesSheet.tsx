@@ -4,19 +4,18 @@ import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
-import { manualMonitoring } from "@/src/features/operations/economy";
 import { sastLocaleDateString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
-import { plateMatches, rand, signed } from "../format";
+import { rand, signed } from "../format";
 import { Hatch } from "../Hatch";
+import { ListPhoto, listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Tag } from "../ui";
-import { useScopedLoad } from "../useScopedLoad";
 import { VehicleListName } from "../VehicleListName";
-import { deadlineRows, duration, loadFeedDeadlines, type DeadlineGroup, type DeadlineRow } from "./feedDeadlines";
+import { duration, useFeedDeadlines, type DeadlineFilter, type DeadlineGroup, type DeadlineRow } from "./feedDeadlines";
 import { giveVehicleIdentity } from "./filters";
 import { carTitle } from "./OpenCar";
 import { detailTime } from "../vehicle/desktopModel";
@@ -26,7 +25,8 @@ const groups: { key: DeadlineGroup; label: string }[] = [
   { key: "off", label: "Covers closed · cover standing" }, { key: "unknown", label: "Timing or status unavailable" },
   { key: "history", label: "Cover history" },
 ];
-const filters = [{ key: "all", label: "All" }, { key: "standing", label: "Standing" }, { key: "history", label: "History" }] as const;
+const filters: { key: DeadlineFilter; label: string }[] = [
+  { key: "all", label: "All" }, { key: "standing", label: "Standing" }, { key: "history", label: "History" }];
 const fullTime = (value?: number) => value == null ? "—" : detailTime(new Date(value).toISOString());
 
 function feedLabel(row: DeadlineRow) {
@@ -37,7 +37,6 @@ function feedLabel(row: DeadlineRow) {
 
 function OfferStatus({ row }: { row: DeadlineRow }) {
   if (row.standing) return <Tag label="Standing" tone="green" />;
-  if (row.group === "unknown") return <Tag label="Check status" tone="dim" />;
   const status = row.car.my_cover.status;
   if (status === "cancelled") return <View style={s.cancelled}>{/* as Covers given says it: the car may take a new cover (#1499) */}
     <Tag label="Cancelled" tone="dim" />
@@ -63,7 +62,9 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
       style={({ hovered }) => [s.row, hovered && s.hover, selected && s.selectedRow]} testID={`feed-deadline-row-${car.id}`}>
       <View style={s.car}>
         <View style={s.photo} aria-hidden>
-          {car.thumbnail ? <Image source={{ uri: car.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+          <ListPhoto photo={listPicture(car)}>
+            {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+          </ListPhoto>
         </View>
         <View style={s.carText}>
           <VehicleListName vehicle={giveVehicleIdentity(car)} small />
@@ -116,25 +117,10 @@ function CoverDetails({ row, onView, wide, height }: { row: DeadlineRow; onView:
 function DeadlinesContent({ now, onClose, desk }: { now: number; onClose: () => void; desk: boolean }) {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { data, loading, error, reload } = useScopedLoad(signal => loadFeedDeadlines(signal, desk), {
-    watch: !desk || !manualMonitoring(), clearOnDenied: desk,
-  });
-  const [filter, setFilter] = useState<typeof filters[number]["key"]>("all");
-  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<DeadlineFilter>("all");
+  const { q, setQ, data, last, rows: visible, error, reload, more } = useFeedDeadlines(desk, filter, now);
   const [selectedId, setSelectedId] = useState<string>();
-  const all = data ? deadlineRows(data, now) : [];
-  const openCovers = all.filter(row => row.standing);
-  const soon = openCovers.filter(row => row.group === "soon");
-  const postFeed = openCovers.filter(row => row.group === "off");
-  const accepted = all.filter(row => row.car.my_cover.status === "accepted");
-  const total = (rows: DeadlineRow[]) => rand(rows.reduce((n, row) => n + row.car.my_cover.price_zar, 0));
-  const count = (rows: DeadlineRow[]) => rows.length + (data?.truncated ? "+" : "");
-  const counts = { all: all.length, standing: openCovers.length, history: all.filter(row => row.group === "history").length };
-  const term = search.trim().toLowerCase();
-  const visible = all.filter(row => (filter === "all" || (filter === "standing" ? row.standing : row.group === "history"))
-    && (!term || [carTitle(row.car), row.car.reference, row.car.dealership_province].join(" ").toLowerCase().includes(term)
-      || plateMatches(row.car.license_number, term)));
-  const selected = visible.find(row => row.id === selectedId) ?? groups.flatMap(group => visible.filter(row => row.group === group.key))[0];
+  const selected = visible.find(row => row.id === selectedId) ?? visible[0];
   const wide = width >= 1120;
   const panelHeight = Math.min(420, Math.max(356, height * 0.45));
 
@@ -142,31 +128,29 @@ function DeadlinesContent({ now, onClose, desk }: { now: number; onClose: () => 
     {error ? <Callout lead="Cover deadlines couldn’t be refreshed" testID="feed-deadline-error">
       <Btn small kind="graphite" label="Retry" onPress={reload} />
     </Callout> : null}
-    {data ? <>
+    {last ? <>
       <View style={s.metrics}>
-        <Metric label="Standing cover value" value={total(openCovers)} note={`${count(openCovers)} awaiting an outcome`} colour={C.green} />
-        <Metric label="Closing for covers in 24h" value={count(soon)} note={`${total(soon)} in standing covers`} colour={C.amber} />
-        <Metric label="Standing after covers closed" value={count(postFeed)} note={`${total(postFeed)} still open`} />
-        <Metric label="Accepted covers" value={String(accepted.length)} note={`${total(accepted)} across retained history`} />
+        <Metric label="Standing cover value" value={rand(last.figures.standing.value)} note={`${last.figures.standing.count} awaiting an outcome`} colour={C.green} />
+        <Metric label="Closing for covers in 24h" value={String(last.figures.soon.count)} note={`${rand(last.figures.soon.value)} in standing covers`} colour={C.amber} />
+        <Metric label="Standing after covers closed" value={String(last.figures.off.count)} note={`${rand(last.figures.off.value)} still open`} />
+        <Metric label="Accepted covers" value={String(last.figures.accepted.count)} note={`${rand(last.figures.accepted.value)} across retained history`} />
       </View>
-      {data.truncated ? <Text style={s.label}>Standing counts and values cover the available results. Some cover statuses are unavailable.</Text> : null}
-      {data.historyTruncated ? <Text style={s.label}>Only the latest 1 000 historical covers are included.</Text> : null}
       <View style={s.controlRow}>
         <View role="group" accessibilityLabel="Cover status"><Chips>
-          {filters.map(item => <Chip key={item.key} label={`${item.label} · ${counts[item.key]}`} on={filter === item.key}
+          {filters.map(item => <Chip key={item.key} label={`${item.label} · ${last.facets[item.key]}`} on={filter === item.key}
             onPress={() => setFilter(item.key)} testID={`feed-deadline-filter-${item.key}`} />)}
         </Chips></View>
-        <ListSearch value={search} onChangeText={setSearch} placeholder="Search vehicle, plate or TA number" testID="feed-deadline-search" />
+        <ListSearch value={q} onChangeText={setQ} placeholder="Search vehicle, plate or TA number" testID="feed-deadline-search" />
       </View>
-      {visible.length ? (
+      {!data ? (error ? null : <Text style={s.label}>Loading your covers…</Text>) : visible.length ? (
         <View style={[s.layout, wide && s.split]}>
-          <ScrollRegion style={[s.groups, wide ? [s.groupsWide, { height: panelHeight }] : { maxHeight: panelHeight }]}
+          <ScrollRegion onEnd={more} style={[s.groups, wide ? [s.groupsWide, { height: panelHeight }] : { maxHeight: panelHeight }]}
             contentContainerStyle={s.groupSpace} testID="feed-deadlines-scroll">
             {groups.map(group => {
               const rows = visible.filter(row => row.group === group.key);
               return rows.length ? (
                 <View key={group.key} style={s.group} testID={`feed-deadlines-${group.key}`}>
-                  <Text style={s.groupHeading} accessibilityRole="header">{group.label} · {rows.length}</Text>
+                  <Text style={s.groupHeading} accessibilityRole="header">{group.label} · {data.groups[group.key]}</Text>
                   {rows.map(row => <DeadlineCard key={row.id} row={row} selected={row.id === selected?.id} onSelect={() => setSelectedId(row.id)} />)}
                 </View>
               ) : null;
@@ -176,8 +160,8 @@ function DeadlinesContent({ now, onClose, desk }: { now: number; onClose: () => 
             onView={() => { onClose(); router.push(desk ? { pathname: "/cover/[id]", params: { id: selected.car.id, from: "trading-desk" } }
               : `/cover/${selected.car.id}` as never); }} /> : null}
         </View>
-      ) : <Empty text={search || filter !== "all" ? "No covers match these filters." : "Your placed covers will appear here."} />}
-    </> : loading ? <Text style={s.label}>Loading your covers…</Text> : null}
+      ) : <Empty text={q || filter !== "all" ? "No covers match these filters." : "Your placed covers will appear here."} />}
+    </> : error ? null : <Text style={s.label}>Loading your covers…</Text>}
   </>;
 }
 

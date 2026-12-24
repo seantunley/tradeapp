@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { GIVEN_PHOTOS, photosFrom } from "../ListPhoto";
 import { readDealerList } from "../submissions/listThumbnails";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -43,8 +44,10 @@ export function appendPage(held: any[], page: any[]) {
   return [...held, ...page.filter((s) => !seen.has(coverKey(s)))];
 }
 
-const fetchPage = (p: number, signal: AbortSignal) =>
-  readDealerList(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`, "thumbnail", signal);
+const fetchPage = async (p: number, signal: AbortSignal) => {
+  const page = await readDealerList(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}&pictures=0`, "thumbnail", signal);
+  return { ...page, submissions: photosFrom<any>(GIVEN_PHOTOS, page?.submissions) };
+};
 
 /** Shown only to a cover agent; keyed by user and acting dealership, so another scope mounts a fresh list. */
 function useGivenScope() {

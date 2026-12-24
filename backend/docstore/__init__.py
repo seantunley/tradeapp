@@ -40,7 +40,7 @@ import ssl
 import zlib
 from typing import Optional
 from collections import deque
-from functools import wraps
+from functools import partial, wraps
 
 import asyncpg
 from bson import ObjectId
@@ -50,7 +50,7 @@ from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, Upd
 from core import ops_telemetry
 
 from .aggregation import _aggregate
-from .query import NUL_ROWS, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
+from .query import NUL_ROWS, Via, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
 from .updates import _apply_update, _project_many, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from . import values as _codec
@@ -80,7 +80,14 @@ def _limits() -> dict:
     settings = {"statement_timeout": os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"),
                 "lock_timeout": os.environ.get("DB_LOCK_TIMEOUT_MS", "10000"),
                 "idle_in_transaction_session_timeout": os.environ.get("DB_IDLE_TX_TIMEOUT_MS", "120000")}
-    return {"server_settings": {k: str(int(v)) for k, v in settings.items() if v.strip()}}
+    sent = {k: str(int(v)) for k, v in settings.items() if v.strip()}
+    if sent:
+        # After five calls Postgres may keep one plan for every caller of a kept statement. That plan can't know whose
+        # rows are asked for, and read every car to find one dealer's (#1444). Planning each call costs a few ms at most.
+        sent["plan_cache_mode"] = "force_custom_plan"
+        # The default, 4, is for spinning disks. It made Postgres read every car for a dealership with a tenth of them.
+        sent["random_page_cost"] = "1.1"
+    return {"server_settings": sent}
 
 
 # Index builds and the start-up lock may legitimately take longer than a request's limits (#105).
@@ -177,6 +184,9 @@ class _Pool:
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
                                                  connect=_connect, connection_class=_MeasuredConnection,
                                                  reset=_clean_session,
+                                                 # The driver never keeps a statement over 15 KB by default, and the
+                                                 # long lists are: prepared again, one more trip, on every call (#1444).
+                                                 max_cacheable_statement_size=0,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -471,39 +481,109 @@ async def read_connection(db: "Database", names, *, overlap_reset=False):
 
 
 async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
-                        projections: list[dict | None] | None = None) -> list[list[dict]]:
+                        projections: list[dict | None] | None = None,
+                        pages: dict[int, tuple] | None = None) -> list[list[dict]]:
     """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
     same committed state: PostgreSQL gives a statement one snapshot, even at READ COMMITTED. It runs on the caller's
     transaction connection when there is one, so it never needs a second connection (#37 RR-22). As everywhere,
     SQL only narrows the rows; every document is re-checked with Mongo semantics in Python.
-    Optional projections follow the same order as reads. Keep filter inputs until after the recheck."""
+    Optional projections follow the same order as reads. Keep filter inputs until after the recheck.
+    A filter's value may be Via(part, field): what an earlier read found. `pages`: {part: (sort, limit)} for a read
+    that wants only its first documents (sort None: in insertion order)."""
     if projections is None:
         projections = [None] * len(reads)
     if len(projections) != len(reads):
         raise ValueError("Provide one projection per read")
     if not reads:
         return []
+    pages = {i: (_norm_sort(sort), limit) for i, (sort, limit) in (pages or {}).items()}
+    links: dict[int, set] = {}
+    for i, (_, flt) in enumerate(reads):
+        for via in (v for v in (flt or {}).values() if isinstance(v, Via)):
+            if not (via.part < i and plain_field(via.field)):
+                raise ValueError("Via names a field of an earlier read")
+            links.setdefault(via.part, set()).add(via.field)
     colls = [db[name] for name, _ in reads]
     for c in colls:
         pool = await c._conn_pool()
     w = _Where()  # one builder for every part, so the $n placeholders stay distinct
-    parts = []
+    shared, parts = [], []
     for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
+        sort, limit = pages.get(i, ([], 0))
         where = c._filter_sql(w, flt)
-        source, left_out = c._source(flt)
-        col = (_read_col(projections[i], flt, None, w.args, c._flags_tbl, left_out=left_out)
+        read = [*sort, *((f, 1) for f in links.get(i, ()))]  # kept until after the recheck, as the filter's fields are
+        source, left_out = c._source(flt, read)  # a later read takes the linked fields from here too
+        col = (_read_col(projections[i], flt, read, w.args, c._flags_tbl, left_out=left_out)
                if projections[i] is not None else "raw")
-        parts.append(f"SELECT {i} AS part, seq, {col} FROM {source}" + (f" WHERE {where}" if where else ""))
+        rows = f"{source}" + (f" WHERE ({where})" if where else "")
+        if limit:
+            odd, order = _text_order(sort, c._nul) if all(plain_field(f) for f, _ in sort) else (["true"], [])
+            if sort:  # a row this order can't place sends every read down the ordinary path
+                parts.append(f"SELECT -1 AS part, {i} AS seq, NULL AS raw WHERE "
+                             + _any_sql(f"FROM {source} WHERE ({where or 'true'}) AND ({' OR '.join(odd)})"))
+            rows += f" ORDER BY {', '.join([*order, 'seq'])} LIMIT {int(limit)}"
+        if limit or i in links:
+            shared.append(f"r{i} AS MATERIALIZED (SELECT * FROM {rows})")
+            rows = f"r{i}"
+        parts.append(f"SELECT {i} AS part, seq, {col} FROM {rows}")
+    sql = (f"WITH {', '.join(shared)} " if shared else "") + " UNION ALL ".join(parts) + " ORDER BY part, seq"
     async with _acquire(pool) as conn:
-        rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
-    filters = [_for_recheck(flt) for _, flt in reads]
-    out: list[list[dict]] = [[] for _ in reads]
+        rows = await conn.fetch(sql, *w.args)
+    found: list[list[dict]] = [[] for _ in reads]
+    if rows and rows[0]["part"] == -1:
+        return await _read_in_turn(db, reads, projections, pages)
     for r in rows:
-        part = r["part"]
-        d = _load(r["raw"])
-        if _match(d, filters[part]):
-            out[part].append(_project(d, projections[part]))
-    return out
+        found[r["part"]].append(_load(r["raw"]))
+    for i, (_, flt) in enumerate(reads):
+        sort, limit = pages.get(i, ([], 0))
+        check = _for_recheck(_resolved(flt, found))
+        read = len(found[i])
+        found[i] = [d for d in found[i] if _match(d, check)]
+        if limit and len(found[i]) < read == limit:  # the recheck left the page short: rows beyond it may belong
+            return await _read_in_turn(db, reads, projections, pages)
+        if sort:
+            found[i] = _sorted(found[i], sort)
+    return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
+
+
+def _locks_at_once(conn, flt) -> bool:
+    """A write inside a transaction that names its one record locks it as it reads it. Trying without the lock first
+    would, if another writer had the record, leave the transaction waiting with the table's write lock in hand (_swap)."""
+    return conn.is_in_transaction() and len(_required_ids(flt) or ()) == 1
+
+
+def _resolved(flt, found):
+    """The filter with each Via as the list of what its read found."""
+    return {k: {"$in": v.strings(found[v.part])} if isinstance(v, Via) else v for k, v in (flt or {}).items()}
+
+
+async def _read_in_turn(db, reads, projections, pages) -> list[list[dict]]:
+    """read_together's answer for the rare rows SQL alone can't order or page: each read by itself, in one snapshot."""
+    found: list[list[dict]] = []
+    linked = [v for _, flt in reads for v in (flt or {}).values() if isinstance(v, Via)]
+    async with contextlib.nullcontext() if _TX_CONN.get() else transaction(db, isolation="repeatable_read"):
+        for i, ((name, flt), fields) in enumerate(zip(reads, projections)):
+            sort, limit = pages.get(i, ([], 0))
+            if any(v for k, v in (fields or {}).items() if k != "_id"):  # keep what later reads take from this one
+                fields = {**fields, **{v.field: 1 for v in linked if v.part == i}}
+            else:
+                fields = None
+            found.append(await Cursor(db[name], _resolved(flt, found), fields, sort=sort, limit=limit).to_list(None))
+    return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
+
+
+def _any_sql(rest: str) -> str:
+    """SQL: does `rest` ("FROM ... WHERE ...") find a row? For rows that are almost never there. Under EXISTS Postgres
+    plans for the first row, expects one at once and reads the whole table to learn there is none; a count is planned
+    for the whole answer, so it uses the filter's index (#1444)."""
+    return f"(SELECT count(*) {rest}) > 0"
+
+
+def _text_order(spec, nul: str) -> tuple[list[str], list[str]]:
+    """Mongo's order when every value sorted by is a string or missing: one plain key each, which a query_indexes.py
+    index serves directly (missing/null first when ascending). (the rows it can't place, the ORDER BY)."""
+    return ([*(not_string(f) for f, _ in spec), nul],
+            [f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST") for f, direction in spec])
 
 
 # ----------------------------------------------------------------------------- light copies (#1459)
@@ -864,13 +944,13 @@ class Cursor:
         where = self._c._filter_sql(w, self._flt) or "true"
         source, left_out = self._c._source(self._flt, self._sort)
         col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl, left_out=left_out)
-        odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
+        odd = " OR ".join([self._c._nul, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
         if self._indexed_sort() and not _required_ids(self._flt):
             # The partial indexes can prove the absence of legacy values independently.
             # Keep this check in the same snapshot without sorting the entire table by it.
-            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
+            check = _any_sql(f"FROM {source} WHERE ({where}) AND ({odd})")
         else:
             check = f"({odd}) IS TRUE"
             order = "unusual DESC, " + order
@@ -1049,6 +1129,9 @@ def _required_ids(flt):
     return None
 
 
+SWAP_ROWS = 50  # records one statement updates (_swap): a car's is about 84 KB, twice over
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -1066,6 +1149,16 @@ class Collection:
         return self._tbl if self._has_raw_only else None
 
     @property
+    def _nul(self) -> str:
+        """NUL_ROWS on this table. `raw` holds a car's photos and reports, and Postgres unpacked all of it for every row
+        a list left out (#1444): each archived car made its dealership's lists slower. The row's flag, trusted as
+        everywhere (#596), rules a NUL out first. NUL_ROWS stays a term of its own, so its partial index still serves."""
+        if not (self._light and self._has_raw_only):
+            return NUL_ROWS  # a narrow row's text costs less than asking whether its flag counts
+        trusted = _trusted_sql("'" + self._tbl.replace("'", "''") + "'::regclass")
+        return f"((raw_only IS NOT FALSE OR NOT (SELECT {trusted})) AND {NUL_ROWS})"
+
+    @property
     def _light_tbl(self) -> str:
         """What a handwritten query over many cars reads FROM (#1459): the light copy, under the name `doc`, with the
         full document as `whole`; the table itself while there is no copy. Postgres reads through it as if it were the
@@ -1073,7 +1166,7 @@ class Collection:
         one of them reads the table."""
         if not self._light:
             return self._tbl
-        return f"(SELECT seq, _id, raw, raw_only, light AS doc, doc AS whole FROM {self._tbl})"
+        return f"(SELECT seq, _id, raw, raw_only, xmin, light AS doc, doc AS whole FROM {self._tbl})"
 
     def _source(self, flt=None, sort=None) -> tuple[str, tuple]:
         """(what to read FROM, the fields its `doc` leaves out) for a read with this filter and sort: the light copy
@@ -1094,7 +1187,9 @@ class Collection:
     def _where(self) -> _Where:
         """A filter builder that knows this table, for `$derived` (#556): which rows' `doc` may differ from `raw` is
         decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
-        return _Where(self._flags_tbl)
+        w = _Where(self._flags_tbl)
+        w.nul = self._nul
+        return w
 
     def _indexed_fields(self, flt=None, sort=None) -> frozenset:
         """The fields with an index of their own (query_indexes.py) on what a read with this filter and sort reads."""
@@ -1107,13 +1202,13 @@ class Collection:
         included, for every containment test, and plans as if that were free: on a small table one look-up by id read
         every row four times. So a field with an index of its own (query_indexes.py) is compared as text, which is one
         look-up in that index, or one test per row. A list of car ids is one test too: cars are the widest rows (#1459)."""
-        before = w.indexed, w.one_pass
-        w.indexed = self._indexed_fields(flt)
+        before = w.indexed, w.one_pass, w.tbl, w.nul
+        w.indexed, w.tbl, w.nul = self._indexed_fields(flt), self._flags_tbl, self._nul
         w.one_pass = w.indexed | {"id"} if self.name == "submissions" else w.indexed
         try:
             return w.filter(flt)
         finally:
-            w.indexed, w.one_pass = before
+            w.indexed, w.one_pass, w.tbl, w.nul = before
 
     async def _conn_pool(self):
         pool = await self._pool.get()
@@ -1186,7 +1281,8 @@ class Collection:
                     )
         return pool
 
-    async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
+    async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None, *, versions=False) -> list[tuple]:
+        """(key, document) of every match; with `versions`, (key, document, the version read) for _swap."""
         w = self._where()
         where = self._filter_sql(w, flt)
         source, left_out = self._source(flt, sort)
@@ -1194,7 +1290,8 @@ class Collection:
             where = where and f"seq IN (SELECT seq FROM {source} WHERE {where})"
             source, left_out = self._tbl, ()
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl, left_out=left_out)
-        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        sql = (f"SELECT _id, {col}{', xmin::text AS version' if versions else ''} FROM {source}"
+               + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else ""))
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1208,7 +1305,7 @@ class Collection:
         for r in rows:
             d = _load(r["raw"])
             if _match(d, flt):
-                out.append((r["_id"], d))
+                out.append((r["_id"], d, r["version"]) if versions else (r["_id"], d))
         return out
 
     async def _first_matches(self, flt, need: int, proj=None, *, conn=None) -> list[dict]:
@@ -1259,14 +1356,7 @@ class Collection:
         source, left_out = self._source(flt, spec)
         base = f"FROM {source} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
-        fast = None
-        if len(spec) == 1 and plain_field(spec[0][0]):
-            # Usual case: a date or name that is a string (or missing) on every candidate. Then Mongo's order is
-            # one plain key, which a query_indexes.py index serves directly (missing/null first when ascending).
-            f, direction = spec[0]
-            fast = (f"({not_string(f)} OR {NUL_ROWS})",
-                    f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST"))
-        odd, order = [NUL_ROWS], []
+        odd, order = [self._nul], []
         for path, direction in spec:
             parts = path.split(".")
             p = f"{w.arg(parts)}::text[]"  # field names are parameters, never SQL text
@@ -1277,21 +1367,31 @@ class Collection:
             order += [f"CASE {typ} WHEN 'number' THEN 2 WHEN 'string' THEN 3 ELSE 1 END {d}",
                       f"CASE WHEN {typ} = 'number' THEN (doc #>> {p})::numeric END {d}",
                       f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
-        pool = await self._conn_pool()
-        async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                  else c.transaction(isolation="repeatable_read", readonly=True)):
-            if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
-                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec,
-                                             self._flags_tbl, left_out)
-            if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
-                return None
-            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec, self._flags_tbl,
-                                           left_out)
+        ways = [(odd, order, w.args)]
+        if all(plain_field(f) for f, _ in spec):
+            # Usual case: dates or names that are strings (or missing) on every candidate.
+            ways.insert(0, (*_text_order(spec, self._nul), w.args[:n_filter]))
+        pool, nested = await self._conn_pool(), _TX_CONN.get() is not None
+        async with _acquire(pool) as c:
+            for odd, order, args in ways:
+                read = partial(self._read_sorted, c, flt, base, args, ", ".join(order), need, proj, spec,
+                                         self._flags_tbl, left_out, check=" OR ".join(odd))
+                # The check and the page are one statement: one snapshot, one trip. Only a page the re-check left short
+                # is read again, with its refills, in a transaction that holds one snapshot for all of them.
+                docs = await read(refill=nested)
+                if docs is False:
+                    async with c.transaction(isolation="repeatable_read", readonly=True):
+                        docs = await read()
+                if docs is not None:
+                    return docs
+        return None
 
     @staticmethod
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
-                           tbl: Optional[str] = None, left_out: tuple = ()) -> list[dict]:
-        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
+                           tbl: Optional[str] = None, left_out: tuple = (), *, check: Optional[str] = None,
+                           refill: bool = True) -> list[dict] | None | bool:
+        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked. None when
+        `check` finds a row that `order` can't place; False when the re-check left the page short and `refill` is off."""
         # Fetch one page first. Keep the existing larger refill for sparse
         # matches, and the smaller media refill to bound thumbnail transfer.
         media = isinstance(proj, dict) and proj.get("thumbnail") == 1
@@ -1299,11 +1399,14 @@ class Collection:
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl, left_out=left_out)
         flt = _for_recheck(flt)
+        first = f"{_any_sql(f'{base} AND ({check})')} AS odd, " if check else ""
         out: list[dict] = []
         offset = 0
         while len(out) < need:
-            sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
+            sql = f"SELECT {first}{col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
             rows = await c.fetch(sql, *args, offset)
+            if first and rows and rows[0]["odd"]:
+                return None
             for row in rows:
                 d = _load(row["raw"])
                 if _match(d, flt):
@@ -1312,13 +1415,18 @@ class Collection:
                         return out
             if len(rows) < batch:
                 break
+            if not refill:
+                return False
+            first = ""
             offset += batch
             if media:
                 # Refill a shortfall without fetching another whole page. If many candidates
                 # fail the lossless check, retain a substantial batch instead of walking by ones.
                 batch = max(need - len(out), min(need, 64), 32)
             else:
-                batch = max(need * 2, 200)
+                # Grow with what was read: each page skips the ones before it, so equal pages over a sparse filter
+                # cost the square of the table.
+                batch = min(max(need * 2, 200, offset), 5000)
         return out
 
     # ---- reads
@@ -1491,16 +1599,15 @@ class Collection:
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
             base = f"FROM {self._source(filter)[0]} WHERE " + (f"({where})" if where else "true")
-            if not w.odd:  # one statement is one snapshot: no transaction around it, which is two more trips
-                async with _acquire(pool) as c:
-                    n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
-            else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
-                async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                 else c.transaction(isolation="repeatable_read", readonly=True)):
-                    odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
-                    n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
-                    n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
-                             if _match(_load(r["raw"]), filter or {}))
+            # One statement is one snapshot: no transaction around it, which is two more trips. Postgres counts the rows
+            # it can judge; the rare odd ones (arrays, NUL strings) come back and are checked here.
+            counted = "count(*) AS n, NULL AS odd"
+            if w.odd:
+                odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
+                counted = f"count(*) FILTER (WHERE NOT {odd}) AS n, array_agg(raw) FILTER (WHERE {odd}) AS odd"
+            async with _acquire(pool) as c:
+                r = await c.fetchrow(f"SELECT {counted} {base}", *w.args)
+            n = r["n"] + sum(1 for raw in r["odd"] or () if _match(_load(raw), filter or {}))
         else:  # a count needs no order, and only the fields its filter reads (#1459)
             n = len(await self._select(filter or {}, ordered=False, proj=dict.fromkeys(_filter_paths(filter), 1)))
         n = max(0, n - (skip or 0))
@@ -1561,7 +1668,9 @@ class Collection:
         if not w.exact or w.odd:
             raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
         cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
-        sql = (f"SELECT {cols}, count(*) FROM {source}" + (f" WHERE {where}" if where else "")
+        # `||` with nothing unpacks each document once for all its fields; OFFSET 0 keeps it apart from the grouping.
+        sql = (f"SELECT {cols}, count(*) FROM (SELECT seq, doc || '{{}}'::jsonb AS doc FROM {source}"
+               + (f" WHERE {where}" if where else "") + " OFFSET 0) d"
                + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
         pool = await self._conn_pool()
         async with _acquire(pool) as c:
@@ -1590,31 +1699,81 @@ class Collection:
 
     # ---- writes
 
-    async def _insert(self, conn, doc: dict):
-        raw = _dump(doc)
-        try:
-            await conn.execute(
-                f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
-                _key(doc["_id"]), raw, _jsonb_text(raw),
-            )
-        except asyncpg.exceptions.UniqueViolationError as e:
-            raise _to_raise(e) from None
-
-    async def _record(self, conn, op: str, pairs: list) -> None:
-        """Store the audit entries for a write, on the write's own connection and transaction. With no hook installed
-        the write is refused here, inside its transaction, so it rolls back (#324)."""
+    def _audit_rows(self, op: str, pairs: list) -> list[tuple]:
+        """The audit entries for a change, as rows. With no hook installed the change is refused here, before it is
+        made (#324)."""
         if pairs:
             _refuse_unaudited(self.name, op)
         if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
-            return
-        audit = self.database[AUDIT_COLLECTION]
+            return []
+        rows = []
         for entry in AUDIT_HOOK(self.name, op, pairs):
             entry.setdefault("_id", ObjectId())
-            await audit._insert(conn, entry)
+            raw = _dump(entry)
+            rows.append((_key(entry["_id"]), raw, _jsonb_text(raw)))
+        return rows
+
+    def _audit_insert(self, rows: list, args: list) -> str:
+        n = len(args)
+        args += map(list, zip(*rows))
+        return (f"INSERT INTO {self.database[AUDIT_COLLECTION]._tbl} (_id, raw, doc) SELECT id, raw, doc::jsonb "
+                f"FROM unnest(${n + 1}::text[], ${n + 2}::text[], ${n + 3}::text[]) AS a(id, raw, doc)")
+
+    async def _record(self, conn, op: str, pairs: list) -> None:
+        """Store the audit entries for a write, on the write's own connection and transaction."""
+        if rows := self._audit_rows(op, pairs):
+            args: list = []
+            await conn.execute(self._audit_insert(rows, args), *args)
+
+    async def _change(self, conn, op: str, pairs: list, sql: str, args: list) -> int:
+        """Make one change and store its audit entries in a single statement, which Postgres commits whole or not at
+        all: the usual write is one round trip, where BEGIN, the change, each entry and COMMIT took one each (#1444).
+        `sql` defines the CTE `written`, a row for every record changed. None changed: no entries, and nothing the
+        audit hook left for after the commit. Returns how many changed."""
+        waiting = _AFTER_COMMIT.get()
+        kept, changed = len(waiting or ()), 0
+        try:
+            if rows := self._audit_rows(op, pairs):
+                sql += f", noted AS ({self._audit_insert(rows, args)} WHERE EXISTS (SELECT 1 FROM written))"
+            changed = await conn.fetchval(f"WITH {sql} SELECT count(*) FROM written", *args)
+        except asyncpg.exceptions.UniqueViolationError as e:
+            raise _to_raise(e) from None
+        finally:
+            if waiting and not changed:
+                del waiting[kept:]
+        return changed
+
+    async def _insert(self, conn, doc: dict, audited: bool = True) -> None:
+        raw = _dump(doc)
+        await self._change(conn, "insert", [(None, doc)] if audited else [], f"written AS (INSERT INTO {self._tbl} (_id, raw, doc) "
+                           "VALUES ($1, $2, $3::jsonb) RETURNING 1)", [_key(doc["_id"]), raw, _jsonb_text(raw)])
+
+    async def _swap(self, conn, op: str, rows: list[tuple], audited: Optional[list] = None) -> bool:
+        """Update or delete exactly the versions read, `rows` of (key, before, version, after), in one statement. False,
+        and nothing changed, when any of them has been changed or deleted since. Postgres gives every version of a row
+        the id of the transaction that wrote it (xmin). The rows are locked before the first is written, but never waited
+        for: this statement already holds the table's write lock, so an index being built would wait for it, and every
+        other write for the index. A row another writer holds counts as changed. `audited`: the rows its audit entries
+        cover, when this is one part of a longer change."""
+        args = [[r[0] for r in rows], [r[2] for r in rows]]
+        held = (f"held AS MATERIALIZED (SELECT 1 FROM {self._tbl} t JOIN unnest($1::text[], $2::text[]) AS v(id, version) "
+                "ON t._id = v.id WHERE t._id = ANY($1::text[]) AND t.xmin::text = v.version ORDER BY t.seq "
+                "FOR UPDATE OF t SKIP LOCKED)")
+        only = "t._id = ANY($1::text[]) AND (SELECT count(*) FROM held) = cardinality($1::text[])"
+        if op == "delete":
+            write = f"DELETE FROM {self._tbl} t WHERE {only}"
+        else:
+            raws = [_dump(r[3]) for r in rows]
+            args += [raws, [_jsonb_text(raw) for raw in raws]]
+            write = (f"UPDATE {self._tbl} t SET raw = n.raw, doc = n.doc::jsonb FROM unnest($1::text[], $3::text[], $4::text[]) "
+                     f"AS n(id, raw, doc) WHERE t._id = n.id AND {only}")
+        return bool(await self._change(conn, op, [(r[1], r[3]) for r in (rows if audited is None else audited)],
+                                       f"{held}, written AS ({write} RETURNING 1)", args))
 
     @contextlib.asynccontextmanager
     async def _write_scope(self, join_transaction: bool, *, single_statement: bool = False):
-        """By default each write gets its own rollback boundary. Only opt in to joining when
+        """By default each write gets its own rollback boundary: a savepoint inside a transaction, and outside one its
+        own transaction, or none for a write that is one statement (Postgres commits that alone). Only opt in to joining when
         the caller lets all errors escape its transaction, including audit hook failures."""
         if join_transaction and (_TX_CONN.get() is None or not _TX_CONN.get().is_in_transaction()):
             raise RuntimeError("join_transaction requires docstore.transaction()")
@@ -1629,10 +1788,8 @@ class Collection:
         if "_id" not in document:
             document["_id"] = ObjectId()
         stored = _derived(self.name, document)
-        # An audit event never audits itself. Its standalone INSERT is already atomic in Postgres.
-        async with self._write_scope(join_transaction, single_statement=self.name == AUDIT_COLLECTION) as conn:
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
             await self._insert(conn, stored)
-            await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
@@ -1660,7 +1817,7 @@ class Collection:
                     for d in documents:
                         try:
                             async with conn.transaction():
-                                await self._insert(conn, d)
+                                await self._insert(conn, d, audited=False)  # they are one act: recorded together below
                             inserted.append(d)
                         except DuplicateKeyError as e:
                             first_err = first_err or e
@@ -1671,74 +1828,85 @@ class Collection:
             raise first_err
         return InsertManyResult([d["_id"] for d in documents], True)
 
-    async def _write(self, conn, key: str, doc: dict):
-        raw = _dump(doc)
-        try:
-            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1", key, raw, _jsonb_text(raw))
-        except asyncpg.exceptions.UniqueViolationError as e:
-            raise _to_raise(e) from None
+    async def _targets(self, conn, filter, many: bool, sort=None, *, lock=False) -> list[tuple[str, dict, str]]:
+        """The rows a write will touch, found WITHOUT locking unless `lock`: (key, document, version)."""
+        rows = await self._select(filter, conn=conn, for_update=lock, versions=True)
+        if sort and rows:
+            order = _sorted([r[1] for r in rows], _norm_sort(sort))
+            by_id = {id(r[1]): r for r in rows}
+            rows = [by_id[id(d)] for d in order]
+        return rows if many else rows[:1]
 
-    async def _lock_targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict]]:
-        """Find the rows a write will touch WITHOUT locking, then lock only those rows and re-check them.
+    async def _lock_targets(self, conn, filter, many: bool, sort=None, targets=None) -> list[tuple[str, dict, str]]:
+        """Find the rows a write will touch WITHOUT locking (`targets`, when just read), then lock only those rows and
+        re-check them.
 
         Locking every candidate row (SELECT ... FOR UPDATE over whatever the SQL push-down can't exclude)
         would lock whole tables for filters that aren't pushed down. Re-checking under the lock keeps
         the write correct if a row changed between the read and the lock.
         """
         for _ in range(5):
-            rows = await self._select(filter, conn=conn)
-            if sort and rows:
-                order = _sorted([d for _, d in rows], _norm_sort(sort))
-                by_id = {id(d): (k, d) for k, d in rows}
-                rows = [by_id[id(d)] for d in order]
-            targets = rows if many else rows[:1]
+            targets = targets or await self._targets(conn, filter, many, sort)
             if not targets:
                 return []
-            keys = [k for k, _ in targets]
-            locked = await conn.fetch(f"SELECT _id, raw FROM {self._tbl} WHERE _id = ANY($1::text[]) ORDER BY seq FOR UPDATE", keys)
-            fresh = {r["_id"]: _load(r["raw"]) for r in locked}
-            still = [(k, fresh[k]) for k in keys if k in fresh and _match(fresh[k], filter)]
+            keys = [r[0] for r in targets]
+            locked = await conn.fetch(f"SELECT _id, raw, xmin::text AS version FROM {self._tbl} WHERE _id = ANY($1::text[]) "
+                                      "ORDER BY seq FOR UPDATE", keys)
+            fresh = {r["_id"]: (r["_id"], _load(r["raw"]), r["version"]) for r in locked}
+            still = [fresh[k] for k in keys if k in fresh and _match(fresh[k][1], filter)]
             if many or still:
                 return still
-            # The single target changed or vanished between read and lock: look again.
+            targets = None  # the single target changed or vanished between read and lock: look again
         return []
 
-    async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
-        """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
-        pool = await self._conn_pool()
-        async with _write_connection(pool) as conn:
-            async with conn.transaction():
-                rows = await self._lock_targets(conn, filter, many, sort)
+    async def _apply(self, conn, rows: list[tuple], update, *, locked=False):
+        """Apply `update` to the rows read. None, and nothing changed, when they must be locked first."""
+        changed = []
+        before = after = None
+        for key, doc, version in rows:
+            new = _derived(self.name, _apply_update(doc, update, is_insert=False))
+            if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
+                raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
+            if _dump(new) != _dump(doc):
+                changed.append((key, doc, version, new))
+            before, after = doc, new
+        if not locked and (len(rows) > SWAP_ROWS or (len(changed) < len(rows) and conn.is_in_transaction())):
+            return None  # more than one statement; or a row that stays as it is, which a transaction still holds to its end
+        for i in range(0, len(changed), SWAP_ROWS):
+            # The whole change is one act in the audit trail (#285), so its first part stores every entry.
+            if not await self._swap(conn, "update", changed[i:i + SWAP_ROWS], [] if i else changed):
+                return None
+        return UpdateResult({"n": len(rows), "nModified": len(changed)}, True), before, after
+
+    async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, join_transaction=False):
+        """Shared engine for update_one / update_many / find_one_and_update. Usually two round trips: read the target
+        rows without a lock, then change them if they are still the versions read. When another writer got there first,
+        for an upsert that finds nothing and for a long list, the target rows are locked in a transaction."""
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
+            held = _locks_at_once(conn, filter)
+            rows = await self._targets(conn, filter, many, sort, lock=held)
+            if not rows and not upsert:
+                return UpdateResult({"n": 0, "nModified": 0}, True), None, None
+            if rows and (done := await self._apply(conn, rows, update, locked=held)):
+                return done
+            async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):
+                rows = rows and await self._lock_targets(conn, filter, many, sort, rows)
                 if not rows and upsert:
                     # Serialise concurrent upserts on this collection, then re-check.
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl + ":upsert")
                     rows = await self._lock_targets(conn, filter, many, sort)
-                if not rows:
-                    if not upsert:
-                        return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-                    new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
-                    if "_id" not in new:
-                        new = {"_id": ObjectId(), **new}
-                    await self._insert(conn, new)
-                    await self._record(conn, "insert", [(None, new)])
-                    return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
-                modified = 0
-                before = after = None
-                changed = []
-                for key, doc in (rows if many else rows[:1]):
-                    new = _derived(self.name, _apply_update(doc, update, is_insert=False))
-                    if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
-                        raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
-                    if _dump(new) != _dump(doc):
-                        await self._write(conn, key, new)
-                        modified += 1
-                        changed.append((doc, new))
-                    before, after = doc, new
-                await self._record(conn, "update", changed)
-                return UpdateResult({"n": len(rows) if many else 1, "nModified": modified}, True), before, after
+                if rows or not upsert:
+                    if done := await self._apply(conn, rows, update, locked=True):
+                        return done
+                    raise RuntimeError(f"docstore: a locked row of {self.name} changed")  # can't happen; never half done
+                new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
+                if "_id" not in new:
+                    new = {"_id": ObjectId(), **new}
+                await self._insert(conn, new)
+                return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
 
-    async def update_one(self, filter, update, upsert=False, **_ignored):
-        return (await self._update(filter, update, many=False, upsert=upsert))[0]
+    async def update_one(self, filter, update, upsert=False, *, join_transaction=False, **_ignored):
+        return (await self._update(filter, update, many=False, upsert=upsert, join_transaction=join_transaction))[0]
 
     async def update_many(self, filter, update, upsert=False, **_ignored):
         return (await self._update(filter, update, many=True, upsert=upsert))[0]
@@ -1757,12 +1925,16 @@ class Collection:
         return await self.find_one_and_update(filter, replacement, projection, sort, upsert, return_document)
 
     async def _delete(self, filter, many: bool, sort=None, *, join_transaction=False):
-        async with self._write_scope(join_transaction) as conn:
-            rows = await self._lock_targets(conn, filter, many, sort)
-            if rows:
-                await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
-                await self._record(conn, "delete", [(d, None) for _, d in rows])
-            return rows
+        async with self._write_scope(join_transaction, single_statement=True) as conn:
+            rows = await self._targets(conn, filter, many, sort, lock=_locks_at_once(conn, filter))
+            if not rows or (len(rows) <= SWAP_ROWS and await self._swap(conn, "delete", [(*r, None) for r in rows])):
+                return rows
+            async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):
+                rows = await self._lock_targets(conn, filter, many, sort, rows)
+                if rows:
+                    await self._change(conn, "delete", [(r[1], None) for r in rows], f"written AS (DELETE FROM {self._tbl} "
+                                       "WHERE _id = ANY($1::text[]) RETURNING 1)", [[r[0] for r in rows]])
+                return rows
 
     async def delete_one(self, filter, **_ignored):
         return DeleteResult({"n": len(await self._delete(filter, False))}, True)

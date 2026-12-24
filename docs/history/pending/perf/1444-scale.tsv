@@ -1,0 +1,24 @@
+docs/architecture/api-architecture.md	| 2026-12-24 | {version} | Paged addresses for Deal outcomes, Cover deadlines and the desk's deadlines (#1444). |
+docs/architecture/billing.md	| 2026-12-24 | {version} | The admin's invoice list reads one page; overdue, holds and balances have no fixed limit (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-24 | {version} | The security overview's reads (#1444). |
+docs/architecture/configuration-register.md	| 2026-12-24 | {version} | The spread of live updates has no setting (#1444). |
+docs/architecture/data-governance.md	| 2026-12-24 | {version} | The list pages are reads in the audit trail (#1444). |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | Reads that stay fast as the data grows, the index of open cars and the start-up check by one JSON path (#1444). |
+docs/architecture/database-collection-register.md	| 2026-12-24 | {version} | The index of open cars on the light copy of submissions (#1444). |
+docs/architecture/deployment-and-release.md	| 2026-12-24 | {version} | Adding the index of open cars, and releasing the dealer list pages (#1444). |
+docs/architecture/disaster-recovery.md	| 2026-12-24 | {version} | Totals are added up from the records, so nothing extra to restore (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-24 | {version} | Dealer lists load a page at a time as they are scrolled (#1444). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-24 | {version} | What the operations panels read, and the start-up check's load (#1444). |
+docs/architecture/integrations-architecture.md	| 2026-12-24 | {version} | Where large supplier answers are stored, and what the lists leave out (#1444). |
+docs/architecture/performance-architecture.md	| 2026-12-24 | {version} | Long lists a page at a time (#1444). |
+docs/architecture/pwa-architecture.md	| 2026-12-24 | {version} | The list pages in the installed app (#1444). |
+docs/architecture/reporting-architecture.md	| 2026-12-24 | {version} | Finding stored ownership reports to derive again by the car's index (#1444). |
+docs/architecture/rewards-architecture.md	| 2026-12-24 | {version} | Balances on the admin list are added up in PostgreSQL, for every dealer account (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | The security overview's reads (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-24 | {version} | The list pages resolve their scope as reads; admin lists no longer stop short (#1444). |
+docs/architecture/workflow-architecture.md	| 2026-12-24 | {version} | Waiting starts from the open cars; the expiry sweep picks its deals in PostgreSQL (#1444). |
+docs/modules/billing-noc.md	| 2026-12-24 | {version} | The billing wall in fewer trips (#1444). |
+docs/modules/capacity.md	| 2026-12-24 | {version} | Thousands of cars and hundreds of dealers: the crowd test and the reads measured at that size (#1444). |
+docs/modules/cover-picks.md	| 2026-12-24 | {version} | Cover picks and the paged lists (#1444). |
+docs/modules/ownership-hours.md	| 2026-12-24 | {version} | The ownership panel's reads (#1444). |
+docs/modules/security-noc.md	| 2026-12-24 | {version} | The security overview in two statements (#1444). |

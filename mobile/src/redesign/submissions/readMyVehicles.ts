@@ -4,7 +4,7 @@ import { readDealerList } from "./listThumbnails";
 import type { Filter, Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
-export const VEHICLES = "/api/submissions/my?cover_activity=1";
+export const VEHICLES = "/api/submissions/my?dashboard=1&pictures=0"; // ListPhoto asks for those on screen
 export const DASHBOARD_VEHICLES = "/api/submissions/my?dashboard=1&totals=1";
 type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null; totals?: Record<string, number>;
   facets?: Record<Filter, number>; next?: number | null };

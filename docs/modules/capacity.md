@@ -123,7 +123,7 @@ Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies
 
 A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
 
-Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. After vacuum and analysis PostgreSQL used the existing JSONB index. The planner can still choose a sequential scan, especially if most rows remain pending or priced. Check actual row counts and buffer reads in staging.
+Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 (in review) an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
 
 ## Round trips and look-ups (#1459, in review)
 
@@ -228,6 +228,49 @@ Before rollout measure cold and warm p50/p95/p99 at device, edge, API and databa
 Each event loop retains at most 128 [live page ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
 
 Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
+
+## Photos for the rows on screen (#1444)
+
+A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). A phone build asks for those within half a screen of what is showing, however long the list is. This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
+
+## Thousands of cars and hundreds of dealers (#1444)
+
+Measured on 24 December 2026, on one PC that ran the API, PostgreSQL 18 and the load together. The data was made up: 10,000 cars of about 76 KB, 300 dealerships, and one dealership with 971 cars. Every trip to the database had 9 ms added, as between Amsterdam and Frankfurt. The times leave out the network between a dealer and the server, about 0.2 seconds a call from South Africa. They compare builds and don't predict hosted times.
+
+**Many dealers at once.** One API process with ten database connections. Each dealer opens a screen, waits two to six seconds and opens another.
+
+| Dealers | Measure | Before | After |
+| --- | --- | --- | --- |
+| 100 | Half the answers within | 135 ms | 75 ms |
+| 100 | 95% within | 565 ms | 239 ms |
+| 200 | Half the answers within | 3,071 ms | 757 ms |
+| 200 | 95% within | not recorded | 2,636 ms |
+
+At 200 dealers the single API process looks like the limit on this PC: it keeps one and a half processor cores busy. More dealers than that need a second worker or instance, not more indexes. See [Startup and process layout](#startup-and-process-layout).
+
+**Everyone on Give cover while a car changes each second.** With 100 dealers, over four runs, half the reloads took 208 to 233 ms or less and 95% took 347 to 803 ms or less. Half the lists were up to date about half a second after the change.
+
+**Single reads, at 10,000 cars.** Milliseconds, before and after:
+
+| Read | Before | After | Grows with |
+| --- | --- | --- | --- |
+| Ownership panel | 2,465 | 48 | Reports waiting or completed today; a small check for each completed report |
+| Security overview | 310 | 45 | Findings in the period |
+| Covers in 30 days | 252 | 59 | The dealership's cars |
+| Deal outcomes, figures | 153 | 40 | The dealership's cars |
+| Valuations for a dealer group | 336 | 127 | The group's cars |
+| Trading desk, receiving | 348 | 121 | The dealership's cars; cards read a page at a time |
+| Trading desk, giving | 582 | 250 | Open cars |
+| Admin month totals | 232 | 97 | This month's records |
+| Admin queue | 352 | 246 | All cars, slowly |
+| Admin queue counts | 244 | 199 | All cars, slowly |
+| Start-up check for ownership reports | 15,400 | 1 | Completed ownership reports |
+
+Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 seconds. Giving a cover went from 176 to 217 ms, because the owner's alert is now stored together with the cover and can't be lost.
+
+**Not solved here.** The admin queue and its counts still pass over a small copy of every car. The admin lists of dealers and users send everyone at once: 683 KB unpacked and 35 KB sent for 600 users. The lists that still stop at a fixed number are in issue #1524.
+
+**To repeat it.** From `backend`, against a local database: `python scripts/bench_routes.py --cars 10000 --dealerships 300 --keep big --out after.json --compare before.json`.
 
 ## Rollback
 

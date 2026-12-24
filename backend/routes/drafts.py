@@ -203,7 +203,7 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             if not audio_ids:
                 unset["recording_dealership_id"] = ""
             r = await db.submission_drafts.update_one(
-                match, {"$set": {**fields, **refs}, **({"$unset": unset} if unset else {})})
+                match, {"$set": {**fields, **refs}, **({"$unset": unset} if unset else {})}, join_transaction=True)
             if not r.matched_count:
                 if checkpoint:
                     raise conflict
@@ -211,7 +211,7 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             doc = {**existing, **fields}
         else:
             doc = {"id": draft_id, "dealer_id": current["id"], "created_at": now, **fields}
-            await db.submission_drafts.insert_one({**doc, **refs})
+            await db.submission_drafts.insert_one({**doc, **refs}, join_transaction=True)
         await photo_store.store_blobs(media["blobs"])
     if checkpoint:
         return {"draft": {"id": draft_id, "updated_at": now}}

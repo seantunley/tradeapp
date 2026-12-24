@@ -48,7 +48,8 @@ Admins are never restricted automatically, in either mode. The partner API has i
 Home's dealer analytics endpoint shares the authenticated list budget with the valuation list
 and activity ticker. Each selected month is a list read. Opening a local gap comparison, expanding
 the analytics section or viewing another batch of already loaded rows does not issue a request.
-The exact `POST /api/vehicle-page` route shares that list allowance in both local and shared modes.
+The exact `POST /api/vehicle-page`, `/api/stats/deal-outcomes/page`, `/api/cover/deadlines` and
+`/api/trading-desk/deadlines` routes share that list allowance in both local and shared modes.
 This includes searches, sorts, page changes and export batches. Other POSTs stay outside this hourly list rule.
 See [classification tests](../../backend/tests_docstore/test_read_budget.py).
 
@@ -255,6 +256,14 @@ The application owns the retry schedule. After delays of 1.5 and 4 seconds, furt
 ### Refused before the limits (#1503)
 
 A plain `http:` API call or a connection over TLS 1.0 or 1.1 is refused by the gateway before its rate limits are counted. Each refusal is logged as `edge_request_blocked` (`plain_http` or `old_tls`) and counted with the other screened requests. See the [security architecture](security-architecture.md).
+
+## Fewer database round trips (#1444)
+
+Sign-in still does each step in the same order: the human check, the reservation of the attempt under its two locks, the account, the password hash, then the session and its audit event in one transaction. Only the number of statements fell, because a row and its audit entry are now stored together. No limit, lock, window or hash cost changed. The human check and the password hash are still the largest part of a sign-in.
+
+## Photos for the rows on screen (#1444)
+
+`GET /api/cover/given/photos` counts as a photo request, the same as `GET /api/submissions/photos`. A list opened with `pictures=0` still counts as one list read, and scrolling through 40 rows makes about four photo requests. Regional managers' car photos are not budgeted, like their other reads, and are limited to 12 cars a request.
 
 ## Revision history
 

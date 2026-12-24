@@ -89,7 +89,8 @@ def test_every_kind_has_its_paths():
     details = ["/api/submissions/abc-1", "/api/submissions/abc-1/media", "/api/submissions/abc-1/covers",
                "/api/cover/submissions/abc-1"]
     photos = ["/api/submissions/abc-1/photos/" + DIGEST, "/api/submissions/abc-1/panel-photos",
-              "/api/submissions/abc-1/people/u-1/photos/" + DIGEST, "/api/submissions/photos", "/api/cover/thumbnails"]
+              "/api/submissions/abc-1/people/u-1/photos/" + DIGEST, "/api/submissions/photos", "/api/cover/thumbnails",
+              "/api/cover/given/photos"]
     reports = ["/api/submissions/abc-1/valuation.pdf", "/api/submissions/abc-1/valuation-dealer-file.pdf",
                "/api/submissions/abc-1/reports", "/api/submissions/abc-1/reports/vin.pdf",
                "/api/cover/submissions/abc-1/trust-report.pdf", "/api/kredo/cartrust/pdf/abc-1",

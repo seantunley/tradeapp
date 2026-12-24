@@ -153,7 +153,7 @@ sequenceDiagram
 ```
 api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view a change to one of the manager's own cars names that car's dealership, and a cover on another dealer's car or an order on the VIN reports page is sent as all, which the server refuses until a dealership is chosen (#1499). The open car's page stays mounted behind the other tabs, so what is open says nothing about what a change is for. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
-Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
+Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. An administrator's section (`/?view=billing`) is kept the same way (#1505). Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
 
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
 
@@ -294,6 +294,8 @@ The exported HTML advertises up to three hashed Expo layout scripts for early do
 ## Phone list rendering (#1444)
 
 Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
+
+Current valuations, Deal outcomes and Cover deadlines are POST reads, so no cache holds a page or a search term. An installed app from before this change keeps using the earlier GET addresses until it updates. The Deal outcomes report is no longer one of the reads the Worker can take from the development standby ([core/standby.py](../../backend/core/standby.py)), which serves GETs only. The home summary still is.
 
 ## Cloudflare navigation hints (#1444)
 

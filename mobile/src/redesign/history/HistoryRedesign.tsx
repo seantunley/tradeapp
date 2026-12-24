@@ -16,7 +16,7 @@ import { dayMonthYear, km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
-import { listPicture } from "../ListPhoto";
+import { ListPhoto, listPicture, type ListPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { VALUATION_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
@@ -42,15 +42,16 @@ const NO_MATCH = "Nothing matches. Try another timeframe or clear the search.";
 const NO_GIVEN = "You haven't given a cover yet.";
 
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
-function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
+function Thumb({ photo, w, h, r }: { photo: ListPicture; w: number; h: number; r: number }) {
   return (
     <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+      <ListPhoto photo={photo}>
+        {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+      </ListPhoto>
     </View>
   );
 }
 
-const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 const fig = (v: string) => <Text style={s.fig}>{v}</Text>;
 const description = (car: Record<string, any>) => [car.reference, car.mileage != null ? km(car.mileage) : null].filter(Boolean).join(" · ");
 const valuation = (car: Mine) => car.raw.status === "priced" ? car.raw.price : null;
@@ -245,13 +246,13 @@ function HistoryToolbar<T>({ listSort, layout, columns, sort, onSort, testID, se
 }
 
 /** `.list` row on the phone: photo, name and line, the tag and the figure on the right. */
-function ListRow({ uri, vehicle, line, tag, tone, amount, onPress, testID }: {
-  uri: string | null; vehicle: VehicleListIdentity & { reference?: string | null }; line: string;
+function ListRow({ photo, vehicle, line, tag, tone, amount, onPress, testID }: {
+  photo: ListPicture; vehicle: VehicleListIdentity & { reference?: string | null }; line: string;
   tag: string; tone: React.ComponentProps<typeof Tag>["tone"]; amount: string; onPress: () => void; testID: string;
 }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="link" testID={testID} style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
-      <Thumb uri={uri} w={72} h={72} r={radius.thumbLg} />
+      <Thumb photo={photo} w={72} h={72} r={radius.thumbLg} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <VehicleListName vehicle={vehicle} fallback={vehicle.reference ?? undefined} small />
         <Text style={s.sand}>{line}</Text>
@@ -296,7 +297,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
   if (layout) {
     const columns: Col<Given>[] = [
       { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: r => titleOf(r) || r.reference, render: r => (
-        <VehicleRowPreview photo={photo(r)} vehicle={r} fallback={r.reference} compact={compact} />
+        <VehicleRowPreview photo={listPicture(r)} vehicle={r} fallback={r.reference} compact={compact} />
       ) },
       ...vehicleIdentityColumns<Given>(row => row),
       { key: "placed", label: "Placed", width: 108, sortValue: r => sortDate(placedAt(r)), render: givenAt },
@@ -315,7 +316,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
         </HistoryControls>
         {layout.layout === "grid" ? (
           <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
-            <VehicleBlock photo={photo(r)} vehicle={r} fallback={r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
+            <VehicleBlock photo={listPicture(r)} vehicle={r} fallback={r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
               titleBadge={<Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />}
               onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
               <VehicleBlockStats items={[
@@ -335,7 +336,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
   return (
     <View testID="history-given">
       {rows.map((r) => (
-        <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} vehicle={r} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
+        <ListRow key={r.my_cover?.id ?? r.id} photo={listPicture(r)} vehicle={r} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
           tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar)}
           onPress={() => open(r)} testID={`given-${r.id}`} />
       ))}

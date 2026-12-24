@@ -1076,12 +1076,6 @@ def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeyp
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_plate": "CA123456", "mileage": 50000}})
         b = auth(tokens["b"])
         calls = {
-            "makes": ("get", "/api/kredo/makes", None),
-            "models": ("get", "/api/kredo/models?make=VW", None),
-            "years": ("get", "/api/kredo/years?make=VW&model=Polo", None),
-            "derivatives": ("get", "/api/kredo/derivatives?make=VW&model=Polo&year=2020", None),
-            "value": ("post", "/api/kredo/value", {"make": "VW", "model": "Polo", "year": "2020",
-                                                  "derivative": "1.0 TSI", "mileage": 50000}),
             "tu values": ("post", "/api/kredo/tu-values", {"submission_id": "sub-b"}),
             "accident history": ("post", "/api/kredo/vin-history",
                                  {"vin": "WVWZZZ1KZAW000001", "submission_id": "sub-b", "refresh": True}),

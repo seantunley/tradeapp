@@ -59,7 +59,7 @@ Verify that opening the picker does not ask for camera access, that replaying a 
 | WORK_EDGE | 2400 px long edge |
 | DECODE_BUDGET_S | 6 s; stop starting new views after budget, running view can finish |
 | DECODE_SLOTS / QUEUE / WAIT | 2 concurrently, 6 waiting, 3 s wait |
-| OCR_TIMEOUT_S | 20 s including preparation/admission/provider |
+| OCR_TIMEOUT_S | 20 s including preparation/admission/provider. The waits for a turn inside it use `asyncio.timeout`: on Python 3.11 `asyncio.wait_for` could drop this limit when both ended together, so the dealer waited for the whole provider call (#1456) |
 | TOPUP_TIMEOUT_S | 8 s register number top-up on barcode success |
 | AI_READS | 4 concurrent vision reads |
 | GEMINI_API_KEY / GOOGLE_API_KEY | either enables text reader; provider configuration separate from text AI |

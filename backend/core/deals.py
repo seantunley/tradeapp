@@ -295,7 +295,10 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         }
     }
     try:
-        ids = [s["id"] for s in await db.submissions.find(query, {"_id": 0, "id": 1}).to_list(None)]
+        ids = await _unanswered(scope_query or {}, cutoff_iso)
+        if ids:
+            ids = [s["id"] for s in await db.submissions.find({"$and": [{"id": {"$in": ids}}, query]},
+                                                              {"_id": 0, "id": 1}).to_list(None)]
         if ids:
             import docstore
             await docstore.prepare(db, ["submissions", "cover_offers", "outside_sales"])
@@ -311,6 +314,24 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     if n:
         logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
     return n
+
+
+async def _unanswered(scope: dict, cutoff_iso: str) -> list[str]:
+    """The cars in `scope` that may have expired: priced, old enough and without an outcome. Judged in Postgres on the
+    light copy, each car unpacked once, so the answered cars, which only grow, are never sent here (#1444). The full
+    question is asked of these cars alone."""
+    cars = db.submissions
+    pool = await cars._conn_pool()
+    where = cars._where()
+    mine = cars._filter_sql(where, scope)  # never narrower than the scope: what SQL can't judge is left to the full question
+    where.args.append(cutoff_iso)
+    async with docstore._acquire(pool) as conn:
+        rows = await conn.fetch(f"""
+            SELECT doc->>'id' AS id FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl}
+                                           WHERE {mine or "true"} OFFSET 0) cars
+             WHERE doc->>'status' = 'priced' AND (doc->>'created_at') COLLATE "C" < ${len(where.args)}
+               AND coalesce(doc #> '{{deal,done}}' NOT IN ('true', 'false'), true)""", *where.args)
+    return [r["id"] for r in rows if r["id"]]
 
 
 async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
@@ -385,9 +406,24 @@ async def _dashboard_cover_totals(ids: list[str]) -> dict | None:
             for r in rows}
 
 
+def cover_reads(ids: list, *, activity: bool = False, dashboard: bool = False, at: int = 0) -> tuple[list, list]:
+    """(reads, projections) for docstore.read_together: every cover on these cars and, but for the dashboard, who gave
+    them. `at`: where the covers stand among the caller's reads."""
+    fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}
+    covers = ("cover_offers", {"submission_id": {"$in": ids}})
+    if dashboard:
+        return [covers], [fields]
+    fields.update(id=1, agent_user_id=1, updated_at=1, created_at=1)
+    if activity:
+        fields.update(last_price_change=1, declined_at=1)
+    return ([covers, ("users", {"id": docstore.Via(at, "agent_user_id")})],
+            [fields, {"_id": 0, "id": 1, "dealer_info": 1}])
+
+
 async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False, dashboard: bool = False,
-                                          confirmed_empty: bool = False) -> None:
-    """Attach `highest_cover_zar` + `cover_count` to each submission in place.
+                                          found: Optional[list | dict] = None) -> None:
+    """Attach `highest_cover_zar` + `cover_count` to each submission in place. `found`: what cover_reads' reads gave
+    (for the dashboard, the cover totals), for a caller that has made them.
 
     Runs a single aggregation over the `cover_offers` collection so listing
     N submissions costs O(1) extra queries instead of O(N). Used by
@@ -401,7 +437,7 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False,
     if not ids:
         return
     if dashboard:
-        totals = await _dashboard_cover_totals(ids)
+        totals = found if found is not None else await _dashboard_cover_totals(ids)
         if totals is not None:
             for s in subs:
                 s["cover_count"], s["open_cover_count"], s["top_cover_zar"] = totals.get(s.get("id"), (0, 0, None))
@@ -413,23 +449,18 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False,
     #   top_cover_*: the cover a sale can go to now, active, highest price first, then the earliest placed, then id,
     #     so the pick is stable; open_cover_count counts those (covers have no timer, #454);
     #   deal_buyer_name: who a recorded sale went to.
-    fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}
-    if not dashboard:
-        fields.update(id=1, agent_user_id=1, updated_at=1, created_at=1)
-        if activity:
-            fields.update(last_price_change=1, declined_at=1)
-    # A single detail read can already have checked absence in the vehicle's statement.
-    rows = [] if confirmed_empty else await db.cover_offers.find({"submission_id": {"$in": ids}}, fields).to_list(None)
+    if found is None:
+        reads, fields = cover_reads(ids, activity=activity, dashboard=dashboard)
+        found = await docstore.read_together(db, reads, projections=fields)
+    rows = found[0]
     order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
     by_sub: dict[str, list] = {}
     for c in rows:
         by_sub.setdefault(c["submission_id"], []).append(c)
-    agent_ids = list({c.get("agent_user_id") for c in rows if c.get("agent_user_id")})
     names = {}
-    if agent_ids:
-        for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids)):
-            info = u.get("dealer_info") or {}
-            names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
+    for u in [] if dashboard else found[1]:
+        info = u.get("dealer_info") or {}
+        names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
     for s in subs:
         covers = by_sub.get(s.get("id"), [])
         if not dashboard:

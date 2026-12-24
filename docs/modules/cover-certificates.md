@@ -58,6 +58,10 @@ The covering dealer's copy prints the same report sections the owning dealer bou
 
 The sections are part of the copy's fingerprint, so a later pick by the owner rebuilds it on next download. Sections the owner did not buy are left out of the copy too. Everything else about the certificate is unchanged: its permissions, its cover checks and its private fields. See the [reporting reference](../architecture/reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
 
+## Fewer database round trips (#1444)
+
+The [pick list](../../backend/routes/submission_pdfs.py) finds the car's certificate order in the same statement as its other reports. The certificate itself stays admin-only and no link to it is answered.
+
 ## Revision history
 
 | Date | Change |

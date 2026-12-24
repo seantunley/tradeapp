@@ -73,7 +73,7 @@ REGIONAL_REQUESTS = frozenset({
     ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
     ("GET", "/api/admin/dealer-directory"), ("GET", "/api/admin/dealer-directory/hierarchy"),
     ("GET", "/api/admin/dealer-directory/team"), ("GET", "/api/admin/dealer-directory/analytics"),
-    ("GET", "/api/admin/dealer-directory/cars"), ("GET", "/api/admin/dealer-directory/car"),
+    ("GET", "/api/admin/dealer-directory/cars"), ("GET", "/api/admin/dealer-directory/car"), ("GET", "/api/admin/dealer-directory/car-photos"),
 })
 # A car's main photo, by a signed link from /dealer-directory/car (#1054). The photo route checks the scope again.
 _CAR_PHOTO = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
@@ -120,19 +120,23 @@ async def attach_group(user: dict, acting: Optional[str], writing: bool = False)
     request by core.auth, so removing someone from a group, or a dealership from a group, or suspending, archiving
     or deleting a dealership, applies at once. A group that no longer exists gives no reach at all. A request that
     changes data may only touch the dealership it acts for (see owns)."""
+    import docstore
     from core.db import db
     home = user.get("dealership_id")
-    group = await db.dealer_groups.find_one({"id": user["dealer_group_id"]}, {"_id": 0, "dealership_ids": 1, "name": 1})
+    groups, rows = await docstore.read_together(db, [
+        ("dealer_groups", {"id": user["dealer_group_id"]}), ("dealerships", {"id": docstore.Via(0, "dealership_ids")})],
+        projections=[{"_id": 0, "dealership_ids": 1, "name": 1},
+                     {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1, "name": 1, "province": 1}])
+    group = groups[0] if groups else None
     if not group:  # removed group (or a stale id): an ordinary dealer again
         if acting and acting not in ("all", home):
             raise HTTPException(403, "That dealership is not one of yours.")
         return
     others = [d for d in group.get("dealership_ids") or [] if d and d != home]
-    rows = await db.dealerships.find({"id": {"$in": others}},
-                                     {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}).to_list(500)
     ok = {d["id"] for d in rows if live(d)}
     ids = list(dict.fromkeys([d for d in [home, *others] if d and (d == home or d in ok)]))
-    user.update(dealership_ids=ids, home_dealership_id=home, dealer_group_name=group.get("name"), _writing=writing)
+    user.update(dealership_ids=ids, home_dealership_id=home, dealer_group_name=group.get("name"), _writing=writing,
+                _group_dealerships={d["id"]: d for d in rows})  # this request's own read, for the session view
     if acting == "all":
         user["view_all"] = True
     elif acting and acting != home:

@@ -127,4 +127,4 @@ def test_only_tests_and_the_owner_job_opt_out():
             continue
         if re.search(r"\b(allow_unaudited|unaudited)\(", path.read_text(errors="ignore")):
             users.add(rel)
-    assert users == {"scripts/database_roles.py", "scripts/bench_queries.py"}
+    assert users == {"scripts/database_roles.py", "scripts/bench_queries.py", "scripts/bench_routes.py"}

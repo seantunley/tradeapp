@@ -12,6 +12,7 @@ from models.submission import VehicleSubmission
 
 from core.config import COVER_FEED_DAYS, logger
 from core.db import db
+from core.cover_view import without_vendor_report
 from core.dealerships import _get_user_dealership_id
 from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
@@ -69,7 +70,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
                       (f"This vehicle was already submitted as {ref}. What you changed after that is not on it. "
                        "To change it, open it in My Valuations."),
         })
-    return {"submission": prior, "id": prior["id"], "reference": prior.get("reference"), "duplicate": True}
+    return {"submission": without_vendor_report(prior), "id": prior["id"], "reference": prior.get("reference"), "duplicate": True}
 
 
 async def next_version_reference(base_ref: str) -> str:
