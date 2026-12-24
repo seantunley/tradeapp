@@ -17,6 +17,7 @@ TX_COLLECTIONS = [
     "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
     # #1479: a credit debit commits with its charge; a paid credit invoice adds its credits and closes its request
     "billing_charges", "billing_credits", "billing_credit_ledger", "billing_credit_requests",
+    "billing_clients",  # #1499: a dealership or group change marks its billing record for the next sync
     "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
     "alerts",  # #449: kept with the push notice it records, in the same transaction
     "notification_deliveries", "notification_settings",  # #866: written with their outbox row and their audit event
