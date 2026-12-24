@@ -144,6 +144,8 @@ export const FAQ: readonly Faq[] = [
   ["Account", "How do I get notifications on my phone?", "Open Profile, then Notifications, and select Turn on beside This device. On an iPhone, first add TradeAPP to your Home Screen and open it from there."],
   ["Account", "Where do I manage my profile?", "On a computer, select your name at the top of the menu. On a phone, open More, then Profile."],
   ["Account", "Where do I see my alerts?", "On a computer, select Alerts in the menu, under Valuation History. On a phone, tap the bell beside Help. Every notification you were sent is kept there for 90 days, even one you switched off for your phone or email. The number shows how many you haven't opened. Open one to go to its car, or select Mark all read."],
+  ["Account", "What are credits?", "Prepaid credits for your reports, for dealerships and groups with credit bundles. Credits pay for eligible reports when your balance covers the full cost. Otherwise, the full charge goes on your monthly invoice and you keep your credits. Managers see the balance in Profile, under Billing on a computer."],
+  ["Account", "How do I buy credits?", "If you manage the dealership, open Profile and find Credits (under Billing on a computer). Select Request invoice beside a bundle, then Confirm. Your tax invoice appears under Invoices shortly, ready to download. The credits are added once it is paid."],
   ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
 ];
 

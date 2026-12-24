@@ -743,7 +743,7 @@ A deploy between two billing passes sends nothing early: the [sync worker](../..
 
 ## Ordering an ownership report without a plate (#1459, in review)
 
-An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. See [the API contract](api-architecture.md).
+An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. Reading the photo has a time limit that always holds (#1456), so a slow read ends as no plate found instead of keeping the dealer waiting. See [the API contract](api-architecture.md).
 
 The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
 

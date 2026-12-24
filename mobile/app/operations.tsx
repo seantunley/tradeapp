@@ -21,5 +21,5 @@ function Console() {
   // From the NOC overview: straight to one panel (/operations?panel=billing), and back to where it was opened from.
   const { panel } = useLocalSearchParams<{ panel?: string }>();
   return <OperationsScreen ops={ops} panel={panel} onPanelClosed={() => (router.canGoBack() ? router.back() : router.replace("/status" as never))}
-    onBackups={() => router.push("/backups" as never)} onBack={() => router.replace("/(app)")} />;
+    onBackups={() => router.push("/backups" as never)} onBack={() => router.dismissTo("/(app)")} />; // the admin area already open below (#1505)
 }
