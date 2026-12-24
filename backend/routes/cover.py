@@ -1296,13 +1296,14 @@ async def place_cover_offer(
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
             # With it, whether its dealership is switched off, and which dealership the cover is for: the owner is told
-            # the one it's stored under, by its present name (#1499).
-            cars, mine, sellers, acting = await docstore.read_together(db, [
+            # the one it's stored under, by its present name (#1499). And the agent's own swipe, if there is one.
+            cars, mine, sellers, acting, swipes = await docstore.read_together(db, [
                 ("submissions", {"id": sub_id}),
                 ("cover_offers", {"submission_id": sub_id, "agent_user_id": current["id"]}),
                 ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
-                ("dealerships", {"id": current.get("dealership_id")})],
-                projections=[_CAR_CHECK, None, {"_id": 0, **LIVE_FIELDS}, {"_id": 0, "name": 1}])
+                ("dealerships", {"id": current.get("dealership_id")}),
+                ("cover_declines", {"agent_user_id": current["id"], "submission_id": sub_id})],
+                projections=[_CAR_CHECK, None, {"_id": 0, **LIVE_FIELDS}, {"_id": 0, "name": 1}, {"_id": 0, "submission_id": 1}])
             car, existing = cars[0] if cars else None, mine[0] if mine else None
             who = _agent_label(current, acting[0].get("name") if acting else None)
             # Gone, decided, withdrawn or out of the live feed (#454), or its dealership is switched off (#1499).
@@ -1311,7 +1312,8 @@ async def place_cover_offer(
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")
             # They want the car after all: a swipe left behind would hide it once this cover is declined or cancelled.
-            await db.cover_declines.delete_many({"agent_user_id": current["id"], "submission_id": sub_id}, join_transaction=True)
+            if swipes:
+                await db.cover_declines.delete_many({"agent_user_id": current["id"], "submission_id": sub_id}, join_transaction=True)
             # Stamp the version in the locked write order, even when requests waited for the lock.
             now_iso = now_utc()
             if existing:
