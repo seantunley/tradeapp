@@ -30,7 +30,7 @@ Separate cold start, auth bootstrap, warm navigation, API, DB and rendering timi
 | Media | Payload bytes, thumbnail vs original and storage latency |
 | Capacity | Concurrent requests, jobs, DB connections, CPU, memory and cost per workload |
 
-Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py) and [measure_car_open](../../backend/scripts/measure_car_open.py). Establish measured baselines before targets; protect tenant/session cache boundaries. Scale only against identified bottleneck; budget pool per replica and provider cost. See [HA SLOs](ha-slo-and-operations.md), [database](database-architecture.md) and [PWA](pwa-architecture.md). Open performance PRs are not assumed implemented.
+Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py), [measure_car_open](../../backend/scripts/measure_car_open.py) and [bench_routes](../../backend/scripts/bench_routes.py). Establish measured baselines before targets; protect tenant/session cache boundaries. Scale only against identified bottleneck; budget pool per replica and provider cost. See [HA SLOs](ha-slo-and-operations.md), [database](database-architecture.md) and [PWA](pwa-architecture.md). Open performance PRs are not assumed implemented.
 
 
 ## 2. Concrete latency controls and scale limitations
@@ -49,7 +49,7 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 
 [The watcher](../../mobile/src/redesign/useChangeWatch.ts) replaces about 12 JSON checks per idle minute with one open response and a snapshot every 25 seconds. Every relevant event also costs a version read, including a session check in shared mode. [The listener](../../backend/core/live_changes.py) coalesces writes over 25 ms and stores one pending flag per tab. Dealer-only screens skip queue and private view signals. Test both a quiet minute and concurrent changes, measuring from a second dealer's POST through visible price replacement.
 
-Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them.
+Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them. The same answer brings the switched-on features, the desk access and the unread count (#1444), so a page opens with one to three requests instead of four to six. Measured on 23 December 2026 against a local copy with the distances to Amsterdam and Frankfurt added, middle of three openings on a computer: Reports 1,223 ms to 697 ms, Profile 870 to 420, Saved drafts 810 to 389, More 829 to 396, Home 1,001 to 860. Part of that is the page's code arriving while the session is checked, described in the frontend document.
 
 `/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
@@ -227,11 +227,71 @@ In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail link
 
 In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
 
+## A car and its covers together (#1444)
+
+The vehicle page used to read the car first and its covers second. It now asks for both at once. In a local test with the real distances (0.18 s to the API and back, 9 ms to the database and back, 300 cars) on 23 December 2026, the middle of five page loads went from 1,523 to 1,166 ms on a computer and from 2,017 to 1,690 ms on a phone. The number of requests (10 and 7) and the bytes did not change.
+
 ## Bounded vehicle pages (#1385)
 
 [PostgreSQL](../../backend/core/vehicle_page.py) counts all scoped matches and returns a stable page of IDs ordered by the chosen key, submission time and ID. My Valuations applies the indexed list expiry prefilter to the main query and optional plate and guide projections. History retains archived cars. Only that page needs thumbnail and offer detail. Searching can require legacy plate extraction. Sorting by Source needs projected guide inputs and sorting by offer figures aggregates offers linked to eligible cars in this dealer scope. Those explicit operations cost more than the default sort. No supplier call is made. Exact counts still scan the matching scope and later offsets cost more. A CSV retains the final text and seen IDs on the client.
 
 A [local integration run](../../backend/tests_docstore/test_vehicle_page.py) on 20 December 2026 used synthetic rows with tiny thumbnails. For 4,006 visible History rows, the legacy response was 2,290,965 decoded bytes in 398 ms and the new first page was 23,092 bytes in 69 ms. For 4,005 active valuations the corresponding readings were 749,028 bytes in 360 ms and 30,092 bytes in 99 ms. These single samples cover in-process requests including serialization. They exclude hosted network and rendering time.
+
+## Database round trips per screen (#1444)
+
+[bench_routes](../../backend/scripts/bench_routes.py) fills its own local database with 300 made-up cars the size of real ones and calls the routes each screen opens with, through the real app. A relay between the app and PostgreSQL holds every round trip back 9 ms and counts it, whether it is a statement, a prepare, `BEGIN` or `COMMIT`. It refuses any database that isn't local and drops its own at the end.
+
+Measured on one machine on 23 December 2026, before and after this work. "Trips" is the longest chain of round trips before the answer. The times compare the two versions and do not predict hosted times.
+
+| Route | Trips | ms |
+| --- | --- | --- |
+| A car's covers with their activity | 13 to 2 | 151 to 35 |
+| Home's received covers | 9 to 2 | 111 to 34 |
+| A dealer's car that has covers | 8 to 4 | 108 to 64 |
+| Home's cars and figures | 6 to 4 | 97 to 65 |
+| My Valuations, one page | 5 to 3 | 88 to 58 |
+| Previous and Next in Give cover | 6 to 3 | 234 to 50 |
+| Unread alerts | 5 to 2 | 60 to 28 |
+| Changing a cover's price, with the owner's alert | 31 to 17 | 365 to 205 |
+| Declining a car in Give cover | 13 to 7 | 156 to 87 |
+| Saving a draft without new photos | 13 to 6 | 148 to 94 |
+| Trading desk, receiving | 9 to 3 | 236 to 110 |
+| Trading desk, giving | 12 to 6 | 777 to 448 |
+| Admin: earlier valuations of a car | 3 to 2 | 105 to 29 |
+| Sign-in | 17 to 14 | 421 to 400 |
+
+Two independent reads are also made at the same time, but only when a second connection is already open and idle, as while a screen makes several calls. The table has one connection open. With three (`--open 3`) the alert list goes from 6 trips to 2, the trading desk page of covers given from 15 to 4, and second factors and outside covers from 3 to 2.
+
+A request can't take less than the one statement that checks its session, about 18 ms here. A sign-in is mostly the password hash. The trading desk's covers given, the covers history and the admin list took over 200 ms here, because they carried their pictures inside the answer: 1.6 to 2.5 MB after compression. They no longer do ([below](#photos-for-the-rows-on-screen-1444)).
+
+## Photos for the rows on screen (#1444)
+
+Two builds were opened turn by turn against one local server with the hosted distances added (about 190 ms per API call, 9 ms per database round trip) and 300 made-up cars. Medians of three to five openings on 23 December 2026. The time is until every row and photo on screen is there; for Valuation History it is until the covers given are counted.
+
+| Screen | Before | After | Data before | Data after |
+| --- | ---: | ---: | ---: | ---: |
+| Valuation History, computer | 2,016 ms | 758 ms | 2,302 KB | 242 KB |
+| Valuation History, phone | 3,829 ms | 1,286 ms | 2,147 KB | 87 KB |
+| Trading desk | 2,378 ms | 1,427 ms | 2,017 KB | 325 KB |
+| Get cover, computer | 1,088 ms | 891 ms | 556 KB | 199 KB |
+| Admin submissions, first visit | 1,345 ms | 504 ms | 1,572 KB | 393 KB |
+| Admin submissions, again | 1,258 ms | 436 ms | 1,573 KB | 6 KB |
+
+Home and Get cover on a phone were the same as before within a few per cent. Since then Home also waits with the photos of other dealers' cars until their rows are on screen, and a phone build asks only for photos within half a screen; neither was timed. The cost is one more small request for each screenful of rows. A row on screen shows its frame for about 0.2 s before its photo.
+
+## Long lists a page at a time (#1444)
+
+[bench_routes](../../backend/scripts/bench_routes.py) on 23 December 2026 with 10,000 made-up cars at 300 dealerships, for a dealership with about 1,000 cars and an agent who gave 1,793 covers. One database round trip costs 9 ms. Medians of three rounds on one machine; they don't predict hosted times.
+
+| List | Read from PostgreSQL | JSON | Sent | ms |
+| --- | --- | --- | --- | --- |
+| Current valuations | 1,061 KB to 62 KB | 823 KB to 59 KB | 57 KB to 5 KB | 306 to 108 |
+| Deal outcomes | 790 KB to 23 KB | 433 KB to 19 KB | 29 KB to 2 KB | 213 to 71 |
+| Cover deadlines | 1,115 KB to 69 KB | 483 KB to 27 KB | 41 KB to 3 KB | 251 to 122 |
+| Trading desk, receiving | 547 KB to 84 KB | 38 KB, the same | 3 KB, the same | 206 to 130 |
+| Home's worklist | 1,061 KB to 371 KB | 823 KB to 308 KB | 57 KB to 30 KB | 306 to 165 |
+
+What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
 ## What the report order fixes cost (#1499, in review)
 

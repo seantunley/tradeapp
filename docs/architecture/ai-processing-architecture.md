@@ -149,6 +149,10 @@ On the admin AI settings screen, the sign-in page link that fails to open from a
 
 For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request. The list photo and its revision (`thumbnail_rev`, #1459, in review) are no inputs, so making a list photo again never makes a result look out of date or paid for again.
 
+## Fewer database round trips (#1444)
+
+Opening a car checks whether its stored results are still current. That check now uses the car the request has just read, and reads it again only when the request itself changed the car's market values. The reports the results are checked against are one statement instead of six ([submission_ai](../../backend/routes/submission_ai.py)). When results are made, what they are made from and what they cost are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

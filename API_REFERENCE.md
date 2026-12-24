@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-430 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+429 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -71,7 +71,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
 | GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724); a refe |
 | GET | `/api/admin/dealer-directory/car` | signed in | One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded. |
-| GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). |
+| GET | `/api/admin/dealer-directory/car-photos` | signed in | The small photos of the cars on screen, in the caller's scope (regional managers). |
+| GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
 | GET | `/api/admin/dealer-directory/team` | admin or regional manager (scoped) | Read the minimal team directory for one authorised dealership. |
 
@@ -273,8 +274,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters by the car's real state (queue_state) beside ` |
-| GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
+| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover every submission (#1444). `state` (#1126) filters by the car's real state (queue_state) beside `buck |
+| GET | `/api/admin/submissions/counts` | admin | How many cars are in each part of the admin queue. |
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
@@ -402,7 +403,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| POST | `/api/cover/deadlines` | cover agent | Give cover's Cover deadlines, a page at a time (#1444): every cover the caller gave, the first to close first. The server finds and counts them. The desk's own  |
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
+| GET | `/api/cover/given/photos` | cover agent | The small photos of cars this agent gave a cover on, for the rows of their cover history on screen (#1444). |
 | GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
 | PUT | `/api/cover/preferences` | cover agent | Replace my picks. Empty means skipped or reset. Never accept a target user or dealership. |
 | PATCH | `/api/cover/preferences/make` | cover agent | A feed action changes just one make. Never overwrite other choices with a stale client snapshot. |
@@ -495,13 +498,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
 | GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in, or a download grant for this path | Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate Kredo sends beside the report. |
 | GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
-| GET | `/api/kredo/derivatives` | signed in |  |
-| GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
-| GET | `/api/kredo/models` | signed in |  |
 | POST | `/api/kredo/tu-values` | signed in | A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests (two tabs, a double tap) can't both pay: the second find |
-| POST | `/api/kredo/value` | signed in | Fetch a real Kredo valuation for a fully specified vehicle. |
 | POST | `/api/kredo/vin-history` | signed in | Fetch (or return cached) Kredo VIN history. |
-| GET | `/api/kredo/years` | signed in |  |
 
 ## live-listings
 
@@ -650,12 +648,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/register-push` | signed in |  |
 
-## reports
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| GET | `/api/reports/catalog` | signed in | Return the list of available VIN reports and their costs. |
-
 ## rewards
 
 | Method | Path | Access | Summary |
@@ -700,6 +692,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/stats/covers-30d` | signed in | Sum of TradeAPP Cover Prices given to dealers in the last 30 days. |
 | GET | `/api/stats/deal-outcomes` | signed in | Roll-up of deal-tracking outcomes across the caller's visible submissions. Powers the Home-screen "Deal Outcomes" reporting tile. |
 | GET | `/api/stats/deal-outcomes/list` | signed in | Full deal-outcomes report — the list of dealership submissions (last 90 days) that have a TradeAPP offer recorded, grouped by outcome bucket. Powers the "Deal O |
+| POST | `/api/stats/deal-outcomes/page` | signed in | A page of one bucket of the report above, for the dealers' screen (#1444): the same cars, rows and figures, found and sorted by the server. `snapshot` skips the |
 
 ## stock
 
@@ -715,7 +708,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/submissions` | signed in |  |
-| GET | `/api/submissions/my` | signed in |  |
+| GET | `/api/submissions/my` | signed in | The dealership's own current cars. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/submissions/photos). |
 | GET | `/api/submissions/photos` | signed in | The small photos of a dealership's own cars on screen, for list rows sent without them (#1459). |
 | POST | `/api/submissions/{sid}/transfer-to-stock` | signed in | Create a new stock item from a fully-valued submission. |
 | POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
@@ -778,9 +771,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/trading-desk/access` | signed in |  |
-| GET | `/api/trading-desk/deadlines` | signed in |  |
-| GET | `/api/trading-desk/giving` | signed in |  |
-| GET | `/api/trading-desk/receiving` | signed in |  |
+| GET | `/api/trading-desk/deadlines` | signed in | The caller's covers at this dealership: those standing, or `all`. `pictures=0` as on Receiving, from /cover/given/photos. |
+| POST | `/api/trading-desk/deadlines` | signed in | Cover deadlines a page at a time, as POST /cover/deadlines, for the covers given at this dealership (#1444). |
+| GET | `/api/trading-desk/giving` | signed in | Cars waiting for the caller's cover and those they covered. `pictures=0` as on Receiving, from /cover/thumbnails. |
+| GET | `/api/trading-desk/receiving` | signed in | The dealership's cars taking covers, latest activity first. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/subm |
 
 ## unregister-push
 
@@ -799,7 +793,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/vehicles/license-disk/decode` | signed in | The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the outcome, the barcode pass that read it, the time to  |
-| GET | `/api/vehicles/options` | session optional | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+| GET | `/api/vehicles/options` | signed in | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
 | POST | `/api/vehicles/vin-check` | signed in | What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell. Reads the catalogue and the caller's own TransUnion |
 
 ## vin-reports

@@ -118,13 +118,14 @@ async def _reports(sub: dict) -> dict:
     report orders (market analysis) and the newest completed OEM report for its VIN (advert copy), in a fixed order.
     The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
     the reports silently missing."""
+    reads = [("report_orders", {"submission_id": sub["id"], "status": "delivered"})]
+    vin = clean_vin(sub.get("vin"))
+    if vin and len(vin) >= 11 and vin != "TBC":
+        reads.append(("vin_report_orders", {"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}}))
     try:  # sorted and bounded by the database itself, so the selection is the same whatever the storage order
-        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, SHOWN_FIELDS) \
-            .sort([("ordered_at", 1), ("id", 1)]).to_list(MAX_REPORTS + 1)
-        vin = clean_vin(sub.get("vin"))
-        newest = await db.vin_report_orders.find_one(
-            {"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}}, {"_id": 0},
-            sort=[("completed_at", -1), ("id", -1)]) if vin and len(vin) >= 11 and vin != "TBC" else None
+        orders, *oem = await docstore.read_together(db, reads, projections=[SHOWN_FIELDS, {"_id": 0}][:len(reads)], pages={
+            0: ([("ordered_at", 1), ("id", 1)], MAX_REPORTS + 1), 1: ([("completed_at", -1), ("id", -1)], 1)})
+        newest = oem[0][0] if oem and oem[0] else None
     except Exception:
         logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
         raise HTTPException(503, "The vehicle's reports couldn't be read just now, so this wasn't made. Try again.")
@@ -180,7 +181,8 @@ def _result_fp(key: str, sub: dict, reports: Optional[dict] = None) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
-async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = None) -> dict:
+async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = None,
+                             stored: Optional[dict] = None) -> dict:
     """For every read or export of a submission (detail, cover view, valuation PDF): `view` without any stored AI
     result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
     printed (regenerating brings it back). This is also what makes a report committed after a result was saved
@@ -188,7 +190,8 @@ async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = N
     be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record,
     and no AI result is shown; unreadable reports, and no result built from them is shown (market analysis, advert
     copy, a tyre estimate or recall check with an old whole-record fingerprint). A tyre estimate or recall check
-    with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields."""
+    with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields.
+    `stored`: the car's record (all but its photos) as this same request read it; without it, it is read here."""
     keys = [k for k in AI_RESULTS if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
@@ -200,15 +203,15 @@ async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = N
         # A fresh, unmodified database projection containing every prompt input
         # can validate its own results. A partial projection must fetch missing
         # inputs even if the absent field originally had a null value.
-        if fresh_projection and all(fresh_projection.get(field) == 1 for field in fields):
-            inputs = view
+        if stored or fresh_projection and all(fresh_projection.get(field) == 1 for field in fields):
+            inputs = stored or view
         else:
             inputs = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "id": 1, **fields})
         if inputs and all(view[k]["input_fp"] == _result_fp(k, inputs) for k in keys):
             return view
     # Whole-record fingerprints explicitly ignore these fields. Do not transfer profile-independent
     # media, cached report lists or the results themselves again just to discard them in _fingerprint.
-    stored = await db.submissions.find_one({"id": view.get("id")}, dict.fromkeys((*_NOT_INPUTS, *_AI_FIELDS), 0))
+    stored = stored or await db.submissions.find_one({"id": view.get("id")}, dict.fromkeys((*_NOT_INPUTS, *_AI_FIELDS), 0))
     try:
         reports = await _reports(stored) if stored else None
     except HTTPException:

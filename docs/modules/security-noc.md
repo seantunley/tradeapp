@@ -240,6 +240,10 @@ Replay uses time-ordered indexes for cases, accounts, overlapping events and eve
 
 The [security wall](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) updates stale status at the automatic or manual freshness deadline and checks again when a background tab returns. Incident evidence, replay and acknowledgement keep their existing inputs. Validate both a suspended tab and a newly received reading.
 
+## Reading the findings (#1444)
+
+The security overview reads one page of findings, the period's counts and each finding's e-mail in one statement ([route](../../backend/routes/security_ops.py)). The index on the time a finding was recorded gives both the period and the order, so a longer period costs only its own findings. The locked and held accounts are counted and listed in a second statement, in one pass over the accounts. The order, page size and next page marker are unchanged.
+
 ## Verification recovery and monitoring (#1470)
 
 Sign-in assistance tracks the public helpdesk access form independently of password reset and dealer applications. The [support handler](../../backend/routes/helpdesk.py) records unavailable when required verification has no server secret. The [wall](../../mobile/src/features/operations/securityWall/VerificationPanel.tsx) counts anonymous retries separately from server refusals. It receives no email, ticket details or challenge response.

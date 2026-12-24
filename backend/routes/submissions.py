@@ -56,7 +56,7 @@ async def create_submission(
     if idempotency_key:
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         if prior:
-            return {"submission": prior, "id": prior["id"], "duplicate": True}
+            return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
     if current.get("active") is False:
         raise HTTPException(
             403,
@@ -128,7 +128,7 @@ async def create_submission(
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
-        return {"submission": prior, "id": prior["id"], "duplicate": True}
+        return {"submission": without_vendor_report(prior), "id": prior["id"], "duplicate": True}
     committed = time.monotonic()
     # Only counts, flags and elapsed times. The sweep lock lasts through the outer write_guard commit.
     logger.info("submission saved manual=%s uploads=%d blobs=%d blob_bytes=%d panels=%s recon=%s "
@@ -567,6 +567,8 @@ _DASHBOARD_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
     "reference", "year", "year_registered", "make_name", "model_name", "derivative_name", "mileage", "vin",
     "resubmit_in_progress", "dealer_offer_zar", "deal.done", "deal.dealer_offer_zar", "deal.buyer.kind",
     "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)}
+# What Home's worklist shows besides (`pictures=0`): a sale's price, and which photo to ask for.
+_WORKLIST_FIELDS = dict.fromkeys(("year_of_production", "updated_at", "thumbnail_rev", "deal.sale_price_zar"), 1)
 
 
 async def my_submissions_scope(current: dict) -> dict:
@@ -587,19 +589,21 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              worklist: bool = False,
                              outcome: Outcome = "all",
                              accept: Optional[str] = Header(None),
-                             dashboard: bool = False, totals: bool = False):
+                             dashboard: bool = False, totals: bool = False, pictures: bool = True):
+    """The dealership's own current cars. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the
+    photos on screen (/submissions/photos)."""
     from services.kredo_support import PLATE_INPUT_FIELDS
     # Scope by dealership so ALL users of a dealership see the same list.
     version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
     # Only Home's complete, unfiltered request can use the smaller contract.
     compact = dashboard and not (worklist or cover_activity or offset) and limit is None and outcome == "all"
-    summary = None
+    summary = found = None
     if compact and totals:
         from services.home_analytics import owner_totals
         summary = await owner_totals(db, query, datetime.now(SAST))
         if summary is not None:
-            counts, ids = summary
+            counts, ids, found = summary
             # Reauthorise preview keys. Never expose a car that changed scope during a read.
             query = {"$and": [query, {"id": {"$in": ids}, "deal.done": None}]}
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
@@ -614,7 +618,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # their expensive fields only after deciding which cars belong to this page.
     fields = _FACET_FIELDS if worklist else _BUCKET_FIELDS
     if compact:
-        fields = {**_DASHBOARD_FIELDS, **plate_fields}
+        fields = {**_DASHBOARD_FIELDS, **plate_fields, **({} if pictures else _WORKLIST_FIELDS)}
     order = [("created_at", -1), ("id", 1)]
     while True:
         candidates = db.submissions.find(match, fields)
@@ -637,15 +641,22 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         else:
             shown = [d["id"] for d in listed]
         # Retain the scope on the second read and limit the SQL cursor, not just the buffered results.
-        subs = await db.submissions.find(
-            {"$and": [query, {"id": {"$in": shown}}]},
-            {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields},
-        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_text_page() if shown else []
+        within = {"$and": [query, {"id": {"$in": shown}}]}
+        fields = {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields}
+        if not pictures:
+            del fields["thumbnail"]
+        if shown and len(shown) <= page_size and (worklist or not offset):  # one page: its covers come with it
+            subs, found = await _rows_and_covers(within, fields, shown, order, activity=cover_activity)
+        else:
+            subs = await db.submissions.find(within, fields).sort(order).skip(0 if worklist else offset).limit(
+                page_size + 1).to_text_page() if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
-    visible = await _my_rows(subs, current, compact, cover_activity, accept)
+    visible = await _my_rows(subs, current, compact, cover_activity, accept, found)
+    for row in () if pictures else visible:
+        row["thumbnail_pending"] = True
     if summary is not None:
         stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)
         return {"submissions": visible, "change_version": version, "truncated": not stable or counts["mine"] > len(ids),
@@ -656,7 +667,17 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
-async def _my_rows(subs, current, compact, cover_activity, accept):
+async def _rows_and_covers(query: dict, fields: dict, ids: list, order=None, *, activity=False) -> tuple[list, list]:
+    """The cars of a list whose ids are known, and in the same statement the covers on them and who gave those (for
+    _enrich_submissions_with_covers). `query` still holds the caller's scope: a car outside it brings no covers."""
+    import docstore
+    from core.deals import cover_reads
+    reads, shown = cover_reads(ids, activity=activity, at=1)
+    rows, *found = await docstore.read_together(db, [("submissions", query), *reads], projections=[fields, *shown])
+    return docstore._sorted(rows, order) if order else rows, found
+
+
+async def _my_rows(subs, current, compact, cover_activity, accept, found=None):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Hide archived + retracted submissions from the dealer's active My
@@ -711,9 +732,9 @@ async def _my_rows(subs, current, compact, cover_activity, accept):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     if compact:
-        await _enrich_submissions_with_covers(visible, dashboard=True)
+        await _enrich_submissions_with_covers(visible, dashboard=True, found=found)
     else:
-        await _enrich_submissions_with_covers(visible, activity=cover_activity)
+        await _enrich_submissions_with_covers(visible, activity=cover_activity, found=found)
         reuse_thumbnails(visible, "front_photo", accept, current["id"])
     return visible
 
@@ -745,7 +766,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
             fields.pop("thumbnail")
     # Check membership again. Sorting the returned page in memory avoids a second database sort.
     flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
-    rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
+    rows, found = await _rows_and_covers(flt, {**fields, "_id": 0}, ids, activity=not payload.history) if ids else ([], None)
     by_id = {row["id"]: row for row in rows}
     selected = [by_id[sid] for sid in ids if sid in by_id]
     if inline:
@@ -756,7 +777,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                 row["thumbnail_pending"] = True
             row["thumbnail"] = photo
     if not payload.history:
-        selected = await _my_rows(selected, current, False, True, accept)
+        selected = await _my_rows(selected, current, False, True, accept, found)
     else:
         for row in selected:
             if not payload.export:
@@ -766,7 +787,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                     if key != "license_number":
                         row.pop(key, None)
                 row["front_photo"] = row.pop("thumbnail", None)
-        await _enrich_submissions_with_covers(selected)
+        await _enrich_submissions_with_covers(selected, found=found)
         if payload.export:
             selected = [{k: v for k, v in row.items() if k in fields or k in ("deal", "highest_cover_zar")}
                         for row in selected]
@@ -1001,7 +1022,8 @@ async def submission_history(
     if since:
         # Every car's date is read first (small); a car whose date can't be read, or is missing, is always kept, so the
         # app decides on it as before: nothing goes missing for a date in an odd form (review of #574).
-        at = (since if since.tzinfo else since.replace(tzinfo=timezone.utc)) - timedelta(days=1)
+        at = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
+        at = max(at, datetime(1970, 1, 1, tzinfo=timezone.utc)) - timedelta(days=1)  # year 1 has no day before it
         dates = [(d, _when(d.get("created_at")))
                  for d in await db.submissions.find(query, {"_id": 0, "id": 1, "created_at": 1}).to_list(None)]
         known = [w for _, w in dates if w]
@@ -1017,9 +1039,11 @@ async def submission_history(
         dates = await db.submissions.find(query, _FACET_FIELDS).sort(order).limit(HISTORY_CAP + 1).to_list(HISTORY_CAP + 1)
         ids, page = worklist_page(dates, HISTORY_CAP, outcome, offset)
         query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None
-    size = WORKLIST_SIZE if worklist else HISTORY_CAP
-    subs = await db.submissions.find(query, fields).sort(order).limit(size).to_list(size) if query is not None else []
-    if not worklist:
+    found = None
+    if worklist:
+        subs, found = await _rows_and_covers(query, fields, ids, order) if ids else ([], None)
+    else:
+        subs = await db.submissions.find(query, fields).sort(order).limit(HISTORY_CAP).to_list(HISTORY_CAP) if query is not None else []
         _warn_if_capped(subs, HISTORY_CAP, "History")
 
     results = []
@@ -1048,7 +1072,7 @@ async def submission_history(
             s["dealer_name"] = f"{info.get('first_name', '')} {info.get('last_name', '')}".strip()
             s["company_name"] = co.get("company_name") or ""
 
-    await _enrich_submissions_with_covers(results)
+    await _enrich_submissions_with_covers(results, found=found)
     reuse_thumbnails(results, "front_photo", accept, current["id"])
     return {"submissions": results, "total": len(results), "change_version": version,
             **({"oldest": oldest} if since else {}), **page}
@@ -1162,6 +1186,26 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
                    bool(rows and gallery.no_recordings))
 
 
+async def _beside_the_car(sub: dict, detail: Optional[_Detail]) -> tuple[list, list, Optional[list]]:
+    """(its photo manifest, its dealership, its covers and who gave them) in one statement: what the car's page shows
+    beside the record. What the dealer's snapshot has already answered isn't asked again."""
+    import docstore
+    from core.deals import cover_reads
+
+    recon = photo_store._needs_recon(sub.get(photo_store.RECON))
+    media = recon or not (detail and detail.no_recordings)
+    reads = [(photo_store.MEDIA, {"id": sub["id"]})] if media else []
+    fields = [{"_id": 0, "recordings": 1, **({photo_store.RECON: 1} if recon else {})}] if media else []
+    if home := not detail and bool(sub.get("dealership_id")):
+        reads.append(("dealerships", {"id": sub["dealership_id"]}))
+        fields.append({"_id": 0, "province": 1})
+    if covers := not (detail and detail.no_covers):
+        more = cover_reads([sub["id"]], at=len(reads))
+        reads, fields = reads + more[0], fields + more[1]
+    found = await docstore.read_together(db, reads, projections=fields)
+    return found.pop(0) if media else [], found.pop(0) if home else [], found if covers else [[], []]
+
+
 @router.get("/submissions/{sub_id}")
 async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None,
                          recon_links: bool = False, gallery: bool = False):
@@ -1174,7 +1218,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     # Older apps still need data URLs. Only a link-aware owner or admin opts in. A cover agent's copies
     # continue through the image allowlist below, never through a signed recon link (#609).
     sign = _photo_signer(current) if light and recon_links and await owns(current, sub) else None
-    sub = await photo_store.with_recon(sub, sign=sign)
+    stored = dict(sub)  # as read: what follows adds to `sub`
+    manifests, home, covers = await _beside_the_car(sub, detail)
+    sub = await photo_store.with_recon(sub, sign=sign, manifests=manifests)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -1185,13 +1231,14 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     try:
         # A vendor lookup that writes to the record: only for its own dealership acting as itself (never a cover
         # agent, nor a group manager reading another of their dealerships' cars or viewing "all").
-        if await owns(current, sub, write=True):
-            await _ensure_market_values(sub)
+        if await owns(current, sub, write=True) and await _ensure_market_values(sub) is not stored.get("market_values"):
+            stored = None  # they are being fetched: the check below reads the record again
     except Exception as e:  # ultra-defensive; helper already swallows errors
+        stored = None
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
     # After the market values are filled in (they are AI inputs): never show an AI result whose inputs changed.
     from routes.submission_ai import current_ai_results
-    sub = await current_ai_results(sub)
+    sub = await current_ai_results(sub, stored=stored)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = [] if detail and detail.no_orders else await db.report_orders.find(
         shown_orders(sub_id), SHOWN_FIELDS
@@ -1203,8 +1250,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     if detail:
         sub["dealership_province"] = detail.province
     elif sub.get("dealership_id"):
-        dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
-        sub["dealership_province"] = (dship or {}).get("province")
+        sub["dealership_province"] = home[0].get("province") if home else None
     # A valuation holds until the car archives (core.deals.open_until).
     from core.deals import open_until
     sub["valuation_valid_until"] = open_until(sub)
@@ -1226,7 +1272,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         # detail response even when other dealers had placed binding
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
-        await _enrich_submissions_with_covers([sub], confirmed_empty=bool(detail and detail.no_covers))
+        await _enrich_submissions_with_covers([sub], found=covers)
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
         elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
@@ -1238,14 +1284,14 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
             kct["has_certificate"] = cartrust_files.stored(kct, "certificate_b64")  # and the certificate (#471)
 
         if detail and detail.gallery and await owns(current, sub):
-            stored, linked, _ = await photo_store.vehicle_links(
+            photos, linked, _ = await photo_store.vehicle_links(
                 sub_id, _submitter(sub), _photo_signer(current), agent=False, rows=detail.gallery)
             # A validated photo manifest can prove there is no audio. For an
             # attached recording keep the owner's private summary check.
             if not detail.no_recordings:
-                await inspection_recordings.add_summaries(sub, current)
-            return {"submission": sub, "media": {**stored, **{f"submitter_{k}": v for k, v in linked.items()}}}
-    await inspection_recordings.add_summaries(sub, current)
+                await inspection_recordings.add_summaries(sub, current, manifests)
+            return {"submission": sub, "media": {**photos, **{f"submitter_{k}": v for k, v in linked.items()}}}
+    await inspection_recordings.add_summaries(sub, current, manifests)
     return {"submission": sub}
 
 

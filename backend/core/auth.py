@@ -104,6 +104,12 @@ def session_key(claims: dict) -> str:
     return claims.get("fid") or claims.get("sid") or ""
 
 
+def is_session(claims: dict) -> bool:
+    """An ordinary session or a split sign-in's access credential. Every other token TradeAPP signs names its purpose
+    (`typ`: download, refresh; `type`: password reset, account set-up) and is never one."""
+    return not (claims.get("typ") or claims.get("type"))
+
+
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
                epoch: int = 0, ttl: Optional[int] = None, fid: Optional[str] = None, sid: Optional[str] = None) -> str:
@@ -312,7 +318,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     elif decoded.get("typ") == "refresh":
         if request_method != "POST" or request_path not in ("/api/auth/access", "/api/auth/renew", "/api/auth/logout"):
             raise HTTPException(401, SESSION_ENDED)
-    elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
+    elif not is_session(decoded):  # e.g. a password-reset link token
         raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)

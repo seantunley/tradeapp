@@ -17,6 +17,7 @@ import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { HOME, clearReturn, rootRedirect } from "@/src/navigation/returnTo";
 import { isHelpdesk } from "@/src/navigation/helpdesk";
+import { loadPage, pageFor } from "@/src/navigation/pageCode";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -34,21 +35,8 @@ import Constants from "expo-constants";
 // Route imports warm code only. Lists wait for an authenticated, scoped screen.
 if (Platform.OS === "web" && typeof window !== "undefined") {
   const path = window.location.pathname;
-  if (["/", "/submissions", "/history", "/cover", "/get-cover", "/operations", "/backups", "/status"].includes(path)) {
-    warmSession();
-  }
-  const route = path === "/" ? import("./(app)/index")
-    : path === "/submissions" ? import("./(app)/submissions")
-    : path === "/history" ? import("./(app)/history")
-    : path === "/cover" ? import("./(app)/cover")
-    : /^\/cover\/[^/]+$/.test(path) ? import("./(app)/cover/[id]")
-    : /^\/vehicle\/[^/]+$/.test(path) ? import("./(app)/vehicle/[id]")
-    : path === "/login" ? import("./(auth)/login")
-    : path === "/get-cover" ? import("./(app)/get-cover")
-    : path === "/operations" ? import("./operations")
-    : path === "/backups" ? import("./backups")
-    : path === "/status" ? import("./status")
-    : null;
+  if (pageFor(path) && path !== "/login") warmSession();
+  void loadPage(path);
   if (path === "/operations" || path === "/backups") {
     const browser = window.navigator as Navigator & { userAgentData?: { mobile?: boolean } };
     if (supportsNocLayout(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight,
@@ -57,9 +45,6 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
         : import("@/src/features/backups/BackupHost");
       void panel.catch(() => undefined); // silent-ok: the mounted screen handles import failure
     }
-  }
-  if (route) {
-    void route.catch(() => undefined); // silent-ok: normal navigation handles the actual load failure
   }
 }
 
@@ -207,6 +192,7 @@ function RootNavigation() {
       inApp,
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
       canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
+      isAdmin: user?.role === "admin",
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;

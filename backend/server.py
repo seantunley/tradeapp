@@ -354,6 +354,10 @@ app.add_middleware(
                             for route in backup_router.routes for method in route.methods),
 )
 app.add_middleware(governance.GovernanceMiddleware)
+# How large a request may be, by endpoint and by whether there is a session (#1508): inside the session cookie layer,
+# outside everything that reads a body.
+from core.body_limit import SessionBodyLimit, refuse as refuse_size  # noqa: E402
+app.add_middleware(SessionBodyLimit)
 # Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
 # cookie's CSRF check (SEC-11) use this one list.
 CORS_ORIGINS = [o.strip() for o in os.environ.get(
@@ -428,7 +432,8 @@ MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(48 * 1024 * 1024
 
 
 class _BodyLimit:
-    """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162). The declared length decides:
+    """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162); most endpoints allow far less
+    (core/body_limit.py, #1508). The declared length decides:
     the HTTP server holds a sender to it, and a body sent without one (chunked) is refused, since nothing would
     bound it. Outside everything but the origin gate (which reads no body), so nothing inside ever buffers an
     oversized body. A 413 the app shows as it is."""
@@ -441,20 +446,10 @@ class _BodyLimit:
             headers = dict(scope.get("headers") or [])
             declared = headers.get(b"content-length", b"")
             if declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
-                return await self._refuse(send, 413, b"That request is too large. Please use smaller photos.")
+                return await refuse_size(send, 413, "That request is too large. Please use smaller photos.")
             if not declared.isdigit() and b"chunked" in headers.get(b"transfer-encoding", b"").lower():
-                return await self._refuse(send, 411, b"Send the request with a Content-Length.")
+                return await refuse_size(send, 411, "Send the request with a Content-Length.")
         await self.app(scope, receive, send)
-
-    @staticmethod
-    async def _refuse(send, status: int, detail: bytes):
-        from core import edge_refusals
-        edge_refusals.note("size_limit", status)  # outside the audit layer: counted, so it isn't silent (#280)
-        body = b'{"detail":"' + detail + b'"}'
-        await send({"type": "http.response.start", "status": status,
-                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
-                                (b"connection", b"close")]})
-        await send({"type": "http.response.body", "body": body})
 
 
 from core.request_admission import admit  # noqa: E402

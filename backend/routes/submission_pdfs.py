@@ -21,6 +21,7 @@ from core.media_execution import reports as report_pool
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
+import docstore
 from core import business_events, photo_store, report_carry, trust_sections
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
@@ -333,14 +334,16 @@ _PICK_FAILED_OTHER = "This report couldn't be ordered just now. Nothing was char
 
 async def _pick_state(sub_id: str, user: dict) -> tuple:
     """The car (only what the pick list reads), its orders' types and states, and its picked analysis job's state."""
-    sub = await db.submissions.find_one({"id": sub_id}, trust_sections.PROJECTION)
-    if not sub:
+    found, orders, jobs = await docstore.read_together(db, [
+        ("submissions", {"id": sub_id}), ("report_orders", shown_orders(sub_id)),
+        ("report_ai_jobs", {"id": trust_sections.TYRES_JOB.format(sub_id)}),
+    ], projections=[trust_sections.PROJECTION, {"_id": 0, "type": 1, "status": 1}, {"_id": 0, "status": 1}])
+    if not found:
         raise HTTPException(404, "Valuation not found")
+    sub, orders = found[0], orders[:50]
     if not await owns(user, sub):
         raise HTTPException(403, "Not authorized")
-    orders = await db.report_orders.find(shown_orders(sub_id), {"_id": 0, "type": 1, "status": 1}).to_list(50)
-    job = await db.report_ai_jobs.find_one({"id": trust_sections.TYRES_JOB.format(sub_id)}, {"_id": 0, "status": 1})
-    status = (job or {}).get("status")
+    status = jobs[0].get("status") if jobs else None
     if status != "pending":  # being made: arriving, whatever is stored
         from routes.submission_ai import analysis_current
         sub["tyres_current"] = await analysis_current(sub)

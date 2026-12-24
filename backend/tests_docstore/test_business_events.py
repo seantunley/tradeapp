@@ -1,6 +1,7 @@
 """Named business events (#282): the actions the business runs on are on the audit trail by name, with a plain
 summary and the values worth reporting on; every name emitted in code is listed; the list feeds the admin filter."""
 import ast
+import asyncio
 import logging
 import pathlib
 
@@ -358,6 +359,54 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
         (None, None, "could not be read (ConnectionError)")]     # not passed off as anonymous
     assert events[3]["summary"] == "Signed out; session could not be read (ConnectionError)"
     assert any("Sign-out: the session could not be read" in r.getMessage() for r in caplog.records)
+
+
+def test_giving_a_cover_takes_few_trips_and_never_waits_for_the_owners_push(monkeypatch, sent):
+    """Each cover took 22 round trips, two of them a savepoint for every write, and then the push provider (#1444)."""
+    import governance
+    import push_direct
+    from core import notify_outbox
+
+    async def scenario(api, tokens, db):
+        # The server's own work at the same time isn't the agent's wait: the outbox worker, the log writer, the clean-up.
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        for task in governance._tasks:
+            task.cancel()
+        await asyncio.gather(*governance._tasks, return_exceptions=True)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        ann = auth(tokens["a"])
+
+        async def provider(*_a, **_k):
+            raise AssertionError("the agent waited for the push provider")
+        monkeypatch.setattr(push_direct, "send", provider)
+
+        async def give(price):
+            sent.clear()
+            r = await api.post("/api/submissions/sub-b/covers", headers=ann, json={"price_zar": price})
+            trips = len(sent)
+            assert r.status_code == 200, r.text
+            stored = await db.cover_offers.find_one({"submission_id": "sub-b"}, {"_id": 0})
+            assert r.json()["cover"] == stored  # answered from what was written, not read again
+            return trips
+
+        await give(100000)
+        trips = await give(110000)
+        assert trips <= 19, trips  # the owner's alert and push are stored with the cover
+        await db.cover_offers.update_one({"submission_id": "sub-b"}, {"$set": {"status": "declined", "declined_by": "ub", "declined_at": "x"}})
+        await give(120000)
+        told = await db.notify_outbox.find({"channel": "push"}).sort("created_at", 1).to_list(None)
+        assert [row["payload"]["title"] for row in told] == ["New Cover Offer", "Cover raised", "New price on a cover you declined"]
+        assert await db.audit_events.count_documents({"event": "cover.raised"}) == 2
+        counts = []
+        for _ in range(2):  # the second finds the tables open
+            await db.cover_declines.delete_many({})
+            for _ in range(2):  # a new decline, then the same one again
+                sent.clear()
+                assert (await api.post("/api/cover/submissions/sub-b/decline", headers=ann)).status_code == 200
+                counts.append(len(sent))
+        assert counts[2] <= 10 and counts[3] <= 8, counts  # one of them the request's own audit entry, after the answer
+
+    run(monkeypatch, _with_trail(scenario))
 
 
 def test_a_cover_whose_stored_price_is_not_a_whole_number_is_still_raised_or_reduced(monkeypatch):

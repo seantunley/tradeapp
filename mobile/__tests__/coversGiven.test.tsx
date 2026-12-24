@@ -50,12 +50,12 @@ describe("Covers I gave", () => {
       .mockResolvedValueOnce({ submissions: [row("e", "expired"), row("d", "declined")], has_more: false });
     await render(<CoversGiven />);
     await act(async () => {});
-    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=0&limit=50");
+    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=0&limit=50&pictures=0");
     expect(screen.getByText("Accepted")).toBeTruthy();
     expect(screen.getByText("Closed")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("covers-given-more"));
-    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=1&limit=50");
+    expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=1&limit=50&pictures=0");
     expect(screen.getByText("Expired")).toBeTruthy();
     expect(screen.getByText("Declined by the dealer")).toBeTruthy();
     expect(screen.queryByTestId("covers-given-more")).toBeNull(); // the last page
@@ -78,8 +78,8 @@ describe("Covers I gave", () => {
     expect(screen.getByText("Network down")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("covers-given-retry"));
     expect(mockApiFetch.mock.calls.map((c) => c[0])).toEqual([
-      "/api/cover/mine?all=1&page=0&limit=50", "/api/cover/mine?all=1&page=1&limit=50",
-      "/api/cover/mine?all=1&page=1&limit=50"]); // the failed page again, not one worked out from the rows
+      "/api/cover/mine?all=1&page=0&limit=50&pictures=0", "/api/cover/mine?all=1&page=1&limit=50&pictures=0",
+      "/api/cover/mine?all=1&page=1&limit=50&pictures=0"]); // the failed page again, not one worked out from the rows
     expect(screen.getAllByTestId("given-a").length).toBe(1); // repeated on the next page: held once
     expect(screen.getByText("Expired")).toBeTruthy();
 

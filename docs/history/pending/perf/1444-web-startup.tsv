@@ -1,0 +1,9 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The sign-in and session answers carry the features, desk access and unread count (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | One list of page code, fetched at launch and while idle (#1444). |
+docs/architecture/pwa-architecture.md	| 2026-12-23 | {version} | The start-up answer is kept in memory for its own sign-in (#1444). |
+docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | Fewer start-up requests, with before and after times (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | What the start-up answer holds, and that it grants nothing (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-23 | {version} | Start-up details are read only after every sign-in check (#1444). |
+docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | The session answer carries the unread count (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | The start-up answer follows the acting dealership (#1444). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Trading desk access comes with the session answer (#1444). |

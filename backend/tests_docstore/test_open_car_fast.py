@@ -80,6 +80,49 @@ def test_light_detail_can_include_the_same_authorised_gallery(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_car_page_takes_few_trips_whoever_opens_it(monkeypatch, sent):
+    """13 round trips before #1444, one after the other: the covers, the names, the province, the recordings and the
+    recon photos each took their own, and the freshness of the car's own results read the whole car a second time."""
+    from core import photo_store
+    from routes import submission_ai
+    from test_session_renew import sign_in
+
+    async def scenario(api, tokens, db):
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        car = {"make_name": "VW", "model_name": "Polo", "derivative_name": "1.0", "year": 2020, "tyre_condition": "Good"}
+        made = {"input_fp": submission_ai._result_fp("tyre_estimate", car), "notes": "Fine"}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            **car, "market_values": {"status": "ok"}, "tyre_estimate": made, "reconditioning_items": [{"category": "Tyres"}]}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Zelda", "last_name": "Smit"}}})
+        await db.report_orders.insert_one({"id": "r1", "submission_id": "sub-b", "status": "delivered", "ordered_at": "2026-01-01"})
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 110000})
+        await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"recordings": [
+            {"id": "audio", "created_at": "2026-12-01", "mode": "guided", "dealership_id": "DB", "original": {"key": "k"}}]}})
+        owner, admin = auth(await sign_in(api, db, "b@example.com")), auth(tokens["admin"])
+        url = "/api/submissions/sub-b?light=1&recon_links=1&gallery=1"
+
+        async def opened(who, trips):
+            await api.get(url, headers=who)  # the statements are prepared
+            sent.clear()
+            answer = await api.get(url, headers=who)
+            assert answer.status_code == 200 and len(sent) <= trips, [q[:90] for q in sent]
+            return answer.json()["submission"]
+
+        for who, trips in ((owner, 4), (admin, 4)):
+            seen = await opened(who, trips)
+            assert (seen["cover_count"], seen["highest_cover_by"], seen["dealership_province"]) == (1, "Zelda Smit", "Gauteng")
+            assert seen["tyre_estimate"] == made and seen["report_orders"][0]["id"] == "r1"
+            assert ("inspection_recordings" in seen) == (who is owner)  # the owner's own, never an admin's view
+        # A result from before fingerprints is still checked against the reports, and one whose inputs changed goes.
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"tyre_estimate": {"notes": "Old"}}})
+        assert (await opened(owner, 5))["tyre_estimate"]["inputs_unverified"] is True
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"tyre_estimate": made, "tyre_condition": "Worn"}})
+        assert "tyre_estimate" not in await opened(owner, 5)
+
+    run(monkeypatch, scenario)
+
+
 def test_family_gallery_matches_authorised_links_and_rechecks_changes(monkeypatch):
     from core import photo_store, user_photos
     from test_session_renew import sign_in

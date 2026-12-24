@@ -11,6 +11,7 @@ import { body, heading, TYPE } from "../fonts";
 import { FeedDeadlinesSheet } from "../give/FeedDeadlinesSheet";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
+import { ListPhoto, listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
 import { PageHead, PhoneHead } from "../Page";
@@ -87,7 +88,9 @@ function DeskRow({ car, pane, now, setNode, onRead, onOpen }: { car: DeskCar; pa
       onFocus={() => { setFocused(true); onRead(); }} onBlur={() => setFocused(false)} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
       style={StyleSheet.flatten([s.row, hovered && s.hover, focused && s.focus])}>
       <View style={s.photo} aria-hidden>
-        {car.thumbnail ? <Image source={{ uri: car.thumbnail }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Hatch />}
+        <ListPhoto photo={listPicture(car)}>
+          {uri => uri ? <Image source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Hatch />}
+        </ListPhoto>
       </View>
       <View style={s.rowText}>
         <VehicleListName vehicle={car} small />

@@ -48,7 +48,7 @@ def _states(body):
     return {s["code"]: s["state"] for s in body["sections"]}
 
 
-def test_the_pick_list_says_what_each_report_is_for_this_car(monkeypatch):
+def test_the_pick_list_says_what_each_report_is_for_this_car(monkeypatch, sent):
     async def scenario(api, tokens, db):
         await db.submissions.insert_many([
             dict(BMW), {**BMW, "id": "sub-novin", "vin": "TBC"},
@@ -63,6 +63,9 @@ def test_the_pick_list_says_what_each_report_is_for_this_car(monkeypatch):
         got = {s: (await api.get(f"/api/submissions/{s}/trust-report/sections", headers=a)).json()
                for s in ("sub-x", "sub-novin", "sub-old")}
         other = await api.get("/api/submissions/sub-x/trust-report/sections", headers=auth(tokens["b"]))
+        sent.clear()
+        await api.get("/api/submissions/sub-novin/trust-report/sections", headers=a)
+        assert len(sent) == 2, sent  # sign-in, then the car with its orders and job (#1444)
         return got, other.status_code
 
     got, other = run(monkeypatch, scenario)

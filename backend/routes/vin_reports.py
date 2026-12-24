@@ -33,7 +33,7 @@ import docstore
 from billing import capture as billing_capture
 from core import business_events
 from core.tenancy import write_guard
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -239,6 +239,7 @@ def _summary(current: dict, row: dict) -> dict:
 def _by_request(user_id: str, request_id: str) -> dict:
     """The caller's order for one press: the order made for it, or the recent one it was answered with."""
     return {"user_id": user_id, "$or": [{"request_id": request_id}, {"repeat_request_ids": request_id}]}
+
 
 
 @router.post("/vin-reports/order")
@@ -630,7 +631,7 @@ def _for(current: dict, row: Any) -> Any:
 @router.get("/vin-reports/mine")
 async def my_orders(
     current: dict = Depends(get_current_user),
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=200),
     accept: Optional[str] = Header(None),
 ):
     """List the caller's own VIN report orders (newest first).
