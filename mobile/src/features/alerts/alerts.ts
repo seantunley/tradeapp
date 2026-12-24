@@ -29,6 +29,13 @@ subscribeAuthGeneration(() => set(0));  // another sign-in or dealership: not th
 let readGen = -1;  // the session the count was last asked for: a badge mounting later in it does not ask again (#1345)
 let epoch = 0;  // bumped by each read and when the last badge goes: only the newest read may publish or clear (#1346)
 
+/** The count that came with this session (#1444): the first badge does not ask again. */
+export function seedUnread(n: number) {
+  epoch++;
+  readGen = authGeneration();
+  set(n);
+}
+
 export async function refreshUnread(): Promise<void> {
   const gen = authGeneration();
   const mine = ++epoch;

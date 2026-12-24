@@ -133,7 +133,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | PHOTO_UPLOAD_MAX_MB / PHOTO_UPLOAD_SLOTS | 8 MiB / 2 |
 | PHOTO_UPLOAD_HOURS | 24 h |
 | PHOTO_CACHE_MB / PHOTO_GRANT_HOURS | See code and example; verify actual value |
-| MAX_IMAGE_CHARS / MAX_REQUEST_BYTES | example single base64 photo 8 MB; request 48 MiB |
+| MAX_IMAGE_CHARS / MAX_REQUEST_BYTES | example single base64 photo 8 MB; request 48 MiB, only on the endpoints listed in [body_limit](../../backend/core/body_limit.py) and only with a session (#1508) |
 | IMAGE_URL_HOSTS | Approved image source policy |
 | Original processing | long edge 2400 px; max decoded 40 million pixels |
 | Thumbnail | 480 px |

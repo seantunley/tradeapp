@@ -24,7 +24,7 @@ class SafeParagraph(_RLParagraph):
             text = _ACTIVE_TAGS.sub("", text)
         try:
             super().__init__(text, *args, **kwargs)
-        except ValueError:  # ReportLab's markup parser rejected it: show the characters as they are
+        except (ValueError, IndexError):  # ReportLab's markup parser rejected it: show the characters as they are
             super().__init__(escape(str(text)), *args, **kwargs)
 
 
