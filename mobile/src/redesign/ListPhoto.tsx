@@ -8,7 +8,7 @@ import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useCoverPicture } from "./give/CoverPicture";
 import { EveryRowDrawn, waitingPhotos } from "./ScrollRegion";
 
-type PhotoCar = {
+export type PhotoCar = {
   id: string; updated_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean;
   thumbnail_rev?: string | null; // changes when the server makes the list photo again, which leaves updated_at alone
   photo_path?: string; // photosFrom: a list that isn't the dealer's own
