@@ -1,0 +1,2 @@
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | A connection whose statement was cut off is cleaned before it is reused (#1499). Only that paragraph was checked. |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | The same, in the pooled connections section (#1499). Only that paragraph was checked. |
