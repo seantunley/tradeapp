@@ -240,7 +240,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | --- | --- |
 | cover_offers | id, submission_id, agent_user_id, agent_dealership_id, price_zar, note, status, created_at, updated_at, history, binding_caveat; unique submission/agent pair |
 | cover_declines | User's decline of a feed item, distinct from rejection of an offer |
-| submission_drafts | id, dealer_id, data, label, generated_label, created_at, updated_at, media, media_at. Checkpoints match dealer, ID and the previous updated_at in one conditional write. A listing sorts by updated_at then id descending and continues before that pair. Legacy rows without generated_label retain named titles. |
+| submission_drafts | id, dealer_id, data, label, generated_label, created_at, updated_at, media, media_at. Checkpoints match dealer, ID and the previous updated_at in one conditional write. A listing sorts by updated_at then id descending and continues before that pair. Legacy rows without generated_label retain named titles. The id of a draft made by a create key is worked out from the dealer and that key, and a submission's `idempotency_key` names it as `draft-<id>` (#1499) |
 | stock_items | id, dealership_id, dealership_name, dealer_id, submission_id, stock_number, target_sell_price_zar, year, make_name, model_name, derivative_name, mm_code, mileage, vin, colour, condition_score, my_offer_price_zar, sold, sold_at, sale_price_zar, recon_cost_zar, buyer_name, buyer_notes, days_to_sell, created_at, updated_at; unique submission_id |
 | submission_media | id = submission id; photos map and licence photo/recon references; original {key,prefix}, display {key,type,w,h}, url or text |
 | user_media | Profile and cover photo manifest by user |

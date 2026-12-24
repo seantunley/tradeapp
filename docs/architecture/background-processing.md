@@ -48,7 +48,8 @@ job_loop.run_tracked records attempt/success/error/next run; logs failure and co
 | --- | --- | --- |
 | Notification delivery | core/notify_outbox.py | Retry/dead state, reconcile provider outcome |
 | Audit/log scans | governance, core/log_scans.py, audit_integrity.py | Track backlog, seal and findings; preserve evidence |
-| Cover expiry / weekly summary | core/deals.py, weekly_summary.py | Idempotent state and notices; verify time boundaries |
+| Automatic close of cars without an outcome (`outcome_expiry`) | core/deals.py `start` | Every 24 hours (#1499). Each car is checked again under its own lock; one that fails is left for the next pass and fails the job in Operations |
+| Weekly summary | weekly_summary.py | Idempotent notices; verify time boundaries |
 | Catalogue/startup migration | core/startup.py | Version marker, readiness, no silent destructive reseed |
 | Session family clean-up | core/session_family.py `begin` | Not a job: a person's old sign-ins (a day past their end) are removed inside their next sign-in, so nothing wakes the database for it |
 | Media/PDF cleanup | photo_store.py, stored_documents.py | Sweep locks, retained references, trash |
@@ -243,7 +244,11 @@ A car is loaded before it has a Trust Report, so a saved search for cars with on
 
 [The scan](../../backend/core/saved_searches.py) sends nothing for a car whose dealership is switched off, and checks that again just before each message goes. It works out the condition word from the average of the scores in the same way as the Give Cover filter.
 
-The automatic close of cars without an outcome is still not a scheduled job: it runs when a list of outcomes is read. It is now recorded as the system actor `outcome-expiry`.
+## The daily close of cars without an outcome (#1499, in review)
+
+`outcome_expiry` ([deals.py](../../backend/core/deals.py)) runs at each server start and every 24 hours after that. PostgreSQL picks the cars out on the light copy and returns only their ids. Each car is then closed in its own transaction, as the system actor `outcome-expiry`. The lists of outcomes still run the same close for their own cars. Two servers, or a page and the job, can run at once: the second finds the car already closed. The job fails, and Operations shows **Automatic closing of cars**, when the cars can't be read or any of them can't be closed. The others are closed first.
+
+With 10,000 cars from 300 dealerships the read took 90 to 161 ms and returned 162 bytes for 25 cars. The pass that closed those 25 took 1.7 seconds, and the next one 90 ms. It grows with the cars that are priced and unanswered.
 
 ## Revision history
 

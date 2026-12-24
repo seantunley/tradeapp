@@ -108,7 +108,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | --- | --- | --- |
 | Kredo | [kredo_client.py](../../backend/services/kredo_client.py) | Auth/token lifecycle, values/reports; 401 retry once |
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
-| CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs |
+| CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs. `reseal` moves a report file to a new encryption key without asking the supplier again (#1499) |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
 | OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459, in review) |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |

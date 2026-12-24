@@ -134,7 +134,7 @@ On desktop, open **Check now** next to the backup map or inside either Cape Town
 
 **Review fix** shows the missing registered table or sequence grants and plan digest. A confirmed request records the actor and request ID in Backup Logs. An owner can approve that exact request outside the API for ten minutes using the [development runbook](development-recovery.md). Do not act on an expired request or a changed list. Check the journal for the outcome, run **Check now** again and confirm full read coverage and no writes. **Copy and verify** starts a paid development capture only after confirmation. Use **Test restore** to rehearse a retained point independently. A submission receipt alone never establishes recoverability.
 
-The API retains the existing security operator check and recent authentication requirement. It rejects an invalid journal, stale heartbeat, unsupported action, unconfirmed plan or check older than two minutes. Repair requests and captures each have a 30-minute cooldown shared across replicas. A client losing its connection should inspect Backup Logs before trying again. The R2 simulation cannot submit either new action. See [diagnostic tests](../../backend/tests_docstore/test_noc_diagnostics.py).
+The API retains the existing security operator check and recent authentication requirement. When the last passkey or authenticator code is over ten minutes old, the console asks for it on the spot and sends the change once more (#1499). It used to ask for a new sign-in. A cancelled check sends nothing and keeps the form as typed. A repair plan is shown only after the check: **Confirm it's you to review the fix** asks for it and reads the plan again. It rejects an invalid journal, stale heartbeat, unsupported action, unconfirmed plan or check older than two minutes. Repair requests and captures each have a 30-minute cooldown shared across replicas. A client losing its connection should inspect Backup Logs before trying again. The R2 simulation cannot submit either new action. See [diagnostic tests](../../backend/tests_docstore/test_noc_diagnostics.py).
 
 ## From a finding to verified recovery (#1289)
 
@@ -169,6 +169,7 @@ One database statement reads the journal revision, latest non-claim state change
 | 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 | 17 December 2026 | Separated monitoring gaps from recovery risks and documented source rechecks and timing targets (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
 | 17 December 2026 | A recovered archive clears its incident while a restore test for the new build stays visible (#1294, [PR #1295](https://github.com/seantunley/tradeapp/pull/1295)). |
+| 24 December 2026 | The console asks for the passkey or code in place, also before it shows a repair plan (#1499). Only that paragraph was checked. |
 
 ## Review and operation · #1168
 

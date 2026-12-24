@@ -119,6 +119,8 @@ Today (16 December 2026, in review): photo uploads and new submissions and re-su
 
 The two clean-ups of unused files (photos, and stored PDFs in private storage) list and compare the whole store with no lock held (#1499). Only when there is something to delete do they take the lock, for 200 files at a time, and they read the names again under it before each batch, so a file named meanwhile is kept. A clean-up with nothing to delete no longer makes a save wait.
 
+Moving files to a new encryption key (#1499) needs no lock either. Each object is written back under its own name with `If-Match`, so private storage takes it only while it still holds the copy that was read. The content and the browser address stay the same. Only an ownership report file gets a new name, and its old copy is an unused file for the next clean-up.
+
 Earlier (#923 part 1, PR 987): [Photo storage](../../backend/core/photo_store.py) sends a batch to the chosen write store. [PostgreSQL](../../backend/core/storage.py) looks up existing keys in one narrow query and writes missing rows serially on its transaction connection. [R2](../../backend/core/r2.py) uses three workers under the existing eight-thread store limit. Each object still receives its own seal and PUT. This trades some simultaneous CPU and memory for a shorter lock hold without adding requests.
 
 Failures and cancellation drain started calls before releasing the sweep lock. A failed claim or write rolls back database changes. External objects without references remain eligible for the normal sweep. [Batch tests](../../backend/tests_docstore/test_r2_storage.py) check concurrency and draining. [Upload tests](../../backend/tests_docstore/test_photo_uploads.py) exercise claim rollback and retry.
@@ -129,7 +131,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | MEDIA_STORE | postgres; r2 with complete valid config; fallback logged |
 | R2_ENDPOINT / R2_BUCKET | Cloudflare S3 HTTPS endpoint, private bucket |
 | R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | bucket-scoped Object Read & Write secret pair |
-| FIELD_ENCRYPTION_KEY | AES-GCM object sealing, required production |
+| FIELD_ENCRYPTION_KEY | AES-GCM object sealing, required production. A file names the key it was sealed with. The [key command](deployment-and-release.md#protected-data-rollout-and-rollback-14-december-2026-362) moves files to a new first key under the same name (#1499) |
 | PHOTOS_OFF_RECORD | staged cutover flag; confirm DB marker and compatible deployment |
 | PHOTO_DISPLAY_EDGE / PHOTO_DISPLAY_QUALITY | 1000 px / 80 WebP |
 | PHOTO_UPLOAD_MAX_MB / PHOTO_UPLOAD_SLOTS | 8 MiB / 2 |

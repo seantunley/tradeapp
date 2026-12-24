@@ -17,8 +17,8 @@ is kept at all, and how.
 - **Retention** (#358, still open): sealed copies are kept as long as the report. Deleting a car moves it to the trash
   (sealed as it was; the migration below seals trash entries too) until purged. Database backups taken before this
   change hold plain copies until they age out; this code can't change them, and nothing here claims they are sealed.
-- **Key rotation**: not done. FIELD_ENCRYPTION_KEY must not be rotated until there is an escrow plan for old keys
-  (needed for old ciphertext and for backups); a re-seal job comes with that plan.
+- **A new encryption key**: `core/key_rotation.py` moves records and report files to it (#1499). The earlier keys stay needed
+  for backups made with them, so keep them in escrow: docs/architecture/deployment-and-release.md, Protected data.
 - **Certificate links** expire after an hour. A certificate not fetched in time can only come back if Kredo offers a
   way to issue a new link (an open question to Kredo); no link is ever stored to try later.
 

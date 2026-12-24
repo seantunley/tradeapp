@@ -133,7 +133,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Legacy dealer's first dealership | start-up, or a dealer request with no home | dealerships, users; bound ID numbers re-sealed in the linking write, matched on their ciphertext (#363) |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
 | Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
-| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media |
+| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media. A car sent before its first draft was saved is known again when that draft is sent later (#1499) |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
 | Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction; the same unique idempotency (#1499) |
@@ -801,7 +801,7 @@ These rules correct lists and records that disagreed with the cover rules above.
 - **A removed dealer's covers close.** When an account is deleted, by an admin or by the dealer, or archived by an admin, the open covers close in the same transaction and each car's owner gets a push notice and an alert. A cover that an outcome had already settled is marked, so undoing that outcome leaves it closed. Restoring the account reopens nothing. After an archived account is restored, a cover that an outcome had settled follows that outcome again.
 - **A cover saved without a status is open.** The owner can decline it, as they could already sell to it.
 - **The dates of a sale belong to the sale that stands.** A correction keeps them. Undoing the outcome, or recording no deal, clears them, and the next sale gets its own.
-- **A car that closes by itself is nobody's doing.** The close still runs when somebody opens the outcomes list or the Overview, but it is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
+- **A car that closes by itself is nobody's doing.** A daily job closes every car whose time is over (#1499). Until then it happened only when somebody opened the outcomes list or the Overview, so a car nobody looked at kept its covers open. Those pages still run the close for their own cars, so their figures are right between two passes. It is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
 - **An edited car counts once.** The admin Overview leaves out the withdrawn version, in the day's count and in the week's.
 - **A stock sale needs a real date.** A date alone means that day. Other text is refused with 400. Every stock event names the dealership it belongs to.
 

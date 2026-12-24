@@ -713,7 +713,7 @@ Submit is a dealer's screen. Anyone else who opens its address goes Home, becaus
 
 Re-scan inside a form comes back to that form. A disc from another car replaces the registration, VIN, make and colour. The model, derivative, years, fuel, gearbox and body type are emptied, and the dealer is asked to check the mileage, photos and condition.
 
-Each vehicle is submitted with one key, also when its draft is opened again. If the server answers that the key belongs to another car, the app sends the vehicle again under a new key without asking. A repeat of the same car gets the first answer.
+Each vehicle is submitted with one key, also when its draft is opened again. If the server answers that the key belongs to another car, the app sends the vehicle again under the next number of the same key, `<key>.2` up to `<key>.5`, without asking. A repeat of the same car gets the first answer, also when it was sent before its first draft was saved, its answer was lost and the app was closed: the server ties both keys to one draft. A vehicle typed in again from nothing is a new vehicle.
 
 A recon line with photos or a chosen area but no category or amount is named on Continue. A line with nothing in it is still left out.
 
@@ -1019,7 +1019,11 @@ After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedes
 
 It is on the person page, Edit details (only when the sign-in email changes), Add person, Dealer groups, Applications, Partner API and Trash. Test: [adminStepUp.test.tsx](../../mobile/__tests__/adminStepUp.test.tsx).
 
-The Operations screens use it too since #1499, through [ConfirmAction](../../mobile/src/features/operations/views/ConfirmAction.tsx): the Security actions, blocking an address, and the fixes on Controls and Database. Threshold changes, the ownership history hours and retiring stopped servers on Incidents use `useStepUp` directly. `offered` in [remediation.tsx](../../mobile/src/features/operations/remediation.tsx) decides whether a screen shows its action: yes when the server allows it, and yes when only a recent passkey or code is missing, because the form asks for that. An administrator who isn't a security operator sees no action and reads why. Tests: [operationsSecurity.test.tsx](../../mobile/__tests__/operationsSecurity.test.tsx) and [operationsRemediation.test.tsx](../../mobile/__tests__/operationsRemediation.test.tsx).
+The Operations screens use it too since #1499, through [ConfirmAction](../../mobile/src/features/operations/views/ConfirmAction.tsx): the Security actions, blocking an address, and the fixes on Controls and Database. Threshold changes, the ownership history hours and retiring stopped servers on Incidents use `useStepUp` directly. `offered` in [remediation.tsx](../../mobile/src/features/operations/remediation.tsx) decides whether a screen shows its action: yes when the server allows it, and yes when only a recent passkey or code is missing, because the form asks for that. An administrator who isn't a security operator sees no action and reads why.
+
+Running costs ([CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx)) and the backup console ([BackupHost](../../mobile/src/features/backups/BackupHost.tsx)) use it as well. Their forms are browser dialogs opened with `showModal()`, which cover everything else on the page, the check included. The `asking` flag therefore closes the form's dialog while the check is open and opens it again after a cancel, with everything typed still in it. Test: [consoleStepUp.test.tsx](../../mobile/__tests__/consoleStepUp.test.tsx).
+
+Tests: [operationsSecurity.test.tsx](../../mobile/__tests__/operationsSecurity.test.tsx) and [operationsRemediation.test.tsx](../../mobile/__tests__/operationsRemediation.test.tsx).
 
 ## Dates and readings on staff screens
 
