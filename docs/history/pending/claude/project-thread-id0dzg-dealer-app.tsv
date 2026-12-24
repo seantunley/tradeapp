@@ -12,3 +12,4 @@ docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | An unfinish
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Lost answers on drafts, submissions and re-submissions, and how a submitted vehicle's condition is changed (#1499). Only those lines were checked. |
 docs/modules/inspection-assistance.md	| 2026-12-23 | {version} | Spoken notes stay with the form until they are used (#1499). |
 docs/architecture/api-architecture.md	| 2026-12-24 | {version} | A repeated edit is compared with the original's listing days (#1499, #1520 review). Only that sentence was checked. |
+docs/architecture/api-architecture.md	| 2026-12-24 | {version} | What a repeated edit answers about the car's reports (#1499). Only that line was checked. |

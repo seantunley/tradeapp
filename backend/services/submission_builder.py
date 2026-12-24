@@ -17,7 +17,7 @@ from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
-from core.cover_view import without_vendor_report
+from core import report_carry
 from core.vin import vin_unknown
 
 
@@ -57,7 +57,8 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     """The car this dealer already sent with this Idempotency-Key, or None. A repeat (a double tap, a retry after a lost
     answer) gets the first answer. A key used for other details, another dealership or another edited car is refused
     (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
-    prior = await db.submissions.find_one({"idempotency_key": key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
+    prior = await db.submissions.find_one({"idempotency_key": key, "dealer_id": current["id"]}, {
+        "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
@@ -72,7 +73,10 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
                       (f"This vehicle was already submitted as {ref}. What you changed after that is not on it. "
                        "To change it, open it in My Valuations."),
         })
-    return {"submission": without_vendor_report(prior), "id": prior["id"], "reference": prior.get("reference"), "duplicate": True}
+    answer = {"submission": prior, "id": prior["id"], "reference": prior.get("reference"), "duplicate": True}
+    if replaces_id:  # said again, as the dealer may not have seen it: another VIN leaves the reports with the old version
+        answer["reports_left"] = [] if prior.get("report_car_id") else await report_carry.left_behind(replaces_id)
+    return answer
 
 
 async def next_version_reference(base_ref: str) -> str:

@@ -1202,7 +1202,7 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 - `POST /api/vin-reports/order` returns the stored order when the same person asks for the same report on the same VIN again within a day, whatever `request_id` is sent. A stored "no records" answers 404 again. An order the supplier couldn't answer is tried again. The repeat's `request_id` is kept on the order (`repeat_request_ids`), so `GET /api/vin-reports/request/{request_id}` and a retry with that key return the same order after the day is over too. A new `request_id` then places a new order.
 - `GET /api/vin-reports/mine` accepts a `limit` of 1 to 200 and answers 422 to any other.
 - `GET /api/history` accepts a `since` as early as year 1. A date before 1970 counts as 1970.
-- A repeated `POST /api/submissions` with the same key returns the stored car without its supplier report, like every other answer to a dealer.
+- A repeated `POST /api/submissions` or re-submission with the same key returns the stored car without the reports it carries, like the first answer. For an edit it also names again the paid reports that stayed with the old VIN (`reports_left`).
 - A webhook signature or a PDF link's token holding characters outside ASCII is refused instead of answering 500.
 
 ## Fewer database round trips (#1444)

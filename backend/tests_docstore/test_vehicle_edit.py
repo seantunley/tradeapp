@@ -527,6 +527,30 @@ def test_what_is_charged_once_per_car_is_charged_once_across_its_versions(monkey
     assert charged == ["tyres:v1", "tyres:other", "finance:v1"]
 
 
+def test_a_repeated_edit_is_answered_as_the_first_time_about_its_reports(monkeypatch):
+    """The answer to an edit can be lost (#1499): the app sends it again. The stored reports the car carries are never in
+    either answer, and the dealer is told again which ones stayed with the old VIN."""
+    from core import report_carry
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        for key, vin, left in (("same", VIN, []),
+                               ("other", "WVWZZZ6RZEY000002", ["Accident", "Ownership", "Spec data", "Finance history"])):
+            sid = await _car_with_reports(api, db, a)
+            answers = [await api.post(f"/api/submissions/{sid}/resubmit", headers={**a, "Idempotency-Key": key},
+                                      json={**CAR, "vin": vin, "colour": "Red"}) for _ in range(2)]
+            first, again = [r.json() for r in answers]
+            assert [r.status_code for r in answers] == [200, 200] and again["duplicate"] is True, answers[1].text
+            assert first["id"] == again["id"] and first["reports_left"] == again["reports_left"] == left
+            assert again["submission"].keys() - first["submission"].keys() <= {"list_until"}  # worked out on saving
+            assert not set(report_carry.FIELDS) & again["submission"].keys()
+            stored = await db.submissions.find_one({"id": first["id"]}, {"_id": 0, "outvin_spec": 1})
+            assert bool(stored) is (key == "same")  # kept on the car, only not sent
+            await db.report_orders.delete_many({})
+
+    run(monkeypatch, scenario)
+
+
 def test_an_edit_that_changes_the_vin_leaves_the_reports_and_says_which(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
