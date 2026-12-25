@@ -71,27 +71,49 @@ _WARNINGS = (
 _PART_BEFORE = re.compile(rf"\b{_PART}\b")
 _CLAUSE = re.compile(r",(?!\d)|\s[–—-]\s")
 _TURN = re.compile(r"\b(?:but|however|although|because|due to|as (?:it|this))\b")  # a denial before it ends there
-_DENIAL = r"\b(?:no|not|never|non|nor|without|zero|(?:is|are|was|has|have|do|does)n['’]?t)\b"
+_DENIAL = r"\b(?:no|not|none|nothing|never|non|nor|neither|nil|without|zero|free (?:of|from)|(?:is|are|was|has|have|do|does)n['’]?t)\b"
 _DENIED = re.compile(_DENIAL)
 _DENIES_A_LIST = re.compile(_DENIAL + r"\W+\w")  # not an answer: "Rebuilt: no, accident damaged"
-_DENIED_AFTER = re.compile(r"^(?:(?:\s+or\s+|\s*/\s*)[\w\s-]{1,30})?(?:[\s-]*free\b|\s*[:=?–-]\s*(?:no|none|never|n/?a)\b)")
 _LISTED = re.compile(r"\b(?:or|nor)\b")
 _STATED = re.compile(r"\b(?:is|was|has|been)\b")
 # Sale terms and paperwork: "No finance available, stolen and recovered" denies the finance only.
 _TERMS = re.compile(r"\b(?:financ\w*|available|warrant\w*|guarantees?|negotiable|time[\s-]?wasters?|trade[\s-]?ins?|refunds?|returns?|"
                     r"offers?|test[\s-]?drives?|deliver\w*|deposits?|runner|running|roadworthy|licen[cs]ed?|papers?|keys?|service)\b")
-_NOT_THIS_CAR = re.compile(r"\b(?:we (?:also )?(?:buy|purchase)|wanted|cover(?:s|ed|age)?|polic(?:y|ies))\b")
+_FREE = re.compile(r"^(?:\s+(?:or|and)\s+\w+)?[\s-]*free\b")
+_NO = r"(?:no|none|never|nope|nil|n/?a|n)\b"
+# "Rebuilt? No", "Rebuilt - no". A dash before a sale term is no answer: "Code 3 - no finance".
+_ANSWER = re.compile(rf"(?P<mark>[:=?])\W*(?P<said>\w+(?:/\w+)?)?"
+                     rf"|^\s*[–—-]\s*{_NO}(?!\s+(?:\w+\s+){{0,2}}?{_TERMS.pattern}[^–—:=?-]*$)|[–—-]\s*{_NO}(?=\s*(?:$|,))")
+_NOT_THIS_CAR = re.compile(r"\b(?:we (?:(?:also|only|even|can|do|will) )*(?:buy|purchase|sell|stock|finance|deal)|speciali[sz]\w*|specialists?|"
+                           r"wanted|cover(?:s|ed|age)?|polic(?:y|ies))\b")
+_CARS = re.compile(r"\b(?:cars|vehicles|bakkies)\b")  # "accident damaged vehicles": more than this one
 _TRADE_IN = re.compile(r"\btrade[\s-]?ins?\b")
 _TAKEN_IN = re.compile(r"\b(?:or|too|also|as well|included|welcome|accepted|considered|cars|vehicles)\b")
+
+
+def _answered_no(lead: str, after: str) -> bool:
+    """One answer closes the whole question: "stolen and recovered, accident damaged or rebuilt? No" denies all three, up
+    to a sale term with its own answer ("stolen and recovered, spare key: no"). A question without a yes says nothing,
+    and a yes to "accident damaged or rebuilt?" doesn't say which."""
+    answer = _ANSWER.search(after)
+    if not answer:
+        return False
+    between, said = after[:answer.start()], answer["said"] or ""
+    apart = _CLAUSE.search(between)
+    joined = not apart or not _TERMS.search(between)
+    if not answer["mark"] or re.fullmatch(_NO, said):
+        return joined
+    yes, question = said in ("yes", "y"), answer["mark"] == "?"
+    if joined and _LISTED.search(lead + " " + between):
+        return yes or question
+    return question and not apart and not yes
 
 
 def _denied(before: str, after: str) -> bool:
     """A denial holds in its own clause and through the list it starts ("no rust, dents or accident damage"), but a
     denied sale term doesn't reach the next clause."""
-    if _DENIED_AFTER.search(after):
-        return True
     *earlier, lead = _CLAUSE.split(_TURN.split(before)[-1])
-    if _DENIED.search(lead):
+    if _DENIED.search(lead) or _FREE.search(after) or _answered_no(lead, after):
         return True
     listed = _LISTED.search(lead + " " + _CLAUSE.split(after)[0])
     if _STATED.search(lead) and not listed:
@@ -107,8 +129,9 @@ def _denied(before: str, after: str) -> bool:
 def _advertising(before: str, said: str, after: str) -> bool:
     """The dealer's own business, not this car. "We buy" and "covers" reach the rest of the sentence. "Trade-ins welcome"
     is a clause of its own, unless the next one lists what is taken in ("code 3 included")."""
-    clause = _CLAUSE.split(before)[-1] + said + _CLAUSE.split(after)[0]
-    return bool(_NOT_THIS_CAR.search(before + clause) or _TRADE_IN.search(clause)
+    tail = _CLAUSE.split(after, maxsplit=1)[0]
+    clause = _CLAUSE.split(before)[-1] + said + tail
+    return bool(_NOT_THIS_CAR.search(before + clause) or _CARS.search(tail) or _TRADE_IN.search(clause)
                 or (_TRADE_IN.search(before) and _TAKEN_IN.search(clause)))
 
 
@@ -119,11 +142,12 @@ def warnings(note: Optional[str]) -> list[str]:
     found = set()
     for text in _SENTENCE.split((note or "").lower()):
         for label, pattern in _WARNINGS:
-            for m in pattern.finditer(text):
+            for m in pattern.finditer(text) if label not in found else ():
                 before, after = text[:m.start()], text[m.end():]
                 if not (_denied(before, after) or _advertising(before, m.group(), after)
                         or (label == "Rebuilt" and _PART_BEFORE.search(before))):
                     found.add(label)
+                    break
     return [label for label, _ in _WARNINGS if label in found]
 
 

@@ -1,6 +1,7 @@
 """AutoTrader advert details (#1529): what is read from an advert's own page, the warning labels, and the limits that keep
 these reads behind searches. The sites are faked; no real advert or seller appears here."""
 import asyncio
+import itertools
 import json
 import time
 from collections import OrderedDict, deque
@@ -107,6 +108,13 @@ def test_only_an_adverts_own_page_is_ever_requested(url, monkeypatch):
     ("No rust, dents or accident damage", []), ("No dents, scratches, leaks, electrical faults, accident damage", []),
     ("Not modified, rebuilt, repaired or resprayed", []), ("No finance, rust or accident damage", []),
     ("Accident damaged or rebuilt? No", []), ("Stolen/recovered: no, accident damaged: no, code 3: no", []),
+    # One answer closes the whole question
+    ("Stolen and recovered, accident damaged or rebuilt? No", []), ("Accident damaged, rebuilt or stolen and recovered: No", []),
+    ("Stolen and recovered? Yes, accident damaged or rebuilt? No", ["Stolen and recovered"]),
+    ("Accident damaged, written off or hijacked - no", []), ("Accident damaged?\nNo", []), ("Looking for a code 3? Call us", []),
+    ("Accident damaged or rebuilt? Yes", []), ("Rebuilt? Yes", ["Rebuilt"]), ("Accident damaged: yes", ["Accident damaged"]),
+    ("Stolen and recovered, spare key: no", ["Stolen and recovered"]), ("Code 3 - no bank finance, cash only", ["Rebuilt"]),
+    ("Free of accident damage", []), ("Accident damage and rust free", []), ("Neither rebuilt nor accident damaged", []),
     # but not into something else
     ("No finance available, stolen and recovered", ["Stolen and recovered"]),
     ("No finance on this vehicle as it is a code 3", ["Rebuilt"]), ("No warranty, code 3", ["Rebuilt"]),
@@ -118,11 +126,33 @@ def test_only_an_adverts_own_page_is_ever_requested(url, monkeypatch):
     ("Finance and trade-ins welcome, stolen and recovered", ["Stolen and recovered"]),
     ("Stolen and recovered, full cover available", ["Stolen and recovered"]),
     ("We buy all cars, accident damaged, code 3, non runners", []), ("Insurance covers theft, accident damage and fire", []),
+    ("We finance code 3 vehicles", []), ("We also sell accident damaged and code 3 units", []),
+    ("Specialists in accident damaged vehicles", []), ("We do not finance, code 3", ["Rebuilt"]),
     ("Trade-ins welcome, accident damaged or code 3", []), ("Accident damaged and rebuilt cars wanted", []),
     ("Postal code 3201", []), ("Key code 30", []), ("", []), (None, []),
 ])
 def test_warning_labels(note, labels):
     assert ad.warnings(note) == labels
+
+
+SAID = {"stolen and recovered": "Stolen and recovered", "rebuilt": "Rebuilt", "accident damaged": "Accident damaged"}
+
+
+@pytest.mark.parametrize("a, b, c", itertools.permutations(SAID))
+def test_a_list_is_denied_or_disclosed_as_a_whole_in_any_order(a, b, c):
+    for denied in ("not {}, {} or {}", "not {}, not {}, not {}", "never {}, {}, {}", "neither {} nor {} nor {}", "we do not sell {}, {} or {} cars",
+                   "no {} or {} or {} history", "{}, {} or {}? no", "{}, {}, {}? no", "{}, {} or {}: no", "{}, {} or {} - no", "{} / {} / {}: n/a",
+                   "{}? no, {}? no, {}? no", "{}: no, {}: no, {}: no", "has it been {}, {} or {}? never", "we buy {}, {} and {} cars",
+                   "{}, {} or {}? yes"):  # a yes that doesn't say which
+        note = denied.format(a, b, c)
+        assert ad.warnings(note) == [], note
+    for told in ("{}, {}, {}", "{} and {} and {}", "{}. {}. {}", "{}: yes, {}: yes, {}: yes", "no finance, {}, {} and {}", "{}, {}, {}, trade-ins welcome",
+                 "{}, {} and {} - no finance", "{}, {} and {}, spare key: no"):
+        note = told.format(a, b, c)
+        assert ad.warnings(note) == list(SAID.values()), note
+    for one in ("{}? yes, {} or {}? no", "{}: yes, {}: no, {}: no", "{} but not {} or {}", "{}. not {} or {}", "{}, never {} or {}"):
+        note = one.format(a, b, c)
+        assert ad.warnings(note) == [SAID[a]], note
 
 
 # ----------------------------------------------------------------------------- WeBuyCars' own inspection
