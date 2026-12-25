@@ -7,7 +7,6 @@ listed in one line underneath. Every value from a supplier goes through the shar
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
@@ -176,7 +175,7 @@ def _block(title: str, spec_rows: list, opts: list[dict]) -> list:
         return out + [Spacer(1, BLOCK_GAP), Paragraph("No factory options were returned for this VIN.", small)]
     if named:
         # The suppliers send no categories: say whose grouping this is (#566).
-        out += [Spacer(1, BLOCK_GAP), Paragraph("Grouped by TradeAPP from the option names; the manufacturer's "
+        out += [Spacer(1, BLOCK_GAP), Paragraph("Grouped by TradeApp from the option names; the manufacturer's "
                                                 "own list is not grouped.", small)]
     by_area: dict[str, list] = {}
     for d, c in named:
@@ -258,5 +257,5 @@ def options_report_pdf(report_type: str, data: dict, *, vehicle: str, vin: str, 
         "Factory options as recorded by the manufacturer for this VIN. Options can be added or removed after the car "
         "leaves the factory: confirm them on inspection.", small)]
     doc.build(story, canvasmaker=page_canvas(f"{_TITLE.upper()}  ·  {reference or vin}", vehicle[:64],
-                                             "TradeAPP  ·  Confidential  ·  Factory options as recorded for this VIN."))
+                                             "TradeApp  ·  Confidential  ·  Factory options as recorded for this VIN."))
     return buf.getvalue()

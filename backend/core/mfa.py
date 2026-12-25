@@ -41,7 +41,7 @@ from core import jwt_keys, session_family
 from core.keyrings import FactorKeys, Unreadable, write_v2
 from core.db import db
 
-ISSUER = "TradeAPP"
+ISSUER = "TradeApp"
 STEP = 30  # seconds per code
 RECOVERY_CODES = 10
 TICKET_TTL = 300  # the code step must follow the password within 5 minutes
@@ -455,7 +455,7 @@ async def second_step(user: dict) -> dict:
                 "ticket": await new_challenge("mfa_code", TICKET_TTL, user_id=user["id"], epoch=epoch(user),
                                               pwv=password_version(user.get("password_hash")))}
     if passkeys:
-        raise HTTPException(403, "Sign in with your passkey. If you've lost it, ask a TradeAPP admin to reset your sign-in.")
+        raise HTTPException(403, "Sign in with your passkey. If you've lost it, ask a TradeApp admin to reset your sign-in.")
     return {"mfa_required": True, "method": "enrol",
             "ticket": await new_challenge("mfa_enrol", ENROL_TTL, user_id=user["id"], epoch=epoch(user),
                                           pwv=password_version(user.get("password_hash")))}

@@ -25,7 +25,7 @@ export function plateMatches(plate: string | null | undefined, query: string): b
   return !!part && plateSortValue(plate).includes(part);
 }
 
-export const VEHICLE_SEARCH_PLACEHOLDER = "Search vehicle, plate, reference or VIN";
+export const VEHICLE_SEARCH_PLACEHOLDER = "Search vehicle, registration, TA number or VIN";
 
 export function vehicleMatchesSearch(query: string, title: string, car: {
   reference?: string | null;

@@ -32,7 +32,7 @@ export function useCoversScreen(id: string | undefined, focus?: string) {
     canEdit: !!(user?.is_manager ?? user?.is_pricing_agent),
     doneTitle: `${winner ? "Cover accepted" : "Deal done"} · ${rand(deal.sale_price_zar)}`,
     doneWho: winner ? [winner.agent_name, winner.agent_dealership_name].filter(Boolean).join(" · ")
-      : kind === "stock" ? "Kept for my stock" : "A dealer outside TradeAPP",
+      : kind === "stock" ? "Kept for my stock" : "A dealer outside TradeApp",
     outcome: o, sheet,
     reason: deal.no_deal_reason || "Not specified",
     // The cover as shown, version included: re-priced or closed since, and the owner is asked to choose again (#443).

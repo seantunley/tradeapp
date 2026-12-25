@@ -92,11 +92,11 @@ class _Client:
 def test_send(vapid):
     key, auth, sub = _browser()
     client = _Client(201)
-    assert asyncio.run(web_push.send(client, sub, "TradeAPP", "You have a new update.", {"event_id": "e9"})) is True
+    assert asyncio.run(web_push.send(client, sub, "TradeApp", "You have a new update.", {"event_id": "e9"})) is True
     url, content, headers = client.sent[0]
     assert url == "https://fcm.googleapis.com/fcm/send/abc123" and headers["Content-Encoding"] == "aes128gcm"
     payload = json.loads(http_ece.decrypt(content, private_key=key, auth_secret=auth, version="aes128gcm"))
-    assert payload == {"title": "TradeAPP", "body": "You have a new update.", "event_id": "e9"}  # generic text only
+    assert payload == {"title": "TradeApp", "body": "You have a new update.", "event_id": "e9"}  # generic text only
     token, pub = headers["Authorization"].removeprefix("vapid t=").split(", k=")
     assert pub == web_push.public_key()
     raw = base64.urlsafe_b64decode(pub + "=" * (-len(pub) % 4))

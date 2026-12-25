@@ -75,7 +75,7 @@ async function asset(request, event, refresh) {
 
 /* Web push (#178). The payload is the server's generic message and an event id, never the update itself: the app
  * fetches the details for the signed-in recipient only. Anything else in a payload is ignored. */
-const PUSH_FALLBACK = { title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it." };
+const PUSH_FALLBACK = { title: "TradeApp", body: "You have a new update. Open TradeApp to see it." };
 
 function pushNotice(data) {
   const d = data && typeof data === "object" ? data : {};

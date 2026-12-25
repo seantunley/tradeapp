@@ -398,6 +398,10 @@ No supplier is called more or less often. [Home's figures](../../backend/service
 
 One search covers at most 15 production years. A version sold for longer, such as the Land Cruiser 79 (2009 to 2026), is searched over the 15 years around the car's own year (`within_limit`, #1499). The listings, the queue's own check and the market estimate use the same limit. Such a search used to be refused.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Text added to the ownership report spells the brand "TradeApp". Supplier calls, their claims and their cached answers are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

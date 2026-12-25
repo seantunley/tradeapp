@@ -100,7 +100,7 @@ class SessionCookieMiddleware:
         origin = headers.get(b"origin", b"").decode("latin-1")
         if (scope["method"] not in SAFE or origin) and origin not in self.origins:
             # Includes initial sign-in and logout, even when the cookie jar is empty.
-            return await _refuse(send, "This request didn't come from the TradeAPP web app. Reload and try again.")
+            return await _refuse(send, "This request didn't come from the TradeApp web app. Reload and try again.")
         reference = headers.get(REFERENCE, b"").decode("latin-1")
         paired = reference.startswith("web2:")
         selected = REF_PATTERN.fullmatch("web:" + reference[5:] if paired else reference)

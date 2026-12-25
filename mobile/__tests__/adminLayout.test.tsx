@@ -218,7 +218,7 @@ describe("wide web admin layout", () => {
   });
 
   test("the findings count is re-read each minute, and in economy mode only on navigation, so an open tab doesn't keep the database awake", () => {
-    const { findingsRefreshMs } = require("@/src/features/admin-shell/AdminShell");
+    const { findingsRefreshMs } = require("@/src/features/admin-shell/CockpitMenu");
     const flag = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
     try {
       delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;

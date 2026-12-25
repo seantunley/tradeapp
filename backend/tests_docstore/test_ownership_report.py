@@ -735,7 +735,7 @@ def test_no_stored_data_is_a_plain_404_and_no_facts_a_422():
     corrupt = {"pdf_b64": base64.b64encode(b"%PDF-1.4 broken").decode(), "callback_payload": {"cartrust_json": "{bad"}}
     with pytest.raises(HTTPException) as e:
         asyncio.run(ownership_report_pdf(corrupt, {}))
-    assert e.value.status_code == 422 and "TradeAPP" in e.value.detail and e.value.headers["Cache-Control"]
+    assert e.value.status_code == 422 and "TradeApp" in e.value.detail and e.value.headers["Cache-Control"]
     not_base64 = {"pdf_b64": "@@@not base64@@@", "callback_payload": {"cartrust_json": "{bad"}}
     with pytest.raises(HTTPException) as e:
         asyncio.run(ownership_report_pdf(not_base64, {}))

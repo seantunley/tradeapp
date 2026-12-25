@@ -42,7 +42,7 @@ describe("History reads by timeframe", () => {
     const done = { ...old, deal: { done: true } };
     mockApiFetch.mockResolvedValueOnce({ submissions: [recent], facets, next_offset: 40, total: 41 });
     await act(async () => { result.current.setTf("all"); });
-    expect(result.current.counts["Deal Done"]).toBe(1);
+    expect(result.current.counts["Deal done"]).toBe(1);
     expect(result.current.exportCount).toBe(41);
     expect(result.current.shown).toHaveLength(1);
     mockApiFetch.mockResolvedValueOnce({ submissions: [done], facets, next_offset: null, total: 41 });
@@ -51,7 +51,7 @@ describe("History reads by timeframe", () => {
     expect(result.current.shown[0].raw.id).toBe("old");
     expect(historyCalls().at(-1)).toMatchObject({ history: true, outcome: "all", offset: 40 });
     mockApiFetch.mockResolvedValueOnce({ submissions: [done], facets, total: 1, next_offset: null });
-    await act(async () => { result.current.setChip("Deal Done"); });
+    await act(async () => { result.current.setChip("Deal done"); });
     expect(historyCalls().at(-1)).toMatchObject({ history: true, outcome: "done", offset: 0 });
     expect(result.current.exportCount).toBe(1);
     expect(result.current.counts.All).toBe(41);

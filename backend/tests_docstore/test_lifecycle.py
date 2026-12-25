@@ -230,7 +230,7 @@ def test_request_dealer_access(monkeypatch):
         await notify_outbox.drain()
         await notify_outbox.drain()
         r["dead"] = (await db.notify_outbox.find_one({"id": dead_key}))["status"]
-        r["told"] = [m for m in sent[before:] if m["subject"].startswith("TradeAPP notice not delivered")]
+        r["told"] = [m for m in sent[before:] if m["subject"].startswith("TradeApp notice not delivered")]
         r["dead key"] = dead_key
         # Retention: past its purge date, a request, its email and their audit entries are deleted; others are kept.
         old = (datetime.now(timezone.utc) - timedelta(days=access_requests.RETENTION_DAYS + 1)).isoformat()

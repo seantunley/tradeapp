@@ -29,8 +29,8 @@ import { advanceCapture, warmBesideSubmit } from "../nav";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
-import { Btn } from "../ui";
-import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { Btn, Callout } from "../ui";
+import { Bars, carTitle, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
 import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
@@ -91,6 +91,12 @@ function DealerWizard() {
   const scroll = useRef<ScrollView>(null);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's review to the phone's last step
   const [sent, setSent] = useState<Sent | null>(null);
+  // The server refused a field: open the step that holds it, with the reason under the form (#1536).
+  const [refusedShown, setRefusedShown] = useState(vm.refused);
+  if (vm.refused !== refusedShown) {
+    setRefusedShown(vm.refused);
+    if (vm.refused) { setStep(vm.refused.step); setReviewing(false); }
+  }
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
   if (vm.loadedDraftId !== openedDraft) {
     setOpenedDraft(vm.loadedDraftId);
@@ -148,7 +154,13 @@ function DealerWizard() {
     if (step === 3 && !(await withoutNotes("Tap Finish and fill form to use them. If you carry on, they stay on this step.", "Carry on"))) return;
     if (step === 1) {
       setChecking(true);
-      try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
+      try {
+        // An older car's values may no longer be in the catalogue: said here, not after the last step (#1536). Fresh picks
+        // come from the catalogue itself, so a new car isn't checked twice.
+        const stale = vm.resubmitFromId || vm.loadedDraftId ? await cat.check() : null;
+        if (stale) { setVehicleAttempt(1); vm.setError(stale); return; }
+        if (await vinCheck() === "back") return;
+      } finally { setChecking(false); }
     }
     go(reviewing && !desk ? last : (step + 1) as Step);
   };
@@ -226,9 +238,9 @@ function DealerWizard() {
       {draftStatus ? <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}
         accessibilityLiveRegion="polite" testID="draft-status">{draftStatus}</Text> : null}
       {editing ? (
-        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-editing">
-          {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers. Reports you ordered move with it, unless you change the VIN.`}
-        </Text>
+        <Callout lead="Saving cancels this car’s active covers" style={{ marginBottom: 14 }} testID="submit-editing">
+          {`${vm.resubmitFromRef ?? "The car"} is loaded again as a new version, with a new TransUnion value. Reports you ordered move with it, unless you change the VIN.`}
+        </Callout>
       ) : vm.resubmitLoading ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-edit-loading">Loading the vehicle…</Text>
       ) : linked ? (
@@ -255,7 +267,7 @@ function DealerWizard() {
   );
 
   if (vm.submittedModalOpen && sent) {
-    const done = <Done sent={sent} onBack={() => {
+    const done = <Done sent={sent} reference={vm.submittedReference} onBack={() => {
       vm.setSubmittedModalOpen(false);
       const destination = vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as const : "/submissions";
       if (!desk) setStep(1);
@@ -297,7 +309,7 @@ function DealerWizard() {
   if (desk) {
     return (
       <Page testID="submit-desktop">
-        <PageHead title={steps[step - 1]} sub={`${editing ? "Edit vehicle" : "New valuation"} · Step ${step} of ${last}`}
+        <PageHead title={steps[step - 1]} sub={`${editing ? ["Edit", carTitle(vm) || "vehicle", vm.resubmitFromRef].filter(Boolean).join(" ") : "Get cover"} · Step ${step} of ${last}`}
           right={editing ? undefined : <Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
         <WizardSteps step={step} go={go} />
         <View style={[s.wz, width < 1160 && s.stacked]}>

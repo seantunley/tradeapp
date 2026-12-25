@@ -13,6 +13,9 @@ import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
+import Phone from "lucide-react-native/icons/phone";
+import Users from "lucide-react-native/icons/users";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import Bell from "lucide-react-native/icons/bell";
 import { useUnreadAlerts } from "@/src/features/alerts/alerts";
@@ -27,11 +30,12 @@ import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
-import { MENU, activeKey, shownWith, warmDealerRoute } from "./nav";
+import { MENU, activeKey, managesDealers, shownWith, warmDealerRoute } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2,
+  myCovers: ShieldCheck, suppliers: Phone, externalDealers: Users };
 export const DEALER_SIDEBAR_WIDTH = 200;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -49,7 +53,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 
 export function DealerSidebar() {
   const path = usePathname() || "/";
-  const { view } = useGlobalSearchParams<{ view?: string }>();
+  const { resubmit_from } = useGlobalSearchParams<{ resubmit_from?: string }>();
   const router = useRouter();
   const { user, logout } = useAuth();
   const showDialog = useDealerDialog();
@@ -67,19 +71,20 @@ export function DealerSidebar() {
   const accountName = showUser ? `${userName} · ${name}` : name;
   const accountTooltip = { dataSet: { tooltip: accountName } } as object;
   const canGive = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
-  const coversActive = path === "/" && canGive && view === "covers";
-  const active = coversActive ? "" : activeKey(path);
+  // Editing a car is part of My Valuations, not of Get cover.
+  const active = path === "/submit" && resubmit_from ? "submissions" : activeKey(path);
   const account = (
-    <View testID="dealer-sidebar-welcome" style={sidebar.identity}>
-      <Text style={sidebar.greeting}>Signed in as</Text>
-      <Text numberOfLines={2} style={sidebar.welcomeName}>{userName || name}</Text>
-      {showUser ? <Text numberOfLines={2} style={sidebar.welcomeDealer}>{name}</Text> : null}
+    <View style={sidebar.account}>
+      <View testID="dealer-sidebar-welcome" style={sidebar.identity}>
+        <Text style={sidebar.greeting}>Signed in as</Text>
+        <Text numberOfLines={2} style={sidebar.welcomeName}>{userName || name}</Text>
+        {showUser ? <Text numberOfLines={2} style={sidebar.welcomeDealer}>{name}</Text> : null}
+      </View>
+      <ChevronRight size={17} color={C.sand} aria-hidden />
     </View>
   );
-  // VIN reports opens from Settings (owner, 14 Dec 2026, #974).
-  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving })
-    .filter(item => item.key !== "vinReports");
-  const inSettings = active === "vinReports";
+  // Every tool has its own line (owner, 25 Dec 2026, #1536): Reports and the suppliers no longer sit in a Settings popup.
+  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving, covers: canGive, manager: managesDealers(user) });
   const signOut = async () => {
     await logout();
     router.replace("/(auth)/login");
@@ -117,15 +122,14 @@ export function DealerSidebar() {
           <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
               active={active === item.key} testID={`web-nav-${item.key}`} />
-            {canGive && item.key === "submissions" && (
-              <SidebarLink href={{ pathname: "/", params: { view: "covers" } }} label="My Covers"
-                icon={ShieldCheck} active={coversActive} testID="web-nav-my-covers" />
-            )}
             {item.key === "history" && <AlertsLink onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
         <View style={sidebar.spacer} />
         <DadJoke />
+      </ScrollView>
+      {/* Outside the scrolling part, so help and the way out are always on screen. */}
+      <View style={sidebar.foot}>
         {showDialog ? (
           <>
             <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
@@ -133,23 +137,22 @@ export function DealerSidebar() {
               <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
               <Text style={sidebar.label}>Help & support</Text>
             </Pressable>
-            <View style={sidebar.settingsRow}>
-              <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-                aria-current={inSettings ? "location" : undefined}
-                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
-                <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-                <Text style={[sidebar.label, inSettings && sidebar.labelActive]}>Settings</Text>
-              </Pressable>
-              <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
-                onPress={signOut} style={({ hovered }) => [sidebar.signOut, hovered && sidebar.signOutHover]}>
-                <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
-              </Pressable>
-            </View>
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Profile & settings" testID="web-nav-settings"
+              aria-current={path === "/profile" ? "page" : undefined}
+              onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.link, path === "/profile" ? sidebar.selected : hovered && sidebar.hover]}>
+              <Settings size={19} color={path === "/profile" ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+              <Text style={[sidebar.label, path === "/profile" && sidebar.labelActive]}>Profile & settings</Text>
+            </Pressable>
           </>
         ) : (
           <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
         )}
-      </ScrollView>
+        <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
+          style={({ hovered }) => [sidebar.link, hovered && sidebar.hover]}>
+          <LogOut size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+          <Text style={sidebar.label}>Sign out</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -197,22 +200,21 @@ export function DadJoke() {
 export const sidebar = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
-  items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
-  brand: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
-  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 12, textDecorationLine: "none" },
-  identity: { gap: 2, minWidth: 0 },
+  items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 6, gap: 2 },
+  brand: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 72, flexShrink: 0, textDecorationLine: "none" },
+  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 6, textDecorationLine: "none" },
+  account: { flexDirection: "row", alignItems: "center", gap: 6 },
+  identity: { gap: 2, minWidth: 0, flex: 1 },
   greeting: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
   welcomeName: { ...body(700), fontSize: 18, lineHeight: 23, color: C.white },
   welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
-  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 42, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 35, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
-  settingsRow: { flexDirection: "row", alignItems: "center", gap: 3 },
-  settings: { flex: 1, minWidth: 0 },
-  signOut: { alignItems: "center", justifyContent: "center", width: 42, height: 42, flexShrink: 0, borderRadius: radius.nav },
   signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
+  foot: { flexShrink: 0, padding: 6, gap: 2, borderTopWidth: 1, borderColor: C.mist },
   spacer: { flexGrow: 1, minHeight: 6 },
   switcher: { paddingHorizontal: 6, marginBottom: 9, gap: 4 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },

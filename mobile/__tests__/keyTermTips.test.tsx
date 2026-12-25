@@ -1,5 +1,5 @@
 /**
- * #726: the ⓘ explanations on the key terms (Trade value, Retail value, Valuation, Match, Covers, Leaves feed in). Each
+ * #726: the ⓘ explanations on the key terms (TransUnion trade, TransUnion retail, Valuation, Match, Covers, Leaves feed in). Each
  * sits beside its term, opens on press, is also the button's accessibility hint, and its words match the rule it
  * explains: the dealer's chosen feed days, covers with no timer and any cover acceptable, TransUnion's trade value as
  * the valuation, and no supplier or AI wording.
@@ -63,12 +63,12 @@ beforeEach(() => {
 });
 
 describe("what each explanation says", () => {
-  it("trade value is TransUnion's, accepted as the valuation: TradeAPP gives none of its own", () => {
+  it("trade value is TransUnion's, accepted as the valuation: TradeApp gives none of its own", () => {
     expect(TRADE_TIP.text).toMatch(/TransUnion's trade value/);
     expect(TRADE_TIP.text).toMatch(/accepted as the valuation when the car is submitted/);
-    expect(TRADE_TIP.text).toMatch(/TradeAPP gives no valuation of its own/);
+    expect(TRADE_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
     expect(VALUATION_TIP.text).toMatch(/TransUnion's trade value/);
-    expect(VALUATION_TIP.text).toMatch(/TradeAPP gives no valuation of its own/);
+    expect(VALUATION_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
   });
 
   it("retail value is TransUnion's reference figure beside the trade value", () => {
@@ -137,6 +137,16 @@ describe("Valuation History and Deal outcomes: the Recorded value column", () =>
     await opensOnPress(VALUATION_TIP);
   });
 
+  it("History doesn't call an earlier offer TransUnion's (#1538 review)", async () => {
+    mockApi.mockResolvedValue({ submissions: [{ id: "s1", created_at: new Date().toISOString(), status: "priced", price: 170000, tu_values_trade: 180000,
+      make_name: "Toyota", model_name: "Hilux", reference: "TA-1" }] });
+    await render(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.getByText("R 170 000")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
+    expect(screen.queryByText("TransUnion trade")).toBeNull();
+  });
+
   it("Deal outcomes (desktop) explains the recorded value in every bucket, done deals included (no profit, #833)", async () => {
     mockApi.mockResolvedValue({
       period_days: 90, counts: { pending: 1, deal_done: 1, no_deal: 0 }, percentages: { deal_done: 100, no_deal: 0 },
@@ -155,7 +165,7 @@ describe("Valuation History and Deal outcomes: the Recorded value column", () =>
 describe("the cover card and the phone's figures", () => {
   const sub = { id: "c1", tu_values_trade: 200000, tu_values_retail: 240000 };
 
-  it("the cover card explains Trade value and Retail value", async () => {
+  it("the cover card explains TransUnion trade and TransUnion retail", async () => {
     await render(<ReferenceValues sub={sub as never} />);
     await opensOnPress(TRADE_TIP);
     await opensOnPress(RETAIL_TIP);

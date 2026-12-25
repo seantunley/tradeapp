@@ -14,6 +14,7 @@ const DEALER: Record<string, Load> = {
   "/cover": () => import("../../app/(app)/cover"),
   "/get-cover": () => import("../../app/(app)/get-cover"),
   "/submissions": () => import("../../app/(app)/submissions"),
+  "/my-covers": () => import("../../app/(app)/my-covers"),
   "/history": () => import("../../app/(app)/history"),
   "/vehicle/[id]": () => import("../../app/(app)/vehicle/[id]"),
   "/cover/[id]": () => import("../../app/(app)/cover/[id]"),

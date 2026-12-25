@@ -505,6 +505,7 @@
         "mobile/app/(app)/history.tsx",
         "mobile/app/(app)/index.tsx",
         "mobile/app/(app)/more.tsx",
+        "mobile/app/(app)/my-covers.tsx",
         "mobile/app/(app)/partner-api.tsx",
         "mobile/app/(app)/profile.tsx",
         "mobile/app/(app)/regional.tsx",

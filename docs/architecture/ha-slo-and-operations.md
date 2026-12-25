@@ -259,6 +259,10 @@ When a cover is placed or its price changes, the owner's alert, push and email a
 
 The [security overview](../../backend/routes/security_ops.py) reads its findings and the locked or held accounts in two statements, whatever the period chosen. The [ownership panel](../../backend/routes/operations_ownership.py) reads only cars with a waiting report or one completed today. Its search still passes over every completed ownership report, so watch its time as that number reaches the thousands. The admin queue, its counts and the admin's outcome counts still read a small part of every car. They grow slowly with the number of cars, and a slow rise there is expected rather than a fault. The start-up check for ownership reports to derive again no longer reads every car, so a restart puts no lasting load on the database.
 
+## After the UX check of 25 December 2026 (#1536)
+
+[Inbound request counting](../../backend/core/ops_inbound.py) recognises the phone app by "TradeApp/" and the older "TradeAPP/", so its figures don't break while both versions are in use. Targets and alert rules are unchanged.
+
 ## Revision history
 
 | Date | Change |

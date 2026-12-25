@@ -149,7 +149,7 @@ class SmtpBody(BaseModel):
     username: str = Field(max_length=254)
     password: Optional[str] = Field(default=None, max_length=1024)
     from_address: str = Field(max_length=320)
-    from_name: str = Field(default="TradeAPP", max_length=80)
+    from_name: str = Field(default="TradeApp", max_length=80)
     reply_to: Optional[str] = Field(default=None, max_length=320)
     bounce_address: Optional[str] = Field(default=None, max_length=320)
 
@@ -159,7 +159,7 @@ class PostmarkBody(BaseModel):
     revision: int
     server_token: Optional[str] = Field(default=None, max_length=100)
     from_address: str = Field(max_length=320)
-    from_name: str = Field(default="TradeAPP", max_length=80)
+    from_name: str = Field(default="TradeApp", max_length=80)
     reply_to: Optional[str] = Field(default=None, max_length=320)
     message_stream: str = Field(default="outbound", max_length=100)
 

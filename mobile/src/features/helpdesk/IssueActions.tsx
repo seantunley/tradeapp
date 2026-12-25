@@ -76,7 +76,7 @@ export function IssueActions({ manager, ticket, disabled, save }: Props) {
       </>}
       {manager && uncertain && <Text accessibilityRole="alert" style={{ color: c.warn }}>Check GitHub before trying again. If the issue exists, link its number here.</Text>}
       {manager && mode === "link" && <>
-        <Field label="TradeAPP issue number" accessibilityLabel="Issue number" value={number} keyboardType="number-pad"
+        <Field label="TradeApp issue number" accessibilityLabel="Issue number" value={number} keyboardType="number-pad"
           onChangeText={value => { setNumber(value); setPreview(undefined); }} editable={!looking && !disabled} maxLength={10} />
         {preview && preview.number === Number(number) ? <>
           <Text style={{ color: c.text }}>#{preview.number} · {preview.title} · {preview.state}</Text>

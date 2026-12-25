@@ -89,11 +89,11 @@ test("a failed read shows the reason and no results, and Retry reads again", asy
   expect(order()).toHaveLength(3);
 });
 
-test("a regional manager keeps their search while in Security and can sign out everywhere", async () => {
+test("a regional manager keeps their search while in Profile and can sign out everywhere", async () => {
   await render(<RegionalWorkspace />);
   await settle();
   await fireEvent.changeText(screen.getByTestId("regional-search"), "gam");
-  await fireEvent.press(screen.getByTestId("regional-nav-security"));
+  await fireEvent.press(screen.getByTestId("regional-nav-profile"));
   await fireEvent.press(screen.getByTestId("regional-sign-out-all"));
   await settle();
   expect(mockFetch).toHaveBeenLastCalledWith("/api/auth/regional-sign-out", { method: "POST" });

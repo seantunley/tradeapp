@@ -31,7 +31,7 @@ export function givenOutcome(status?: string | null) {
     case "expired": return "Expired";
     case "cancelled": return "Cancelled · vehicle changed";
     case "declined": return "Declined by the dealer";
-    default: return "Open";
+    default: return "Active";
   }
 }
 

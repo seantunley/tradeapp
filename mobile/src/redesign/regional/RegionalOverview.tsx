@@ -28,6 +28,7 @@ import { type Col, DTable } from "../Table";
 import { C, HOME, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, FOCUS_ROOM, Tag } from "../ui";
 import { count, Panel, RegionalPage, s } from "./parts";
+import type { Go, Place } from "./place";
 import { RegionalCars } from "./RegionalCars";
 import { type Days, type Member, type Site, useNetwork, useTeam } from "./useRegional";
 
@@ -156,20 +157,28 @@ const COLUMNS = (top: number, ready: boolean): Col<Site>[] => {
   ];
 };
 
-export function RegionalOverview({ dealer }: { dealer?: boolean }) {
+/** `place` and `go`: a regional manager's address holds the period, the chosen dealership and its cars (#1536). A dealer with regional
+ *  reporting has one page, so its choice stays on it. */
+export function RegionalOverview({ dealer, place, go }: { dealer?: boolean; place?: Place; go?: Go }) {
   const desk = useDesk();
   const { width, height } = useWindowDimensions();
-  const [days, setDays] = useState<Days>(30);
   const [term, setTerm] = useState("");
   const [province, setProvince] = useState<string | null>(null);
-  const [picked, pick] = useState<string | null>(null);
-  const [carsOf, openCars] = useState<string | null>(null);
+  const [own, setOwn] = useState<Pick<Place, "dealership" | "cars" | "car" | "days">>({ dealership: null, cars: false, car: null, days: 30 });
+  const at = place ?? own;
+  const move: Go = go ?? ((next) => setOwn(now => ({ ...now, ...next })));
+  const picked = at.dealership;
+  const days: Days = at.days;
+  const setDays = (n: Days) => move({ days: n }, { replace: true });
+  // On the desktop a choice only changes the panel beside the list, so it replaces the address. On the phone it opens over it.
+  const pick = (id: string | null) => move({ dealership: id, cars: false, car: null }, { replace: desk || !id });
+  const openCars = (id: string) => move({ dealership: id, cars: true, car: null });
   const { sites, report, loaded, error, group, reload } = useNetwork(days);
 
   const word = term.trim().toLowerCase();
   const shown = sites.filter((d) => (!province || d.province === province) && d.name.toLowerCase().includes(word));
   const chosen = sites.find((d) => d.id === picked) ?? (desk ? shown[0] ?? sites[0] : undefined);
-  const cars = sites.find((d) => d.id === carsOf);
+  const cars = at.cars ? sites.find((d) => d.id === picked) : undefined;
   const ready = !!report;
   const top = Math.max(1, ...sites.map((d) => d.submissions));
   const places = PROVINCES.filter((p) => sites.some((d) => d.province === p));
@@ -224,12 +233,13 @@ export function RegionalOverview({ dealer }: { dealer?: boolean }) {
       )}
       {ready && sites.length ? <Attention sites={sites} onSite={pick} /> : null}
       {note}
-      {!desk && chosen ? <Sheet open title={chosen.name} titleDetail={chosen.province || undefined} onClose={() => pick(null)} testID="regional-sheet"><Dealership site={chosen} ready={ready} onCars={dealer ? undefined : () => { pick(null); openCars(chosen.id); }} /></Sheet> : null}
+      {!desk && chosen && !cars ? <Sheet open title={chosen.name} titleDetail={chosen.province || undefined} onClose={() => pick(null)} testID="regional-sheet"><Dealership site={chosen} ready={ready} onCars={dealer ? undefined : () => openCars(chosen.id)} /></Sheet> : null}
     </RegionalPage>
   );
   // The Overview stays mounted behind a dealership's cars, so its order, search and place are kept.
   return <>
     <View style={cars ? { display: "none" } : s.fill}>{page}</View>
-    {cars ? <RegionalCars key={cars.id} site={cars} days={days} onBack={() => openCars(null)} /> : null}
+    {cars ? <RegionalCars key={cars.id} site={cars} days={days} picked={at.car}
+      pick={(id) => move({ car: id }, { replace: desk || !id })} onBack={() => move({ dealership: desk ? cars.id : null, cars: false, car: null })} /> : null}
   </>;
 }

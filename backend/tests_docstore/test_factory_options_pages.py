@@ -45,7 +45,7 @@ def test_many_options_over_several_pages(field, kind):
     joined = "\n".join(text)
     assert f"{n + 1} options fitted" in joined  # 170 named + 1 unnamed; the repeat, the empty one and C007 not again
     assert "Fitted, no description from the manufacturer (1): U001" in joined
-    assert "Grouped by TradeAPP from the option names" in joined
+    assert "Grouped by TradeApp from the option names" in joined
     assert joined.count("Option 005 C005") == 1
     # The long code is on one line, beside its description.
     assert re.search(rf"Seat Option 000 {re.escape(LONG_CODE)}", joined), "long code split"

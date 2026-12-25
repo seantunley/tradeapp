@@ -255,6 +255,10 @@ No collection, field or index was added. These are now read in one statement, ea
 
 An earlier valuation of the same VIN is now matched in PostgreSQL on the light copy of `submissions`. It scans that copy. An index on the lower-case VIN would avoid the scan and needs an owner migration.
 
+## After the UX check of 25 December 2026 (#1536)
+
+No collection, field or index was added or changed. Startup labels the first admin account of an empty database "TradeApp".
+
 ## Revision history
 
 | Date | Version | Change |

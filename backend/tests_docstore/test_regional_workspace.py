@@ -157,6 +157,9 @@ def test_organisation_navigation_and_branch_readers(monkeypatch):
         assert (await api.get("/api/admin/people?offset=99999999999999999999", headers=admin)).status_code == 422
         sorted_page = await api.get("/api/admin/people?group_id=G&sort=access&descending=true", headers=admin)
         assert [p["id"] for p in sorted_page.json()["people"]] == ["ua", "ub"]
+        one = (await api.get("/api/admin/people?person_id=ub", headers=admin)).json()
+        assert one["total"] == 1 and [p["id"] for p in one["people"]] == ["ub"]
+        assert (await api.get("/api/admin/people?person_id=nobody", headers=admin)).json()["total"] == 0
         assert (await api.get("/api/admin/people?group_id=G&branch_id=DC", headers=admin)).status_code == 400
         assert (await api.get("/api/admin/people?independent_id=DC", headers=admin)).json()["total"] == 0
     run(monkeypatch, scenario)

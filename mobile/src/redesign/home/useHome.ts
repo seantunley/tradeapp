@@ -19,7 +19,7 @@ import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
-export const NO_AGENT = "Giving cover needs cover-agent access. Ask a TradeAPP admin to turn it on for your account.";
+export const NO_AGENT = "Giving cover needs cover-agent access. Ask a TradeApp admin to turn it on for your account.";
 
 /** Whose Home this is: the acting dealership for a group manager (or the group, viewing all of it), else the user's. */
 export function dealershipLabel(user: User | null, acting: string | null) {

@@ -199,7 +199,7 @@ from test_threat import strong, with_governance  # noqa: E402
 db_only = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 BASE = "/api/admin/notifications"
 INSTALL = {"host": "mail.tradeapp.example", "port": 587, "security": "starttls", "username": "notify@tradeapp.example",
-           "password": "pw-not-real", "from_address": "notify@tradeapp.example", "from_name": "TradeAPP"}
+           "password": "pw-not-real", "from_address": "notify@tradeapp.example", "from_name": "TradeApp"}
 
 
 class Mail:
@@ -277,7 +277,7 @@ def test_settings_are_sealed_write_only_and_revisioned(monkeypatch):
         stale = (await _install(api, revision=0)).status_code
         row = await db.notification_settings.find_one({"id": "notifications"}, {"_id": 0})
         view = (await api.get(f"{BASE}/settings", headers=strong())).json()
-        kept = await _install(api, revision=view["revision"], password=None, from_name="TradeAPP Notices")
+        kept = await _install(api, revision=view["revision"], password=None, from_name="TradeApp Notices")
         audit = await db.audit_events.find({"event": "notifications.credentials_installed"}, {"_id": 0}).to_list(10)
         return weak, dealer, refused, nothing_saved, installed, stale, row, view, kept, audit
 
@@ -587,7 +587,7 @@ def test_a_stored_password_never_goes_to_a_new_server_or_account(monkeypatch):
             r = await _install(api, revision=rev, password=None, **change)
             out[name] = (r.status_code, (r.json().get("detail") or {}).get("code"))
         rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
-        same = (await _install(api, revision=rev, password=None, from_name="TradeAPP Notices")).status_code
+        same = (await _install(api, revision=rev, password=None, from_name="TradeApp Notices")).status_code
         return out, same
 
     out, same = with_governance(monkeypatch, scenario)
@@ -714,7 +714,7 @@ def test_test_limit_holds_under_parallel_requests_and_a_test_is_pinned(monkeypat
         codes = sorted(r.status_code for r in rs)
         first = next(r.json()["delivery_id"] for r in rs if r.status_code == 200)
         rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
-        await _install(api, revision=rev, from_name="TradeAPP Notices")  # a new generation before the send
+        await _install(api, revision=rev, from_name="TradeApp Notices")  # a new generation before the send
         await _drain()
         return codes, await db.notification_deliveries.find_one({"id": first}, {"_id": 0})
 

@@ -254,7 +254,7 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
     for (const k of ["cover-value", "cover-give", "cover-skip"]) expect(screen.getByTestId(k)).toBeTruthy();
-    expect(screen.queryByTestId("cover-decline")).toBeNull();
+    expect(screen.getByTestId("cover-decline")).toBeTruthy(); // the list no longer opens a car in place (#1536)
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
     expect(screen.getByTestId("open-trust-report")).toBeTruthy();
     for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /^Order( |$)/]) {
@@ -453,6 +453,32 @@ describe("the covering dealer's car page (#621)", () => {
     await fireEvent.press(screen.getByTestId("cover-skip"));
     expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
     expect(posts()).toEqual([]);
+  });
+
+  it("declining on the desktop moves on to the next car, and Previous and Next leave the declined one out (#1536)", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("cover-decline"));
+    expect(posts().map(p => p.path)).toEqual(["/api/cover/submissions/c1/decline"]);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await answer("/api/cover/submissions/c1/decline", {}, "POST");
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
+  });
+
+  it("a price given again after the owner declined it goes out as whole rands, cents dropped (#460, #1499)", async () => {
+    await open("c1", detail("c1", { my_cover: { price_zar: 240000, status: "declined" } }));
+    expect(screen.getByText(/The dealer declined your cover of R 240 000/)).toBeTruthy();
+    await giveCover("R 245 000,00");
+    expect(JSON.parse(posts()[0].body!)).toMatchObject({ price_zar: 245000 });
+  });
+
+  it("saves a car for later from its own page (#688)", async () => {
+    mockParams = { id: "c1" };
+    await render(<Route />);
+    await answer("/api/cover/submissions?queue_only=1", { ids: ["c0", "c1", "c2"], saved_ids: [] });
+    await answer("/api/cover/submissions/c1", detail("c1"));
+    await fireEvent.press(screen.getByTestId("cover-save"));
+    expect(mockPending.some(p => p.method !== "GET" && p.path.includes("c1"))).toBe(true);
+    expect(screen.getByLabelText("Saved for later. Remove")).toBeTruthy();
   });
 
   it("distinguishes an estimated reference and checks the amount before posting", async () => {

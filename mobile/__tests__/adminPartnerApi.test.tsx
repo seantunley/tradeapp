@@ -35,14 +35,14 @@ test("a rate or limit that can't be read is never saved as 0, and R10 is ten ran
   await fireEvent.changeText(screen.getByPlaceholderText("Kredo"), "Newco");
   for (const rate of ["", "0", "12.50", "ten"]) {
     await fireEvent.changeText(screen.getByTestId("partner-rate"), rate);
-    await fireEvent.press(screen.getByText("Create & Generate Key"));
+    await fireEvent.press(screen.getByText("Create and show key"));
   }
   await fireEvent.changeText(screen.getByTestId("partner-rate"), "R10");
   await fireEvent.changeText(screen.getByTestId("partner-rate-limit"), "");
-  await fireEvent.press(screen.getByText("Create & Generate Key"));
+  await fireEvent.press(screen.getByText("Create and show key"));
   expect(sent()).toEqual([]);
   await fireEvent.changeText(screen.getByTestId("partner-rate-limit"), "0");
-  await fireEvent.press(screen.getByText("Create & Generate Key"));
+  await fireEvent.press(screen.getByText("Create and show key"));
   await wait();
   expect(sent()).toEqual([["POST", "/api/admin/partner-clients", { name: "Newco", cost_zar_per_lookup: 10, rate_limit_per_min: 0, ip_allowlist: [] }]]);
 });

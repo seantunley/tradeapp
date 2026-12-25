@@ -52,7 +52,7 @@ describe("its words", () => {
   it("says estimate and never TransUnion's value, and never names the supplier", () => {
     expect(valueLabel("trade", true)).toBe("Estimated trade");
     expect(valueLabel("retail", true)).toBe("Estimated retail");
-    expect(valueLabel("trade", false)).toBe("Trade value");
+    expect(valueLabel("trade", false)).toBe("TransUnion trade");
     expect(ESTIMATE_TAG).toBe("Estimate · not TransUnion's value");
     expect(ESTIMATE_LINE).toMatch(/based on the M&M code, year and model only/);
     for (const t of [ESTIMATE_TAG, ESTIMATE_LINE]) expect(t).not.toMatch(/Kredo|guide|\bAI\b/i);

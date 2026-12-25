@@ -7,7 +7,6 @@ import Gift from "lucide-react-native/icons/gift";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { apiFetch } from "@/src/api";
 import { useFeatures } from "@/src/utils/features";
-import { sastLocaleDateString } from "@/src/utils/sast";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import type { QueueState } from "@/src/features/admin-dashboard/types";
 import { QUEUE_WINDOW, attentionTasks, type AttentionTask } from "@/src/features/admin-dashboard/queue";
@@ -66,7 +65,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingHorizontal: 32, paddingTop: compact ? 20 : 32, paddingBottom: 32 }}>
-      <PageHeader title="Overview" description={sastLocaleDateString(new Date(), "en-ZA", { weekday: "long", day: "numeric", month: "long" })} actions={
+      <PageHeader title="Overview" description="What needs you now, and the month so far." actions={
         <>
           <Button icon={RefreshCw} label="Refresh" disabled={busy} onPress={() => { loadList(); loadMtd(); reload(); }} />
           <Button testID="admin-export-csv" variant="primary" icon={Download} label="Export CSV" onPress={exportCsv} />

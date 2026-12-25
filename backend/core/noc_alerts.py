@@ -119,7 +119,7 @@ async def _queue(key: str, panel: str, title: str, message: str, fresh: list[dic
     page = _page(title, message, fresh)
     for u in people:
         if u.get("email") and _switched_on(u, PREF):
-            await notify_outbox.enqueue(f"{key}:{u['id']}", "email", u["email"], {"subject": f"TradeAPP {title}", "html": page})
+            await notify_outbox.enqueue(f"{key}:{u['id']}", "email", u["email"], {"subject": f"TradeApp {title}", "html": page})
 
 
 async def _tell(panel: str, reading: dict, now: float) -> dict:
@@ -210,5 +210,5 @@ async def test(user: dict) -> dict:
     email = bool(me.get("email")) and _switched_on(me, PREF)
     if email:
         await notify_outbox.enqueue(f"noc-alert-test:{user['id']}:{int(time.time())}", "email", me["email"],
-                                    {"subject": f"TradeAPP {title}", "html": _page(title, message, [])})
+                                    {"subject": f"TradeApp {title}", "html": _page(title, message, [])})
     return {"devices": sent["devices"], "delivered": sent["delivered"], "email": email}

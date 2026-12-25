@@ -91,4 +91,4 @@ export function valueSource(values: ReturnType<typeof carValues>): "Estimate" | 
 
 /** "Trade value" / "Retail value", or "Estimated trade" / "Estimated retail" for an estimate (#704). */
 export const valueLabel = (what: "trade" | "retail", estimate: boolean) =>
-  estimate ? `Estimated ${what}` : what === "trade" ? "Trade value" : "Retail value";
+  estimate ? `Estimated ${what}` : what === "trade" ? "TransUnion trade" : "TransUnion retail";

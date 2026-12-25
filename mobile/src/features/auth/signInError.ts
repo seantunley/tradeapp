@@ -10,11 +10,11 @@ export function signInError(e: unknown, fallback = "Sign-in didn't work. Try aga
   const message = typeof err?.message === "string" && !/^HTTP \d+$/.test(err.message.trim()) ? err.message.trim() : "";
   if (!status) {
     return /network|failed to fetch|load failed|timeout|timed out|aborted/i.test(message)
-      ? "TradeAPP couldn't be reached. Check your internet connection, then try again."
+      ? "TradeApp couldn't be reached. Check your internet connection, then try again."
       : message || fallback;
   }
   if (status >= 500) {
-    return "TradeAPP isn't answering properly right now. Try again in a minute; if it keeps happening, contact TradeAPP support.";
+    return "TradeApp isn't answering properly right now. Try again in a minute; if it keeps happening, contact TradeApp support.";
   }
   return message || fallback;
 }

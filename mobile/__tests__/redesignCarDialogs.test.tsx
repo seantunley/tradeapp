@@ -352,7 +352,7 @@ describe("a car a dealer can't open (#621)", () => {
     await fireEvent.press(screen.getByTestId("expired-download-pdf"));
     await waitFor(() => expect(mockGuardedPdf).toHaveBeenCalled());
     const [path, name, mode, opts] = mockGuardedPdf.mock.calls[0] as [string, string, string, { isCurrent: () => boolean }];
-    expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeAPP_Trust_Report_s1_expired.pdf", "download"]);
+    expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeApp_Trust_Report_s1_expired.pdf", "download"]);
     expect(opts.isCurrent()).toBe(true); // while the page is open; false once it closes
   });
 

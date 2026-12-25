@@ -13,7 +13,7 @@ router = APIRouter()
 async def root():
     from app_version import APP_VERSION
     commit = os.environ.get("RAILWAY_GIT_COMMIT_SHA") or os.environ.get("GIT_COMMIT") or ""
-    return {"message": "TradeAPP API", "status": "ok", "version": APP_VERSION, "commit": commit[:12]}
+    return {"message": "TradeApp API", "status": "ok", "version": APP_VERSION, "commit": commit[:12]}
 
 
 def features() -> dict:

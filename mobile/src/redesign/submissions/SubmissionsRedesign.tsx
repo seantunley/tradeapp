@@ -12,7 +12,6 @@ import { CHECK_SUBMISSION, SUBMISSION_STATUS } from "../carStatus";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
-import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { newCar } from "../nav";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
@@ -22,11 +21,11 @@ import { COVERS_TIP, FEED_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
 import { C, HOME, nativeApp, radius, useDesk } from "../tokens";
-import { Btn, Chip, Chips, Empty, Tag } from "../ui";
+import { Btn, Chip, Chips, Empty } from "../ui";
 import { useNow } from "../useNow";
-import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { CoverDeadline, CoverStatus, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
+import { CoverDeadline, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
 import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, type Card, type Filter } from "./board";
 import { VehiclePager } from "./VehiclePager";
 import { useScopeKey } from "../useScopeKey";
@@ -47,7 +46,10 @@ function LoadError({ board }: { board: Board }) {
 function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void }) {
   if (board.loading) return <Empty text="Loading your valuations…" />;
   if (!board.hasData) return null;
-  if (!board.q.trim() && !(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
+  if (!board.q.trim()) {
+    if (!(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
+    if (!(board.facets?.progress ?? 0)) return <Empty text="No valuations in progress. Cars you have finished with are in Valuation History." />;
+  }
   return <Empty text="No valuations match this view.">
     <Btn small kind="graphite" label="Clear filters" onPress={clear} testID="subs-clear" />
   </Empty>;
@@ -92,30 +94,26 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   const { cards, q, setQ } = board;
   const router = useRouter();
   const now = useNow();
-  const { width } = useWindowDimensions();
-  const compact = width < 1400;
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const edit = (c: Card) => router.push(`/submit?resubmit_from=${encodeURIComponent(c.id)}` as never);
-  // Bound the vehicle preview and share spare width across the six data columns.
+  // One arrangement at every width: these fit a 1280 laptop, and a wider window only spreads them.
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
-      <CoverVehicle target="submissions" photo={c.photo} car={c.raw} plate={compact && sort.key !== "plate" ? null : c.raw.license_number} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 3, minWidth: 236, sortValue: c => c.title, render: c => (
+      <CoverVehicle target="submissions" photo={c.photo} car={c.raw} plate={c.raw.license_number} compact>
         {c.needsCheck ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
     { key: "submitted", label: "Submitted", minWidth: 86, align: "center", sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
       render: c => submittedTime(c.raw.created_at ?? c.raw.submitted_at) },
-    { key: "source", label: "Source", minWidth: 76, align: "center", sortValue: c => c.source,
+    { key: "source", label: "Source", minWidth: 80, align: "center", sortValue: c => c.source,
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
-    { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 76, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
-    { key: "top", label: "Highest cover", minWidth: 98, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
-    { key: "feed", label: "Open for covers", tip: FEED_TIP, minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
-      render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
+    { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 80, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
+    { key: "top", label: "Highest cover", minWidth: 106, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
+    { key: "feed", label: "Open for covers", tip: FEED_TIP, minWidth: 134, flex: 1.2, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
     // Only on a computer: never in the installed app (native or the home-screen web app), even on a wide screen (owner, 18 Dec 2026, #1344).
-    { key: "open", label: "", width: 168, render: c => (
+    { key: "open", label: "", width: 144, render: c => (
       <View style={s.actions}>
         {editable(c) && !(nativeApp() || isStandalone()) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
         <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
@@ -124,28 +122,23 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   ];
   const identifiers = vehicleIdentityColumns<Card>(c => c.raw);
   const sortColumns = [...columns, ...identifiers];
-  // In list view the visible fields already sort from their headings.
   const grid = vehicleLayout.layout === "grid";
-  const menuColumns = grid ? sortColumns.filter(c => c.sortValue) : identifiers;
-  const menuActive = menuColumns.some(c => c.key === sort.key);
   const rows = cards;
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
-  const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
+  const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF(DEFAULT_FILTER); }} />;
   return (
     <Page fit testID="subs-page">
       <PageControls gap={16}>
-        <PageHead title="My Valuations" sub="Vehicles you’ve sent for cover."
+        <PageHead title="My Valuations" sub="Cars you’ve sent for cover that are still in progress."
           right={<>
-            <SelectBox label={grid ? "Sort by" : "More sorts"} value={menuActive ? sort.key : null}
-              options={menuColumns.map(c => ({ value: c.key, label: c.label }))}
-              onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
-            {menuActive ? <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
-              onPress={() => sortBy(sort.key)} testID="subs-sort-direction" /> : null}
-            <Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push(newCar())} testID="subs-new" />
+            <Btn kind="primary" small icon="plus" label="Get cover" onPress={() => router.push(newCar())} testID="subs-new" />
           </>} />
         <ListToolbar flexibleSearch search={<ListSearch value={q} onChangeText={setQ}
-          placeholder={compact ? "Search vehicles" : VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
-          filters={<Filters board={board} f={f} setF={setF} />}>
+          placeholder={VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
+          filters={<>
+            <Filters board={board} f={f} setF={setF} />
+            <VehicleBlockSort columns={sortColumns} sort={sort} onChange={next => { if (next) setSort(next); }} testID="subs-sort" />
+          </>}>
           <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
         </ListToolbar>
         {board.error ? <LoadError board={board} /> : null}
@@ -156,7 +149,6 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
             <VehicleBlock photo={c.photo} vehicle={c.raw} fallback={c.raw.reference ?? undefined} description={description} plate={c.raw.license_number} action="Open valuation"
-              titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
@@ -233,7 +225,7 @@ function Phone({ board, f, setF }: BoardView) {
           {c.needsCheck ? <SubmissionAttention /> : null}
         </VehicleListCard>
       )}
-      empty={board.loading ? <PendingValuation /> : <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />}
+      empty={board.loading ? <PendingValuation /> : <SubmissionsEmpty board={board} clear={() => { setQ(""); setF(DEFAULT_FILTER); }} />}
       footer={board.previous || board.more ? <VehiclePager page={board} id="subs" /> : null} />
   );
 }
@@ -265,5 +257,5 @@ const s = StyleSheet.create({
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   errorText: { ...TYPE.textMd, color: C.amber, flex: 1, minWidth: 0 },
   actions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, alignSelf: "stretch" },
-  action: { width: 76 },
+  action: { width: 62 },
 });

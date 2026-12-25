@@ -22,13 +22,13 @@ export const SIDEBAR_COLLAPSED_WIDTH = 68;
 const ICON = 18;
 const STROKE = 1.75;
 
-function makeStyles(c: CockpitPalette, short: boolean) {
+function makeStyles(c: CockpitPalette, short: boolean, tight: boolean) {
   return StyleSheet.create({
     root: {
       backgroundColor: c.paper,
       borderRightWidth: 1,
       borderRightColor: c.border,
-      paddingVertical: short ? 9 : 14,
+      paddingVertical: short ? 6 : 14,
       zIndex: 10,
       overflow: "visible",
     },
@@ -41,13 +41,13 @@ function makeStyles(c: CockpitPalette, short: boolean) {
     },
     logo: { width: 112, height: 36 },
     navScroll: { flex: 1, minHeight: 0 },
-    navContent: { paddingHorizontal: 12, paddingTop: short ? 10 : 24, paddingBottom: 8, gap: short ? 12 : 21 },
+    navContent: { paddingHorizontal: 12, paddingTop: short ? 6 : 24, paddingBottom: short ? 4 : 8, gap: short ? 8 : 21 },
     groupLabel: { color: c.textDisabled, fontSize: 10, fontWeight: "700", letterSpacing: 1.6, textTransform: "uppercase", paddingHorizontal: 13, marginBottom: short ? 1 : 5 },
     item: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      minHeight: short ? 32 : 39,
+      minHeight: tight ? 26 : short ? 30 : 39,
       paddingHorizontal: 13,
       borderRadius: 9,
     },
@@ -76,7 +76,7 @@ function makeStyles(c: CockpitPalette, short: boolean) {
     },
     countText: { color: c.danger, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
     foot: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 6, paddingHorizontal: 12, gap: 1 },
-    who: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 8 },
+    who: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: short ? 3 : 8 },
     avatar: {
       width: 30,
       height: 30,
@@ -202,8 +202,11 @@ export function AdminSidebar({
 }) {
   const c = useCockpitColors();
   const { mode } = useTheme();
-  const short = useWindowDimensions().height < 860;
-  const s = useMemo(() => makeStyles(c, short), [c, short]);
+  // Every section shows without scrolling on a laptop: closer rows on a shorter window (#1536).
+  const { height } = useWindowDimensions();
+  const short = height < 960;
+  const tight = height < 780;
+  const s = useMemo(() => makeStyles(c, short, tight), [c, short, tight]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   const groups = navGroupsWith(useFeatures(), useNocLayout());
   // Collapsed to icons, the hovered row's label is drawn here, beside the rail, outside the scrolling menu.
@@ -249,7 +252,7 @@ export function AdminSidebar({
             source={mode === "light" ? LOGO_ON_LIGHT : BRAND.logo}
             style={s.logo}
             resizeMode="contain"
-            accessibilityLabel="TradeAPP admin"
+            accessibilityLabel="TradeApp admin"
           />
         ) : null}
         <Pressable

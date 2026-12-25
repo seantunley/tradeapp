@@ -314,6 +314,10 @@ A car that closes by itself is recorded as the system's work (`outcome-expiry`),
 
 Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
+## After the UX check of 25 December 2026 (#1536)
+
+New log findings, reports and business events spell the brand "TradeApp"; stored rows keep the wording they were written with. Rule names, categories and retention are unchanged. The cockpit's audit screens show dates in one style.
+
 ## Revision history
 
 | Date | Version | Change |

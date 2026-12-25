@@ -22,7 +22,7 @@ export function SubmissionsNativeHeader({ view }: { view: DashboardScreenVM }) {
           {/* Feb 2026 native-only header: tight single row + slim flat tabs */}
           <View style={v2Styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={v2Styles.headerTitle}>TradeAPP Admin</Text>
+              <Text style={v2Styles.headerTitle}>TradeApp Admin</Text>
               <Text style={v2Styles.headerSub}>
                 {`${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`}
               </Text>
@@ -56,8 +56,8 @@ export function SubmissionsNativeHeader({ view }: { view: DashboardScreenVM }) {
             <View style={v2Styles.tabsRow} testID="deal-filter-row">
               {([
                 { key: "pending", label: "Pending", tone: "neutral" as const },
-                { key: "deal_done", label: "Deal Done", tone: "done" as const },
-                { key: "no_deal", label: "No Deal", tone: "no" as const },
+                { key: "deal_done", label: "Deal done", tone: "done" as const },
+                { key: "no_deal", label: "No deal", tone: "no" as const },
               ]).map((c) => {
                 const active = dealFilter === c.key;
                 const n = queueCount(dealCounts[c.key as DealBucket] || 0, counts.partial);

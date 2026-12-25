@@ -17,27 +17,27 @@ export const BLOCKS: Block[] = [
   { kind: "p", text: `**Effective date:** ${EFFECTIVE_DATE}  \n**Last updated:** ${LAST_UPDATED}` },
 
   { kind: "h2", text: "1. Who we are" },
-  { kind: "p", text: "TradeAPP is a vehicle valuation and dealer management platform." },
+  { kind: "p", text: "TradeApp is a vehicle valuation and dealer management platform." },
   {
     kind: "ul",
     items: [
-      "**Operator:** TradeAPP (business registration number: TBC)",
-      "**Platform:** TradeAPP (iOS app + web app at `https://www.tradeapp.co.za`)",
+      "**Operator:** TradeApp (business registration number: TBC)",
+      "**Platform:** TradeApp (iOS app + web app at `https://www.tradeapp.co.za`)",
       "**Contact:** `dave@fourbuy.co.za`",
       "**Information Officer:** David Reid",
     ],
   },
   {
     kind: "p",
-    text: "This policy describes how we collect, use, store, and share your personal information when you use TradeAPP. We handle personal information in line with the **Protection of Personal Information Act, 2013 (POPIA)**.",
+    text: "This policy describes how we collect, use, store, and share your personal information when you use TradeApp. We handle personal information in line with the **Protection of Personal Information Act, 2013 (POPIA)**.",
   },
 
   { kind: "h2", text: "2. Who this policy applies to" },
   {
     kind: "ul",
     items: [
-      "**Dealership users** — admins, pricing agents, and regular dealers who log into TradeAPP to value, buy, and sell vehicles.",
-      "**Dealership customers** — individuals whose vehicle data is submitted into TradeAPP by a dealer (for valuations, resale, or roadworthy verification).",
+      "**Dealership users** — admins, pricing agents, and regular dealers who log into TradeApp to value, buy, and sell vehicles.",
+      "**Dealership customers** — individuals whose vehicle data is submitted into TradeApp by a dealer (for valuations, resale, or roadworthy verification).",
       "**Website visitors** — anyone who browses the public pages of `www.tradeapp.co.za`.",
     ],
   },
@@ -67,7 +67,7 @@ export const BLOCKS: Block[] = [
   { kind: "h3", text: "3.3 Billing and transaction data" },
   {
     kind: "p",
-    text: "TradeAPP does not currently take payments, hold card details or keep wallet balances. We keep your dealership's invoice details (see 3.1) so they can be printed on documents. If a billing service is added, this policy will be updated before it starts.",
+    text: "TradeApp does not currently take payments, hold card details or keep wallet balances. We keep your dealership's invoice details (see 3.1) so they can be printed on documents. If a billing service is added, this policy will be updated before it starts.",
   },
   { kind: "h3", text: "3.4 Usage data" },
   {
@@ -120,27 +120,27 @@ export const BLOCKS: Block[] = [
     kind: "table",
     headers: ["Processor", "Role", "Data processed", "Location"],
     rows: [
-      ["Neon", "Primary database, including uploaded photos, licence disc scans and PDF reports", "All data held in TradeAPP", "Germany (Frankfurt)"],
-      ["Railway", "Hosting of the TradeAPP server", "All data passing through the server", "Netherlands (Amsterdam)"],
+      ["Neon", "Primary database, including uploaded photos, licence disc scans and PDF reports", "All data held in TradeApp", "Germany (Frankfurt)"],
+      ["Railway", "Hosting of the TradeApp server", "All data passing through the server", "Netherlands (Amsterdam)"],
       ["Cloudflare", "Hosting of the web app; network security and traffic routing in front of the app; bot checks on public forms", "IP address, browser and request details, and the content of requests that pass through it", "Global network (region as configured by the provider)"],
       ["Postmark", "Transactional email delivery", "Name, email address, email content", "Region as configured by the provider"],
       ["BulkSMS", "SMS delivery (a link to scan a licence disc with your phone)", "Mobile number, message text", "Region as configured by the provider"],
       ["Meta (WhatsApp)", "WhatsApp alerts you choose to receive", "Mobile number, name, vehicle description", "USA (region as configured by the provider)"],
       ["Apple, Google (Firebase) and your web browser's push service", "Push notifications", "Device push token, notification content", "USA (region as configured by the provider)"],
       ["Google", "Text and image processing provider (licence disc reading)", "Licence disc photos (the vehicle details printed on the disc)", "USA (region as configured by the provider)"],
-      ["OpenAI or Anthropic (one at a time, as chosen by TradeAPP)", "Text processing provider (market estimates, tyre estimates, recall guidance, advert copy)", "Vehicle details only (VIN, make, model, year, mileage, condition, specification, market values, vehicle report findings)", "USA (region as configured by the provider)"],
+      ["OpenAI or Anthropic (one at a time, as chosen by TradeApp)", "Text processing provider (market estimates, tyre estimates, recall guidance, advert copy)", "Vehicle details only (VIN, make, model, year, mileage, condition, specification, market values, vehicle report findings)", "USA (region as configured by the provider)"],
       ["Vehicle data providers", "VIN reports (ownership, accident history, factory options, service history) and vehicle values", "VIN, plate, make, model, year", "South Africa, Netherlands, United Kingdom"],
     ],
   },
   { kind: "h3", text: "5.2 Legal disclosures" },
   {
     kind: "p",
-    text: "We may disclose data if compelled by South African law, a court order, or to protect the rights, property or safety of TradeAPP, our users, or the public.",
+    text: "We may disclose data if compelled by South African law, a court order, or to protect the rights, property or safety of TradeApp, our users, or the public.",
   },
   { kind: "h3", text: "5.3 Business transfers" },
   {
     kind: "p",
-    text: "If TradeAPP is sold or restructured, data may transfer to the new entity under this same Privacy Policy.",
+    text: "If TradeApp is sold or restructured, data may transfer to the new entity under this same Privacy Policy.",
   },
 
   { kind: "h2", text: "6. International transfers of personal information" },
@@ -190,7 +190,7 @@ export const BLOCKS: Block[] = [
   { kind: "h2", text: "9. Children" },
   {
     kind: "p",
-    text: "TradeAPP is a business-to-business platform intended for licensed vehicle dealerships. We do not knowingly collect personal information from children under 18. If you believe a child has provided us with information, email us and we will remove it.",
+    text: "TradeApp is a business-to-business platform intended for licensed vehicle dealerships. We do not knowingly collect personal information from children under 18. If you believe a child has provided us with information, email us and we will remove it.",
   },
 
   { kind: "h2", text: "10. Security" },
@@ -212,7 +212,7 @@ export const BLOCKS: Block[] = [
   },
 
   { kind: "h2", text: "11. Cookies and local storage" },
-  { kind: "p", text: "TradeAPP's web app uses:" },
+  { kind: "p", text: "TradeApp's web app uses:" },
   {
     kind: "ul",
     items: [
@@ -237,7 +237,7 @@ export const BLOCKS: Block[] = [
   },
   {
     kind: "p",
-    text: "You can revoke any of these permissions in iOS Settings → TradeAPP at any time without losing core functionality (except camera/photo-dependent features).",
+    text: "You can revoke any of these permissions in iOS Settings → TradeApp at any time without losing core functionality (except camera/photo-dependent features).",
   },
 
   { kind: "h2", text: "13. Changes to this policy" },

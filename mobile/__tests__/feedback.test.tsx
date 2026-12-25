@@ -29,7 +29,7 @@ describe("toasts", () => {
     expect(describeError(http(503, "HTTP 503")).hint).toMatch(/busy/);
     expect(describeError(http(503, "HTTP 503")).detail).toBeUndefined(); // "HTTP 503" says nothing: not shown
     expect(describeError(new TypeError("Failed to fetch"))).toEqual({
-      detail: "TradeAPP couldn't be reached.", hint: "Check your internet connection, then try again.",
+      detail: "TradeApp couldn't be reached.", hint: "Check your internet connection, then try again.",
     });
     expect(describeError(http(401, "Token expired")).hint).toMatch(/Sign in again/);
     expect(describeError(undefined, "Could not save the supplier.").detail).toBe("Could not save the supplier.");

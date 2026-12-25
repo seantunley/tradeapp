@@ -28,7 +28,7 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { CoverStatus, CoverVehicle, OpenLabel, coverList } from "../CoverList";
 import { VehicleListName } from "../VehicleListName";
 
 export type OutcomeRow = {
@@ -80,26 +80,32 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
   bucket: Bucket; sort?: TableSort; setSort: React.Dispatch<React.SetStateAction<TableSort | undefined>>;
   open: (row: OutcomeRow) => void; empty: React.ReactNode; filters: React.ReactNode;
 }) {
-  const compact = useWindowDimensions().width < VEHICLE_PREVIEW_COMPACT_AT;
+  const compact = useWindowDimensions().width < 1360;
   const layout = useVehicleLayout("deal-outcomes");
   const columns: Col<OutcomeRow>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
-      <VehicleRowPreview photo={listPicture(row)} vehicle={row} compact={compact} />
+    { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 245 : 300, sortValue: titleOf, render: row => (
+      <CoverVehicle target="history" photo={listPicture(row)} car={row} plate={row.license_number} compact={compact} />
     ) },
-    ...vehicleIdentityColumns<OutcomeRow>(row => row),
-    { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
-    { key: "fig", label: "Recorded value", tip: VALUATION_TIP, width: 120, align: "right", sortValue: row => row.price,
-      render: row => <Text style={s.fig}>{outcomeFigure(row)}</Text> },
-    { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
+    { key: "priced", label: "Recorded", width: 112, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
+    { key: "fig", label: "Recorded value", tip: VALUATION_TIP, width: 152, align: "right", sortValue: row => row.price,
+      render: row => <Text style={coverList.amount}>{outcomeFigure(row)}</Text> },
+    { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => (
+      <View style={s.outcomeStatus}>
+        <CoverStatus {...BUCKET_STATUS[bucket]} />
+        {row.auto_expired ? <Text style={s.expired}>Auto-expired</Text> : null}
+      </View>
+    ) },
+    { key: "open", label: "", width: 100, render: () => <OpenLabel /> },
   ];
+  const sortColumns = [...columns, ...vehicleIdentityColumns<OutcomeRow>(row => row)];
   const shown = list.data?.submissions ?? [];
   const noRows = list.q.trim() && list.data?.counts[bucket] ? <Empty text="No deal outcomes match your search." /> : empty;
   return (
     <>
-      <ListToolbar search={<ListSearch value={list.q} onChangeText={list.setQ} placeholder="Search vehicle, plate or reference" testID="outcomes-search" />}
+      <ListToolbar search={<ListSearch value={list.q} onChangeText={list.setQ} placeholder="Search vehicle, registration or TA number" testID="outcomes-search" />}
         filters={<>
           {filters}
-          {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="outcomes-block-sort" /> : null}
+          <VehicleBlockSort columns={sortColumns} sort={sort} onChange={setSort} testID="outcomes-block-sort" />
         </>}>
         <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
       </ListToolbar>
@@ -115,7 +121,7 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
           </VehicleBlock>
         )} />
       ) : (
-        <DTable spacious label="Deal outcomes" columns={columns} rows={shown} rowKey={row => row.id} onOpen={open} onEnd={list.more} empty={noRows}
+        <DTable vehicleRows label="Deal outcomes" columns={columns} rows={shown} rowKey={row => row.id} onOpen={open} onEnd={list.more} empty={noRows}
           sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} testID="outcomes-table" />
       )}
     </>
@@ -182,8 +188,8 @@ function Screen() {
   const top = (
     <>
       <View>
-        <Back label={desk ? "Valuation History" : "History"} onPress={() => router.push("/history" as never)} testID="outcomes-back" />
-        {desk ? <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" style={{ marginTop: 8 }} /> :
+        <Back label={desk ? "Back to Valuation History" : "History"} onPress={() => router.push("/history" as never)} testID="outcomes-back" />
+        {desk ? <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" /> :
           <View style={{ gap: 4 }}>
             <Text accessibilityRole="header" style={p.title}>Deal outcomes</Text>
             <Text style={p.small}>Your dealership · last 90 days</Text>
@@ -270,7 +276,6 @@ const s = StyleSheet.create({
   expired: { ...TYPE.textXs, color: C.amber },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
-  fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },
   h3: { ...heading(600), color: C.white },
   bar: { height: 8, borderRadius: radius.barThick, overflow: "hidden", flexDirection: "row", backgroundColor: C.mist },
 });

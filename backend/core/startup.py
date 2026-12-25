@@ -305,8 +305,8 @@ async def _seed_and_migrate():
             "email": ADMIN_EMAIL.lower(),
             "password_hash": await asyncio.to_thread(hash_password, ADMIN_PASSWORD),
             "role": "admin",
-            "dealer_info": {"first_name": "TradeAPP", "last_name": "Admin", "phone": ""},
-            "company_info": {"company_name": "TradeAPP", "company_address": ""},
+            "dealer_info": {"first_name": "TradeApp", "last_name": "Admin", "phone": ""},
+            "company_info": {"company_name": "TradeApp", "company_address": ""},
             "created_at": now_utc(),
         }
         await db.users.insert_one(admin_doc)

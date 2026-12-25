@@ -71,7 +71,7 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
       {photo ? <View style={s.photo}><Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
       <View style={{ gap: 2 }}>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>
-          {[vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ") || "New vehicle"}
+          {carTitle(vm) || "New vehicle"}
         </Text>
         <Text style={[TYPE.textSm, { color: C.sand, letterSpacing: blank(vm.vin) ? 1 : 0 }]}>{blank(vm.vin) || "VIN not entered"}</Text>
       </View>
@@ -86,7 +86,7 @@ const plan = (v: string | null | undefined) => (v === "active" ? "Active" : v ==
 /** On the phone, condition and the days open for covers are already visible on the same screen. */
 export function PhoneReview({ vm, edit }: { vm: SubmitVehicleVM; edit: (n: Step) => void }) {
   const plate = vm.manualLicenseNumber?.trim().toUpperCase() || vm.licenseDiskInfo?.licenseNumber || vm.licenseDiskInfo?.licenceNo;
-  const vehicle = [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ");
+  const vehicle = carTitle(vm);
   const count = PHOTO_ORDER.filter(({ key }) => vm.photos[key]).length;
   const sections: [Step, string, string[]][] = [
     [1, "Vehicle", [
@@ -128,10 +128,10 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
   const sections: [Step, string, [string, string][]][] = [
     [1, "Vehicle", [
       ["Registration", vm.manualLicenseNumber], ["VIN", blank(vm.vin)],
-      ["Vehicle", [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ")], ["Colour", vm.colour ?? ""],
+      ["Vehicle", carTitle(vm)], ["Colour", vm.colour ?? ""],
       ["Fuel · gearbox", [vm.fuelType, vm.transmission].filter(Boolean).join(" · ")],
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
-      ["Seen", vm.unseen ? "Inspection pending" : "Seen"],
+      ["Inspected", vm.unseen ? "Not yet" : "Yes"],
     ]],
     [2, "Photos", [["Photos", `${photos} of 6`]]],
     [3, "Recon", vm.unseen ? [["Recon estimate", "Not needed: unseen"]] : [
@@ -232,24 +232,27 @@ export function Next({ text, days, style }: { text: string; days: number | null;
   );
 }
 
-export type Sent = { model: string | null; plate: string; photo: string | null };
-export const sentFrom = (vm: SubmitVehicleVM): Sent => ({ model: vm.model, plate: vm.manualLicenseNumber, photo: photoOf(vm) });
+export type Sent = { title: string; plate: string; photo: string | null; edited: boolean };
+export const carTitle = (vm: SubmitVehicleVM) => [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ");
+export const sentFrom = (vm: SubmitVehicleVM): Sent => ({ title: carTitle(vm), plate: vm.manualLicenseNumber, photo: photoOf(vm), edited: !!vm.resubmitFromId });
 
 /** `.landed`: the car's photo under a scrim, its plate, "Submitted for cover" and the two ways on. */
-export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => void; onAnother: () => void }) {
+export function Done({ sent, reference, onBack, onAnother }: { sent: Sent; reference?: string | null; onBack: () => void; onAnother: () => void }) {
   const desk = useDesk();
+  const title = sent.edited ? "Changes saved" : "Submitted for cover";
+  const text = sent.edited ? "The car is open for covers again with its new details. You can track incoming covers in My Valuations."
+    : "Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.";
+  const another = sent.edited ? "Get cover for another car" : "Submit another";
   if (desk) {
     return (
       <View style={s.receipt} testID="submitted">
-        <PageHead title="Submitted for cover" sub={sent.plate || undefined} />
-        <Panel title={sent.model || "Vehicle submitted"} style={{ maxWidth: 760 }}>
+        <PageHead title={title} sub={[reference, sent.plate].filter(Boolean).join(" · ") || undefined} />
+        <Panel title={sent.title || "Your vehicle"} style={{ maxWidth: 760 }}>
           {sent.photo ? <View style={s.receiptPhoto}><Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
-          <Text style={[TYPE.textMd, { color: C.paper }]}>
-            Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.
-          </Text>
+          <Text style={[TYPE.textMd, { color: C.paper }]}>{text}</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <Btn kind="primary" label="Open valuation" onPress={onBack} testID="done-back" />
-            <Btn label="Submit another" onPress={onAnother} testID="done-another" />
+            <Btn label={another} onPress={onAnother} testID="done-another" />
           </View>
         </Panel>
       </View>
@@ -266,13 +269,11 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
             {sent.plate ? <Plate text={sent.plate} /> : null}
           </View>
         ) : sent.plate ? <Plate text={sent.plate} /> : null}
-        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
-        <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
-          Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.
-        </Text>
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{title}</Text>
+        <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>{text}</Text>
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
           <Btn kind="primary" label="Open valuation" onPress={onBack} testID="done-back" />
-          <Btn label="Submit another" onPress={onAnother} testID="done-another" />
+          <Btn label={another} onPress={onAnother} testID="done-another" />
         </View>
       </View>
     </View>

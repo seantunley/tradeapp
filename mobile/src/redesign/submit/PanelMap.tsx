@@ -58,7 +58,7 @@ export function ViewSwitcher({ view, change, marks, valet }: {
   view: ConditionView; change: (next: ConditionView) => void; marks: MarkedPanel[];
 }) {
   const [width, setWidth] = useState(0);
-  const compact = width < 690;
+  const compact = width < 560; // one row at every desktop width (#1536); two columns on the phone
   const tight = width / (compact ? 2 : 5) < 164;
   const iconSize = tight ? 17 : 20;
   const current = view === "dashboard" ? "interior" : view;

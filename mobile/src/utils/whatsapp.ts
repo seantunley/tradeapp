@@ -24,5 +24,5 @@ export function buildDealerMessage(opts: {
   const name = opts.dealerFirstName ? `Hi ${opts.dealerFirstName},` : "Hi,";
   const ref = opts.reference ? `${opts.reference} — ` : "";
   const car = `${ref}${opts.year} ${opts.make} ${opts.model} ${opts.derivative}`.trim();
-  return [name, `regarding ${car}.`, "— TradeAPP"].join(" ");
+  return [name, `regarding ${car}.`, "— TradeApp"].join(" ");
 }

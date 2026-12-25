@@ -6,7 +6,7 @@ def test_the_authenticator_set_up_comes_with_a_qr_code():
     for k in ("JWT_SECRET", "ADMIN_PASSWORD"):
         __import__("os").environ.setdefault(k, "test-only")
     from core import mfa
-    svg = mfa._qr_svg("otpauth://totp/TradeAPP:a%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=TradeAPP")
+    svg = mfa._qr_svg("otpauth://totp/TradeApp:a%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=TradeApp")
     assert svg.startswith("<svg") and "viewBox" in svg and "xmlns" in svg and "<script" not in svg and "class=" not in svg
     # The mobile renderer deliberately consumes only the generated numeric geometry (#911).
     root = re.fullmatch(r'<svg\b([^<>]*)>((?:<path\b[^<>]*/>\s*){1,2})</svg>', svg.strip())

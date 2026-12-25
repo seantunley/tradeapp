@@ -648,6 +648,10 @@ The Security NOC's threat reads use their own time index. See [its measurements]
 
 A panel that turns red sends administrators a push and an email, and one message when it has cleared. Operations and Backups must stay clear for ten minutes first. These messages add to the technical webhook, which is unchanged. The watch reads open incidents from the operations store every 30 seconds, so it works while the business database is down. In that case it rings the administrators' known devices with a fixed label, for these two panels only. See [the module](../modules/noc-status.md).
 
+## After the UX check of 25 December 2026 (#1536)
+
+The console opens inside the cockpit's menu and header through [CockpitFrame](../../mobile/src/features/admin-shell/CockpitFrame.tsx), with the menu folded to icons. Its own logo, back button and theme switch show only without the frame: under 1024 px and on a wall board. Its layout follows the width left beside the menu. Reads and pauses are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

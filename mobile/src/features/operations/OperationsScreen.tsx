@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { type as typeScale, useTheme } from "@/src/theme";
 import { currentIssues, formatClock, formatDateTime, formatSpan, headline, issueCount, parseTime, vitals } from "./model";
 import { Asset } from "expo-asset";
+import { useWallDisplay } from "@/src/features/admin-shell/CockpitFrame";
 import { NocWall } from "./NocWall";
 import type { OperationsData } from "./useOperationsData";
 import { Button, DesktopConsole, RevealDetails, Segmented, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, type IconName } from "./ui";
@@ -100,6 +101,7 @@ export function OperationsScreen({ ops, onBack, onBackups, panel, onPanelClosed 
   // Clear the selection in the component that owns it. A later grant must not reopen this wall.
   if (requested !== selectedWall && !waiting) setWall(null);
   const desktop = useLayout().wide && Platform.OS === "web" && !selectedWall;
+  useWallDisplay(!!selectedWall || waiting);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => { ops.refresh(); setRevision((n) => n + 1); }, [ops.refresh]);
   if (waiting) return <View testID="ops-opening" style={{ flex: 1, backgroundColor: "#0b0e11" }} />;
@@ -117,20 +119,20 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall, leave }: {
 }) {
   const { s, c } = useOpsStyles();
   const theme = useTheme();
-  const { width, wide, compact } = useLayout();
+  const { width, wide, compact, framed } = useLayout();
   const desktop = React.useContext(DesktopConsole);
   useEffect(() => {
     if (!desktop || typeof document === "undefined") return;
     const face = document.createElement("style");
     const url = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
     face.textContent = `@font-face{font-family:OperationsSans;src:url("${url}") format("woff2");font-weight:400 900;font-display:swap}
-      #ops-register-panel, #ops-threshold-panel { position:sticky; top:12px; max-height:calc(100vh - 106px); overflow-y:auto }
+      #ops-register-panel, #ops-threshold-panel { position:sticky; top:12px; max-height:calc(100vh - ${framed ? 168 : 106}px); overflow-y:auto }
       #ops-workflows [role="button"]:not([aria-selected="true"]):hover,
       #ops-register [role="button"]:not([aria-selected="true"]):hover { background-color:${c.cardElev} !important }
     `;
     document.head.appendChild(face);
     return () => face.remove();
-  }, [desktop, c.cardElev]);
+  }, [desktop, framed, c.cardElev]);
   const securityAvailable = ops.data?.features?.security !== false;
   const [tab, setView] = useState<View_>("overview");
   const ownershipAvailable = wide && Platform.OS === "web";
@@ -291,14 +293,16 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall, leave }: {
     const economy = ops.data?.economy;
     return <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={[row, { backgroundColor: c.paper, paddingHorizontal: 20, height: 66, borderBottomWidth: 1, borderColor: c.border }]}>
-        <View style={{ width: width < 1140 ? 162 : 186, borderRightWidth: 1, borderColor: c.border }}><BrandLogo size="sm" linkToHome /></View>
-        <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard"
-          onPress={onBack} style={row}><Ionicons name="arrow-back" size={16} color={c.textSecondary}/><Text style={s.meta}>Admin</Text></Pressable>
-        <Ionicons name="chevron-forward" size={14} color={c.textSecondary}/>
+        {!framed && <>
+          <View style={{ width: width < 1140 ? 162 : 186, borderRightWidth: 1, borderColor: c.border }}><BrandLogo size="sm" linkToHome /></View>
+          <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard"
+            onPress={onBack} style={row}><Ionicons name="arrow-back" size={16} color={c.textSecondary}/><Text style={s.meta}>Admin</Text></Pressable>
+          <Ionicons name="chevron-forward" size={14} color={c.textSecondary}/>
+        </>}
         <Text style={[s.title, { flex: 1 }]}>Operations</Text>
         {shortcuts}
-        <HeaderButton testID="ops-theme" icon={theme.mode === "dark" ? "sunny-outline" : "moon-outline"}
-          label={theme.mode === "dark" ? "Light theme" : "Dark theme"} onPress={theme.toggle}/>
+        {!framed && <HeaderButton testID="ops-theme" icon={theme.mode === "dark" ? "sunny-outline" : "moon-outline"}
+          label={theme.mode === "dark" ? "Light theme" : "Dark theme"} onPress={theme.toggle}/>}
       </View>
       <View style={{ flex: 1, flexDirection: "row" }}>
         <ScrollView style={{ width: rail ? 72 : 218, flexGrow: 0, backgroundColor: c.paper, borderRightWidth: 1, borderColor: c.border }}

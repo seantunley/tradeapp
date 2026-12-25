@@ -176,7 +176,7 @@ async def _close_call(call: dict, claimed: bool) -> None:
 # =============================================================================
 @router.get("/partner/v1/health")
 async def partner_health():
-    return {"ok": True, "service": "TradeAPP VIN Data API", "version": "1.0"}
+    return {"ok": True, "service": "TradeApp VIN Data API", "version": "1.0"}
 
 
 # =============================================================================
@@ -319,7 +319,7 @@ async def partner_vin_lookup(
         response = {
             "vin": vin,
             "data": _whitelabel_outvin(payload or {}),
-            "source": "TradeAPP VIN Data API",
+            "source": "TradeApp VIN Data API",
             "cached": served_from_cache,
             "call_id": call_id,
         }
@@ -649,8 +649,8 @@ def _build_partner_api_docs_pdf() -> bytes:
         buf, pagesize=A4,
         leftMargin=18 * mm, rightMargin=18 * mm,
         topMargin=15 * mm, bottomMargin=18 * mm,
-        title="TradeAPP VIN Data API — Integration Guide",
-        author="TradeAPP",
+        title="TradeApp VIN Data API — Integration Guide",
+        author="TradeApp",
     )
     story: list = []
 
@@ -686,7 +686,7 @@ def _build_partner_api_docs_pdf() -> bytes:
     ))
     story.append(Preformatted("Authorization: Bearer fbp_XXXXXXXXXXXX", mono))
     story.append(Paragraph(
-        "Keys are provisioned per client. Contact your TradeAPP account manager to receive one. "
+        "Keys are provisioned per client. Contact your TradeApp account manager to receive one. "
         "Keep it server-side — never embed in a browser or mobile app.",
         body,
     ))
@@ -696,7 +696,7 @@ def _build_partner_api_docs_pdf() -> bytes:
     story.append(Preformatted("GET /api/partner/v1/health", mono))
     story.append(Paragraph("Returns 200 OK if the service is available. No auth required.", body))
     story.append(Preformatted(
-        '{\n  "ok": true,\n  "service": "TradeAPP VIN Data API",\n  "version": "1.0"\n}',
+        '{\n  "ok": true,\n  "service": "TradeApp VIN Data API",\n  "version": "1.0"\n}',
         mono,
     ))
 
@@ -731,7 +731,7 @@ def _build_partner_api_docs_pdf() -> bytes:
         '      { "code": "8IU", "description": "LED Matrix headlights" }\n'
         '    ]\n'
         '  },\n'
-        '  "source": "TradeAPP VIN Data API",\n'
+        '  "source": "TradeApp VIN Data API",\n'
         '  "cached": false,\n'
         '  "call_id": "6a30..."\n'
         '}',
@@ -746,7 +746,7 @@ def _build_partner_api_docs_pdf() -> bytes:
         ["403 Forbidden",         "IP address not on the client's allowlist."],
         ["404 Not Found",         "No factory data available for this VIN. Not billed."],
         ["429 Too Many Requests", "Over your requests per minute. Not billed."],
-        ["500 Internal Error",    "TradeAPP-side error. Not billed."],
+        ["500 Internal Error",    "TradeApp-side error. Not billed."],
         ["502 Bad Gateway",       "The data couldn't be fetched just now. Not billed. Try again in a few minutes."],
         ["503 Unavailable",       "The service is not available, or this VIN is still being looked up. Not billed."],
     ]
@@ -821,7 +821,7 @@ def _build_partner_api_docs_pdf() -> bytes:
 
     story.append(Spacer(1, 8 * mm))
     story.append(Paragraph(
-        "<font color='#64748B'>&#169; TradeAPP — TradeAPP VIN Data API v1.0</font>",
+        "<font color='#64748B'>&#169; TradeApp — TradeApp VIN Data API v1.0</font>",
         small,
     ))
 
@@ -837,7 +837,7 @@ async def partner_api_docs_pdf():
         pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
     except Exception:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
-        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeApp.") from None
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

@@ -4,7 +4,7 @@
  * Dealers get the Car Feed screen (#627, opened from History); the classic
  * one below is now the admin's only, opened from the admin Home "Deal
  * Outcomes" tile. Shows every dealership's priced submissions from the last 90 days, grouped by
- * outcome bucket (Pending · Deal Done · No Deal), with a Deal-Done vs
+ * outcome bucket (Pending · Deal done · No deal), with a Deal-Done vs
  * No-Deal percentage split (pending excluded from the denominator per
  * product spec).
  *
@@ -225,8 +225,8 @@ function DealOutcomesScreen() {
             {(
               [
                 { key: "pending", label: "Pending", count: counts.pending, tint: "#E5E7EB" },
-                { key: "deal_done", label: "Deal Done", count: counts.deal_done, tint: colors.success },
-                { key: "no_deal", label: "No Deal", count: counts.no_deal, tint: "#DC2626" },
+                { key: "deal_done", label: "Deal done", count: counts.deal_done, tint: colors.success },
+                { key: "no_deal", label: "No deal", count: counts.no_deal, tint: "#DC2626" },
               ] as { key: Bucket; label: string; count: number; tint: string }[]
             ).map((p) => {
               const active = bucket === p.key;

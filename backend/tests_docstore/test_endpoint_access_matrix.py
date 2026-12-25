@@ -596,7 +596,7 @@ NOTHING_HERE = {
     "DELETE /api/auth/mfa/totp": "no authenticator app set up",
     "DELETE /api/auth/passkeys/{passkey_id}": "no passkey set up",
     "DELETE /api/auth/devices/{device_id}": "these sign-ins are not listed devices",
-    "PATCH /api/auth/me": "details are changed by TradeAPP",
+    "PATCH /api/auth/me": "details are changed by TradeApp",
     "POST /api/admin/vehicle-specs/reseed": "loads the whole vehicle catalogue again",
 }
 # These tell a stranger what they tell everyone whose copy is out of date.

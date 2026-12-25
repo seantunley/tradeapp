@@ -84,7 +84,7 @@ async def add_admin(body: NewAdmin, request: Request, current: dict = Depends(re
     password_hash = await asyncio.to_thread(hash_password, body.password)
     doc = {"id": str(uuid.uuid4()), "email": email, "password_hash": password_hash, "role": "admin",
            "dealer_info": {"first_name": body.first_name, "last_name": body.last_name, "phone": ""},
-           "company_info": {"company_name": "TradeAPP", "company_address": ""},
+           "company_info": {"company_name": "TradeApp", "company_address": ""},
            "created_at": datetime.now(timezone.utc).isoformat(), "created_by_admin_id": current["id"]}
     async with operator_transaction(request, current):
         if await db.users.find_one({"email": email}, {"_id": 0, "id": 1}):

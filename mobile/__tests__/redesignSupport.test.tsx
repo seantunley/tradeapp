@@ -35,7 +35,7 @@ describe("Privacy in Help & support", () => {
   it.each([true, false])("opens the policy in place and restores the feedback draft (embedded %s)", async embedded => {
     await render(<SupportContent embedded={embedded} />);
     await fireEvent.press(screen.getByTestId("help-nav-contact"));
-    expect(screen.queryByText("Why TradeAPP")).toBeNull();
+    expect(screen.queryByText("Why TradeApp")).toBeNull();
     await fireEvent.changeText(screen.getByTestId("feedback-text"), "My feedback");
     await fireEvent.press(screen.getByTestId("help-nav-privacy"));
     const policy = within(screen.getByTestId("help-privacy"));

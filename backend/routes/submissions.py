@@ -60,7 +60,7 @@ async def create_submission(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP.",
+            "Your account has been suspended. Please contact TradeApp.",
         )
     if closed:  # the server before this one may still be saving this very car, under another key (#1499)
         raise HTTPException(503, f"TradeApp was just updated and is finishing the cars sent before that. Nothing is lost: keep this "
@@ -187,7 +187,7 @@ async def upload_photo(request: Request, current: dict = Depends(get_current_use
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only dealers can add vehicle photos")
     if current.get("active") is False:
-        raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
+        raise HTTPException(403, "Your account has been suspended. Please contact TradeApp.")
     return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
                                            await _get_user_dealership_id(current))
 
@@ -262,7 +262,7 @@ async def resubmit_submission(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP.",
+            "Your account has been suspended. Please contact TradeApp.",
         )
     # As a new car (#1499): the answer to this same edit was lost, so it is answered with the version it already made.
     if idempotency_key and (first := await repeated(idempotency_key, payload, current, sub_id)):
@@ -770,7 +770,8 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
               and not payload.offset and not payload.q and payload.outcome == "progress" and len(ids) <= 2)
     if payload.history and payload.export:
         fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",
-                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done"), 1)
+                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done",
+                                "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)
     else:
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
         if not payload.history:

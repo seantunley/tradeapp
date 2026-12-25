@@ -255,6 +255,10 @@ The small list photo is made, checked and stored as before. The lists named in t
 
 [Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car queues one saved-search scan in the same transaction. The scan reads the car's fields, never the PDF or a photo, and stored versions, limits and object names are unchanged. A covering dealer's copy and the reconditioning sheet queue nothing.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The seal on a new PDF names "TradeApp" as the signer and in its reason. The digest, certificate and checks are unchanged, and a PDF sealed before the change still verifies.
+
 ## Revision history
 
 | Date | Version | Change |

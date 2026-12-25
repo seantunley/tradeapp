@@ -83,7 +83,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.unseenBannerTitle}>Subject to View — Less to Spend</Text>
               <Text style={styles.unseenBannerHint}>
-                Desktop valuation. TradeAPP has NOT physically inspected the vehicle. Final cover will adjust at inspection.
+                Desktop valuation. TradeApp has NOT physically inspected the vehicle. Final cover will adjust at inspection.
               </Text>
             </View>
           </View>

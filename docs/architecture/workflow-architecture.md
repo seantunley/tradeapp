@@ -816,6 +816,14 @@ flowchart TD
   W -->|Swiped again| D
 ```
 
+## After the UX check of 25 December 2026 (#1536)
+
+My Valuations holds the cars still being worked on. Valuation History holds the ones that have left it: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
+
+On the desktop Give cover page, declining a car opens the next one in the queue. Without a queue it returns to the list. A declined car is left out of Previous and Next. The queue answer carries `saved_ids`, so Save for later works on the page as it does in the list.
+
+Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Trading Desk says "active" for a cover that stands, and "Closing times" for the days left. These are wording changes only: the stored statuses and the rules behind them are the same.
+
 ## Revision history
 
 | Date | Version | Change |

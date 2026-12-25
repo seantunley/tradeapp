@@ -155,6 +155,10 @@ For a tyre or recall result with a current input fingerprint, read its input fie
 
 Opening a car checks whether its stored results are still current. That check now uses the car the request has just read, and reads it again only when the request itself changed the car's market values. The reports the results are checked against are one statement instead of six ([submission_ai](../../backend/routes/submission_ai.py)). When results are made, what they are made from and what they cost are unchanged.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The cockpit's AI screen shows its dates in the cockpit's one style, such as "5 Dec 2026, 11:24", from [dates.ts](../../mobile/src/features/admin-shell/dates.ts). Providers, prompts and jobs are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

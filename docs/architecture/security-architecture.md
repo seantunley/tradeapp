@@ -687,6 +687,10 @@ Admin removal and a dealer's own deletion close the dealer's covers in the remov
 
 The dealer's [invoice details PDF](../../backend/routes/account.py) treats every typed value as text, never as layout markup, and its file name holds only letters and digits.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
+
 ## Revision history
 
 | Date | Version | Change |

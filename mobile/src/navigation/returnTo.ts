@@ -57,6 +57,19 @@ export type RootState = {
   params: Params;
 };
 
+const RECORD_ID = /^[\w-]{1,100}$/;
+
+/** What an address on Home keeps through the splash: a refresh, a copied link, or My Covers chosen outside the app's
+ *  tabs (#978). An admin keeps the section (#1505; the shell shows the Overview for a name it doesn't know) and the car
+ *  or person open in it (#1536). Everything else is dropped. A regional manager's place keeps itself (regional/place). */
+function homeSearch({ isAdmin, canCover, params }: RootState): string {
+  const { view, car, person } = params;
+  if (view === "worklist" || (view === "covers" && canCover)) return `?view=${view}`;
+  if (!isAdmin || typeof view !== "string" || !/^[a-z-]{1,24}$/.test(view)) return "";
+  const [key, id] = view === "submissions" ? ["car", car] : view === "dealers" ? ["person", person] : ["", ""];
+  return `?view=${view}${typeof id === "string" && RECORD_ID.test(id) ? `&${key}=${id}` : ""}`;
+}
+
 /** The root layout's one decision: where to send the visitor now (null: stay). */
 export function rootRedirect(s: RootState, now = Date.now()): string | null {
   if (s.inPublic) return null;
@@ -68,12 +81,7 @@ export function rootRedirect(s: RootState, now = Date.now()): string | null {
   }
   if (!s.inApp) { // just signed in, or the bare "/" splash
     const to = afterLogin(now);
-    // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978). So does an
-    // admin's section (#1505); the shell shows the Overview for a name it doesn't know.
-    const { view } = s.params;
-    const keep = s.pathname === "/" && (view === "worklist" || (view === "covers" && s.canCover)
-      || (!!s.isAdmin && typeof view === "string" && /^[a-z-]{1,24}$/.test(view)));
-    return to === HOME && keep ? `${HOME}?view=${view}` : to;
+    return to === HOME && s.pathname === "/" ? HOME + homeSearch(s) : to;
   }
   clearReturn(); // the signed-in app is showing
   return null;

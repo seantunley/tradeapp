@@ -181,6 +181,10 @@ The [NOC overview](noc-status.md) shows Billing as red, amber or green from the 
 
 `/operations?panel=billing` opens this panel directly. The close button now says **Back** and returns to the overview or to the Operations tab, whichever it was opened from.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The board's labels spell the brand "TradeApp". The board fills the window, and the cockpit frame steps aside while it is open.
+
 ## Revision history
 
 | Date | Version | Change |

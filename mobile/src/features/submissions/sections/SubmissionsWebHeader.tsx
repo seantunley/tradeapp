@@ -22,7 +22,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
     <>
         <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting}>TradeAPP Admin</Text>
+          <Text style={styles.greeting}>TradeApp Admin</Text>
           <Text style={styles.subGreeting}>
             {`${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`}
           </Text>
@@ -52,8 +52,8 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
         </View>
 
       {/* Deal-outcome filter tiles — three equal-flex tiles that
-          collectively silo every submission into Pending / Deal Done
-          / No Deal. The old "All" bucket was retired in Feb 2027 per
+          collectively silo every submission into Pending / Deal done
+          / No deal. The old "All" bucket was retired in Feb 2027 per
           Dave's redesign; Pending is chosen by default on
           every screen mount (not persisted across sessions). Counts
           reflect the currently-scoped baseItems so the numbers
@@ -72,12 +72,12 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
             },
             {
               key: "deal_done",
-              label: "Deal Done",
+              label: "Deal done",
               tint: colors.queuePositive,
             },
             {
               key: "no_deal",
-              label: "No Deal",
+              label: "No deal",
               tint: colors.queueNegative,
             },
           ] as { key: DealBucket; label: string; tint: string }[]).map((c) => {

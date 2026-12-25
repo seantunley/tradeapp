@@ -158,7 +158,7 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
       {["Highest first", "Payer A–Z", "Oldest first"][order]}</button>
       {web && <button className="btn" disabled={!visible.length} onClick={() => {
         try {
-          download("TradeAPP-" + cycle + "-" + kind + ".csv", csv([columns, ...visible.map(r => r.cells)]));
+          download("TradeApp-" + cycle + "-" + kind + ".csv", csv([columns, ...visible.map(r => r.cells)]));
         } catch { fail(true); }
       }}>Export CSV</button>}</div>
     {failed && <p role="alert">Download unavailable in this browser.</p>}
