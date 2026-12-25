@@ -107,6 +107,28 @@ describe("app layout", () => {
     expect(screen.queryByTestId("web-nav-myCovers")).toBeNull();
   });
 
+  test("collapsed, the menu keeps every line, each named by its icon's label, and opens again (#1551)", async () => {
+    const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
+    const lines = () => screen.getAllByTestId(/^web-nav-/).map((line) => line.props.testID);
+    const width = () => Object.assign({}, ...[screen.getByTestId("dealer-sidebar").props.style].flat(9)).width;
+    mockCanGive = true;
+    await render(<DealerSidebar />);
+    const open = lines();
+    expect(width()).toBe(200);
+    await fireEvent.press(screen.getByLabelText("Collapse menu"));
+    expect(width()).toBe(56);
+    expect(lines()).toEqual(open);
+    for (const name of ["Valuation History", "My Covers", "Reports", "Alerts", "Help & support", "Sign out"]) {
+      expect(screen.queryByText(name)).toBeNull();
+      expect(screen.getByLabelText(name)).toBeTruthy();
+    }
+    expect(screen.getByLabelText("Profile: Test User")).toHaveTextContent("TU");
+    expect(screen.queryByTestId("dad-joke")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Expand menu"));
+    expect(width()).toBe(200);
+    expect(screen.getByText("Valuation History")).toBeTruthy();
+  });
+
   test("choosing another dealership drops My Covers from the address first, and keeps the Worklist (#978)", async () => {
     const { useChooseDealership } = require("@/src/features/groups/useChooseDealership");
     mockView = "covers";

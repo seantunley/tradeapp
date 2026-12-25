@@ -102,4 +102,15 @@ test("a regional manager keeps their search while in Profile and can sign out ev
   expect(order()).toEqual(["Gamma"]);
 });
 
+test("a regional manager can collapse their menu to its icons and open it again (#1551)", async () => {
+  await render(<RegionalWorkspace />);
+  await settle();
+  await fireEvent.press(screen.getByLabelText("Collapse menu"));
+  expect(screen.queryByText("Rea Nkosi")).toBeNull();
+  expect(screen.getByLabelText("Signed in as Rea Nkosi")).toHaveTextContent("RN");
+  for (const name of ["Overview", "Profile", "Help & support", "Sign out"]) expect(screen.getByLabelText(name)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Expand menu"));
+  expect(screen.getByText("Rea Nkosi")).toBeTruthy();
+});
+
 test("regional reporting sits under More on the phone", () => expect(activeTab("/regional")).toBe("more"));

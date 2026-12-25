@@ -25,7 +25,7 @@ import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
 import { CHECK_SUBMISSION, needsSubmissionCheck } from "../carStatus";
-import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
+import { useSidebarWidth } from "../sidebarWidth";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, VehicleListCard, coverList } from "../CoverList";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
@@ -177,6 +177,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
 function Desktop({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const menu = useSidebarWidth();
   const now = useNow();
   const [filter, setFilter] = useState<HomeFilter>("all");
   const [query, setQuery] = useState("");
@@ -189,7 +190,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
   const chooseFilter = (next: HomeFilter) => { setFilter(next); setLimit(CARD_PAGE); };
   const open = (row: Todo) => router.push(homeVehiclePath(row) as never);
   const beside = width >= 1200;
-  const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
+  const overviewWidth = Math.min(428, Math.max(298, Math.round((width - menu - 50) * 0.32)));
   const q = query.trim().toLowerCase();
   const matching = h.items.filter(row => matches(filter, row, now)
     && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q) || plateMatches(row.s.license_number, q)));
@@ -212,7 +213,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
   // The default order keeps covers the owner declined at the top of the feed.
   const shown = sort.key === "priority" ? matching : sortTableRows(matching,
     sort.key === "newest" ? row => sortDate(row.s.created_at) : [...columns, ...identifiers].find(c => c.key === sort.key)?.sortValue, sort.dir);
-  const available = gridWidth || width - DEALER_SIDEBAR_WIDTH - 50 - (beside ? overviewWidth + 12 : 0) - 24;
+  const available = gridWidth || width - menu - 50 - (beside ? overviewWidth + 12 : 0) - 24;
   const perRow = available >= 645 ? 3 : available >= 420 ? 2 : 1;
   const cardWidth = Math.floor((available - 10 * (perRow - 1)) / perRow);
   const filters = HOME_FILTERS.filter(item => item.id !== "give" || h.agent).map(item => ({

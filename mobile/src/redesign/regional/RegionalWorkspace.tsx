@@ -12,16 +12,17 @@ import CircleHelp from "lucide-react-native/icons/circle-help";
 import CircleUserRound from "lucide-react-native/icons/circle-user-round";
 
 import { apiFetch } from "@/src/api";
-import { Wordmark } from "@/src/components/brand/Wordmark";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
-import { sidebar } from "../DealerSidebar";
+import { CollapseButton, MenuLabel, MenuLogo, MenuRail, sidebar, useMenuLine } from "../DealerSidebar";
 import { body, TYPE } from "../fonts";
 import { PageHead } from "../Page";
 import { SecurityCard } from "../profile/cards";
 import { desktopViewport } from "../ScrollRegion";
+import { useSidebarCollapsed } from "../sidebarWidth";
 import { MainArea, SkipLink } from "../SkipLink";
 import { C, LAYOUT, useDesk } from "../tokens";
+import { initials } from "../TopBar";
 import { CONTACT } from "../support/content";
 import { Btn, Panel, Rows } from "../ui";
 import { RegionalPage } from "./parts";
@@ -110,6 +111,8 @@ export function RegionalWorkspace() {
   const desk = useDesk();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
+  const collapsed = useSidebarCollapsed();
+  const line = useMenuLine();
   const [place, go] = usePlace();
   const name = nameOf(user);
   // The Overview stays mounted behind the other pages, so its period, search and chosen dealership are kept.
@@ -136,28 +139,31 @@ export function RegionalWorkspace() {
     <View style={[s.root, desktopViewport.frame]}>
       <SkipLink />
       <View style={s.row}>
-        <View style={sidebar.rail} role="navigation" accessibilityLabel="Regional navigation" testID="regional-sidebar">
+        <MenuRail label="Regional navigation" testID="regional-sidebar">
           <ScrollView style={sidebar.menu} contentContainerStyle={sidebar.items}>
-            <View style={sidebar.brand}><Wordmark height={40} tone="onDark" tagline /></View>
-            <View style={sidebar.profile}>
+            <View style={[sidebar.brand, collapsed && sidebar.iconOnly]}><MenuLogo /></View>
+            {collapsed ? <View style={[sidebar.profile, sidebar.iconOnly]} {...{ dataSet: { tooltip: `${name} · Regional manager` } } as object}>
+              <Text style={sidebar.avatar} accessibilityLabel={`Signed in as ${name}`}>{initials(user)}</Text>
+            </View> : <View style={sidebar.profile}>
               <Text style={sidebar.greeting}>Signed in as</Text>
               <Text numberOfLines={2} style={sidebar.welcomeName}>{name}</Text>
               <Text style={sidebar.welcomeDealer}>Regional manager</Text>
-            </View>
+            </View>}
             {items.map(({ key, label, Icon, on, open }) => (
               <Pressable key={key} role="button" aria-current={on ? "page" : undefined} accessibilityLabel={label} onPress={open} testID={`regional-nav-${key}`}
-                style={({ hovered }) => [sidebar.link, on ? sidebar.selected : hovered && sidebar.hover]}>
+                style={({ hovered }) => [line, on ? sidebar.selected : hovered && sidebar.hover]}>
                 <Icon size={19} color={on ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-                <Text style={[sidebar.label, on && sidebar.labelActive]}>{label}</Text>
+                <MenuLabel active={on}>{label}</MenuLabel>
               </Pressable>))}
             <View style={sidebar.spacer} />
+            <CollapseButton />
             <Pressable role="button" accessibilityLabel="Sign out" onPress={() => { void logout(); }} testID="regional-nav-sign-out"
-              style={({ hovered }) => [sidebar.link, hovered && sidebar.signOutHover]}>
+              style={({ hovered }) => [line, hovered && sidebar.signOutHover]}>
               <LogOut size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <Text style={sidebar.label}>Sign out</Text>
+              <MenuLabel>Sign out</MenuLabel>
             </Pressable>
           </ScrollView>
-        </View>
+        </MenuRail>
         <MainArea style={[s.fill, desktopViewport.column]}>{page}</MainArea>
       </View>
     </View>

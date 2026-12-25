@@ -38,7 +38,7 @@ export function Logo({ height }: { height: 26 | 22 | 40 }) {
   );
 }
 
-const initials = (u: User | null) => {
+export const initials = (u: User | null) => {
   const d = u?.dealer_info;
   const parts = d ? [d.first_name, d.last_name] : (u?.name || u?.email || "").split(/\s+/);
   return parts.map((p) => p?.[0] ?? "").join("").slice(0, 2).toUpperCase();

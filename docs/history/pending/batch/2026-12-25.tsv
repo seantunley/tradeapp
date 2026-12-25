@@ -12,3 +12,4 @@ docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-25 | {version}
 docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | Advert details timed on the development server (#1540). Only the changed section was checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | How repeating jobs are stopped (#1539). Only the changed section was checked. |
 docs/modules/capacity.md	| 2026-12-25 | {version} | Workers end their loops when told to stop (#1539). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | The desktop menu can be collapsed to its icons (#1551). Only the new section was checked. |
