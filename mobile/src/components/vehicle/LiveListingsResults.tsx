@@ -16,9 +16,9 @@ import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, ty
 import { sastLocaleString } from "@/src/utils/sast";
 import { InfoTip } from "@/src/redesign/InfoTip";
 import { MATCH_TIP } from "@/src/redesign/keyTerms";
-import { AUTO_ADVERTS, useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
+import { useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
 import { placeOf } from "@/src/features/vehicle/carPlace";
-import { AdvertFacts, AdvertSheet, warningPill, type ListingCondition } from "@/src/redesign/vehicle/AdvertDetails";
+import { AdvertFacts, AdvertMore, AdvertSheet, advertRow, warningPill, type ListingCondition } from "@/src/redesign/vehicle/AdvertDetails";
 import { PlaceNote, PlaceRow, type PlacedCar } from "@/src/redesign/vehicle/CarPlace";
 
 export type Listing = {
@@ -246,6 +246,7 @@ export function LiveListingsResults({
   const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
   const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
   const rows = applyFilters(all, f);
+  const similar = picked && "match" in chosen.f ? [] : similarBelow(all, f);
   // The car has a place only among the adverts it is placed by: the exact matches of its own year.
   const ownView = f.match === "exact" && !!carYear && f.year === String(carYear);
   const mileage = placed?.mileage ?? null;
@@ -257,15 +258,12 @@ export function LiveListingsResults({
     el?.scrollIntoView({ block: "center" });
     el?.focus({ preventScroll: true });
   };
-  // AutoTrader's own pages: the exact matches on screen, those around this car first, or the cheapest when it
-  // has no place. The results never wait for them.
-  const pages = site === "autotrader" ? rows.filter((l) => l.match === "exact" && safeListingUrl(l.url, site)).map((l) => l.url) : [];
-  const details = useAdvertDetails(key, pages.slice(Math.max(0, Math.min((place?.at ?? 0) - AUTO_ADVERTS / 2, pages.length - AUTO_ADVERTS))));
+  const details = useAdvertDetails(key, site === "autotrader" ? [...rows, ...similar].filter((l) => safeListingUrl(l.url, site)).map((l) => l.url) : []);
   const [reading, setReading] = useState<{ open: boolean; l: Listing } | null>(null);
   const nameOf = (l: Listing) => `${l.year ?? ""} ${names?.make} ${names?.model} ${l.variant}`.trim();
   const card = (l: Listing, testID?: string) => (
     <ListingCard key={l.url} l={l} title={nameOf(l)} site={site} styles={styles} colors={colors} wide={!!wide} testID={testID}
-      details={details.of(l.url)} onLoad={() => details.load([l.url])} onRead={() => setReading({ open: true, l })} />
+      details={details.of(l.url)} load={details.load} onRetry={details.retry} onRead={() => setReading({ open: true, l })} />
   );
 
   const header = (sub: string) => (
@@ -329,7 +327,6 @@ export function LiveListingsResults({
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
   // Listed under the exact matches, outside the figures, until the person picks a Match filter themselves (#869).
-  const similar = picked && "match" in chosen.f ? [] : similarBelow(all, f);
 
   return (
     <View style={styles.block} testID="live-listings-results">
@@ -447,12 +444,12 @@ export function LiveListingsResults({
   );
 }
 
-function ListingCard({ l, title, site, styles, colors, wide, testID = "live-listings-row", details, onLoad, onRead }: {
+function ListingCard({ l, title, site, styles, colors, wide, testID = "live-listings-row", details, load, onRetry, onRead }: {
   l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any; wide: boolean; testID?: string;
-  details: HeldDetails; onLoad: () => void; onRead: () => void;
+  details: HeldDetails; load: (url: string) => void; onRetry: () => void; onRead: () => void;
 }) {
   const specs = [km(l.mileage_km), l.transmission, l.fuel, l.body, l.colour].filter(Boolean) as string[];
-  const warnings = details && details !== "loading" ? details.warnings : [];
+  const warnings = details?.warnings ?? [];
   // The photo and the words open the advert (one keyboard stop, the words). The details row's own button sits beside
   // that link, never inside it.
   const photo = (
@@ -471,7 +468,7 @@ function ListingCard({ l, title, site, styles, colors, wide, testID = "live-list
     </TouchableOpacity>
   );
   const words = (
-    <TouchableOpacity style={{ flexDirection: "row", gap: 12, flex: wide ? undefined : 1, minWidth: 0 }} onPress={() => openSafe(l.url, site)}
+    <TouchableOpacity style={{ flexDirection: "row", gap: 12, minWidth: 0 }} onPress={() => openSafe(l.url, site)}
       accessibilityRole="link" accessibilityLabel={[`Open ${title} on ${SITE_META[site].label}`, ...warnings].join(". ")} activeOpacity={0.85}>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
@@ -490,13 +487,18 @@ function ListingCard({ l, title, site, styles, colors, wide, testID = "live-list
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
     </TouchableOpacity>
   );
-  const more = safeListingUrl(l.url, site) && <AdvertFacts site={site} details={details} condition={l.condition} title={title} onLoad={onLoad} onRead={onRead} />;
+  const ours = !!safeListingUrl(l.url, site);
+  const facts = ours && <AdvertFacts site={site} url={l.url} details={details} condition={l.condition} load={load} wide={wide} />;
+  const more = ours && <AdvertMore details={details} condition={l.condition} title={title} onRetry={onRetry} onRead={onRead} wide={wide} />;
   return wide ? (
-    <View style={styles.card} testID={testID}>{photo}<View style={{ flex: 1, minWidth: 0 }}>{words}{more}</View></View>
+    <View style={styles.card} testID={testID}>
+      {photo}
+      <View style={{ flex: 1, minWidth: 0 }}>{words}<View style={advertRow}>{facts}{more}</View></View>
+    </View>
   ) : (
-    <View style={[styles.card, { flexDirection: "column", gap: 0 }]} testID={testID}>
-      <View style={{ flexDirection: "row", gap: 12 }}>{photo}{words}</View>
-      {more}
+    <View style={styles.card} testID={testID}>
+      <View style={{ width: StyleSheet.flatten(styles.photoWrap).width, gap: 10 }}>{photo}{facts}</View>
+      <View style={{ flex: 1, minWidth: 0, gap: 10 }}>{words}{more}</View>
     </View>
   );
 }

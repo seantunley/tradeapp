@@ -70,7 +70,9 @@ class Busy(Exception):
 def client() -> httpx.AsyncClient:
     global _http
     if _http is None:
+        # An open connection kept a minute (httpx: 5 seconds) saves its set-up on the next advert a dealer scrolls to.
         _http = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False, trust_env=False,
+                                  limits=httpx.Limits(max_connections=100, keepalive_expiry=60),
                                   headers={"User-Agent": _UA, "Accept-Language": "en-ZA,en;q=0.9"})
     return _http
 

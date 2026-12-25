@@ -54,6 +54,17 @@ def exercise(monkeypatch, scenario):
     asyncio.run(run())
 
 
+def test_a_saved_advert_that_gains_a_field_needs_a_new_version():
+    """Results saved before a release are served for hours after it. Without a new version the new field is missing on
+    every one of them, as WeBuyCars' condition was on 25 December 2026 (#1540)."""
+    data = observation(time.time())
+    data["listings"][0].update(photo="https://img.autotrader.co.za/1/Fit420x315", condition={"grade": 3})
+    saved = queue._public(data, SITE)["listings"][0]
+    assert (index.FEATURE_VERSION, sorted(saved)) == (2, [
+        "body", "colour", "condition", "fuel", "location", "mileage_km", "photo", "price", "transmission", "url",
+        "variant", "verified", "year"]), "A field was added or removed: raise market_snapshots.FEATURE_VERSION, then update this list."
+
+
 def test_exact_results_late_writes_expiry_and_switches(monkeypatch):
     async def scenario(db):
         now = time.time()

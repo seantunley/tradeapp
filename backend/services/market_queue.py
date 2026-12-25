@@ -180,32 +180,41 @@ async def dispatch(source, make, model, criteria, user_id, dealership_id, *, pol
 
 async def adverts(paths, user_id, dealership_id, *, poll=False):
     """advert_details' reads through the same worker, leases, pause and hourly budget as searches (#1529), with their
-    own allowances and a waiting list taken after theirs. {path: details, {} or None}; a path still being read is left out."""
-    if not enabled():
+    own allowances and a waiting list taken after theirs. {path: details, {} or None}; a path still being read is left out.
+    Waits a moment while none of them is in yet."""
+    if not enabled() or not paths:
         return dict.fromkeys(paths)
     owner = _hash(["user", user_id or "anonymous"])
 
-    async def one(path):
-        digest = _advert_digest(path)
-        if poll:
-            state = await redis_client().get(_key("state:" + digest))
-        else:
-            nonce = secrets.token_hex(16)
-            job = json.dumps([advert_details.SITE, "", path, None, owner, nonce], separators=(",", ":"))
-            names = ["state:" + digest, "pause:" + advert_details.SITE, "adverts", "adverts-owned:" + owner,
-                     "advert-user:" + owner, "advert-dealer:" + _hash(["dealer", dealership_id]),
-                     "adverts-ready:" + advert_details.SITE, "wake:" + advert_details.SITE]
-            state = await _eval(_ADMIT, names, advert_details.MAX_IN_FLIGHT, advert_details.MAX_IN_FLIGHT, 1,
-                                net.USER_ADVERTS[0], net.USER_ADVERTS[1] * 1000,
-                                net.DEALERSHIP_ADVERTS[0], net.DEALERSHIP_ADVERTS[1] * 1000,
-                                "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
-                                net.PER_SITE_CONCURRENCY)
+    def told(state):
         if state and (state == "pending" or state[0] in ("Q", "R")):
             return "pending"
         return json.loads(state[1:]) if state and state[0] == "D" else None
 
+    async def held():
+        return [told(state) for state in await redis_client().mget([_key("state:" + _advert_digest(p)) for p in paths])]
+
+    async def one(path):
+        digest = _advert_digest(path)
+        nonce = secrets.token_hex(16)
+        job = json.dumps([advert_details.SITE, "", path, None, owner, nonce], separators=(",", ":"))
+        names = ["state:" + digest, "pause:" + advert_details.SITE, "adverts", "adverts-owned:" + owner,
+                 "advert-user:" + owner, "advert-dealer:" + _hash(["dealer", dealership_id]),
+                 "adverts-ready:" + advert_details.SITE, "wake:" + advert_details.SITE]
+        state = await _eval(_ADMIT, names, advert_details.MAX_IN_FLIGHT, advert_details.MAX_IN_FLIGHT, 1,
+                            net.USER_ADVERTS[0], net.USER_ADVERTS[1] * 1000,
+                            net.DEALERSHIP_ADVERTS[0], net.DEALERSHIP_ADVERTS[1] * 1000,
+                            "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
+                            net.PER_SITE_CONCURRENCY)
+        return told(state)
+
     try:
-        found = await asyncio.gather(*(one(path) for path in paths))
+        found = await held() if poll else await asyncio.gather(*(one(path) for path in paths))
+        clock = asyncio.get_running_loop().time
+        end = clock() + advert_details.WAIT_S
+        while all(answer == "pending" for answer in found) and clock() < end:
+            await asyncio.sleep(0.1)
+            found = await held()
     except Exception as exc:
         logger.warning("Shared advert details unavailable (%s)", type(exc).__name__)
         return dict.fromkeys(paths)

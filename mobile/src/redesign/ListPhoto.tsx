@@ -19,7 +19,7 @@ const kept = new Map<string, string>();
 subscribeAuthGeneration(() => kept.clear());
 
 /** True while the element is on screen or, on a phone, within half a screen of it. In a FlatList a drawn row counts. */
-function useOnScreen(ref: React.RefObject<View | null>, done: boolean) {
+export function useOnScreen(ref: React.RefObject<View | null>, done: boolean) {
   const watch = Platform.OS === "web" && typeof IntersectionObserver !== "undefined";
   const measure = useContext(EveryRowDrawn) && Platform.OS !== "web";
   const [on, setOn] = useState(!watch && !measure);
