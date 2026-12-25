@@ -6,7 +6,8 @@ import MonthYearPicker from "@/src/components/MonthYearPicker";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { TYPE } from "../fonts";
 import { C, radius, useDesk } from "../tokens";
-import { Field } from "../ui";
+import { Btn, Chip, Field } from "../ui";
+import { dueServices } from "../vehicle/model";
 import { Box, Grid, Pill, PillRow, Pills } from "./controls";
 import { digits, grouped, monthYear, SERVICE } from "./model";
 
@@ -19,7 +20,46 @@ export function UnseenNote({ what }: { what: string }) {
   return <Text style={[TYPE.textMd, { color: C.sand }]}>{`The car is unseen, so ${what} isn't needed. It's valued as if perfect, subject to view.`}</Text>;
 }
 
-export function StepService({ vm, cols }: { vm: SubmitVehicleVM; cols: number }) {
+/** One block for each service the car should have had by its mileage (#1569). Nothing ticked, or Skip, records nothing.
+ *  `interval`: useServiceInterval's answer. */
+function ServicesDue({ vm, interval }: { vm: SubmitVehicleVM; interval: number | null | undefined }) {
+  const [skipped, setSkipped] = useState(false);
+  const every = interval ?? vm.serviceRecord?.interval_km; // a saved draft's own, while it is looked up again or not found
+  const due = dueServices(every, Number(digits(vm.mileage)));
+  if (vm.serviceHistory === "No Service History") return null;
+  if (!every || !due.length) {
+    return interval === undefined ? <Text role="status" style={[TYPE.textSm, { color: C.sand }]}>Looking up how often this car is serviced…</Text> : null;
+  }
+  const done = vm.serviceRecord?.interval_km === every ? due.filter((km) => vm.serviceRecord!.done.includes(km)) : [];
+  const set = (services: number[]) => vm.setServiceRecord(services.length ? { interval_km: every, done: services } : null);
+  const label = `Services due by ${grouped(digits(vm.mileage))} km`;
+  if (skipped) {
+    return <Box label={label}><Btn kind="link" small label="Skipped. Tick the services instead" onPress={() => setSkipped(false)} testID="services-unskip"
+      style={{ alignSelf: "flex-start" }} /></Box>;
+  }
+  return (
+    <Box label={label}>
+      <View style={{ gap: 12 }} testID="services-due">
+        <Text style={[TYPE.textMd, { color: C.white }]}>
+          {`This car is serviced every ${grouped(String(every))} km. ${due.length === 1 ? "Tick it if it is" : "Tick the ones"} in the service book.`}
+        </Text>
+        <PillRow label={label}>
+          {due.map((km) => {
+            const on = done.includes(km);
+            return <Chip key={km} label={`${grouped(String(km))} km`} icon={on ? "check" : undefined} on={on} style={{ minWidth: 112 }}
+              onPress={() => set(on ? done.filter((k) => k !== km) : [...done, km].sort((a, b) => a - b))} testID={`service-${km}`} />;
+          })}
+        </PillRow>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+          {due.length > 1 ? <Btn small label={`All ${due.length} done`} onPress={() => set(due)} disabled={done.length === due.length} testID="services-all" /> : null}
+          <Btn kind="link" small label="Skip" accessibilityLabel="Skip the services" onPress={() => { set([]); setSkipped(true); }} testID="services-skip" />
+        </View>
+      </View>
+    </Box>
+  );
+}
+
+export function StepService({ vm, cols, interval }: { vm: SubmitVehicleVM; cols: number; interval?: number | null }) {
   const desk = useDesk();
   const [picking, setPicking] = useState(false);
   if (vm.unseen) return <UnseenNote what="the service history" />;
@@ -37,6 +77,7 @@ export function StepService({ vm, cols }: { vm: SubmitVehicleVM; cols: number })
           ))}
         </PillRow>
       </Box>
+      <ServicesDue vm={vm} interval={interval} />
       <Grid cols={cols === 1 ? 1 : 2}>
         <Box label="Last service date">
           <Pressable onPress={() => setPicking(true)} testID="last-service-date" accessibilityRole="button"

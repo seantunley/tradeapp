@@ -378,7 +378,7 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 
 ## Advert details in the market listings (#1529)
 
-**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts and the warning labels leave the module; phone numbers, sales people and everything else on the page are dropped.
+**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts, the warning labels and the service interval leave the module; phone numbers, sales people and everything else on the page are dropped.
 
 - The connection to a site stays open for a minute after a read, so the next advert doesn't set one up again (#1540).
 - One read serves every dealer for 24 hours. A failed read is remembered for 2 minutes. Details are kept in memory, or in Redis with the shared worker, and never in the vehicle market database.
@@ -388,6 +388,8 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 - `LIVE_LISTINGS_ENABLED` and the live listings kill switch stop these reads and the answers already held.
 
 **Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. Each is read clause by clause: a denial holds through the list it starts ("not stolen and recovered, accident damaged or rebuilt"), and one "no" at the end answers the whole question ("stolen and recovered, accident damaged or rebuilt? No"), while "no finance available" or "trade-ins welcome" beside a disclosure leaves its label in place. When in doubt there is no label, so a missing label is not proof of a clean history.
+
+**Service interval (#1569, in review).** `interval_km` is the "Service interval distance" in the page's specification of the version. All 24 adverts sampled on 25 December 2026 had a service interval line (12 makes, 2010 to 2023). BMW, Mercedes-Benz and Audi state an indicator there instead of a distance, so it is null for them. Submit reads it for the car being loaded: the search is the one the car's own page runs after Submit, and one advert of the same version is then read under the limits above. No paid supplier is asked. The Redis key of an advert's details carries a version, which goes up when a kept advert gains a field.
 
 **The list itself (#1565, in review).** With `MARKET_QUEUE_ENABLED=1` a request waits up to 2.5 seconds for its search to come out of the shared queue before it answers `pending`. AutoTrader's first page says how many there are, and pages 2 and 3 are then read together, within the limit of two requests at a time for the site.
 

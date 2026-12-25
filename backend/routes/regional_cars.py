@@ -33,7 +33,8 @@ _NAME = ("id", "reference", "year", "year_registered", "year_of_production", "ma
 _VIEW = (*_NAME, "colour", "fuel_type", "transmission", "body_type", "vin", "mm_code", "tu_values_mm_code",
          "condition", "overall_condition", "cosmetic_condition", "interior_condition", "mechanical_condition",
          "history_condition", "windscreen_condition", "paint_evidence", "paint_quality", "accident_damage",
-         "accident_damage_types", "service_history", "last_service_date", "last_service_mileage", "factory_warranty_status",
+         "accident_damage_types", "service_history", "last_service_date", "last_service_mileage", "service_record",
+         "factory_warranty_status",
          "maintenance_plan_status", "service_plan_status", "extras_fitted", "extras_other", "marked_panels",
          "reconditioning_items", "reconditioning_total_zar", "tu_values_retail", "tu_values_fetched_at", "submitted_by_name")
 # What the estimated value is worked out from when TransUnion has no price (core/value_estimate); never sent.

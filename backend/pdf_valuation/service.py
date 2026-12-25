@@ -28,6 +28,21 @@ def recon_total(sub: dict) -> float:
     return (sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in items)) if items else 0
 
 
+def _services(sub: dict) -> list:
+    """The services due by the car's mileage, and which aren't in its service book, when the dealer ticked them (#1569).
+    As the app words them (mobile redesign/vehicle/model.ts serviceRows)."""
+    record = sub.get("service_record") or {}
+    every, done = record.get("interval_km"), record.get("done") or []
+    if not every or sub.get("service_history") == "No Service History":
+        return []
+    due = range(every, int(sub.get("mileage") or 0) + 1, every)
+    missing = [km for km in due if km not in done]
+    if len(missing) == len(due):
+        return []
+    return [["Services done", f"{len(due) - len(missing)} of {len(due)}"],
+            *([["Not in the book", ", ".join(f"{km:,}" for km in missing) + " km"]] if missing else [])]
+
+
 async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
     # An "unseen" vehicle had no physical inspection: service and reconditioning content would be undefined or
@@ -60,6 +75,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
         last = sub.get("last_service_date")
         service = [
             ["History", sub.get("service_history")],
+            *_services(sub),
             ["Last service", fmt_date(last) if last and last != "TBC" else "To be confirmed"],
             ["Service mileage", f"{int(sub.get('last_service_mileage')):,} km" if sub.get("last_service_mileage")
              else "To be confirmed"],

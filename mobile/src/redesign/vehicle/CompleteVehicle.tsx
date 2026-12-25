@@ -26,6 +26,7 @@ import { Bars, WizardSteps } from "../submit/Frame";
 import { PanelMap } from "../submit/PanelMap";
 import { StepCondition } from "../submit/StepCondition";
 import { ReconCosts } from "../submit/StepRecon";
+import { SHORTEST_KM, useServiceInterval } from "@/src/features/submit/useServiceInterval";
 import { StepService } from "../submit/StepService";
 import type { Step } from "../submit/model";
 import { C, radius, useDesk } from "../tokens";
@@ -33,7 +34,7 @@ import { Btn } from "../ui";
 
 /** With what is already saved of its condition and recon (inspectionAnswers.savedInspection). */
 type Car = { id: string; reference?: string | null; name: string; revision: number; dealership_id?: string | null; can_complete: boolean;
-  panel_photo_ids?: string[]; panel_photos?: Record<string, string> };
+  panel_photo_ids?: string[]; panel_photos?: Record<string, string>; mileage?: number | null; derivative_name?: string | null };
 const LABELS = ["Recon", "Service history & plans", "Condition"] as const;
 /** This page's steps by the number Submit's own rules know them by (usePhotosAndRecon.validateStep). */
 const RULE = [3, 4, 5] as const;
@@ -101,12 +102,14 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
     fields.setOverallCondition(saved.overallCondition);
     fields.setMarkedPanels(saved.markedPanels);
     fields.setReconItems(saved.reconItems);
+    fields.setMileage(String(car.mileage ?? "")); // not asked here: the services are due by it (#1569)
   }
   const savedPhotos = useMemo(() => Object.fromEntries((car.panel_photo_ids ?? []).map((slot) => [slot, car.panel_photos?.[slot] ?? ""])), [car]);
   const { panelPhotos, reconItems, markedPanels } = fields;
   useHeldUploads(useMemo(() => [...Object.values(panelPhotos), ...reconItems.flatMap((r) => r.photos)], [panelPhotos, reconItems]));
   // Only the inspection steps are drawn and checked here: no catalogue, draft, photo step or submit behind them.
   const vm = { ...fields, ...usePhotosAndRecon(fields as Parameters<typeof usePhotosAndRecon>[0]) } as unknown as SubmitVehicleVM;
+  const interval = useServiceInterval(car, (car.mileage ?? 0) >= SHORTEST_KM);
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
@@ -178,7 +181,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
       </View> : null}
       <View style={saving ? { display: "none" } : undefined}>
         {step === 1 ? <View style={{ gap: 16 }}><PanelMap vm={vm} desk={desk} savedPhotos={savedPhotos} /><ReconCosts vm={vm} narrow={!desk} /></View> : null}
-        {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
+        {step === 2 ? <StepService vm={vm} cols={cols} interval={interval} /> : null}
         {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
         {missing?.at === now ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="complete-error">{missing.text}</Text> : null}
       </View>

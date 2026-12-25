@@ -45,7 +45,8 @@ def _digest(source, make, model, criteria):
 
 
 def _advert_digest(path):
-    return _hash(["advert", advert_details.advert_id(path)])
+    # 2: an advert kept from before the release has no service interval (#1569). Raise it when a kept advert gains a field.
+    return _hash(["advert", 2, advert_details.advert_id(path)])
 
 
 def _valid(source, make, model, criteria):

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
-import { LISTING_ORDER, SITE_META, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { listingsQuery, LISTING_ORDER, SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { sastLocaleString } from "@/src/utils/sast";
 
 export const SITES = LISTING_ORDER.map(site => ({ site, label: SITE_META[site].label }));
@@ -33,21 +33,6 @@ export function countText(x: SiteSummary): string {
     return [x.year && other ? `0 exact for ${x.year}` : "0 exact", x.close ? `${x.close} close` : "", similar, other].filter(Boolean).join(" · ");
   }
   return [`${n} exact match${n === 1 ? "" : "es"}`, similar].filter(Boolean).join(" · "); // similar is said beside exact too
-}
-
-/** Same criteria as the listings popup: the derivative's production years, fuel and gearbox, and the car itself
- *  (`submission_id`), so the server reads its drive from the catalogue for both (#519 review). */
-function query(sub: any, site: ListingsSite) {
-  const names = siteNames(site, sub?.make_name, sub?.model_name, sub?.derivative_name);
-  const yf = sub?.variant_manufacture_range?.min ?? null;
-  const yt = sub?.variant_manufacture_range?.max ?? null;
-  const year = yf && yt ? yf : sub?.year_of_production ?? sub?.year ?? yf;
-  if (!names || !year) return null;
-  return new URLSearchParams({
-    source: site, make: names.make, model: names.model, year: String(year), year_to: String(yf && yt ? yt : year),
-    fuel: sub?.fuel_type || "", transmission: sub?.transmission || "", derivative: sub?.derivative_name || "",
-    model_name: sub?.model_name || "", ...(sub?.id ? { submission_id: String(sub.id) } : {}),
-  }).toString();
 }
 
 // A vehicle can be mounted in two places during navigation. Only overlap identical in-flight
@@ -101,7 +86,7 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
     for (const { site } of SITES) {
       // Cars.co.za is link-only. Its full popup still requests the server-built link when tapped.
       if (site === "carscoza") continue;
-      const qs = query(sub, site);
+      const qs = listingsQuery(sub, site);
       if (!qs) { unavailable(site); continue; }
       const carYear = sub?.year_of_production ?? sub?.year ?? null;
       const compact = Number.isInteger(Number(carYear)) && Number(carYear) > 0 ? `&card_year=${Number(carYear)}` : "";

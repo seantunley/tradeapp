@@ -4,7 +4,7 @@ import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
 import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
-import { dayMonth, daysLeft, rand, randK } from "../format";
+import { dayMonth, daysLeft, group, rand, randK } from "../format";
 
 export type Cover = {
   id: string;
@@ -55,6 +55,22 @@ const SERVICE: Record<string, string> = {
   "No Service History": "None",
 };
 export const serviceLabel = (sub: any) => SERVICE[sub?.service_history] ?? null;
+
+/** The services a car should have had by this mileage: 15 000, 30 000 and 45 000 at 47 300 km, every 15 000 (#1569). */
+export const dueServices = (every: number | null | undefined, mileage: number | null | undefined): number[] =>
+  (every && mileage ? Array.from({ length: Math.floor(mileage / every) }, (_, i) => (i + 1) * every) : []);
+
+/** Those services as the dealer ticked them, for every screen that shows the service history: how many are in the service
+ *  book, and which aren't. Nothing when the dealer skipped it. The Trust Report words them the same way
+ *  (backend/pdf_valuation/service.py). */
+export function serviceRows(sub: any): [string, string][] {
+  if (!sub?.service_record || sub.service_history === "No Service History") return [];
+  const due = dueServices(sub.service_record.interval_km, sub.mileage);
+  const missing = due.filter((km) => !sub.service_record.done?.includes(km));
+  if (missing.length === due.length) return [];
+  return [["Services done", `${due.length - missing.length} of ${due.length}`],
+    ...(missing.length ? [["Not in the book", `${missing.map(group).join(", ")} km`] as [string, string]] : [])];
+}
 
 /** A code as stored: a string or number, not empty or a placeholder ("[]", "0"); anything else is no code. */
 const mmCode = (v: unknown): string | null => {

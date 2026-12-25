@@ -15,7 +15,7 @@ import { Reveal } from "../Reveal";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
 import { Label, Panel, Row, Rows, Tag } from "../ui";
-import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { conditionLabel, serviceLabel, serviceRows } from "../vehicle/model";
 import { countText, type SiteSummary } from "../vehicle/useMarket";
 import { BAND_LABELS, bandOf, fuelOf, transOf, yearOf } from "./filters";
 import { reconTotal } from "./view";
@@ -122,17 +122,20 @@ export function MileageIndicator({ sub }: { sub: any }) {
 }
 
 /** The condition's label and answer rows; with `compact`, only the answered ones and the two always worth naming.
- *  `section` keeps only the service rows (the first three) or only the condition rows. */
+ *  `section` keeps only the service rows or only the condition rows. */
 export function conditionRows(sub: any, compact?: boolean, section?: "condition" | "service"): string[][] {
   const plans = [sub?.factory_warranty_status, sub?.maintenance_plan_status ?? sub?.service_plan_status].map((p) => PLAN[p] ?? "—");
-  const details = [
+  const service = [
     ["Service history", serviceLabel(sub) ?? "—"],
+    ...serviceRows(sub),
     ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
     ["Warranty · plans", compact && plans.every(plan => plan === "—") ? "—" : plans.join(" · ")],
+  ];
+  const condition = [
     ["Extras fitted", extrasText(sub) || "—"],
     ["Vehicle condition", panelsText(sub) || "—"],
   ];
-  const rows = section === "service" ? details.slice(0, 3) : section === "condition" ? details.slice(3) : details;
+  const rows = section === "service" ? service : section === "condition" ? condition : [...service, ...condition];
   return compact ? rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
     .map(([label, value]) => [label, value === "—" ? "Not supplied" : value]) : rows;
 }

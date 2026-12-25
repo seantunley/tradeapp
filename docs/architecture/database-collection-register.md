@@ -269,6 +269,10 @@ An earlier valuation of the same VIN is now matched in PostgreSQL on the light c
 
 No collection, field or index was added or changed. Startup labels the first admin account of an empty database "TradeApp".
 
+## The services in the service book (#1569, in review)
+
+`submissions` gains one optional field, `service_record` (`interval_km` and `done`), and `submission_drafts` keeps the same answer while a car is being loaded. No collection, index, retention rule or owner job. The service interval itself isn't stored in the database: it stays with the kept advert details, in memory or in Redis, for a day.
+
 ## Revision history
 
 | Date | Version | Change |

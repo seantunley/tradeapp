@@ -1216,7 +1216,7 @@ GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, th
 
 ## Advert details (#1529, #1540)
 
-`GET /api/live-listings/details?advert=<link>` takes 1 to 10 AutoTrader advert links from a signed-in user. It answers `{status, adverts}` with, for each link, `owners`, `service`, `updated`, `note` and `warnings`, or null when the link isn't an AutoTrader advert, the advert is gone or it couldn't be read. The request waits up to 2 seconds for the first of its adverts and answers as soon as one is in. A `pending` answer has the adverts read so far and `retry_after_ms`, which is 0 once there are any. The app then asks for the others only, with `poll=1`, which never starts a read. The route is behind the same admission gate as `GET /api/live-listings`. WeBuyCars rows in `GET /api/live-listings` have a `condition` object.
+`GET /api/live-listings/details?advert=<link>` takes 1 to 10 AutoTrader advert links from a signed-in user. It answers `{status, adverts}` with, for each link, `owners`, `service`, `updated`, `note`, `warnings` and `interval_km` (how often the version is serviced, #1569, in review), or null when the link isn't an AutoTrader advert, the advert is gone or it couldn't be read. The request waits up to 2 seconds for the first of its adverts and answers as soon as one is in. A `pending` answer has the adverts read so far and `retry_after_ms`, which is 0 once there are any. The app then asks for the others only, with `poll=1`, which never starts a read. The route is behind the same admission gate as `GET /api/live-listings`. WeBuyCars rows in `GET /api/live-listings` have a `condition` object.
 
 ## Tighter endpoints after the sweep (#1510)
 
@@ -1278,6 +1278,12 @@ No route or field was added. These answers changed:
 Recon, marks and inspection photos can be saved by `PATCH` while a car is still unseen. While `can_complete` is true, `GET` therefore also returns the saved service and damage fields, each recon line's photos and `panel_photos`, as signed links. In the `POST`, `marked_panels` and `reconditioning_items` are each the whole list when sent and stay as saved when left out. A saved recon line is named by its `index` with only what changed, and keeps its photos; `photos` belong to new lines only (422 otherwise). An inspection photo is only ever added: a slot already taken is refused (409).
 
 Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
+
+## The services in the service book (#1569, in review)
+
+`POST /api/submissions`, a re-submission and `POST /api/submissions/{sub_id}/condition` take an optional `service_record`: `{interval_km, done}`. `interval_km` is 5 000 to 50 000. `done` lists the services that are in the service book, each a multiple of the interval, up to 1 000 000 km. Anything else is refused (422). It is saved as null when it is left out, when the car is unseen and when the service history is "No Service History". The answer never says how many services are due: each screen works that out from the car's mileage, so an edited mileage can't leave an old count behind.
+
+Everyone who sees a car's service history gets `service_record` with it: the owning dealership, dealers pricing the car, a shared link, regional managers and admins. While `can_complete` is true, `GET /api/submissions/{sub_id}/condition` also returns the car's make, model, version, years, fuel, transmission and mileage, which the page needs to look up the interval.
 
 ## Revision history
 

@@ -10,6 +10,7 @@ const FIELDS: Record<string, [RefusedStep, string]> = {
   photos: [2, "photos"],
   marked_panels: [3, "damage and repairs"], reconditioning_items: [3, "reconditioning costs"],
   service_history: [4, "service history"], last_service_date: [4, "last service date"], last_service_mileage: [4, "last service mileage"],
+  service_record: [4, "services in the service book"],
   factory_warranty_status: [4, "factory warranty"], maintenance_plan_status: [4, "maintenance plan"], service_plan_status: [4, "service plan"],
   overall_condition: [5, "overall condition"], cosmetic_condition: [5, "cosmetic appearance"], interior_condition: [5, "interior condition"],
   mechanical_condition: [5, "mechanical health"], history_condition: [5, "general condition"], paint_quality: [5, "paint repair quality"],

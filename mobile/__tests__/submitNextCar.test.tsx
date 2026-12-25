@@ -67,7 +67,7 @@ const FULL = {
   derivative_name: "2.4", year_registered: 2019, license_disk_data: "%MVL1CC05%", license_disk_info: { raw: "", vin: VIN_A },
   license_disk_photo: photo("z"), license_number: "AAA111GP", manual_entry: true, colour: "White",
   vin: VIN_A, engine_number: "ENGA", mechanical_condition: 6, cosmetic_condition: 6, interior_condition: 6, history_condition: 6,
-  service_history: "Partial Service History", last_service_date: "2024-06-01", last_service_mileage: "80000",
+  service_history: "Partial Service History", last_service_date: "2024-06-01", last_service_mileage: "80000", service_record: { interval_km: 15000, done: [15000] },
   photos: { front_quarter: photo("a"), front: photo("b"), driver_side: photo("c"), passenger_side: photo("d"), rear: photo("e"), interior: photo("f") },
   mileage: "86000", paint_evidence: true, paint_quality: "Fair", accident_damage: true, accident_damage_types: ["Minor"],
   recon_items: [{ category: "Tyres", amount: "2000", photos: [photo("g")], area: "Left front" }],

@@ -10,6 +10,8 @@ export type AdvertDetails = {
   owners: number | null; service: string | null; updated: string | null; note: string | null;
   /** What the note says happened to the car: "Stolen and recovered", "Rebuilt", "Accident damaged". */
   warnings: string[];
+  /** How often the advert's version is serviced (#1569). null: no fixed distance. */
+  interval_km?: number | null;
 };
 /** undefined: not here yet. null: couldn't be read, or the advert is gone. */
 export type HeldDetails = AdvertDetails | null | undefined;

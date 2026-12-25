@@ -1,7 +1,7 @@
 import { parseTime, sastParts } from "@/src/utils/sast";
 /** Display formats from the design (README §4): money "R 338 000" / "R 338k", "86 000 km", short dates and ages. */
 
-const group = (n: number) => Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+export const group = (n: number) => Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
 export const rand = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : `${n < 0 ? "−" : ""}R ${group(n)}`);
 

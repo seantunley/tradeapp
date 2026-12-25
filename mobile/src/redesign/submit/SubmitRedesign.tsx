@@ -34,10 +34,11 @@ import { Bars, carTitle, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNe
 import { CarCard } from "./CarCard";
 import { ProgressSteps, useReconVisit } from "./Progress";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
-import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
+import { digits, draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepPhotos } from "./StepPhotos";
 import { StepRecon } from "./StepRecon";
+import { SHORTEST_KM, useServiceInterval } from "@/src/features/submit/useServiceInterval";
 import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
@@ -118,6 +119,11 @@ function DealerWizard() {
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction, mm: vm.manualEntry ? null : cat.mmCode },
     step === last, dealership); // a quote is per dealership
+
+  // Looked up from the recon step on, so it is there when the dealer reaches Service history (#1569).
+  const interval = useServiceInterval({ make_name: vm.make, model_name: vm.model, derivative_name: vm.derivative,
+    year_of_production: vm.yearOfProduction, variant_manufacture_range: vm.variantYearRange, fuel_type: vm.fuelType,
+    transmission: vm.transmission }, step >= 3 && !vm.unseen && Number(digits(vm.mileage)) >= SHORTEST_KM);
 
   const { setError } = vm;
   const go = React.useCallback((n: Step) => {
@@ -269,7 +275,7 @@ function DealerWizard() {
             onPress={() => { go(3); if (!desk && step === last) setReviewing(true); }} />
         </Callout>
       ) : null}
-      {step === 4 ? <StepService vm={vm} cols={cols} /> : null}
+      {step === 4 ? <StepService vm={vm} cols={cols} interval={interval} /> : null}
       {step === 5 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
       {step === last && !desk ? (
         <>

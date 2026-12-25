@@ -1166,6 +1166,15 @@ A tapped notification puts its ticket in the address with `setParams` (#1562), w
 - **One mapping.** [inspectionAnswers.ts](../../mobile/src/features/submit/inspectionAnswers.ts) turns the fields into the request for both Submit and this page, so the two can't drift.
 - **Code size.** The offer and button are in their own small file, so a car's page does not load Submit's steps. The page's code loads when it is opened; it is in the [page list](../../mobile/src/navigation/pageCode.ts) but is not fetched ahead for everyone.
 
+## Which services a car is due on Submit (#1569, in review)
+
+- **Lookup.** [useServiceInterval](../../mobile/src/features/submit/useServiceInterval.ts) finds how often the version is serviced. It starts at the Recon step, so the answer is usually there when the dealer reaches Service history. It runs the AutoTrader search the car's own page runs after Submit, then reads one advert of the same version, and tries another only when that advert has gone. It doesn't run for an unseen car or below 5 000 km.
+- **Blocks.** [StepService](../../mobile/src/redesign/submit/StepService.tsx) shows one block for each service due by the mileage: 15 000, 30 000 and 45 000 km at 45 000 km. The dealer ticks the ones in the service book, selects **All 3 done**, or selects **Skip**. Nothing ticked is the same as skipped. The step never waits for the lookup and never requires an answer. There are no blocks when the version has no fixed interval, none was found, or the history is "No Service History".
+- **Kept.** Drafts and edited cars keep the ticks. Choosing another version clears them.
+- **Shown.** `serviceRows` in [model.ts](../../mobile/src/redesign/vehicle/model.ts) words the result for every screen: "Services done 2 of 3" and "Not in the book 45 000 km", beside the service history (owner, 25 December 2026). Skipped, nothing shows.
+
+Test: `serviceIntervals`.
+
 ## Revision history
 
 | Date | Version | Change |

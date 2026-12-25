@@ -138,6 +138,11 @@ SAVED = ("last_service_date", "last_service_mileage", "factory_warranty_status",
          "service_plan_status", "paint_evidence", "paint_quality", "accident_damage", "accident_damage_types")
 
 
+# What the form looks up the service interval by, and the mileage the services are due by (#1569).
+CAR = ("make_name", "model_name", "derivative_name", "year", "year_of_production", "variant_manufacture_range", "fuel_type",
+       "transmission", "mileage")
+
+
 async def editable(current, sub, *, write=True):
     if not sub or sub.get("deleted_at"):
         raise HTTPException(404, "Valuation not found")
@@ -225,7 +230,7 @@ def audit_recon(items):
 @router.get("/submissions/{sub_id}/condition")
 async def get_submission_condition(sub_id: str, current: dict = Depends(get_current_user)):
     """Load the current edit snapshot without fetching vehicle media or asking a supplier."""
-    sub = await db.submissions.find_one({"id": sub_id}, {**PROJECTION, **car_fields(*TITLE, *SAVED, "year_registered", "deal.done")})
+    sub = await db.submissions.find_one({"id": sub_id}, {**PROJECTION, **car_fields(*TITLE, *SAVED, *CAR, "year_registered", "deal.done")})
     await editable(current, sub, write=False)
     # The rest is for the page that completes a car loaded unseen (#1533).
     answer = {**snapshot(sub), "id": sub_id, "reference": sub.get("reference"), "name": condition_covers.car_title(sub),
@@ -235,7 +240,7 @@ async def get_submission_condition(sub_id: str, current: dict = Depends(get_curr
     from routes.submissions import _photo_signer
     shown = await photo_store.with_recon({"id": sub_id, RECON: sub.get(RECON) or []}, sign=_photo_signer(current))
     panels = await photo_store.links(sub_id, _photo_signer(current), (photo_store.PANEL_PHOTOS,)) if sub.get("panel_photo_ids") else None
-    return {**answer, **{key: sub.get(key) for key in SAVED}, photo_store.PANEL_PHOTOS: (panels or {}).get(photo_store.PANEL_PHOTOS, {}),
+    return {**answer, **{key: sub.get(key) for key in (*SAVED, *CAR)}, photo_store.PANEL_PHOTOS: (panels or {}).get(photo_store.PANEL_PHOTOS, {}),
             RECON: [{**line_details(row), "photos": row.get("photos") or []} for row in shown[RECON]]}
 
 

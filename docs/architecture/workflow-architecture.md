@@ -861,6 +861,10 @@ On the desktop Give cover page, declining a car opens the next one in the queue.
 
 Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Trading Desk says "active" for a cover that stands, and "Closing times" for the days left. These are wording changes only: the stored statuses and the rules behind them are the same.
 
+## Which services a car is due on Submit (#1569, in review)
+
+The step shows one block for each service the car should have had by its mileage, when a fixed service interval was found for its version. Ticking them is optional: Skip, no tick, an unseen car or "No Service History" stores nothing, and the car can be submitted without waiting for the lookup. The ticks don't change the ratings, the weighted condition or the valuation. A car loaded unseen gets the same blocks when its details are added after the deal.
+
 ## Revision history
 
 | Date | Version | Change |

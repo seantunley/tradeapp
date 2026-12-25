@@ -258,6 +258,8 @@ def inspection_fields(payload: Inspection) -> dict:
         "service_history": payload.service_history,
         "last_service_date": payload.last_service_date or "TBC",
         "last_service_mileage": payload.last_service_mileage,  # None → treated as TBC
+        "service_record": (payload.service_record.model_dump() if payload.service_record and not payload.unseen
+                           and payload.service_history != "No Service History" else None),  # #1569
         # Damage
         "paint_evidence": payload.paint_evidence,
         "paint_quality": payload.paint_quality if payload.paint_evidence else None,

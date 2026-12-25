@@ -45,6 +45,7 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "service_history": ("Service history", _TEXT),
     "last_service_date": ("Last service date", _DATE),
     "last_service_mileage": ("Last service mileage", _KM),
+    "service_record": ("Services in the service book", _NONE),
     "service_plan_status": ("Service plan", _TEXT),
     "maintenance_plan_status": ("Maintenance plan", _TEXT),
     "factory_warranty": ("Factory warranty", _TEXT),

@@ -185,6 +185,7 @@ export type Submission = {
   history_condition?: number;
   windscreen_condition?: string;
   service_history?: string;
+  service_record?: import("@/src/features/submit/submitTypes").ServiceRecord | null;
   last_service_date?: string;
   last_service_mileage?: number | null;
   paint_evidence?: boolean;

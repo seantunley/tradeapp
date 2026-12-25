@@ -38,6 +38,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setInteriorRating,
     setHistoryRating,
     setServiceHistory,
+    setServiceRecord,
     setLastServiceDate,
     setLastServiceMileage,
     setPhotos,
@@ -113,6 +114,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setInteriorRating(d.interior_condition ?? null);
     setHistoryRating(d.history_condition ?? null);
     setServiceHistory(d.service_history ?? null);
+    setServiceRecord(d.service_record ?? null); // after the derivative, which clears it
     setLastServiceDate(d.last_service_date ?? "");
     setLastServiceMileage(d.last_service_mileage != null ? formatMoneyInput(String(d.last_service_mileage)) : "");
     {

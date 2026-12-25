@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { Badge, Card, formatRand } from "@/src/features/admin-shell/ui";
+import { serviceRows } from "@/src/redesign/vehicle/model";
 import { Chip, Chips, Cols, Fact, Facts, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
 import {
   conditionRatings, panelRows, planWord, reconLines, tyreRows, warrantyStatus, type Car, type ReconLine,
@@ -76,6 +77,7 @@ export function VehicleTab({ car }: { car: Car }) {
               ["Paint repair quality", paint],
               ["Windscreen", car.windscreen_condition || "Not recorded"],
               ["Service history", car.service_history || "Not recorded"],
+              ...serviceRows(car),
               ["Last service", lastService || "Not recorded"],
             ]}
           />
