@@ -170,6 +170,11 @@ _AMBIGUOUS = frozenset("""
 die pap plat lek roes rook rat rem kap los weg nie moet
 gat glad dun vas vol erg vet hare op om toe en ja nee nog sal oud slap
 """.split())
+_CONTRACTIONS = {
+    "doesn't": "does not", "won't": "will not", "isn't": "is not",
+    "don't": "do not", "can't": "can not", "hasn't": "has not",
+}
+_CONTRACTION = re.compile(r"\b(?:" + "|".join(map(re.escape, _CONTRACTIONS)) + r")\b")
 
 
 @cache
@@ -183,7 +188,7 @@ def english_label(text: str) -> bool:
     if not re.fullmatch(r"[a-zA-Z0-9 .,:;/()&+%·'–’-]+", text):
         return False
     # Expand only for the vocabulary check. Keep the dealer's English wording.
-    lookup = re.sub(r"\bdoesn['’]t\b", "does not", text.lower())
+    lookup = _CONTRACTION.sub(lambda m: _CONTRACTIONS[m[0]], text.lower().replace("’", "'"))
     lookup = re.sub(r"\bm[ -]sport\b", "sport", lookup)
     words = re.findall("[a-z]+", lookup)
     return bool(words) and all(

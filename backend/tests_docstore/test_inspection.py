@@ -491,6 +491,10 @@ def test_english_output_boundary_includes_recovered_and_fallback_text():
     "Volvo badge missing", "Corsa badge missing",
     "Bull bars bent", "M Sport badge missing", "Kerbed", "Paint oxidised",
     "Window doesn't close", "Window doesn’t close",
+    "Window won't open", "Aircon isn't cold", "Lights don't work",
+    "Radio can't turn on", "Engine hasn't started",
+    "Window won’t open", "Aircon isn’t cold", "Lights don’t work",
+    "Radio can’t turn on", "Engine hasn’t started",
 ])
 def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description):
     result = inspection.condition_result({"marks": [
@@ -506,6 +510,7 @@ def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description)
     "Gat in band", "Band is glad", "Tyre dun", "Brake pads dun", "Boot slot vas", "Oil leak erg",
     "Tank vol", "Vet op mat", "Hare in boot", "Slot toe", "Badge en trim", "Ja", "Nee",
     "Nog water", "Sal check", "Tyre oud", "Belt slap", "Om boot",
+    "Window won't oopmaak", "Radio can’t werk", "Tyre isn't pap",
 ])
 def test_broader_dictionary_still_flags_untranslated_descriptions(text):
     assert not inspection.languages.english_label(text)
