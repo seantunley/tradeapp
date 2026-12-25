@@ -13,3 +13,10 @@ docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | Advert 
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | How repeating jobs are stopped (#1539). Only the changed section was checked. |
 docs/modules/capacity.md	| 2026-12-25 | {version} | Workers end their loops when told to stop (#1539). Only the changed section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | The desktop menu can be collapsed to its icons (#1551). Only the new section was checked. |
+
+docs/architecture/security-architecture.md	| 2026-12-25 | {version} | Dealers and their managers stay signed in for 12 hours on a phone (#1553). Only the changed section was checked. |
+docs/architecture/ha-inventory.md	| 2026-12-25 | {version} | The phone session limit (#1553). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | `PHONE_SESSION_SECONDS` (#1553). Only the changed section was checked. |
+docs/architecture/pwa-architecture.md	| 2026-12-25 | {version} | The idle limit on a phone (#1553). Only the changed section was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-25 | {version} | How long a lost sign-out can last after a restore (#1553). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-25 | {version} | Which roles stay signed in longer on a phone (#1553). Only the changed section was checked. |

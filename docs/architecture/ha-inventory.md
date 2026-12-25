@@ -189,7 +189,8 @@ starts.
 **Current behaviour**
 - Sessions are HS256 JWTs signed with `JWT_SECRET`: `sub`, `email`, `role`, `exp`, a random `sid` and a `fid` (the
   sign-in's session family). A token lasts the idle window: `SESSION_IDLE_SECONDS` (default 3600, dealers) or
-  `ADMIN_SESSION_SECONDS` (default 1800, admins and managers; `backend/core/mfa.py` `session_seconds`). The app renews it
+  `ADMIN_SESSION_SECONDS` (default 1800, admins and managers), and on a phone `PHONE_SESSION_SECONDS` (default 43200,
+  dealers and their managers, #1553; `backend/core/mfa.py` `session_seconds`). The app renews it
   with `POST /api/auth/renew` while the person is working and asks "Stay signed in?" `SESSION_WARN_SECONDS` (default 300)
   before the end, so a busy person is never signed out and an idle one is. The family lives in the `session_families`
   table (`backend/core/session_family.py`). Every request is checked against it (one primary-key read): a revoked family,
