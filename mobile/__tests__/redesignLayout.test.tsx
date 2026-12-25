@@ -84,30 +84,27 @@ describe("app layout", () => {
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
     expect(screen.getByText("Signed in as")).toBeTruthy();
     expect(screen.getByText("Valuation History")).toBeTruthy();
-    expect(screen.queryByText("Reports")).toBeNull(); // in Settings
+    // Every destination is in the menu (#1536): nothing waits behind another page.
+    for (const label of ["Reports", "Recon suppliers", "Help & support"]) expect(screen.getByText(label)).toBeTruthy();
     expect(screen.getByText("Test User")).toBeTruthy();
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
     expect(screen.getByText("My Covers")).toBeTruthy();
     const onHome = links();
-    expect(onHome).toEqual(expect.arrayContaining(["web-nav-getCover", "web-nav-giveCover", "web-nav-my-covers"]));
+    expect(onHome).toEqual(expect.arrayContaining(["web-nav-getCover", "web-nav-giveCover", "web-nav-myCovers"]));
     for (const path of ["/submissions", "/get-cover", "/cover", "/history", "/vehicle/v1"]) {
       mockPath = path;
       await page.rerender(<DealerSidebar />);
       expect(links()).toEqual(onHome);
     }
-    mockPath = "/";
-    mockView = "covers";
+    mockPath = "/my-covers";
     await page.rerender(<DealerSidebar />);
-    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBe("page");
+    expect(screen.getByTestId("web-nav-myCovers").props["aria-current"]).toBe("page");
     expect(screen.getByTestId("web-nav-home").props["aria-current"]).toBeUndefined();
-    mockPath = "/submissions";
-    await page.rerender(<DealerSidebar />);
-    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBeUndefined();
-    expect(screen.getByTestId("web-nav-my-covers").props.href).toEqual({ pathname: "/", params: { view: "covers" } });
+    expect(screen.getByTestId("web-nav-myCovers").props.href).toBe("/my-covers");
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
-    expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+    expect(screen.queryByTestId("web-nav-myCovers")).toBeNull();
   });
 
   test("choosing another dealership drops My Covers from the address first, and keeps the Worklist (#978)", async () => {

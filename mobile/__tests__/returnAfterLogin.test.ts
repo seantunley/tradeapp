@@ -85,6 +85,16 @@ describe("return to a scan link after signing in", () => {
       expect(rootRedirect({ ...splash, params: { view } })).toBe(HOME);
   });
 
+  it("the splash keeps the car or person an admin has open, in its own section and only as a plain id (#1536)", () => {
+    const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/", canCover: false, isAdmin: true };
+    expect(rootRedirect({ ...splash, params: { view: "submissions", car: "c-9" } })).toBe(`${HOME}?view=submissions&car=c-9`);
+    expect(rootRedirect({ ...splash, params: { view: "dealers", person: "u_1", car: "c-9" } })).toBe(`${HOME}?view=dealers&person=u_1`);
+    expect(rootRedirect({ ...splash, params: { view: "billing", car: "c-9" } })).toBe(`${HOME}?view=billing`);
+    for (const car of ["", "c&next=1", "../x", ["a", "b"]])
+      expect(rootRedirect({ ...splash, params: { view: "submissions", car } })).toBe(`${HOME}?view=submissions`);
+    expect(rootRedirect({ ...splash, isAdmin: false, params: { view: "submissions", car: "c-9" } })).toBe(HOME);
+  });
+
   it("public pages are never redirected", () => {
     expect(rootRedirect({ ...base, inPublic: true, inApp: false, pathname: "/privacy", params: {} })).toBeNull();
   });

@@ -101,8 +101,8 @@ describe("recording an outcome", () => {
 
   it("describes a recorded outcome", () => {
     expect(recordedOutcome({ deal: { done: true, sale_price_zar: 338000, buyer: { kind: "cover", cover_id: "c1" } } }, covers as any))
-      .toEqual({ title: "Deal Done · R 338 000", sub: "Sold to Sipho Ndlovu" });
-    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No Deal Done", sub: "Other" });
+      .toEqual({ title: "Deal done · R 338 000", sub: "Sold to Sipho Ndlovu" });
+    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No deal", sub: "Other" });
   });
 });
 
@@ -144,7 +144,7 @@ describe("a closed deal's covers (#462)", () => {
     const stock = { done: true, buyer: { kind: "stock", cover_id: null } };
     const outside = { done: true, sold: true, sale_price_zar: 330000, buyer: { kind: "outside", cover_id: null } };
     expect(coverResult(other as any, stock)?.text).toBe("Closed: kept for stock"); // no sale: never "with the sale"
-    expect(coverResult(other as any, outside)?.text).toBe("Closed: sold outside TradeAPP");
+    expect(coverResult(other as any, outside)?.text).toBe("Closed: sold outside TradeApp");
     expect(coverResult(bought as any, stock)).toEqual({ bought: false, text: "Closed: kept for stock" }); // stale accepted
     expect(coverResult({ id: "x", price_zar: 1, status: "expired" } as any, stock)?.text).toBe("Expired before the outcome");
     expect(coverResult({ id: "y", price_zar: 1 } as any, { done: false })?.text).toBe("Closed, no deal"); // no status

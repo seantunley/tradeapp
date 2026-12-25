@@ -115,9 +115,9 @@ describe("billing in Profile", () => {
     expect(screen.getByText("Total R 1 150.00 · Paid R 500.00")).toBeTruthy();
     expect(screen.getByText("R 650.00")).toBeTruthy(); // balance
     await act(async () => { fireEvent.press(screen.getByTestId("billing-row-i1")); });
-    await answer("/api/billing/invoices/i1", { invoice: { ...invoice, lines: [{ name: "TradeAPP monthly", units: 1, amount_cents: 100000, vat_cents: 15000 }] } });
+    await answer("/api/billing/invoices/i1", { invoice: { ...invoice, lines: [{ name: "TradeApp monthly", units: 1, amount_cents: 100000, vat_cents: 15000 }] } });
     expect(screen.getByText("Invoice TRA-0001")).toBeTruthy();
-    expect(screen.getByText("TradeAPP monthly")).toBeTruthy();
+    expect(screen.getByText("TradeApp monthly")).toBeTruthy();
     expect(screen.getByText("VAT (15%)")).toBeTruthy();
     expect(screen.getByText("R 150.00")).toBeTruthy();
     expect(screen.queryByText(/download/i)).toBeNull(); // no invoice PDF yet, so no button
@@ -188,7 +188,7 @@ describe("billing in Profile", () => {
     await answer("/api/billing/invoices/i1", { invoice: { ...built, lines: [] } });
     await act(async () => { fireEvent.press(screen.getByTestId("billing-download")); });
     expect(mockOpenPdf).toHaveBeenCalledTimes(1);
-    expect(mockOpenPdf.mock.calls[0].slice(0, 3)).toEqual(["/api/billing/invoices/i1/pdf", "TradeAPP_Tax_Invoice_TRA-0001.pdf", "download"]);
+    expect(mockOpenPdf.mock.calls[0].slice(0, 3)).toEqual(["/api/billing/invoices/i1/pdf", "TradeApp_Tax_Invoice_TRA-0001.pdf", "download"]);
   });
 
   it("asks again on reopening while the PDF was still being built, and then offers it", async () => {

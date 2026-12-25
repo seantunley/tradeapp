@@ -65,15 +65,15 @@ describe("submissions rows", () => {
     const pending = { ...car, status: "pending", can_place_cover: true, cover_count: 0, open_cover_count: 0 };
     const ready = { ...pending, status: "priced", cover_count: 2 };
     const cases = [
-      [pending, "In Progress"],
-      [{ ...pending, can_place_cover: false }, "In Progress"],
-      [{ ...pending, cover_count: undefined }, "In Progress"],
-      [{ ...pending, status: "priced", cover_count: undefined }, "In Progress"],
-      [{ ...ready, open_cover_count: 1 }, "In Progress"],
-      [ready, "In Progress"],
-      [{ ...pending, status: "declined" }, "In Progress"],
-      [{ ...pending, deal: { done: true } }, "Deal Done"],
-      [{ ...pending, deal: { done: false } }, "No Deal Done"],
+      [pending, "In progress"],
+      [{ ...pending, can_place_cover: false }, "In progress"],
+      [{ ...pending, cover_count: undefined }, "In progress"],
+      [{ ...pending, status: "priced", cover_count: undefined }, "In progress"],
+      [{ ...ready, open_cover_count: 1 }, "In progress"],
+      [ready, "In progress"],
+      [{ ...pending, status: "declined" }, "In progress"],
+      [{ ...pending, deal: { done: true } }, "Deal done"],
+      [{ ...pending, deal: { done: false } }, "No deal"],
     ] as const;
     for (const [row, label] of cases) expect(SUBMISSION_STATUS[submissionStatusOf(row)].label).toBe(label);
     expect(statusOf(pending)).toBe("waiting");

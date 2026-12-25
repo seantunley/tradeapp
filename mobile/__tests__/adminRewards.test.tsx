@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 const mockFetch = jest.fn<(path: string, o?: any) => Promise<any>>();
 const mockWarning = jest.fn();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, o?: any) => mockFetch(path, o) }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: (...a: unknown[]) => mockWarning(...a) } }));
+jest.mock("@/src/components/feedback/toast", () => ({ subscribeToasts: () => () => {}, toast: { error: jest.fn(), success: jest.fn(), warning: (...a: unknown[]) => mockWarning(...a) } }));
 jest.mock("@/src/components/brand/TradeAppLoading", () => ({ TradeAppLoading: () => null }));
 
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";

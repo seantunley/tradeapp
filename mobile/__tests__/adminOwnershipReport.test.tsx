@@ -48,7 +48,7 @@ describe("admin ownership report", () => {
     expect(screen.queryByTestId("admin-ownership-open")).toBeNull();
   });
 
-  it("opens TradeAPP's report and, when stored, Kredo's original; one open at a time", async () => {
+  it("opens TradeApp's report and, when stored, Kredo's original; one open at a time", async () => {
     let finish: (v: string) => void = () => {};
     mockOpen.mockImplementation(() => new Promise((r) => { finish = r; }));
     await render(<SubmissionOwnershipReport screen={car("A", done)} />);

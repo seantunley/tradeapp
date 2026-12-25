@@ -4,7 +4,8 @@ import { dealerTools, activeKey, activeTab, hidesTabBar, MENU, MORE_LIST, shownW
 
 describe("redesign navigation", () => {
   it("has the design's desktop menu and five phone tabs, in order", () => {
-    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "Valuation History", "Reports", "Rewards"]);
+    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "My Covers", "Valuation History", "Reports",
+      "Recon suppliers", "External dealers", "Rewards"]);
     expect(TABS.map((i) => i.label)).toEqual(["Home", "Get cover", "Give cover", "Valuations", "More"]);
   });
 
@@ -31,7 +32,10 @@ describe("redesign navigation", () => {
     expect(activeKey("/vin-reports/new")).toBe("vinReports");
     expect(activeKey("/support")).toBe("");
     expect(activeKey("/coverage")).toBe("");
-    expect(activeKey("/covers/abc")).toBe("getCover");
+    expect(activeKey("/covers/abc")).toBe("submissions"); // your own car's covers (#1536)
+    expect(activeKey("/my-covers")).toBe("myCovers");
+    expect(activeKey("/suppliers")).toBe("suppliers");
+    expect(activeKey("/external-dealers")).toBe("externalDealers");
     expect(activeKey("/deal-outcomes")).toBe("history"); // opened from History (#627)
   });
 
@@ -46,7 +50,11 @@ describe("redesign navigation", () => {
       expect(shownWith(menu, { rewards: true }).map((i) => i.to)).not.toContain("/trading-desk");
       expect(shownWith(menu, { rewards: false, tradingDesk: true }).map((i) => i.to)).toContain("/trading-desk");
     }
-    expect(shownWith(MENU, { rewards: true, tradingDesk: true })).toEqual(MENU);
+    expect(shownWith(MENU, { rewards: true, tradingDesk: true, covers: true, manager: true })).toEqual(MENU);
+    const plain = shownWith(MENU, { rewards: true, tradingDesk: true }).map(i => i.to); // neither a cover agent nor a manager
+    expect(plain).not.toContain("/my-covers");
+    expect(plain).not.toContain("/external-dealers");
+    expect(plain).toContain("/suppliers");
     expect(activeKey("/trading-desk")).toBe("tradingDesk");
     expect(activeTab("/trading-desk")).toBe("more");
   });

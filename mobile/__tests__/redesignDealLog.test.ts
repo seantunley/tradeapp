@@ -5,7 +5,7 @@ jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
 import { byDay, canSeeDealLog, printableDealLog, type DealLogEntry } from "@/src/redesign/vehicle/DealLog";
 
-const entry = (at: string, what: string): DealLogEntry => ({ at, what, who: "TradeAPP", dealership: null, detail: null, kind: "vehicle", device: "" });
+const entry = (at: string, what: string): DealLogEntry => ({ at, what, who: "TradeApp", dealership: null, detail: null, kind: "vehicle", device: "" });
 
 test("only dealership managers see the deal log", () => {
   expect(canSeeDealLog({ role: "dealer", is_manager: true })).toBe(true);

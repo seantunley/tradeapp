@@ -18,11 +18,11 @@ describe("ActionBar", () => {
     const noDeal = jest.fn();
     await render(<ActionBar actions={[
       { key: "back", label: "Back", icon: "back", onPress: back, testID: "bar-back" },
-      { key: "done", label: "Deal Done", icon: "check", color: "#7FD8A4", onPress: done, testID: "record-sale" },
-      { key: "nodeal", label: "No Deal", icon: "x", onPress: noDeal, disabled: true, testID: "no-deal" },
+      { key: "done", label: "Deal done", icon: "check", color: "#7FD8A4", onPress: done, testID: "record-sale" },
+      { key: "nodeal", label: "No deal", icon: "x", onPress: noDeal, disabled: true, testID: "no-deal" },
     ]} />);
-    expect(screen.getByText("Deal Done")).toBeTruthy();
-    expect(screen.getByText("No Deal")).toBeTruthy();
+    expect(screen.getByText("Deal done")).toBeTruthy();
+    expect(screen.getByText("No deal")).toBeTruthy();
     const original = screen.getByTestId("record-sale");
     await fireEvent.press(screen.getByTestId("bar-more"));
     expect(mockPush).not.toHaveBeenCalled();

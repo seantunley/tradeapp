@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TradeAPP",
+    "name": "TradeApp",
     "slug": "frontend",
     "owner": "davidatholreid",
     "version": "1.0.7",
@@ -15,7 +15,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Scan license disks and capture vehicle photos",
         "NSPhotoLibraryUsageDescription": "Attach vehicle photos to your submissions",
-        "NSMicrophoneUsageDescription": "TradeAPP does not record audio.",
+        "NSMicrophoneUsageDescription": "TradeApp does not record audio.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

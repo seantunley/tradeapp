@@ -257,15 +257,15 @@ describe("Audit and logs", () => {
     expect(screen.getByTestId("health-verified")).toHaveTextContent(/Last verification incomplete/);
   });
 
-  test("a scan that was not complete, or did not start, says so; an e-mail that was only queued is not called sent", async () => {
+  test("a scan that was not complete, or did not start, says so; an email that was only queued is not called sent", async () => {
     mockCoverage = { at: "2026-12-04T09:55:00Z", complete: false, failed: ["privilege_changes"], behind: ["errors"], capped: [], notices_owed: 2 };
     mockFindings = [{ ...FINDING(), notice_state: "queued" }];
     await render(<GovernanceScreen />);
     expect(await screen.findByText(/these checks failed and did not run: privilege changes/)).toBeTruthy();
     expect(screen.getByText(/still catching up on older events: errors/)).toBeTruthy();
-    expect(screen.getByText(/2 serious finding\(s\) have not been e-mailed to anyone yet/)).toBeTruthy();
-    expect(screen.getByText(/e-mail to admins queued/)).toBeTruthy();
-    expect(screen.queryByText(/· e-mailed to admins$/)).toBeNull();
+    expect(screen.getByText(/2 serious finding\(s\) have not been emailed to anyone yet/)).toBeTruthy();
+    expect(screen.getByText(/email to admins queued/)).toBeTruthy();
+    expect(screen.queryByText(/· emailed to admins$/)).toBeNull();
 
     mockScan = { skipped: "another scan pass is running", new: [] };
     await fireEvent.press(screen.getByTestId("findings-scan-now"));

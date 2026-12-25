@@ -93,7 +93,7 @@ describe("emailing the Trust Report from a phone's browser", () => {
 });
 
 describe("a tab for the Trust Report (#1499)", () => {
-  const BLOCKED = "Your browser blocked the new tab. Allow pop-ups for TradeAPP, or use Download.";
+  const BLOCKED = "Your browser blocked the new tab. Allow pop-ups for TradeApp, or use Download.";
   // The one browser rule that matters here: a tab asked for with "noopener" is never handed back, open or refused.
   const browser = (tab: object | null) => {
     const open = jest.fn((_url: string, _target: string, features: string = "") => (features.includes("noopener") ? null : tab));

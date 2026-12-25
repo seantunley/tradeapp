@@ -1,5 +1,5 @@
 /**
- * #726: the ⓘ explanations on the key terms (Trade value, Retail value, Valuation, Match, Covers, Leaves feed in). Each
+ * #726: the ⓘ explanations on the key terms (TransUnion trade, TransUnion retail, Valuation, Match, Covers, Leaves feed in). Each
  * sits beside its term, opens on press, is also the button's accessibility hint, and its words match the rule it
  * explains: the dealer's chosen feed days, covers with no timer and any cover acceptable, TransUnion's trade value as
  * the valuation, and no supplier or AI wording.
@@ -63,12 +63,12 @@ beforeEach(() => {
 });
 
 describe("what each explanation says", () => {
-  it("trade value is TransUnion's, accepted as the valuation: TradeAPP gives none of its own", () => {
+  it("trade value is TransUnion's, accepted as the valuation: TradeApp gives none of its own", () => {
     expect(TRADE_TIP.text).toMatch(/TransUnion's trade value/);
     expect(TRADE_TIP.text).toMatch(/accepted as the valuation when the car is submitted/);
-    expect(TRADE_TIP.text).toMatch(/TradeAPP gives no valuation of its own/);
+    expect(TRADE_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
     expect(VALUATION_TIP.text).toMatch(/TransUnion's trade value/);
-    expect(VALUATION_TIP.text).toMatch(/TradeAPP gives no valuation of its own/);
+    expect(VALUATION_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
   });
 
   it("retail value is TransUnion's reference figure beside the trade value", () => {
@@ -121,7 +121,7 @@ describe("table headings (Give cover, Valuation History, Deal outcomes, My valua
         { key: "r", label: "Retail", tip: RETAIL_TIP, align: "right", sortValue: (r: any) => r.r, render: (r: any) => String(r.r) },
         { key: "c", label: "Covers", tip: COVERS_TIP, render: () => "0" },
         { key: "f", label: "Cover deadline", tip: FEED_TIP, render: () => "1d" },
-        { key: "v", label: "Recorded value", tip: VALUATION_TIP, render: () => "R 1" },
+        { key: "v", label: "TransUnion trade", tip: VALUATION_TIP, render: () => "R 1" },
       ]} />);
     for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP, FEED_TIP, VALUATION_TIP]) await opensOnPress(tip);
     expect(screen.getAllByTestId("tip-trade")).toHaveLength(1);
@@ -155,7 +155,7 @@ describe("Valuation History and Deal outcomes: the Recorded value column", () =>
 describe("the cover card and the phone's figures", () => {
   const sub = { id: "c1", tu_values_trade: 200000, tu_values_retail: 240000 };
 
-  it("the cover card explains Trade value and Retail value", async () => {
+  it("the cover card explains TransUnion trade and TransUnion retail", async () => {
     await render(<ReferenceValues sub={sub as never} />);
     await opensOnPress(TRADE_TIP);
     await opensOnPress(RETAIL_TIP);

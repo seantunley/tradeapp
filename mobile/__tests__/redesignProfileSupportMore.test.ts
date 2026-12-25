@@ -21,13 +21,13 @@ describe("Support FAQ", () => {
     expect(GUIDES.filter((g) => matchesGuide("dealer file", g)).map((g) => g.title)).toEqual(["Share a Trust Report"]);
   });
   it("covers the features added since 14 December (#1278)", () => {
-    expect(GUIDES.filter((g) => matchesGuide("outside tradeapp review sale", g)).map((g) => g.title)).toEqual(["Record a sale outside TradeAPP"]);
+    expect(GUIDES.filter((g) => matchesGuide("outside tradeapp review sale", g)).map((g) => g.title)).toEqual(["Record a sale outside TradeApp"]);
     expect(GUIDES.filter((g) => matchesGuide("archive restore", g)).map((g) => g.title)).toEqual(["Keep your external dealers"]);
     expect(FAQ.filter((f) => matchesFaq("customer sold elsewhere", f)).map(([, q]) => q)).toEqual(["What if the customer sold the vehicle elsewhere?"]);
     expect(GUIDES.filter((g) => matchesGuide("copy link 24 hours", g)).map((g) => g.title)).toEqual(["Share a vehicle with another dealer"]);
     expect(FAQ.filter((f) => matchesFaq("my picks", f)).map(([, q]) => q)).toEqual(["How does Give cover order the vehicles?"]);
     expect(FAQ.filter((f) => matchesFaq("notifications push email", f)).map(([, q]) => q)).toEqual(["How do I choose my notifications?"]);
-    // The No Deal Done choice moved to Deal Done: Help must not offer it there.
+    // The No deal choice moved to Deal done: Help must not offer it there.
     expect(JSON.stringify(FAQ)).not.toMatch(/Kept it for stock|Sold to a dealer elsewhere/);
   });
   it("covers December's later changes, in the wizard's own step order (#1497)", () => {

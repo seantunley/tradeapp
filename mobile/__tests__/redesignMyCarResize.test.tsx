@@ -302,6 +302,8 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
   expect(screen.getByText("Last new cover")).toBeTruthy();
   expect(screen.getByText("Last price change")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("desk-review-sale"));
+  expect(screen.getByTestId("save-outcome")).toBeDisabled(); // nobody is picked for the dealer (#1536)
+  await fireEvent.press(screen.getByTestId("buyer-a"));
   expect(screen.getByTestId("save-outcome")).toBeEnabled();
 
   await act(async () => { mockChanges?.(); });
@@ -334,8 +336,8 @@ it.each([
 ])("opens $sheet directly from the desktop footer without saving (case $#)", async ({ button, sheet, offers }) => {
   await render(<VehicleRedesign view={view({ covers: offers })} />);
   const footer = within(screen.getByTestId("vehicle-outcome"));
-  expect(footer.getByRole("button", { name: "Deal Done" })).toBeEnabled();
-  expect(footer.getByRole("button", { name: "No Deal Done" })).toBeEnabled();
+  expect(footer.getByRole("button", { name: "Deal done" })).toBeEnabled();
+  expect(footer.getByRole("button", { name: "No deal" })).toBeEnabled();
   await fireEvent.press(footer.getByTestId(button));
   expect(screen.getByTestId(sheet)).toBeTruthy();
   expect(patches()).toHaveLength(0);

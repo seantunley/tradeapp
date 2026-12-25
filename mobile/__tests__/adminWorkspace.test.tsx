@@ -54,7 +54,7 @@ describe("desktop admin workspace", () => {
     const vm = dashboard({ counts: { ...NONE, no_outcome: 7, attention: 6 }, reasons: { no_value: 5, check: 2 },
       mtd: { reports: { count: 8, by_type: [{ type: "vin", name: "VIN test", count: 8 }] } } });
     await render(<Overview screen={vm} />);
-    expect(screen.getByText("Value of cover offers")).toBeTruthy();
+    expect(screen.getByText("Value of covers given")).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
     expect(screen.getByText("Cars without a TransUnion value")).toBeTruthy();
     expect(screen.getByText("Valuations to check")).toBeTruthy();

@@ -1,4 +1,4 @@
-/** Covers received, phone and desktop (#1499): the dealer picks the buyer, the page never does. */
+/** Covers received on the phone (#1499; the desktop shows them on the car, #1536): the dealer picks the buyer, the page never does. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
@@ -18,7 +18,6 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jes
 
 const { useCoversScreen } = require("@/src/redesign/covers/useCoversScreen");
 const { CoversMobile } = require("@/src/redesign/covers/CoversMobile");
-const { CoversDesktop } = require("@/src/redesign/covers/CoversDesktop");
 
 let screenNow: any;
 function Screen({ View, focus }: { View: React.ComponentType<any>; focus?: string }) {
@@ -27,7 +26,7 @@ function Screen({ View, focus }: { View: React.ComponentType<any>; focus?: strin
   return x.sub ? <View x={x} /> : null;
 }
 
-describe.each([["phone", CoversMobile, /Accept · ?R 240 000/], ["desktop", CoversDesktop, /Accept cover · R 240 000/]])("Covers received, %s", (_name, View, accept) => {
+describe.each([["phone", CoversMobile, /Accept · ?R 240 000/]])("Covers received, %s", (_name, View, accept) => {
   beforeEach(() => { mockCovers = [cover("high", 250000), cover("low", 240000)]; mockFetch.mockClear(); });
 
   it("starts with nobody picked, even from a link to one cover, and accepts only the dealer's own pick", async () => {

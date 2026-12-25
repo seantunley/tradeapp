@@ -57,7 +57,7 @@ it("says so when the browser blocks the tab, and reads nothing", async () => {
   await openReport();
   expect(steps).toEqual([]);
   expect(mockError).toHaveBeenCalledWith("Couldn't open the report PDF",
-    expect.objectContaining({ message: "Your browser blocked the new tab. Allow pop-ups for TradeAPP, then try again." })); // no Download button here
+    expect.objectContaining({ message: "Your browser blocked the new tab. Allow pop-ups for TradeApp, then try again." })); // no Download button here
 });
 
 it("closes the tab and gives the server's own reason when the account is on hold", async () => {
