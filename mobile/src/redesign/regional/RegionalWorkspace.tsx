@@ -14,7 +14,7 @@ import CircleUserRound from "lucide-react-native/icons/circle-user-round";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
-import { CollapseButton, MenuLabel, MenuLogo, MenuRail, sidebar, useMenuLine } from "../DealerSidebar";
+import { CollapseButton, MenuLabel, MenuLogo, MenuPair, MenuRail, sidebar, useMenuLine } from "../DealerSidebar";
 import { body, TYPE } from "../fonts";
 import { PageHead } from "../Page";
 import { SecurityCard } from "../profile/cards";
@@ -156,12 +156,14 @@ export function RegionalWorkspace() {
                 <MenuLabel active={on}>{label}</MenuLabel>
               </Pressable>))}
             <View style={sidebar.spacer} />
-            <CollapseButton />
-            <Pressable role="button" accessibilityLabel="Sign out" onPress={() => { void logout(); }} testID="regional-nav-sign-out"
-              style={({ hovered }) => [line, hovered && sidebar.signOutHover]}>
-              <LogOut size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <MenuLabel>Sign out</MenuLabel>
-            </Pressable>
+            <MenuPair>
+              <Pressable role="button" accessibilityLabel="Sign out" onPress={() => { void logout(); }} testID="regional-nav-sign-out"
+                style={({ hovered }) => [line, sidebar.settings, hovered && sidebar.signOutHover]}>
+                <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
+                <MenuLabel>Sign out</MenuLabel>
+              </Pressable>
+              <CollapseButton />
+            </MenuPair>
           </ScrollView>
         </MenuRail>
         <MainArea style={[s.fill, desktopViewport.column]}>{page}</MainArea>

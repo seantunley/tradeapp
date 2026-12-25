@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Link, useGlobalSearchParams, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
@@ -13,9 +13,6 @@ import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
-import Phone from "lucide-react-native/icons/phone";
-import Users from "lucide-react-native/icons/users";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import Bell from "lucide-react-native/icons/bell";
 import Building from "lucide-react-native/icons/building-2";
@@ -33,14 +30,16 @@ import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
-import { MENU, activeKey, managesDealers, shownWith, warmDealerRoute } from "./nav";
+import { MENU, activeKey, shownWith, warmDealerRoute } from "./nav";
 import { toggleSidebar, useSidebarCollapsed, useSidebarWidth } from "./sidebarWidth";
 import { C, radius } from "./tokens";
 import { initials } from "./TopBar";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2,
-  myCovers: ShieldCheck, suppliers: Phone, externalDealers: Users };
+  myCovers: ShieldCheck, suppliers: Ellipsis, externalDealers: Ellipsis };
+/** Below this window height a dealer group's menu, with its dealership switcher, closes up so the whole joke shows. */
+const SHORT_WINDOW = 820;
 
 /** The menu's frame. Collapsed, only icons are left, and each one's name shows to its right on hover or keyboard focus (#1551). */
 export function MenuRail({ label, testID, children }: { label: string; testID: string; children: React.ReactNode }) {
@@ -54,32 +53,35 @@ export function MenuRail({ label, testID, children }: { label: string; testID: s
 export const MenuLogo = () => (useSidebarCollapsed() ? <TradeAppMark size={32} tone="onDark" /> : <Wordmark height={40} tone="onDark" tagline />);
 
 /** One line of the menu: its icon alone when collapsed. */
-export function useMenuLine() {
-  return [sidebar.link, useSidebarCollapsed() && sidebar.iconOnly];
+export function useMenuLine(compact?: boolean) {
+  return [sidebar.link, compact && tight.link, useSidebarCollapsed() && sidebar.iconOnly];
 }
 
 export function MenuLabel({ active, children }: { active?: boolean; children: string }) {
   return useSidebarCollapsed() ? null : <Text style={[sidebar.label, active && sidebar.labelActive]}>{children}</Text>;
 }
 
-export function CollapseButton() {
-  const line = useMenuLine();
+/** A line at the foot with a small button at its right, under each other when collapsed. */
+export const MenuPair = ({ children }: { children: React.ReactNode }) =>
+  <View style={useSidebarCollapsed() ? sidebar.stack : sidebar.settingsRow}>{children}</View>;
+
+/** Shares a line at the foot, so the menu gets no longer and the whole joke still shows (#1560). */
+export function CollapseButton({ compact }: { compact?: boolean }) {
   const collapsed = useSidebarCollapsed();
   const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const label = collapsed ? "Expand menu" : "Collapse menu";
   return (
-    <Pressable role="button" accessibilityLabel={label} testID="web-nav-collapse" onPress={toggleSidebar}
-      style={({ hovered }) => [line, hovered && sidebar.hover]}>
+    <Pressable role="button" accessibilityLabel={label} testID="web-nav-collapse" onPress={toggleSidebar} {...{ dataSet: { tooltip: label } } as object}
+      style={({ hovered }) => [sidebar.small, compact && tight.small, collapsed && sidebar.wide, hovered && sidebar.hover]}>
       <Icon size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-      <MenuLabel>{label}</MenuLabel>
     </Pressable>
   );
 }
 
-function SidebarLink({ href, label, icon: Icon, active, testID }: {
-  href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
+function SidebarLink({ href, label, icon: Icon, active, compact, testID }: {
+  href: Href; label: string; icon: typeof House; active: boolean; compact?: boolean; testID?: string;
 }) {
-  const line = useMenuLine();
+  const line = useMenuLine(compact);
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
       onPressIn={() => { if (!active && typeof href === "string") warmDealerRoute(href); }}
@@ -95,8 +97,6 @@ export function DealerSidebar() {
   const { resubmit_from } = useGlobalSearchParams<{ resubmit_from?: string }>();
   const router = useRouter();
   const { user, logout } = useAuth();
-  const collapsed = useSidebarCollapsed();
-  const line = useMenuLine();
   const showDialog = useDealerDialog();
   const features = useFeatures();
   const deskAccess = useTradingDeskAccess();
@@ -104,6 +104,10 @@ export function DealerSidebar() {
   const acting = useActingDealership();
   const choose = useChooseDealership();
   const group = user?.dealer_group;
+  const { height } = useWindowDimensions();
+  const compact = !!group && height < SHORT_WINDOW;
+  const collapsed = useSidebarCollapsed();
+  const line = useMenuLine(compact);
   const userName = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].map(part => part?.trim()).filter(Boolean).join(" ")
     || user?.name?.trim();
   const name = (acting === "all" ? group?.name || "All dealerships" : group?.dealerships.find(d => d.id === acting)?.name)
@@ -115,17 +119,17 @@ export function DealerSidebar() {
   // Editing a car is part of My Valuations, not of Get cover.
   const active = path === "/submit" && resubmit_from ? "submissions" : activeKey(path);
   const account = collapsed ? <Text style={sidebar.avatar}>{initials(user)}</Text> : (
-    <View style={sidebar.account}>
-      <View testID="dealer-sidebar-welcome" style={sidebar.identity}>
-        <Text style={sidebar.greeting}>Signed in as</Text>
-        <Text numberOfLines={2} style={sidebar.welcomeName}>{userName || name}</Text>
-        {showUser ? <Text numberOfLines={2} style={sidebar.welcomeDealer}>{name}</Text> : null}
-      </View>
-      <ChevronRight size={17} color={C.sand} aria-hidden />
+    <View testID="dealer-sidebar-welcome" style={sidebar.identity}>
+      <Text style={sidebar.greeting}>Signed in as</Text>
+      <Text numberOfLines={2} style={sidebar.welcomeName}>{userName || name}</Text>
+      {showUser ? <Text numberOfLines={2} style={sidebar.welcomeDealer}>{name}</Text> : null}
     </View>
   );
-  // Every tool has its own line (owner, 25 Dec 2026, #1536): Reports and the suppliers no longer sit in a Settings popup.
-  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving, covers: canGive, manager: managesDealers(user) });
+  // Reports, Recon suppliers and External dealers open from Settings (owner, 14 Dec 2026, #974; kept 25 Dec 2026),
+  // so the menu stays short enough to show the whole daily joke.
+  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving, covers: canGive })
+    .filter(item => item.key !== "vinReports");
+  const inSettings = active === "vinReports" || active === "suppliers" || active === "externalDealers";
   const signOut = async () => {
     await logout();
     router.replace("/(auth)/login");
@@ -133,23 +137,23 @@ export function DealerSidebar() {
 
   return (
     <MenuRail testID="dealer-sidebar" label="Dealer navigation">
-      <ScrollView style={sidebar.menu} contentContainerStyle={sidebar.items}>
-        <Link href="/" style={[sidebar.brand, collapsed && sidebar.iconOnly]} accessibilityLabel="TradeApp Home">
+      <ScrollView style={sidebar.menu} contentContainerStyle={[sidebar.items, compact && tight.items]}>
+        <Link href="/" style={[sidebar.brand, compact && tight.brand, collapsed && sidebar.iconOnly]} accessibilityLabel="TradeApp Home">
           <MenuLogo />
         </Link>
         {showDialog ? (
           <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, collapsed && sidebar.iconOnly, hovered && sidebar.hover]}>
+            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, compact && tight.profile, collapsed && sidebar.iconOnly, hovered && sidebar.hover]}>
             {account}
           </Pressable>
         ) : (
           <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, collapsed && sidebar.iconOnly, path === "/profile" && sidebar.selected]}>
+            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, compact && tight.profile, collapsed && sidebar.iconOnly, path === "/profile" && sidebar.selected]}>
             {account}
           </Link>
         )}
         {group ? (
-          <View style={collapsed ? line : sidebar.switcher} testID="dealership-switcher"
+          <View style={collapsed ? line : [sidebar.switcher, compact && tight.switcher]} testID="dealership-switcher"
             {...{ dataSet: { tooltip: collapsed ? `Working in ${name}` : undefined } } as object}>
             {collapsed ? <Building size={19} color={C.paper} strokeWidth={1.6} aria-hidden /> : <Text style={sidebar.caption}>Working in</Text>}
             <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => choose(event.target.value)}
@@ -166,48 +170,51 @@ export function DealerSidebar() {
         {links.map(item => (
           <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-              active={active === item.key} testID={`web-nav-${item.key}`} />
-            {item.key === "history" && <AlertsLink onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
+              active={active === item.key} compact={compact} testID={`web-nav-${item.key}`} />
+            {item.key === "history" && <AlertsLink compact={compact} onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
         <View style={sidebar.spacer} />
         {collapsed ? null : <DadJoke />}
-      </ScrollView>
-      {/* Outside the scrolling part, so help and the way out are always on screen. */}
-      <View style={sidebar.foot}>
-        <CollapseButton />
         {showDialog ? (
           <>
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
-              onPress={() => showDialog("help")} style={({ hovered }) => [line, hovered && sidebar.hover]}>
-              <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <MenuLabel>Help & support</MenuLabel>
-            </Pressable>
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Profile & settings" testID="web-nav-settings"
-              aria-current={path === "/profile" ? "page" : undefined}
-              onPress={() => showDialog("profile")} style={({ hovered }) => [line, path === "/profile" ? sidebar.selected : hovered && sidebar.hover]}>
-              <Settings size={19} color={path === "/profile" ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-              <MenuLabel active={path === "/profile"}>Profile & settings</MenuLabel>
-            </Pressable>
+            <MenuPair>
+              <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
+                onPress={() => showDialog("help")} style={({ hovered }) => [line, sidebar.settings, hovered && sidebar.hover]}>
+                <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+                <MenuLabel>Help & support</MenuLabel>
+              </Pressable>
+              <CollapseButton compact={compact} />
+            </MenuPair>
+            <MenuPair>
+              <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+                aria-current={inSettings ? "location" : undefined}
+                onPress={() => showDialog("settings")} style={({ hovered }) => [line, sidebar.settings, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
+                <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+                <MenuLabel active={inSettings}>Settings</MenuLabel>
+              </Pressable>
+              <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
+                onPress={signOut} style={({ hovered }) => [sidebar.small, compact && tight.small, collapsed && sidebar.wide, hovered && sidebar.signOutHover]}>
+                <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
+              </Pressable>
+            </MenuPair>
           </>
         ) : (
-          <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
+          <>
+            <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} compact={compact} testID="web-nav-help" />
+            <CollapseButton compact={compact} />
+          </>
         )}
-        <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
-          style={({ hovered }) => [line, hovered && sidebar.hover]}>
-          <LogOut size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-          <MenuLabel>Sign out</MenuLabel>
-        </Pressable>
-      </View>
+      </ScrollView>
     </MenuRail>
   );
 }
 
 /** #449: Alerts, under Valuation History, with the unread count; it opens the panel at the sidebar's edge. */
-function AlertsLink({ onProfile }: { onProfile: () => void }) {
+function AlertsLink({ onProfile, compact }: { onProfile: () => void; compact: boolean }) {
   const unread = useUnreadAlerts();
   const collapsed = useSidebarCollapsed();
-  const line = useMenuLine();
+  const line = useMenuLine(compact);
   const width = useSidebarWidth();
   const label = unread ? `Alerts, ${unread} unread` : "Alerts";
   const [open, setOpen] = useState(false);
@@ -252,24 +259,27 @@ const choice = { color: C.white, background: C.void };
 export const sidebar = StyleSheet.create({
   rail: { flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
-  items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 6, gap: 2 },
-  brand: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 72, flexShrink: 0, textDecorationLine: "none" },
-  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 6, textDecorationLine: "none" },
-  account: { flexDirection: "row", alignItems: "center", gap: 6 },
-  identity: { gap: 2, minWidth: 0, flex: 1 },
+  items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
+  brand: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
+  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 12, textDecorationLine: "none" },
+  identity: { gap: 2, minWidth: 0 },
   greeting: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
   welcomeName: { ...body(700), fontSize: 18, lineHeight: 23, color: C.white },
   welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
-  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 35, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
-  iconOnly: { justifyContent: "center", alignItems: "center", paddingLeft: 0, paddingHorizontal: 0 },
-  avatar: { ...body(700), width: 34, height: 34, borderRadius: 999, borderWidth: 1, borderColor: C.dusk, overflow: "hidden",
-    color: C.white, fontSize: 13, lineHeight: 32, textAlign: "center" },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 42, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
+  settingsRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  settings: { flex: 1, minWidth: 0 },
+  stack: { gap: 3 },
+  small: { alignItems: "center", justifyContent: "center", width: 34, height: 42, flexShrink: 0, borderRadius: radius.nav },
+  wide: { width: "100%" },
+  iconOnly: { justifyContent: "center", alignItems: "center", paddingLeft: 0, paddingHorizontal: 0 },
+  avatar: { ...body(700), width: 34, height: 34, borderRadius: 999, borderWidth: 1, borderColor: C.dusk, overflow: "hidden",
+    color: C.white, fontSize: 13, lineHeight: 32, textAlign: "center" },
   signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
-  foot: { flexShrink: 0, padding: 6, gap: 2, borderTopWidth: 1, borderColor: C.mist },
   spacer: { flexGrow: 1, minHeight: 6 },
   switcher: { paddingHorizontal: 6, marginBottom: 9, gap: 4 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
@@ -279,4 +289,14 @@ export const sidebar = StyleSheet.create({
   count: { ...body(700), marginLeft: "auto", minWidth: 22, height: 20, paddingHorizontal: 7, borderRadius: 999, overflow: "hidden",
     backgroundColor: C.amber, color: C.void, fontSize: 12, lineHeight: 20, textAlign: "center" },
   countOnIcon: { position: "absolute", top: 1, right: 1, minWidth: 16, height: 16, paddingHorizontal: 4, fontSize: 10, lineHeight: 16 },
+});
+
+/** The closed-up spacing (SHORT_WINDOW). Every word and icon keeps its size. */
+const tight = StyleSheet.create({
+  items: { gap: 2, paddingBottom: 6 },
+  brand: { height: 68 },
+  profile: { marginBottom: 4 },
+  switcher: { marginBottom: 6 },
+  link: { minHeight: 35 },
+  small: { height: 35 },
 });

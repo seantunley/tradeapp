@@ -245,6 +245,46 @@ def check_keyboard_focus(browser):
         context.close()
 
 
+def check_group_menu(browser):
+    """The fullest menu, a dealer group's with every link on, shows the whole daily joke in a short window (#1560)."""
+    data = state()
+    data["user"].update(dealer_group={
+        "id": "group", "name": "Northcliff Premium Pre-Owned Vehicle Group", "dealerships": [{"id": "one", "name": "One"}, {"id": "two", "name": "Two"}]})
+    for size in ((1280, 720), (1366, 768), (1440, 900)):
+        context = browser.new_context(viewport={"width": size[0], "height": size[1]})
+        with_dealer_lists(context, data)
+        context.route("**/api/app-config*", lambda route: route.fulfill(json={"features": {"rewards": True, "trading_desk": True}, "latest_version": "1.0.7"}))
+        context.route("**/api/trading-desk/access*", lambda route: route.fulfill(json={"receiving": True, "giving": True}))
+        page = context.new_page()
+        page.goto(f"{BASE}/", wait_until="domcontentloaded", timeout=120_000)
+        sidebar = page.get_by_test_id("dealer-sidebar")
+        expect(sidebar.get_by_test_id("dealership-switcher")).to_be_visible(timeout=60_000)
+        for key in ("home", "tradingDesk", "getCover", "giveCover", "submissions", "myCovers", "history", "alerts", "rewards"):
+            expect(sidebar.get_by_test_id(f"web-nav-{key}")).to_be_attached()
+        joke = sidebar.get_by_test_id("dad-joke")
+        # Two lines each, whatever today's joke is.
+        joke.evaluate("""el => { el.children[1].textContent = "Why did the scarecrow win an award this year?";
+            el.children[2].textContent = "He was outstanding in his own field."; }""")
+        assert joke.evaluate("el => [1, 2].every(i => el.children[i].getBoundingClientRect().height > 30)"), "the joke must wrap"
+        box, bar = joke.bounding_box(), sidebar.bounding_box()
+        assert box["y"] + box["height"] <= bar["y"] + bar["height"], (size, box, bar)
+        for key in ("settings", "sign-out"):
+            button = sidebar.get_by_test_id(f"web-nav-{key}")
+            button.scroll_into_view_if_needed()
+            expect(button).to_be_in_viewport(ratio=1)
+        for key in ("help", "settings"):  # each shares its line with a small button, and keeps its whole name (#1551)
+            name = sidebar.get_by_test_id(f"web-nav-{key}").locator("div").last
+            assert name.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height < 25"), (size, key)
+        sidebar.get_by_test_id("web-nav-collapse").click()
+        expect(joke).to_have_count(0)
+        assert sidebar.bounding_box()["width"] == 56
+        sidebar.get_by_test_id("web-nav-collapse").click()
+        expect(joke).to_be_visible()
+        sidebar.get_by_test_id("web-nav-settings").click()
+        expect(page.get_by_test_id("dealer-setting-vin-reports")).to_be_visible()
+        context.close()
+
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -550,6 +590,7 @@ def main():
         context.close()
         check_scroll_regions(browser)
         check_keyboard_focus(browser)
+        check_group_menu(browser)
         browser.close()
         print("PASS: desktop dealer workflows, local table and feed scrolling, fixed window, short desktop and phone layouts, keyboard focus")
 
