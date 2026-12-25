@@ -6,6 +6,7 @@ import { valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { extrasText, isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import type { DetailPhotos } from "./useDetailPhotos";
+import { CompleteVehicleButton } from "./completeOffer";
 import { InspectionAudio } from "./InspectionAudio";
 import { dayMonthTime, rand, reconRand } from "../format";
 import { body, TYPE } from "../fonts";
@@ -163,8 +164,9 @@ export function HistoryTab({ history }: { history: any[] }) {
 }
 
 /** Condition & recon on the vehicle page. No edit buttons (owner, 18 Dec 2026, #1330); a car loaded as "Vehicle unseen" shows
- *  only "Subject to View". Both pages show the service history with the car's facts, so it is not repeated here (#1342, #1530);
- *  `noFacts`, on the phone, leaves the condition word to those facts too. */
+ *  only "Subject to View", and once its deal is done its dealership can add what it found (#1533). Both pages show the service
+ *  history with the car's facts, so it is not repeated here (#1342, #1530); `noFacts`, on the phone, leaves the condition word
+ *  to those facts too. */
 export function VehicleRecon({ x, compact, noFacts }: { x: VehicleScreen; compact?: boolean; noFacts?: boolean }) {
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
   const edited = photoSubId && x.sub?.condition_edited_at && !x.sub.unseen;
@@ -175,6 +177,7 @@ export function VehicleRecon({ x, compact, noFacts }: { x: VehicleScreen; compac
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}
+    {photoSubId && x.v.isOwningDealer && x.sub.unseen && x.sub.deal?.done === true ? <CompleteVehicleButton id={photoSubId} /> : null}
     {photoSubId && x.v.isOwningDealer && x.sub.inspection_recordings?.length ?
       <InspectionAudio vehicle={photoSubId} clips={x.sub.inspection_recordings} /> : null}
     {photoSubId && x.v.isOwningDealer && !x.sub.unseen && x.sub.deal?.done === true && x.sub.reconditioning_items?.length
