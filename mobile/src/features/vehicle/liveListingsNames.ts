@@ -47,21 +47,6 @@ export function siteNames(
   return { make, model };
 }
 
-/** Same criteria as the listings popup: the derivative's production years, fuel and gearbox, and the car itself
- *  (`submission_id`), so the server reads its drive from the catalogue for both (#519 review). */
-export function listingsQuery(sub: any, site: ListingsSite) {
-  const names = siteNames(site, sub?.make_name, sub?.model_name, sub?.derivative_name);
-  const yf = sub?.variant_manufacture_range?.min ?? null;
-  const yt = sub?.variant_manufacture_range?.max ?? null;
-  const year = yf && yt ? yf : sub?.year_of_production ?? sub?.year ?? yf;
-  if (!names || !year) return null;
-  return new URLSearchParams({
-    source: site, make: names.make, model: names.model, year: String(year), year_to: String(yf && yt ? yt : year),
-    fuel: sub?.fuel_type || "", transmission: sub?.transmission || "", derivative: sub?.derivative_name || "",
-    model_name: sub?.model_name || "", ...(sub?.id ? { submission_id: String(sub.id) } : {}),
-  }).toString();
-}
-
 // Hosts each site's adverts and photos live on. The server already drops anything else; the app checks again
 // before opening a link (defence in depth), so a bad record is never opened.
 const SITE_HOSTS: Record<ListingsSite, string[]> = {

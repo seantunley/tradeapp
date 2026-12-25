@@ -138,9 +138,8 @@ SAVED = ("last_service_date", "last_service_mileage", "factory_warranty_status",
          "service_plan_status", "paint_evidence", "paint_quality", "accident_damage", "accident_damage_types")
 
 
-# What the form looks up the service interval by, and the mileage the services are due by (#1569).
-CAR = ("make_name", "model_name", "derivative_name", "year", "year_of_production", "variant_manufacture_range", "fuel_type",
-       "transmission", "mileage")
+# What the form finds the service interval by, and the mileage the services are due by (#1569).
+CAR = ("make_name", "model_name", "derivative_name", "year_of_production", "fuel_type", "mileage")
 
 
 async def editable(current, sub, *, write=True):
@@ -264,7 +263,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
     await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL, "notification_deliveries"])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
-        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days", "service_record")}
         sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
@@ -272,6 +271,8 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             raise HTTPException(409, "These details changed while you were editing. Reopen the editor to load the latest values.")
         update = {key: value for key, value in payload.model_dump(include=set(FIELDS), exclude_unset=True).items()
                   if value != sub.get(key)}
+        if update.get("service_history") == "No Service History" and sub.get("service_record"):
+            update["service_record"] = None  # the services ticked go with it (#1569)
         before, after = {key: sub.get(key) for key in update}, dict(update)
         if update.keys() & AREA_WEIGHTS.keys():
             if sub.get("unseen"):

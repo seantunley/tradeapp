@@ -354,7 +354,7 @@ _SUBMISSION_SPEC = dict(
     accident_damage_types=_list(_enum(*ACCIDENT_TYPES), len(ACCIDENT_TYPES)), factory_warranty=_bool,
     factory_warranty_status=_PLAN, maintenance_plan_status=_PLAN, service_plan_status=_PLAN,
     service_history=_enum(*SERVICE_HISTORY), last_service_date=_date, last_service_mileage=_KM,
-    service_record=_obj(interval_km=_KM, done=_list(_KM, 200)),  # the services in its book (#1569)
+    service_record=_obj(interval_km=_KM, first_km=_KM, done=_list(_KM, 200)),  # the services in its book (#1569)
     registered_after_discontinued=_bool, manual_entry=_bool,
     # loaded as "Vehicle unseen": the app shows only "Subject to View" for condition and recon (#1330)
     unseen=_bool,
@@ -618,6 +618,8 @@ def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     """The submission as a cover agent from another dealership may see it."""
     sub = _current_values(sub)
     out = _SUBMISSION(sub) or {}
+    if out.get("service_history") == "No Service History":
+        out.pop("service_record", None)  # never services beside "none" (#1569)
     if "report_orders" in sub:
         out["report_orders"] = report_orders(sub["report_orders"], agent_id)
     return out
@@ -663,7 +665,7 @@ def for_share(sub: dict, orders: Any = None) -> dict:
     out = {k: agent[k] for k in _SHARE_SCALARS if k in agent and _plain(agent[k])}
     out["extras_fitted"] = _strings(agent.get("extras_fitted")) if isinstance(agent.get("extras_fitted"), list) else None
     if agent.get("service_record"):
-        out["service_record"] = agent["service_record"]  # two numbers and a list of numbers, cleaned above
+        out["service_record"] = agent["service_record"]  # numbers and a list of numbers, cleaned above
     if isinstance(agent.get("marked_panels"), list):
         out["marked_panels"] = [_pick(p, _SHARE_PANEL) for p in agent["marked_panels"] if isinstance(p, dict)]
     out["reconditioning_items"] = [_pick(r, _SHARE_RECON) for r in agent.get("reconditioning_items") or []

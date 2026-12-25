@@ -1,5 +1,5 @@
-docs/architecture/api-architecture.md	| 2026-12-25 | {version} | The service interval in the advert details and the services in the service book (#1569). Only the changed sections were checked. |
-docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | Reading a version's service interval from an advert (#1569). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | The services in the service book (#1569). Only the new section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | How often each make is serviced, with its sources (#1569). Only the new section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | The services due on the Service history step (#1569). Only the new section was checked. |
 docs/architecture/database-architecture.md	| 2026-12-25 | {version} | The optional `service_record` on a car (#1569). Only the new row was checked. |
 docs/architecture/reporting-architecture.md	| 2026-12-25 | {version} | The services in the service book in the Trust Report (#1569). Only the new section was checked. |

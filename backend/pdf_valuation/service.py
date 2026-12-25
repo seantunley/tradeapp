@@ -9,6 +9,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 
 from core.media_execution import reports as report_pool
 from core.pdf_support import _compute_service_gap, _fmt_zar
+from models.submission import SERVICED_KM_MAX
 from .theme import (
     BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table, section,
     side_by_side, small, val_style,
@@ -33,9 +34,10 @@ def _services(sub: dict) -> list:
     As the app words them (mobile redesign/vehicle/model.ts serviceRows)."""
     record = sub.get("service_record") or {}
     every, done = record.get("interval_km"), record.get("done") or []
-    if not every or sub.get("service_history") == "No Service History":
+    mileage = int(sub.get("mileage") or 0)
+    if not every or mileage > SERVICED_KM_MAX or sub.get("service_history") == "No Service History":
         return []
-    due = range(every, int(sub.get("mileage") or 0) + 1, every)
+    due = range(record.get("first_km") or every, mileage + 1, every)
     missing = [km for km in due if km not in done]
     if len(missing) == len(due):
         return []

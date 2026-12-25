@@ -22,7 +22,7 @@ export const GUIDES: readonly Guide[] = [
     "Scan or upload the licence disc, or enter the registration and VIN.",
     "Work through the steps in order: Vehicle, Photos, Recon, Service history & plans, then Condition.",
     "With Suggest recon costs switched on, TradeApp looks up market prices for the repairs you mark. This takes about a minute, so carry on. A later step tells you when prices are ready to review.",
-    "At Service history, tick the services that are in the service book. TradeApp shows the ones due by the vehicle's mileage when it finds how often that model is serviced. Select Skip to leave them out.",
+    "At Service history, tick the services that are in the service book. TradeApp shows the ones due by the vehicle's mileage. If the vehicle is serviced more or less often, select Change. Select Skip to leave them out.",
     "Check the Province among the vehicle's details. Your dealership's is already picked. Choose another if the vehicle stands somewhere else.",
     "Choose how long the vehicle is open for covers (14 days unless you change it), check the details and submit. On a computer, that is the last step, Review & submit.",
   ] },

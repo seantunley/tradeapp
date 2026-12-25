@@ -657,7 +657,7 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 ## The services due by a car's mileage (#1569, in review)
 
-[test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_advert_details](../../backend/tests_docstore/test_advert_details.py) covers reading the interval, including makes that state an indicator. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the lookup, the blocks, Skip, and the wording on the screens that show the result.
+[test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_submission_condition](../../backend/tests_docstore/test_submission_condition.py) covers the ticks going when the history is changed to "No Service History", and not coming back. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the list, with names as the catalogue has them, the blocks, Change, a car that isn't in the list, Skip, a saved draft, and the wording on the screens that show the result.
 
 ## Revision history
 

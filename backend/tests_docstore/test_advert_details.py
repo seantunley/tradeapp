@@ -28,14 +28,13 @@ def fresh(monkeypatch):
         monkeypatch.setattr(mod, name, value)
 
 
-def page(number, note="One owner, full history.", interval="15\\u00A0000 km", **info):
+def page(number, note="One owner, full history.", **info):
     rows = {"Last Updated": "09 December 2026", "Previous Owners": "1",
             "Service History": "Full Franchise Service History", "Body Type": "Double Cab", **info}
     data = {"listingId": str(number), "description": note, "sellerPhone": "0820000000", "salesPerson": "Sentinel Person",
             "additionalInformation": [{"label": k, "text": v} for k, v in rows.items()]}
-    spec = '[{"name":"Service interval distance","value":"' + interval + '","showAsterisk":false}]'
     return (f"<html><a href='/car-for-sale/ford/ranger/raptor/{number}'></a><script>createElement(await Components."
-            f"Features_Listing_Listing_Views_Desktop_Listing(), {json.dumps(data)}, null);</script><script>specs({spec})</script></html>")
+            f"Features_Listing_Listing_Views_Desktop_Listing(), {json.dumps(data)}, null);</script></html>")
 
 
 def site(monkeypatch, **kw):
@@ -53,31 +52,18 @@ async def ask(urls, user, dealership, poll=False):
 
 # ----------------------------------------------------------------------------- the page
 
-def test_only_the_six_details_leave_the_page():
+def test_only_the_five_details_leave_the_page():
     out = ad.parse(page(28585668, note="<p>Clean &amp; tidy.</p>Call us<br>today\r\n\r\n\r\n\r\nBye"), "28585668")
     assert out == {"owners": 1, "service": "Full franchise", "updated": "2026-12-09",
-                   "note": "Clean & tidy.\nCall us\ntoday\n\nBye", "warnings": [], "interval_km": 15000}
+                   "note": "Clean & tidy.\nCall us\ntoday\n\nBye", "warnings": []}
 
 
 def test_missing_and_odd_values_are_left_empty():
     out = ad.parse(page(1234567, note="  ", **{"Previous Owners": "Unknown", "Service History": "",
                                                 "Last Updated": "yesterday"}), "1234567")
-    assert out == {"owners": None, "service": None, "updated": None, "note": None, "warnings": [], "interval_km": 15000}
+    assert out == {"owners": None, "service": None, "updated": None, "note": None, "warnings": []}
     assert ad._service("No Service History") == "None" and ad._service("Partial Service History") == "Partial"
     assert ad._note(["x"]) is None and len(ad._note("a" * 9000)) == ad.NOTE_MAX + 1
-
-
-@pytest.mark.parametrize("stated, km", [
-    ("10\\u00a0000 km", 10000), ("20 000 km", 20000), ("5000 km", 5000),
-    ("service interval indicator km", None), ("service interval indicator (max 30000) km", None),
-    ("1\\u00A0000 km", None), ("90\\u00A0000 km", None), ("12 months", None), ("", None)])
-def test_only_a_fixed_service_interval_is_read(stated, km):
-    assert ad.parse(page(1234567, interval=stated), "1234567")["interval_km"] == km
-
-
-def test_a_sellers_own_words_are_never_the_service_interval():
-    note = '"name":"Service interval distance","value":"50 000 km"'
-    assert ad.parse(page(1234567, note=note, interval="indicator"), "1234567")["interval_km"] is None
 
 
 def test_another_advert_is_never_shown_and_a_changed_page_is_a_fault():

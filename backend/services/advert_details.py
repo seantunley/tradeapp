@@ -1,6 +1,5 @@
 """What an AutoTrader advert's own page says about the car (#1529): previous owners, service history, when the advert
-was last updated and the seller's note, and how often its version is serviced (#1569). The search page live listings read
-carries none of these.
+was last updated and the seller's note. The search page live listings read carries none of these.
 
 One small page per advert (about 29 KB compressed), read at most once a day for all dealers. It comes second to
 searches: one process reads one advert at a time, so searches keep the site's other slot, the shared worker takes
@@ -25,7 +24,6 @@ from urllib.parse import urlsplit
 
 from anyio.lowlevel import RunVar
 
-from models.submission import INTERVAL_KM
 from services import live_listings as ll
 from services import live_listings_net as net
 
@@ -180,17 +178,6 @@ def _date(text: str) -> Optional[str]:
         return None
 
 
-# In the page's specification of the version, as "15\u00A0000 km". Some makes state an indicator instead ("service interval
-# indicator km"), which is no fixed distance. A seller's own text can't match: its quotes are escaped inside the data.
-_INTERVAL = re.compile(r'"name":"Service interval distance","value":"([0-9]{1,2})(?:\\u00a0|\s)?([0-9]{3}) ?km"', re.IGNORECASE)
-
-
-def _interval(page: str) -> Optional[int]:
-    found = _INTERVAL.search(page)
-    km = int(found.group(1) + found.group(2)) if found else 0
-    return km if INTERVAL_KM[0] <= km <= INTERVAL_KM[1] else None
-
-
 def parse(page: str, wanted: str) -> dict:
     """The advert's details, or {} when the page is not this advert (it was sold or removed)."""
     i = page.find(_MARKER)
@@ -210,7 +197,7 @@ def parse(page: str, wanted: str) -> dict:
     owners, note = info.get("previous owners", ""), _note(data.get("description"))
     return {"owners": int(owners) if re.fullmatch(r"[0-9]{1,2}", owners) else None,
             "service": _service(info.get("service history", "")), "updated": _date(info.get("last updated", "")),
-            "note": note, "warnings": warnings(note), "interval_km": _interval(page)}
+            "note": note, "warnings": warnings(note)}
 
 
 async def read(path: str) -> dict:
