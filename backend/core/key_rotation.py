@@ -5,9 +5,10 @@ key (S10 of #1499). tests_docstore/test_key_rotation.py fails when code seals so
 
 Verification is the default. An apply pass only replaces a row if all its selected fields still match.
 There is no cursor to lose: a subsequent pass verifies completed rows without writing them again.
-Files are counted by the key each one names, never rewritten: that would send the whole bucket through this server and
-its independent copy again. Only an ownership report is opened, because it holds a second seal. The place reached is
-kept in `migrations`, so an interrupted count goes on from there.
+Files are counted by the key each one names, from its first bytes. Only an ownership report is opened, because it holds
+a second seal. An apply pass seals those on an earlier key again with the first one. That reads and stores each of them
+once more, and the independent copy takes them again, so run it only to retire a key. Count and pass keep the place they
+reached in `migrations`, so an interrupted one goes on from there.
 What it can't check it says each time (`not_checked`). No key is removed here.
 """
 from __future__ import annotations
@@ -48,6 +49,7 @@ TARGETS = {
 }
 SMALL = ("users", "dealerships", "user_mfa", "ai_settings", "access_requests", "outside_contacts", "outside_sales")
 FILES = "key-rotation-files"  # db.migrations: how far the count of files has come, and what it found
+MOVE = "key-rotation-files-move"  # and how far the apply pass has come
 REPORT_FILES = "cartrust/"    # an ownership report file is sealed before it is stored (services/cartrust_files)
 ALWAYS_UNCHECKED = ("Backups, exports and the independent copies of files. Each needs the key it was made with until it "
                     "expires.")
@@ -277,6 +279,9 @@ async def _replace(db, coll: str, original: dict, updated: dict) -> bool:
     """Compare under a row lock. A different projected value, owner, or missing row means retry next pass."""
     import docstore
     import governance
+    from services import cartrust_files
+    if coll == "trash":  # a car's advert text stays current: only the seals of its report change (#1499)
+        await cartrust_files.restamp_trashed(original["bundle"], updated["bundle"])
     sets, unsets = {}, {}
     for path in TARGETS[coll][1]:
         value = fields.get(updated, path)
@@ -290,6 +295,9 @@ async def _replace(db, coll: str, original: dict, updated: dict) -> bool:
         query = {"_id": original["_id"]}
         if await db[coll].find_locked(query, _projection(coll)) != [original]:
             return False
+        if coll == "submissions":
+            sets |= await cartrust_files.restamp_resealed(
+                await db[coll].find_one(query), fields.get(updated, "reports.kredo_cartrust"))
         change = {name: patch for name, patch in (("$set", sets), ("$unset", unsets)) if patch}
         if not change or (await db[coll].update_one(query, change)).modified_count != 1:
             raise RuntimeError("Protected record could not be updated")
@@ -376,14 +384,111 @@ async def scan_files(db) -> Counter:
     if blobs:
         await db.migrations.update_one({"id": FILES}, {"$set": {"keys": kids, "counts": dict(counts), "done": True}},
                                        upsert=True)
+    counts.update(_file_count(kids, kid) for kid in (await _report_files(db)).values())
+    return counts
+
+
+async def _report_files(db) -> dict:
+    """{file key: the key id it names} for the ownership reports in the database's own file table."""
+    from core import storage
     table = db[storage.PostgresBlobs.COLL]._tbl
     pool = await db.client._pool.get()
-    if await pool.fetchval("SELECT to_regclass($1)", table):
-        for head, count in await pool.fetch(  # 16 base64 characters are the 12 bytes "fe1:" + key id
-                f"SELECT left(doc->>'data', 16), count(*) FROM {table} WHERE doc->>'id' LIKE $1 GROUP BY 1",
-                REPORT_FILES + "%"):
-            counts[_file_count(kids, fields.label_kid(base64.b64decode(head) + b":"))] += count
-    return counts
+    if not await pool.fetchval("SELECT to_regclass($1)", table):
+        return {}
+    rows = await pool.fetch(f"SELECT doc->>'id' AS key, left(doc->>'data', 16) AS head FROM {table} "
+                            "WHERE doc->>'id' LIKE $1 ORDER BY 1", REPORT_FILES + "%")
+    # 16 base64 characters are the 12 bytes "fe1:" + key id
+    return {r["key"]: fields.label_kid(base64.b64decode(r["head"]) + b":") for r in rows}
+
+
+async def move_files(db, limit: int) -> Counter:
+    """Seal the files that name an earlier key again with the first one: at most `limit`, going on from where the last
+    pass stopped. Empty when none is left to move. A file is replaced under its own name, only while it is still the one
+    read (`R2Blobs.reseal`). An ownership report becomes a new file (`cartrust_files.reseal`). Its old file goes with
+    the next sweep, and so does one that no record names, which is left alone here.
+
+    One round goes through the bucket and then the database's own file table, over as many passes as `limit` takes. A
+    file that won't open is passed by, so it never keeps the others waiting. Every later pass of the round still says so
+    (`files_unreadable`), and the next round tries it again."""
+    import governance
+    from core import r2, storage
+    from services import cartrust_files
+    validate_keys()
+    if limit < 1:
+        raise RuntimeError("Choose a positive limit before applying.")
+    kids = [fields._kid(key) for key in fields.KEYS]
+    blobs, totals, tried, named = storage.r2_store("photos"), Counter(), 0, None
+    place = await db.migrations.find_one({"id": MOVE}) or {}
+    if place.get("keys") != kids:
+        place = {"id": MOVE, "keys": kids, "part": "bucket", "after": "", "unreadable": 0}
+
+    async def keep(**now) -> None:
+        place.update(now)
+        await db.migrations.update_one({"id": MOVE}, {"$set": {k: v for k, v in place.items() if k != "_id"}},
+                                       upsert=True)
+
+    async def one(kid: str, work, *args) -> None:
+        totals[f"files_key_{kids.index(kid) + 1}"] += 1
+        try:
+            totals["files_updated" if await work(*args) else "files_changed"] += 1
+        except ValueError:
+            place["unreadable"] += 1
+            fields.logger.error("Key verification failed for a stored file. File left unchanged.")
+
+    async def reports(jobs: list) -> None:  # one at a time: each holds the sweep's lock
+        for kid, key in jobs:
+            await one(kid, cartrust_files.reseal, key, named.pop(key))
+
+    while place["part"] == "bucket":
+        page = await blobs.labels(place["after"]) if blobs and len(kids) > 1 else {}
+        if not page:
+            await keep(part="database", after="")
+            break
+        jobs = []  # (object name, the earlier key it needs, its report key)
+        for name, label in page.items():
+            kid = fields.label_kid(label) if label is not None else None
+            if kid not in kids:
+                continue
+            if name.startswith(blobs.name(REPORT_FILES)) and (inner := await _inner(blobs, name)) not in (None, kids[0]):
+                if named is None:
+                    named = await cartrust_files.named_by()
+                key = name.removeprefix(blobs.name(""))
+                if key in named:
+                    jobs.append((name, inner if inner in kids else kid, key))
+            elif kid != kids[0]:
+                jobs.append((name, kid, None))
+        batch = jobs[:limit - tried]
+        await reports([(kid, key) for _name, kid, key in batch if key])
+        plain = [(name, kid) for name, kid, key in batch if not key]
+        for start in range(0, len(plain), r2.CONCURRENCY):
+            await r2.all_of(one(kid, blobs.reseal, name) for name, kid in plain[start:start + r2.CONCURRENCY])
+        tried += len(batch)
+        if batch:  # what an unfinished count found no longer holds
+            await db.migrations.delete_one({"id": FILES})
+        if len(batch) < len(jobs):
+            totals["partial"] = 1
+            await keep(after=batch[-1][0] if batch else place["after"])
+            break
+        await keep(after=max(page))
+    if place["part"] == "database":
+        jobs = [(key, kid) for key, kid in sorted((await _report_files(db)).items())
+                if kid in kids[1:] and key > place["after"]]
+        if jobs and named is None:
+            named = await cartrust_files.named_by()
+        jobs = [(kid, key) for key, kid in jobs if key in named]
+        batch = jobs[:limit - tried]
+        await reports(batch)
+        if len(batch) < len(jobs):
+            totals["partial"] = 1
+            await keep(after=batch[-1][1] if batch else place["after"])
+        else:  # the round is over
+            await db.migrations.delete_one({"id": MOVE})
+    totals["files_unreadable"] = place["unreadable"]
+    totals = +totals  # without the zeros: empty means that nothing was left to move
+    if totals["files_updated"]:
+        await governance.record("security.keys_rewrapped", "Stored files re-encrypted", entity_type="stored_files",
+                                details={"files": totals["files_updated"]}, db=db)
+    return totals
 
 
 async def unchecked(db, kind: str) -> list:
@@ -393,7 +498,7 @@ async def unchecked(db, kind: str) -> list:
         return []
     out = [ALWAYS_UNCHECKED]
     if kind == "files":
-        out.append("Values in the database: this run only counted files.")
+        out.append("Values in the database: this run only looked at files.")
     if kind == "field":
         out.append("Files in private storage: this run only read the database.")
     elif why := storage.r2_problem():
@@ -415,10 +520,12 @@ async def unchecked(db, kind: str) -> list:
 def verdict(totals: Counter, not_checked: list) -> tuple[int, str]:
     """(exit code, the answer for the person who wants to remove a key). 0 only when everything this run can reach was
     checked and is on the first key; it never suggests that a key can go when something was not looked at."""
-    if any(totals[name] for name in ("invalid", "conflict", "files_unknown_key")):
+    if any(totals[name] for name in ("invalid", "conflict", "files_unknown_key", "files_unreadable")):
         return 2, "Some values could not be verified. Keep every key listed."
-    if totals["updated"]:
-        return 1, "Records were re-encrypted. Run this again without --apply to check them. Keep every key listed."
+    if totals["updated"] or totals["files_updated"]:
+        what = " and ".join(word for word, name in (("records", "updated"), ("files", "files_updated")) if totals[name])
+        return 1, (f"{what.capitalize()} were re-encrypted. Run this again without --apply to check them. "
+                   "Keep every key listed.")
     if any(n and re.fullmatch(r"(field|mfa|credentials|files)_key_([2-9]|\d\d+)", name) for name, n in totals.items()):
         return 1, "An earlier key is still needed. Keep every key listed."
     if not_checked not in ([], [ALWAYS_UNCHECKED]):
@@ -433,14 +540,16 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--kind", choices=["all", "field", "mfa", "credentials", "files"], default="all")
-    parser.add_argument("--limit", type=int, default=250, help="maximum committed rows per apply pass")
+    parser.add_argument("--limit", type=int, default=250,
+                        help="maximum committed rows per apply pass, and as many stored files")
     args = parser.parse_args()
     governance.use_database(db)
     totals = Counter()
     if args.kind != "files":
         totals += await scan(db, **vars(args))
     if args.kind in ("all", "files"):
-        totals += await scan_files(db)
+        moved = await move_files(db, args.limit) if args.apply else None
+        totals += moved or await scan_files(db)  # counted once none is left to move
     not_checked = await unchecked(db, args.kind)
     code, result = verdict(totals, not_checked)
     print(json.dumps({"scope": args.kind, "apply": args.apply, "counts_before_write": totals,

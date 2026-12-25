@@ -215,6 +215,11 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 ## Measuring admission and completion (#1304)
 
+Admission also notes when a server got its first real request, once, in memory (`request_admission.first_request_at`). The
+hosting's readiness and liveness checks don't count. For 90 seconds from then, new cars are refused with 503 in the one release
+that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)). Those
+answers are fast and prepare nothing, so leave them out of submission response times and error counts for that release (#1499).
+
 Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
 
 ## Warm comparison and dealer budgets (#1306)

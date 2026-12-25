@@ -9,7 +9,7 @@ import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, parse
 import type { OperationsData } from "../useOperationsData";
 import { Card, DesktopConsole, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
-const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", outcome_expiry: "Automatic closing of cars", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
 
 const BACKLOG: Record<string, string> = { trash_retention: "Eligible trash", cover_expiry: "Overdue covers",
   notify_outbox: "Pending notices", audit_event_retry: "Pending audit events", weekly_summary: "Pending summaries" };

@@ -1,15 +1,25 @@
 """Bound API concurrency without letting slow market searches occupy every request slot."""
 import asyncio
+import time
+from typing import Optional
 
 from fastapi.responses import JSONResponse
 
 from services import live_listings
 
 
+# When this server got its first real request (monotonic): by then the hosting sends them here and no longer to the
+# server before it. The hosting's own readiness checks come earlier and don't count.
+first_request_at: Optional[float] = None
+
+
 async def admit(request, call_next, gates, limit, wait):
+    global first_request_at
     path = request.url.path
     if not path.startswith("/api/") or path in ("/api/operations/live", "/api/operations/ready"):
         return await call_next(request)
+    if first_request_at is None:
+        first_request_at = time.monotonic()
 
     loop = asyncio.get_running_loop()
     if loop not in gates:
