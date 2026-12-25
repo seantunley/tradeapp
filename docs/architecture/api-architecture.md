@@ -1279,7 +1279,7 @@ Recon, marks and inspection photos can be saved by `PATCH` while a car is still 
 
 Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
 
-## The services in the service book (#1569, in review)
+## The services in the service book (#1569)
 
 `POST /api/submissions`, a re-submission and `POST /api/submissions/{sub_id}/condition` take an optional `service_record`: `{interval_km, first_km, done}`. `interval_km` is 5 000 to 50 000. `first_km`, in the same range, is where the services start when that isn't the interval itself: 10 000, then 25 000 and 40 000 km. `done` lists the services that are in the service book: up to 200, each on that schedule and none beyond 1 000 000 km. Anything else is refused (422). It is saved as null when it is left out, when the car is unseen and when the service history is "No Service History". Changing a submitted car to "No Service History" with `PATCH /api/submissions/{sub_id}/condition` clears it in the same save, with the old value in the audit entry. The answer never says how many services are due: each screen works that out from the car's mileage, so an edited mileage can't leave an old count behind.
 

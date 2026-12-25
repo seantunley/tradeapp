@@ -1166,7 +1166,7 @@ A tapped notification puts its ticket in the address with `setParams` (#1562), w
 - **One mapping.** [inspectionAnswers.ts](../../mobile/src/features/submit/inspectionAnswers.ts) turns the fields into the request for both Submit and this page, so the two can't drift.
 - **Code size.** The offer and button are in their own small file, so a car's page does not load Submit's steps. The page's code loads when it is opened; it is in the [page list](../../mobile/src/navigation/pageCode.ts) but is not fetched ahead for everyone.
 
-## Which services a car is due on Submit (#1569, in review)
+## Which services a car is due on Submit (#1569)
 
 - **How often.** [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts) lists how often a car is serviced, by make, model, engine and year. The [sources](integrations-architecture.md) are listed there under "Service intervals". Nothing is looked up, so the blocks are there as soon as the step opens.
 - **Blocks.** [StepService](../../mobile/src/redesign/submit/StepService.tsx) shows one block for each service due by the mileage: 15 000, 30 000 and 45 000 km at 45 000 km. The dealer ticks the ones in the service book, selects **All 3 done**, or selects **Skip**. Nothing ticked is the same as skipped, and the step never requires an answer. There are no blocks before the first service. From 10 000 km the step then says that none is due yet and still offers **Change**, because the service book may follow a shorter interval. Nothing shows below that, above 1 000 000 km (the most the server takes), or when the history is "No Service History".
