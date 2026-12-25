@@ -409,7 +409,7 @@ The [Waiting make control](../../mobile/src/redesign/give/Recommendation.tsx) sh
 
 ## Collapsing the desktop menu (#1551)
 
-A button at the top of the desktop menu collapses it to its icons and opens it again. The dealer's menu and the regional manager's share it. Collapsed, each link shows its name beside its icon on hover or keyboard focus, the current page stays marked and the unread alert count stays on the bell. The browser remembers the choice for that computer, under `dealer.sidebar.collapsed`. If storage is blocked, the choice lasts until the page is reloaded.
+A button at the foot of the desktop menu, above Help & support, collapses it to its icons and opens it again. The dealer's menu and the regional manager's share it. Collapsed, each link shows its name beside its icon on hover or keyboard focus, the current page stays marked and the unread alert count stays on the bell. The browser remembers the choice for that computer, under `dealer.sidebar.collapsed`. If storage is blocked, the choice lasts until the page is reloaded.
 
 [sidebarWidth.ts](../../mobile/src/redesign/sidebarWidth.ts) holds the two widths and the choice. Pages that work out their own layout beside the menu (Home, the dashboard, the vehicle page, the vehicle grid and the regional workspace) read the width from it, and so does the alerts panel, so they use the freed 144 px at once. The choice is read before the first paint, so the page doesn't open at one width and jump to the other. Phones have no such menu and are unchanged.
 

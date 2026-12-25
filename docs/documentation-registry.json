@@ -686,6 +686,7 @@
         "mobile/src/redesign/history/**",
         "mobile/src/redesign/home/**",
         "mobile/src/redesign/nav.ts",
+        "mobile/src/redesign/sidebarWidth.ts",
         "mobile/src/redesign/profile/**",
         "mobile/src/redesign/regional/**",
         "mobile/src/redesign/reloadGate.ts",
