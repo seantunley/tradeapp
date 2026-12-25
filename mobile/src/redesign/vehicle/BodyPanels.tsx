@@ -41,9 +41,9 @@ function Photos({ slots, photos, name, captures }: {
   })}</View>;
 }
 
-function usePhotoLinks(photoSubId?: string) {
+function usePhotoLinks(photoSubId?: string, now = false) {
   const [captures, setCaptures] = useState<Captures>({});
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useState(now);
   const [photos, setPhotos] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -64,16 +64,16 @@ function usePhotoLinks(photoSubId?: string) {
   return { captures, photos, error, setError, setRequested };
 }
 
-function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk, valet }: {
-  valet?: number;
+function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk, valet, start = null }: {
+  valet?: number; start?: string | null;
   marks: MarkedPanel[]; editedAt?: string; photoIds: string[]; photoSubId?: string; desk: boolean;
 }) {
-  const [selected, select] = useState<string | null>(null);
-  const { photos, captures, error, setError, setRequested } = usePhotoLinks(photoSubId);
+  const [selected, select] = useState<string | null>(start);
+  const { photos, captures, error, setError, setRequested } = usePhotoLinks(photoSubId, start != null && photographedParts(photoIds).includes(start));
   const panelName = PANELS.find(([key]) => key === selected)?.[1];
   const canView = !!photoSubId && photoIds.length > 0;
   const pins = photographedParts(photoIds);
-  const [view, setView] = useState<ConditionView>(() => !marks.length && valet != null ? "detailing" : viewFor(marks[0]?.panel));
+  const [view, setView] = useState<ConditionView>(() => !marks.length && valet != null ? "detailing" : viewFor(start ?? marks[0]?.panel));
   const slots = selected ? photoSlots(selected).filter(key => photoIds.includes(key)) : [];
   const choose = (panel: string) => {
     setView(viewFor(panel));
@@ -119,13 +119,29 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk, valet }: 
 
 const NO_PHOTO_IDS: string[] = [];
 
-export function BodyPanels({ panels, valet, unseen, compact, editedAt, photoIds = NO_PHOTO_IDS, photoSubId }: {
-  valet?: number; panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; editedAt?: string;
-  photoIds?: string[]; photoSubId?: string;
+export type Captured = {
+  valet?: number; panels?: MarkedPanel[] | null; unseen?: boolean; editedAt?: string; photoIds?: string[]; photoSubId?: string;
+};
+/** The marks to show; null when the car's condition was never captured. */
+export const captured = ({ panels, unseen, editedAt }: Captured) =>
+  Array.isArray(panels) && (!unseen || panels.length || editedAt) ? panels : null;
+
+/** The full condition window. `start` opens it on one part. */
+export function ConditionSheet({ open, onClose, start, valet, marks, editedAt, photoIds = NO_PHOTO_IDS, photoSubId }: Omit<Captured, "panels" | "unseen"> & {
+  open: boolean; onClose: () => void; start?: string | null; marks: MarkedPanel[] | null;
 }) {
-  const [open, setOpen] = useState(false);
   const desk = useDesk();
-  const marks = Array.isArray(panels) && (!unseen || panels.length || editedAt) ? panels : null;
+  return <Sheet open={open} onClose={onClose} title="Vehicle condition" width={1000} accent={C.sky} testID="body-panel-details">
+    {open && (marks || valet != null || (photoSubId && photoIds.length)) ? (
+      <CapturedPanels valet={valet} start={start} key={photoSubId} marks={marks ?? []} editedAt={editedAt} photoSubId={photoSubId} photoIds={photoIds} desk={desk} />
+    ) : open ? <Text style={s.note}>No condition details were captured for this vehicle.</Text> : null}
+  </Sheet>;
+}
+
+export function BodyPanels({ compact, ...props }: Captured & { compact?: boolean }) {
+  const { valet } = props;
+  const [open, setOpen] = useState(false);
+  const marks = captured(props);
   const count = (marks?.length ?? 0) + (valet == null ? 0 : 1);
   const summary = count ? count + " marked" : marks ? "None marked" : "—";
 
@@ -138,11 +154,8 @@ export function BodyPanels({ panels, valet, unseen, compact, editedAt, photoIds 
             : <Btn small kind="graphite" icon="eye" label="View condition" onPress={() => setOpen(true)} testID="view-body-panels" />}
         </View>
       } />
-      <Sheet open={open} onClose={() => setOpen(false)} title="Vehicle condition" width={1000} accent={C.sky} testID="body-panel-details">
-        {open && (marks || valet != null || (photoSubId && photoIds.length)) ? (
-          <CapturedPanels valet={valet} key={photoSubId} marks={marks ?? []} editedAt={editedAt} photoSubId={photoSubId} photoIds={photoIds} desk={desk} />
-        ) : open ? <Text style={s.note}>No condition details were captured for this vehicle.</Text> : null}
-      </Sheet>
+      <ConditionSheet open={open} onClose={() => setOpen(false)} valet={valet} marks={marks} editedAt={props.editedAt}
+        photoIds={props.photoIds} photoSubId={props.photoSubId} />
     </>
   );
 }

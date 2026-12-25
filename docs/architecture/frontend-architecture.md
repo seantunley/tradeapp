@@ -224,6 +224,14 @@ Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts):
 
 Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. GitHub Actions publishes the validated export to Cloudflare. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
 
+### Vehicle condition on both desktop pages (#1543)
+
+[ConditionMap.tsx](../../mobile/src/redesign/vehicle/ConditionMap.tsx) draws the condition card on the dealer's own vehicle page and on the page of a dealer giving cover. The card is always open. It shows the body and the cabin with their marked parts lit, the dashboard's close-up when the dashboard has marks, and every mark in a numbered list with its repair cost. A car loaded as "Vehicle unseen", or one whose condition was never captured, has no card.
+
+**Look closer**, or **View photos** when the car has panel photos, opens the same window as before. Pressing a line opens it on that part. Panel photos are still read only when a part with a photo is opened, so the card adds no server request. The two drawings are app files of 277 KB and 198 KB that the browser keeps after the first visit. The phone keeps its View condition button.
+
+Test: conditionMap.
+
 ### The Give cover vehicle page on a computer
 
 [CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877), from the same parts and at the same scale as the dealer's own vehicle page (#1530): the photos beside Your cover, then Vehicle details beside Live listings, then Condition & service, Reconditioning with Reports under it, and Recalls & known issues. [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.

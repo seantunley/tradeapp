@@ -4,6 +4,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Clock from "lucide-react-native/icons/clock";
 
+import { manualValet } from "@/src/features/submit/options";
 import { km, rand } from "../format";
 import { body } from "../fonts";
 import { C, CONTROL } from "../tokens";
@@ -13,6 +14,7 @@ import { Btn, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { D, ds } from "../vehicle/desktopStyles";
 import { BackLink, Card, DetailFrame, Facts, Line, Lines, ListingLines, ReportLine, Split, Thirds } from "../vehicle/detailDesktop";
+import { ConditionMap } from "../vehicle/ConditionMap";
 import { DesktopGallery } from "../vehicle/DesktopGallery";
 import { MileageForAge } from "../vehicle/MileageForAge";
 import { conditionLabel } from "../vehicle/model";
@@ -35,7 +37,8 @@ function Condition({ sub }: { sub: Sub }) {
     ["Mechanical", sub.mechanical_condition], ["General", sub.history_condition]].filter(([, score]) => score != null);
   return <Card title="Condition & service" right={condition && !sub.unseen ? <Tag label={condition} tone={gradeTone(condition)} /> : null}>
     {sub.unseen ? subjectToView : <>
-      <Lines>{conditionRows(sub, true).map(([label, value]) => <Line key={label} label={label} value={value} />)}</Lines>
+      {/* The marked parts have their own card above (#1543). */}
+      <Lines>{conditionRows(sub, true).filter(([label]) => label !== "Vehicle condition").map(([label, value]) => <Line key={label} label={label} value={value} />)}</Lines>
       {scores.length ? <View style={s.scores}>
         {scores.map(([label, score]) => <View key={label} style={s.score}>
           <Text style={ds.label}>{label}</Text>
@@ -142,6 +145,7 @@ export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, on
       </Card>
       <Card title="Live listings" testID="cover-live-listings"><ListingLines sites={market} onOpen={onListings} /></Card>
     </Split>
+    {sub.unseen ? null : <ConditionMap panels={sub.marked_panels} valet={manualValet(sub.reconditioning_items ?? [])} />}
     <Thirds testID="cover-condition-panels">
       <Condition sub={sub} />
       <><Recon sub={sub} /><Reports d={d} onReport={onReport} /></>

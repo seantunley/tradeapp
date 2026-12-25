@@ -764,7 +764,7 @@ describe("Condition & recon panel (#1330)", () => {
     await render(<VehicleRedesign view={owned({})} />);
     expect(screen.queryByLabelText("Edit condition & recon")).toBeNull();
     expect(screen.getByText("Recon estimate")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByTestId("condition-map-open"));
     expect(screen.getByTestId("body-panel-details")).toBeTruthy();
     expect(screen.queryByText("Edit condition")).toBeNull();
   });
