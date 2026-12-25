@@ -1142,6 +1142,16 @@ Support staff who sign in on TradeApp's own page still land on the help desk.
 
 A tapped notification puts its ticket in the address with `setParams` (#1562), which keeps the page and any reply being typed; a navigation would start the page again. [The workspace](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) opens the ticket and clears the address, so the same ticket can be tapped again.
 
+## The offer, the later button and the page that completes a car loaded unseen (#1533, in review)
+
+- **Offer.** [useOutcome](../../mobile/src/redesign/vehicle/useOutcome.ts) records outcomes for both the vehicle page and Covers received. When a save turns the deal of an unseen car to done, it asks "Add the condition and recon?" with Skip and Add details ([completeOffer.tsx](../../mobile/src/redesign/vehicle/completeOffer.tsx)). Nothing waits for the answer: the deal is already saved.
+- **Later.** Condition & recon keeps an "Add condition and recon" button for the car's own dealership while the car is unseen and its deal is done.
+- **Page.** `/vehicle/complete/[id]` ([CompleteVehicle.tsx](../../mobile/src/redesign/vehicle/CompleteVehicle.tsx)) shows Submit's own Recon, Service history & plans and Condition steps with Submit's own checks. It holds the form fields only: no catalogue, draft, vehicle photos or valuation. "Not now" is at the top of every step and asks first once something is entered.
+- **Starts from what is saved.** `savedInspection` fills the fields before the first step is drawn. Saved recon lines and photos are marked "Already saved": new photos go on a new line, or in a part's next free place. `keptRecon` keeps every saved line until the dealer removes it, also an older one that is only a name and a photo; `completedLines` sends it by its place with only what changed. An untouched saved line passes the step's checks as it is; a changed one needs a category and an amount, like a new line. The four ratings are asked for, because an unseen car holds only neutral ones.
+- **One save.** While it is on its way the steps are hidden with their answers, and the step links, Back and "Not now" do nothing. A failed save brings everything back. A photo still being made ready holds the save until it is in.
+- **One mapping.** [inspectionAnswers.ts](../../mobile/src/features/submit/inspectionAnswers.ts) turns the fields into the request for both Submit and this page, so the two can't drift.
+- **Code size.** The offer and button are in their own small file, so a car's page does not load Submit's steps. The page's code loads when it is opened; it is in the [page list](../../mobile/src/navigation/pageCode.ts) but is not fetched ahead for everyone.
+
 ## Revision history
 
 | Date | Version | Change |

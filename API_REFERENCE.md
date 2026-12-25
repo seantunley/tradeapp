@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-430 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+431 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -717,6 +717,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
 | GET | `/api/submissions/{sub_id}/condition` | signed in | Load the current edit snapshot without fetching vehicle media or asking a supplier. |
 | PATCH | `/api/submissions/{sub_id}/condition` | signed in | Save condition changes and their named audit entry in one transaction. |
+| POST | `/api/submissions/{sub_id}/condition` | signed in | The recon, service history and condition of a car loaded "Vehicle unseen", now that its deal is done and the dealership has it (#1533). The same record is compl |
 | GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Owners and admins can request activity=1 for submission-wide offer times. Visible to (a) the submission owner's dealership, (b) adm |
 | POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
 | POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |

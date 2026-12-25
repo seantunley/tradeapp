@@ -45,7 +45,8 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
 
     out = with_governance(monkeypatch, scenario)
     first = out["first"]
-    both = {"cover_accepted": True, "cover_lost": True}  # #1282: the two cover outcomes have their own email switch
+    # #1282: the two cover outcomes have their own email switch, and so does a covered car's condition (#1533).
+    both = {"cover_accepted": True, "cover_lost": True, "cover_completed": True}
     assert first["email"] == {"cover_offer_received": True, **both}  # follows the push switch until chosen
     assert first["email_follows"] == {"cover_offer_received": True, **both}
     assert out["put"]["email_follows"] == {"cover_offer_received": False, **both}  # set now: no longer follows

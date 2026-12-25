@@ -517,6 +517,7 @@
         "mobile/app/(app)/submit.tsx",
         "mobile/app/(app)/suppliers.tsx",
         "mobile/app/(app)/vehicle/[id].tsx",
+        "mobile/app/(app)/vehicle/complete/[id].tsx",
         "mobile/app/(app)/vin-reports/index.tsx",
         "mobile/app/(app)/vin-reports/new.tsx",
         "mobile/app/_layout.tsx",

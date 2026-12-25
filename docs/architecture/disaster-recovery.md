@@ -347,6 +347,10 @@ Restoring a removed dealer from the trash restores the account only. Covers that
 
 Alert and undelivered-notice emails spell the brand "TradeApp". [Request counting](../../backend/core/ops_inbound.py) recognises the phone app by both spellings of its name, so older installed apps are still told apart after a restore or a rollback.
 
+## Photos of a car completed after its deal (#1533, in review)
+
+Completing a car loaded unseen adds no store and no new kind of reference. The [photo store](../../backend/core/photo_store.py) writes the car's manifest once, with the saved and the new recon and inspection photos, in the same transaction as the record. After a restore the two therefore agree, and the offline checker finds these photos as it finds any other. A save that fails leaves its new files unnamed, for the sweep to remove.
+
 ## Revision history
 
 | Date | Version | Change |

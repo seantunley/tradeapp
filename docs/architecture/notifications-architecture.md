@@ -504,6 +504,14 @@ The push preference `ownership_ready` covers vehicle and VIN orders plus vehicle
 
 The [alert](../../backend/core/alerts.py) for a push is one insert. A queued push stores it under the outbox's own savepoint, so a second copy of the same notice adds nothing and spoils nothing. The alert list and its unread count are read at the same time. The owner's push about a new, raised or reduced cover is queued with the cover, as the one about a re-priced cover already was. The alert is there as soon as the cover is, and the push follows the owner's switches.
 
+## Condition added to a car a dealer covered (#1533, in review)
+
+When a car loaded unseen is completed after its deal, `tell_completed` ([condition_covers.py](../../backend/core/condition_covers.py)) tells the dealers whose covers stood until that deal, in the save's own transaction: a push ("Vehicle condition added", kept in the alert centre as `update`) and the email `cover_completed`. Both open the car at `/cover/{id}`. The text names the car and says the deal has not changed; it carries no amount, no condition and no dealership name.
+
+- **Switch.** `cover_completed`, "Condition added to a car I covered", with its own push and email choices, on unless switched off.
+- **Once.** The keys carry the car, its condition revision and the cover, and the save itself is refused a second time.
+- **Recipients.** Active people who still act for the dealership the cover was given for, as for a cancelled cover. The email is a `TRADING` event: its dealership is checked again when it is sent.
+
 ## After the UX check of 25 December 2026 (#1536)
 
 Emails, texts and push titles spell the brand "TradeApp". [The layout](../../backend/notifications/layout.py) recognises both spellings when it adds its signature, so a message queued or edited before the change still gets one signature. A provider is set up in the cockpit's one pop-up instead of a side sheet.

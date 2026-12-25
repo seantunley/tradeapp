@@ -255,6 +255,10 @@ No collection, field or index was added. These are now read in one statement, ea
 
 An earlier valuation of the same VIN is now matched in PostgreSQL on the light copy of `submissions`. It scans that copy. An index on the lower-case VIN would avoid the scan and needs an owner migration.
 
+## Collections touched when a car loaded unseen is completed (#1533, in review)
+
+`submissions` (the car's inspection fields), `submission_media` (recon photos and photos of damaged parts), the audit trail (one `submission.condition_updated` entry), `notification_outbox` and `notification_deliveries` (notices to covering dealers). `users.notification_preferences` and `notification_email` may hold the new key `cover_completed`. Nothing new to prepare and no retention change.
+
 ## After the UX check of 25 December 2026 (#1536)
 
 No collection, field or index was added or changed. Startup labels the first admin account of an empty database "TradeApp".

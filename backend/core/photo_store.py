@@ -1241,19 +1241,26 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None, *, manifests:
     return car, person, load
 
 
-async def rebind_recon(sub_id: str, before: list, after: list, sources: list[int | None]) -> None:
-    """Keep existing photo references with their original lines through an edit. The submission row must be locked."""
+async def rebind_recon(sub_id: str, before: list, after: list, sources: list[int | None], added: Optional[dict] = None) -> None:
+    """Keep existing photo references with their original lines through an edit. The submission row must be locked.
+    `added`: prepared media whose recon lines are the new ones among `after`, in that order (#1533). Their photos take
+    their place beside the saved ones in it, and the caller stores it."""
     doc = await _manifest(sub_id, (RECON,))
-    if not doc or not isinstance(doc.get(RECON), dict):
-        return
-    lines = doc[RECON].get("lines") or []
+    field = (doc or {}).get(RECON)
+    new = iter((((added or {}).get("set") or {}).get(RECON) or {}).get("lines") or [])
+    lines = (field.get("lines") or []) if isinstance(field, dict) else []
     if _unbound_lines(before, lines):
         raise ValueError("Existing reconditioning photos need to be reconciled before these lines can be edited.")
     bound = _bare_lines(before, lines)
-    moved = [{**lines[source], "line": _line_id(item)} if source in bound else {}
+    moved = [{**lines[source], "line": _line_id(item)} if source in bound
+             else next(new, {}) if source is None and not item.get("body_panel") else {}
              for item, source in zip(after, sources)]
-    if moved != lines:
+    if moved == lines or not (isinstance(field, dict) or any(moved)):
+        return
+    if added is None:
         await put(sub_id, {"set": {RECON: {"lines": moved}}, "blobs": {}})
+    else:
+        added["set"][RECON] = {"lines": moved}
 
 
 async def _move_recon_one(sub_id: str) -> bool:

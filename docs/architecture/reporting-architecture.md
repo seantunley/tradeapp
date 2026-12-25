@@ -405,6 +405,10 @@ called.
 
 The valuation PDF is the "TradeApp Trust Report" in its title, terms, seal and file name (owner, 25 Dec 2026). Only the spelling changed in the terms. Stored versions keep the name they were built with.
 
+## Photos in reports of a car completed after its deal (#1533, in review)
+
+A report built after the car is completed reads its recon photos from the same manifest as before. Those saved while the car was unseen stay with their lines in the [photo store](../../backend/core/photo_store.py), so they are printed beside the ones added on completion. Inspection photos are not printed. The details are part of what a report is built from, so the next request builds a new version; one already stored does not change.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -241,6 +241,7 @@ ACCESS = {
         POST /api/submissions/{sub_id}/ad-blurb
         GET /api/submissions/{sub_id}/condition
         PATCH /api/submissions/{sub_id}/condition
+        POST /api/submissions/{sub_id}/condition
         PATCH /api/submissions/{sub_id}/identity
         PATCH /api/submissions/{sub_id}/license-disk
         POST /api/submissions/{sub_id}/market-analysis
@@ -639,6 +640,9 @@ BODIES = {
     "POST /api/drafts/checkpoint": {"data": {}, "create_key": "access-test"},
     "POST /api/support/feedback": {"message": "Access test"},
     "POST /api/recon/status": {"ids": ["0" * 64]},
+    "POST /api/submissions/{sub_id}/condition": {
+        "revision": 0, "overall_condition": "Good", "service_history": "No Service History", "mechanical_condition": 6,
+        "cosmetic_condition": 6, "interior_condition": 6, "history_condition": 6},
     "POST /api/vehicles/vin-check": {"vin": "WVWZZZ1KZAW000002", "make": "VW", "model": "Polo", "year_of_production": 2020},
     "POST /api/recon/rates": RATE,
     "PUT /api/recon/rates/{rate_id}": {**RATE, "high": 2000, "revision": 1},
