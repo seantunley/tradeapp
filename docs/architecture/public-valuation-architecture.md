@@ -4,7 +4,7 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
-## Switched off by default (#1459, in review)
+## Switched off by default (#1459)
 
 No screen of the app uses this module, so it is off unless `PUBLIC_VALUATION_ENABLED` is true. While it is off, every route below answers a plain 404, the admin lead routes too, before anything is read or counted. Stored leads stay in the database.
 

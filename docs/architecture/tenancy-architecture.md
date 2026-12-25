@@ -9,7 +9,7 @@
 
 Opening a vehicle in [the phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) belongs to one sign-in generation, acting dealership and preference scope. Changing the scope discards the editor and cancels the detail request. The [server](../../backend/routes/cover.py) rejects stock within the caller's dealership scope and selects only an offer bound to that caller and vehicle. A list revision grants no rights across dealerships.
 
-## Dealer repair research (#1414, in review)
+## Dealer repair research (#1414)
 
 The [recon handler](../../backend/routes/recon.py) requires one active dealership for estimates and status checks. The authenticated session determines the scope even when a request contains claim identifiers. Every status query filters by dealership, pending state and expiry. Missing, expired, completed and other dealerships' claims all return the same negative response. Reviewers can exercise this boundary in [the request tests](../../backend/tests_docstore/test_read_budget.py).
 
@@ -132,7 +132,7 @@ ordinary role and object authorization.
 Threat detection keeps to the same rule. A picture or PDF link counts for the person its signed grant was made
 for, once the route has checked it, and no longer for the office's shared address (#1499).
 
-The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` and the other list pages in `core/read_budget.py` as reads before group resolution. The admin lists of dealerships and users no longer stop at 500 and 2,000 ([admin_dealers](../../backend/routes/admin_dealers.py)), so no dealership drops out of sight as the number grows (#1444, in review).
+The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` and the other list pages in `core/read_budget.py` as reads before group resolution. The admin lists of dealerships and users no longer stop at 500 and 2,000 ([admin_dealers](../../backend/routes/admin_dealers.py)), so no dealership drops out of sight as the number grows (#1444).
 An authorised manager can page across their live dealerships in All mode. Selecting one dealership limits the page to
 that dealership and the same personal legacy rows as My Valuations. Other POSTs retain the write rule.
 
@@ -239,15 +239,15 @@ The user directory is restricted to administrators. A regional account remains d
 
 The [regional report](../../backend/core/regional.py) intersects live dealerships with the same group, direct and province grants used by the directory. Only administrators can select the full live network. Empty assignments return zero counts. The read uses one PostgreSQL snapshot and excludes individual submissions and personal details.
 
-## Pre-membership applications (#968, in review)
+## Pre-membership applications (#968)
 
-An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue on the Applications tab of Cockpit > Accounts (a tab since #1290), marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. A dealership or membership is created only by a platform admin: by hand in the dealer network, or by accepting the application (#724, in review). Acceptance is explicit, admin-only and once per application (it takes the application's lock and needs it undecided). It creates a dealer account in one dealership only, with the Manager and Give Cover switches the admin chose, and never joins a dealer group or gives regional reach. Adding the person to an existing dealership needs the admin to pick it after a name clash, and that dealership must be live. The welcome email (#1130) goes only to the new account's own address, read again when it is sent. A decline note goes to the address on the application itself (recipient `{"application": id}`); it reaches no dealership and carries no reason.
+An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue on the Applications tab of Cockpit > Accounts (a tab since #1290), marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. A dealership or membership is created only by a platform admin: by hand in the dealer network, or by accepting the application (#724). Acceptance is explicit, admin-only and once per application (it takes the application's lock and needs it undecided). It creates a dealer account in one dealership only, with the Manager and Give Cover switches the admin chose, and never joins a dealer group or gives regional reach. Adding the person to an existing dealership needs the admin to pick it after a name clash, and that dealership must be live. The welcome email (#1130) goes only to the new account's own address, read again when it is sent. A decline note goes to the address on the application itself (recipient `{"application": id}`); it reaches no dealership and carries no reason.
 
 Application documents (#728) carry no dealer rights either: the capability reaches only its own open draft, and only platform admins read a file. On acceptance the files join the chosen dealership's `verification_documents`; dealers never see them.
 
 A reply link (#724) and a resume link (#727) carry no dealer rights. A reply link's secret reaches only the question and answer of its own application while it waits for information; a resume link only moves its own open draft. Both are made when the email goes out, kept only as hashes and end on use or decision. Only admins ask questions and read answers.
 
-## Two-factor test switch: start time per account (#1129, in review)
+## Two-factor test switch: start time per account (#1129)
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
 
@@ -283,7 +283,7 @@ A photo link is the only download link a regional manager can use. It is tied to
 
 The emails these routes send ([#1297](https://github.com/seantunley/tradeapp/issues/1297)) go only to the account's own stored address, through the cockpit's email provider. Sending them changes no tenancy check.
 
-## Dealership changes during password verification (#1255, in review)
+## Dealership changes during password verification (#1255)
 
 The initial home dealership determines lock order only. The locked user row must still name that dealership and role or issuance fails with 409. A suspension committed before the dealership lock is visible to the eligibility check. The final profile continues to use the checked dealership projection. This path adds no shared account or dealership cache.
 
@@ -322,7 +322,7 @@ dealership and the sign-in, so a suspension ends a phone's session at its next r
 
 Deleting your own account is refused for the last active person of a dealership. Since #1499 the others are counted with their rows locked, in the transaction that deletes, so two people who leave at the same moment can't both go: the second waits, is counted as the last one and gets the same message as before.
 
-## Granting wider access (#1459, in review)
+## Granting wider access (#1459)
 
 Making someone a manager, a cover agent or a group manager widens what they can see. An administrator now needs a passkey or authenticator code from the last 10 minutes for each of these, as regional access already did. Removing the right needs it too, because both go through the same route. What each right allows, and when a change takes effect, is unchanged.
 
@@ -336,11 +336,11 @@ The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered
 
 The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
 
-## Photos read after the access check (#1459, in review)
+## Photos read after the access check (#1459)
 
 The whole Give Cover list chooses its cars first, with the same visibility, decline and feed rules as before, and reads photos afterwards for the first 40 rows it is about to send. The photo read takes its ids from those rows only, never from the request. Look-ups that use a field index change how PostgreSQL finds a row, not which rows match: the dealership and role conditions stay in the same statement, and Python checks each row again.
 
-## Photos for a dealer's own list (#1459, in review)
+## Photos for a dealer's own list (#1459)
 
 `GET /api/submissions/photos` takes car IDs from the request, so it applies the dealership scope itself. The scope and the IDs are one condition in one statement. Another dealership's car, a car that does not exist and a car from the caller's previous dealership all give the same answer: nothing. Administrators and regional managers are refused, because they have their own reads.
 
@@ -350,7 +350,7 @@ The light copy of a car holds the same dealership, dealer and status fields as t
 
 Regional users may exchange a refresh proof and manage their own devices. The selected dealership confers no authority over a colleague’s sessions. Ownership is rechecked under lock before revocation.
 
-## Dedicated helpdesk identities (#1472, in review)
+## Dedicated helpdesk identities (#1472)
 
 The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own settings (sign-in, their devices and their notification switch, #1562) and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
 
@@ -364,7 +364,7 @@ Support accounts have no home dealership. [Ticket checks](../../backend/core/hel
 
 The photo reads take car IDs from the request, so each applies its own scope: the agent's own covers, in the same statement, for `GET /api/cover/given/photos`, and the assigned dealerships, checked on each car read, for `GET /api/admin/dealer-directory/car-photos`. An agent, car or dealership ID kept in a list never matches, and an ID two cars share names neither. Another agent's cover, another region's car and a car that does not exist all give the same answer: nothing. See the [scope tests](../../backend/tests_docstore/test_list_photos_later.py).
 
-## Switching a dealership off, and a user's own switch (#1499, in review)
+## Switching a dealership off, and a user's own switch (#1499)
 
 A switched-off dealership already lost its sign-ins. Its cars now leave Give Cover too, until it is switched on again ([off_dealerships](../../backend/core/tenancy.py)). Open lists are told at once through the shared change signal. A cover given before that stays with the dealer who gave it.
 

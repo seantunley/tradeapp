@@ -3,7 +3,7 @@
 Status: **proposal for the owner's sign-off** (12 December 2026). Part of #436 (protection from copying tools); this
 document is #897 (part D) and #898 (part E). Nothing here is switched on by merging it.
 
-## Recon read limits (#1414, in review)
+## Recon read limits (#1414)
 
 [Read budgets](../../backend/core/read_budget.py) charge each successful dealer estimate request to the account's detail allowance. The status endpoint accepts up to 81 opaque identifiers and checks only active claims for the selected dealership. Like other small status polls it sits outside the hourly detail allowance. The estimate and status paths require a signed-in dealer. A research request retains separate provider admission limits. Verify the boundary with [request budget tests](../../backend/tests_docstore/test_read_budget.py).
 
@@ -23,7 +23,7 @@ document is #897 (part D) and #898 (part E). Nothing here is switched on by merg
 
 The [suspicious-activity watch](../../backend/core/threat.py) has a reporting-only observe mode and blocking modes.
 The setting and the live provider controls need separate inspection before claiming that blocking is active.
-Each signed-in account is watched on its own. Signed-out requests are watched by address, and an IPv6 visitor by their /64 network (#1459, in review).
+Each signed-in account is watched on its own. Signed-out requests are watched by address, and an IPv6 visitor by their /64 network (#1459).
 A picture or PDF link carries a signed grant instead of a session. Once the route has checked the grant, the request counts for the person it was made for, so several busy dealers in one office no longer add up to one address (#1499). A forged or refused link still counts for the address.
 
 The application contracts were checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a)
@@ -190,7 +190,7 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 The start-up details in a sign-in answer (#1444) are read after the web check, the password, any second factor and the final account check have passed. A refused or unfinished sign-in never reads them.
 
-## Admission through session creation (#1255, in review)
+## Admission through session creation (#1255)
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
 
@@ -208,7 +208,7 @@ The reset email goes through the email provider chosen in the cockpit ([#1297](h
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Screening, rate limits and decision labels are unchanged; a web request with no web origin bound records `proxy_missing`.
 
-## Password reset requests (#1459, in review)
+## Password reset requests (#1459)
 
 `POST /api/auth/forgot-password` checks the bot token and the connection's limit (five in 15 minutes), then answers. Looking up the account, the per-account limit, the link and the email all happen after the answer, in the background, so its timing says nothing about whether the address has an account.
 
@@ -224,7 +224,7 @@ Only allowlisted dealer GETs returning 200 expose gateway timings. Origin timing
 
 Shared mode applies minute counters and hourly read budgets atomically by authenticated identity. A thumbnail batch is classified as a photo request. Missing store access yields temporary unavailability on protected paths instead of allocating another allowance. The shared list alone decides who is refused, so a block, a release and an unlock hold on every server, and the console lists what that list refuses (#1499). A block the shared list didn't take is enforced on the server that made it. Once the list answers, that server hands the block over for the time it has left, and it then holds everywhere. Up to 500 go in one call, starting with the address or account of the current request, and the console hands over all of them before it lists any. If an operator released the address or account in the meantime, on any server, the list keeps the release and the server drops its block. A release is remembered for 24 hours, the longest a block can last. An address blocked by hand is also kept in one small settings row and loaded at start-up for the time it has left. Use persisted security events to correlate activity across replicas.
 
-## Photos of a dealer's own rows (#1459, in review)
+## Photos of a dealer's own rows (#1459)
 
 `GET /api/submissions/photos` counts as a photo request, the same as `GET /api/cover/thumbnails`. A dealer scrolling through 40 cars makes about five of them. The rows themselves still count as one list read. See [classification tests](../../backend/tests_docstore/test_read_budget.py).
 
@@ -244,7 +244,7 @@ For a web release configured with a public site key, the sign-in and forgot-pass
 
 A passkey preference never submits a challenge automatically. Password fallback retains bot protection. Passkey prompts consume admission budget at creation. Redis can reject a spent challenge early. PostgreSQL consumption remains mandatory for success.
 
-## Helpdesk sign-in admission (#1472, in review)
+## Helpdesk sign-in admission (#1472)
 
 The signed-out [access form](../../backend/routes/helpdesk.py) uses the dedicated support_request action and rejects missing server configuration in production. The native client has no browser challenge. Rolling request limits apply to all callers. A supplied address never grants access to another conversation. Security NOC groups browser failures and server decisions under Sign-in assistance.
 
@@ -268,7 +268,7 @@ Sign-in still does each step in the same order: the human check, the reservation
 
 `GET /api/cover/given/photos` counts as a photo request, the same as `GET /api/submissions/photos`. A list opened with `pictures=0` still counts as one list read, and scrolling through 40 rows makes about four photo requests. Regional managers' car photos are not budgeted, like their other reads, and are limited to 12 cars a request.
 
-## Deleting an account closes its covers (#1499, in review)
+## Deleting an account closes its covers (#1499)
 
 `DELETE /api/auth/me` ([auth](../../backend/routes/auth.py)) keeps its password check and its limit of five tries in 15 minutes, counted together with Change password. A refused try changes nothing. Only after the password is accepted does the removal transaction also close the dealer's open covers and queue the notices to the cars' owners, so a guessing attempt can't close a cover or send a message.
 

@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-Issue #1472, proposed release. Source baseline `68de03873c40303bd7e9ca97561c0d8fc99c305c`. This describes the draft workflow. Hosted permissions, email delivery and activation remain unverified.
+Issue #1472, merged. Source baseline `68de03873c40303bd7e9ca97561c0d8fc99c305c`. This describes the code. Hosted permissions, email delivery and activation remain unverified.
 
 Dealers use Support for conversations, bug reports and feature requests. A signed-out visitor can ask for access assistance. Dedicated staff work in the helpdesk after the normal sign-in challenge. Existing feedback, support contact details and account recovery remain available separately.
 

@@ -5,7 +5,7 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
-## Recon release checks (#1414, in review)
+## Recon release checks (#1414)
 
 Before merge, follow #1103 to prepare the new recon collections and indexes with the database owner and run the restricted-role check. Release the API before the new clients. Smoke-test manual entry with suggestions off, then an authorised dealer estimate, manager correction and a denied cross-dealership read. Verify paid features only in configured development. See [recon estimates](../modules/recon-estimates.md).
 
@@ -97,7 +97,7 @@ The page for live and ready checks is insufficient evidence of a working limiter
 
 A release does not change a vehicle catalogue that is already loaded: start-up keeps the one its marker trusts. A new bundled file (such as the 20-year list, #1019) reaches an existing database only when an admin uploads the price file in the cockpit or calls `POST /api/admin/vehicle-specs/reseed`. An empty database loads the bundled file at first start.
 
-[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm pinned by digest (#1459, in review), locked requirements, installs `libatomic1` first (Playwright 1.66's own driver needs it before it can install anything, #1256), installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release. Since #1441 the image installs FastAPI 0.168.3 and Uvicorn 0.58.0 (Dependabot's 21 December server group, #1428). Since #1443 it installs `zxing-cpp` 3.1.1, which reads licence discs on the server; 3.2.x stays held back (#1259). After deployment, scan a real disc once to confirm.
+[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm pinned by digest (#1459), locked requirements, installs `libatomic1` first (Playwright 1.66's own driver needs it before it can install anything, #1256), installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release. Since #1441 the image installs FastAPI 0.168.3 and Uvicorn 0.58.0 (Dependabot's 21 December server group, #1428). Since #1443 it installs `zxing-cpp` 3.1.1, which reads licence discs on the server; 3.2.x stays held back (#1259). After deployment, scan a real disc once to confirm.
 
 [mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM from `barcode-detector`; since #976 that is 3.2.6, which brings zxing-wasm 3.1.9 with PDF417 and QR decoding fixes, so the copied `zxing_reader.wasm` changes with it. Since #1441 `lucide-react-native` is 1.94.0. `@react-native-async-storage/async-storage` stays at Expo 57's exact pin 2.2.0: [Dependabot](../../.github/dependabot.yml) now skips its patches too, and skips `expo-audio` minor and major updates, which move only with the SDK. The app's commands no longer include Expo's `reset-project`, which moved or deleted the `app` folder (#1499). GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
@@ -144,13 +144,13 @@ flowchart TD
 
 Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Its rules include one that refuses `onPress` on a `<Link asChild>`, which makes a browser reload the page (#949). Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
 
-Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1530 it checks that the page is one picture at 1280, 1440, 1536 and 1920 px: every block in the same place and the same size once the page's scale is taken out. It checks the values row and the bottom row in the owner's order, the 3 to 2 photo beside covers of the same height, and the small photos. It loads photos of three shapes with a colour on each edge and checks that all four edges show. It also checks the service history, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
+Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1530 it checks that the page is one picture at 1280, 1440, 1536 and 1920 px: every block in the same place and the same size once the page's scale is taken out. It checks the values row and the bottom row in the owner's order, the 3 to 2 photo beside covers of the same height, and the small photos. It loads photos of three shapes with a colour on each edge and checks that all four edges show. It also checks the service history, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
 [check_information_trading_desk.py](../../scripts/check_information_trading_desk.py) runs the same way for the Trading desk, on a build with `EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Since #1544 it checks the board: three covers drawn against trade, the highest cover, the last change and the closing time on one row, and no cover line on the Giving side. On 25 December 2026 it passed its desktop and tablet steps and the phone lists. It then stopped at the phone's Back button on the Give cover page, and stops at the same step without the board.
 
 [Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation (the Trust Report; the profit analysis PDF and its logo check were removed in #833). Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
-### The pinned base image (#1459, in review)
+### The pinned base image (#1459)
 
 The API image starts from one exact copy of `python:3.11-slim-bookworm`, so building the same commit twice starts from the same files. Before, a rebuild could pick up a new Python patch release without anyone choosing it. Debian's own security fixes still arrive with every build through `apt-get upgrade`. New Python 3.11 patches now arrive only when the digest changes. Dependabot proposes that once a month and never proposes Python 3.12 or later. For an urgent Python fix, update the digest by hand and let the container workflow build and scan it.
 
@@ -249,7 +249,7 @@ open under #129.
 
 Ship the expanded server validation and report assets before enabling the new client. Build from the repository root. Check `condition-interior.webp` and `condition-dashboard.webp` alongside the exterior WebP and JSON in `/app/mobile/assets/images/`. Render a report with all three views and verify a second edit can add a private photo. Rolling back to a server with the old ID list can reject new findings.
 
-## Sliding sessions (#714, in review)
+## Sliding sessions (#714)
 
 Before the release, remove `ADMIN_SESSION_SECONDS` from the API's variables if it still holds the old 43200: it now means
 idle time, so it would allow 12 idle hours. The optional cookie transport has a separate [release check](../deployment/web-session-cookie.md).
@@ -263,7 +263,7 @@ its session and is signed out one idle window after signing in.
 
 Run [the regional assignment tests](../../backend/tests_docstore/test_regional_managers.py) before enabling accounts. Retain the billing hold check, the startup photo option and the cover lookup index. Keep provisioning disabled until the standalone client is available. Revoke active grants before rolling back role support.
 
-## Mixed-version image rollout (#609, in review)
+## Mixed-version image rollout (#609)
 
 Deploy the [API](../../backend/routes/submissions.py) before enabling newly built clients so every serving instance can revalidate a recon photo. Test both a legacy inline read and an opted-in read with synthetic media. Restore the previous app and Worker independently if needed. An older API ignores the new parameter. Refresh a page that still holds new links after an API rollback. No grant rotation or image migration is required. The [Worker tests](../../infrastructure/cloudflare/worker.test.mjs) use a simulated origin and do not establish deployment status.
 
@@ -336,7 +336,7 @@ No setting or migration. On the first start, the existing `list_until` backfill 
 - Some: fix forward, or deploy a release that keeps the server part of #1063. If neither works, keep the API stopped until one does.
 
 The number stays on the car while an older server runs, unless the car is edited and re-submitted there: the new version of the car then gets 14. When this release returns, each car follows its own days again at once, including one the older server put back in the feed.
-## Security NOC release (#1053, in review)
+## Security NOC release (#1053)
 
 Release the administrator API route before the matching web and native clients. Confirm that a signed-out read of both wall modes returns 401. Check application events with an authorised test administrator and confirm that the optional zone feed remains visibly disconnected when the three sample settings are empty. The sample environment file contains names only. Keep all credentials in the API host's secret store.
 
@@ -387,7 +387,7 @@ Increment `BACKUP_SCHEMA_VERSION` in `scripts/database_roles.py` whenever `backu
 
 **A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The reviewer reads the restricted output for each affected store before merge. Railway repeats the business check before deployment. The separate Operations check requires the explicit `--backup` step above. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
 
-### Adding the light copy (#1459, in review)
+### Adding the light copy (#1459)
 
 This change adds one generated column, `submissions.light`, with 19 indexes and statistics. Nothing is renamed, moved or removed.
 
@@ -397,7 +397,7 @@ This change adds one generated column, `submissions.light`, with 19 indexes and 
 
 The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
 
-### Adding the index of open cars (#1444, in review)
+### Adding the index of open cars (#1444)
 
 This change adds one index on the light copy of `submissions`: `submissions__l_open`, the cars that are still open. It is built without blocking anyone, so any moment will do. Run the owner job, run the restricted check, then merge. The running release ignores it, and rolling the code back needs no database step.
 
@@ -420,7 +420,7 @@ For the development business schema, set `APP_STAGE=development` on both steps. 
 
 **Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: one statement per table builds its empty copy and expected definitions, all in one rolled-back transaction, and each side is read once. The job's time is set by round trips, because it may run far from the database. Measured on 15 Dec from South Africa to the EU development database (250 to 680 ms a round trip): one definition and its table at a time took 232 seconds; batched like this, 10 seconds. The unique-index step still takes about two minutes from there (a few round trips per index), and well under that when run near the database. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
 
-## Dealer application rollout (#968, in review)
+## Dealer application rollout (#968)
 
 Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
 
@@ -428,7 +428,7 @@ Supporting documents (#728) need the R2 settings and FIELD_ENCRYPTION_KEY alread
 
 Needs information and the applicant emails (#724, #727): no migration (JSON fields on `access_requests`). The CORS list now also allows `X-Reply-Token`. Receipts, question emails and resume links go out only when notification email is ready and `APP_BASE_URL` is https; the web app must serve `/application-reply` and keep the URL fragment on `/onboarding`. `ONBOARDING_EMAIL_VERIFICATION` stays unset (off) until the owner asks; switch it on only with email working, and test a code end to end first.
 
-## Postmark email rollout (#1127, in review)
+## Postmark email rollout (#1127)
 
 No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
 
@@ -440,11 +440,11 @@ Pausing and draining: switching email off holds optional messages only; required
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
-## Focus ring on framed fields (#1132, in review)
+## Focus ring on framed fields (#1132)
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
-## Secrets register rollout (#1163, in review)
+## Secrets register rollout (#1163)
 
 No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
 
@@ -531,7 +531,7 @@ The development publisher sets its output only after Cloudflare accepts a releas
 
 For split web releases (#1401), check the archive receipt against the published commit and run the independent verification on that digest. During a recovery drill, confirm that the shared startup scripts pass their byte checks and open a vehicle detail route to exercise the renamed dynamic chunk. The recovery copy uses portable route filenames. The primary export stays unchanged.
 
-## Recovery rollout order (#1158, in review)
+## Recovery rollout order (#1158)
 
 Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
 
@@ -609,7 +609,7 @@ After review, deploy the backend support for the separate recovery credential on
 
 The Operations console's Controls view links to this service's deployments and settings on Railway, built from Railway's own `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`. Restarts, rollbacks and scaling still happen on Railway; the API holds no token that could redeploy it. The rollback rules above apply unchanged. Kill switches pulled on the console are read from the database at start-up, so a restart or rollback keeps them. A rollback to a build from before #96 ignores them: release any pulled switch first, or set the matching Railway variable.
 
-## Give cover picker (#1159, in review)
+## Give cover picker (#1159)
 
 Run the owner preparation and restricted verification for the new `cover_preferences` collection before merging #1159. The native clients include the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Testers need a fresh iOS or Android EAS build with the new runtime fingerprint to receive updates built for that runtime. The browser uses local WAV assets and its own audio player. Deploy the API before the picker.
 
@@ -655,7 +655,7 @@ At publish time the Cloudflare web origin derives navigation hints exclusively f
 
 Deploy the compatible API before updating clients. Keep both cookie flags coordinated as described in the [transport guide](../deployment/web-session-cookie.md). Verify sign-in, reload, renewal and remote logout in two browsers before rollout.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Deploy the calendar-aware API and worker together before checking the Operations editor. The first read uses built-in hours without a settings row. In development, save a closure, confirm a stale edit fails, then restore the previous hours. Check the queue before reverting worker code because older workers may act on pending checks outside service hours. See the [service calendar and checks](../modules/ownership-hours.md).
 
@@ -667,7 +667,7 @@ The CI serial phase runs both cover page reuse files after the parallel workers 
 
 After release, sum hits and divide by reads across completed `Cover page selections` log batches for the same build and period. Each loop reports every 100 eligible candidate selections. Partial batches are lost at restart. The count excludes transactions, unindexed reads and card hydration. Compare with response times under ordinary write traffic before deciding whether to keep reuse. No development hit rate is assumed.
 
-## Helpdesk release (#1472, in review)
+## Helpdesk release (#1472)
 
 Verify the new helpdesk tables and time indexes through the owner job and restricted check on the reviewed shape. Deploy the notification worker and API together before publishing the support client. Provision a dedicated user through a security operator and verify enrolment and receipt of a synthetic alert. Check optional engineering issue access separately. Before rollback disable support accounts and finish pending helpdesk_email rows with a compatible worker. Leave evidence and schema in place. See the [helpdesk reference](../modules/helpdesk.md).
 
@@ -694,7 +694,7 @@ Both workers (`tradeapp-test` v18 and `tradeapp-outside-dev` v3) were released o
 
 The documentation map now covers [bench_routes](../../backend/scripts/bench_routes.py). It is a developer tool for a local database: no build, release or pre-deploy step runs it, and it refuses any other host. The work it measures changes no table, index or setting, so it needs no owner job and can be rolled back by deploying the earlier build.
 
-## Releasing the report order fixes (#1499, in review)
+## Releasing the report order fixes (#1499)
 
 No table, index, setting or secret is added, so there is no owner job. New fields sit inside stored records, and records without them are read as before. The API can go out before the web app: older app versions keep working. An older version sends no year with a TransUnion lookup, so it is asked for one when the VIN can't settle it, and its user needs the update to give it.
 
@@ -710,11 +710,11 @@ The app and the server can be released in either order. An older server ignores 
 
 `backend/scripts/bench_routes.py` measures Valuation History with `finished`, as the page now asks for it. There is no schema change and no new setting.
 
-## Releasing the submission keys (#1499, in review)
+## Releasing the submission keys (#1499)
 
 Two servers keep the same car under different keys while this version replaces an older one, and the database can't refuse the
 second. The new server therefore saves no new car until the older one has stopped
-([how it works](background-processing.md#cars-kept-under-their-drafts-key-1499-in-review)). Development and production each go
+([how it works](background-processing.md#cars-kept-under-their-drafts-key-1499)). Development and production each go
 through this once.
 
 1. **Before.** In Railway, check the API service's overlap and draining time under Deploy (`overlapSeconds` and `drainingSeconds`).
@@ -832,7 +832,7 @@ External covers (#1478) use the same switches, secrets and guest host, and need 
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
-## Releasing the audit's security changes (#1459, in review)
+## Releasing the audit's security changes (#1459)
 
 - No table, index or stored data changes, so there is no owner job.
 - `PUBLIC_VALUATION_ENABLED` is new and stays unset. The public valuation routes then answer 404. Set it to true only if that module is wanted again.
@@ -847,7 +847,7 @@ No setting, table or index changes, and no order between the server and the app:
 ## Releasing the dealer list pages (#1444)
 
 - Release the API before the app. The new app reads Deal outcomes and Cover deadlines from addresses an older API doesn't have.
-- The list pages themselves change no table, index, setting or stored data. The same pull request adds one index, so the owner job comes first: see [Adding the index of open cars](#adding-the-index-of-open-cars-1444-in-review).
+- The list pages themselves change no table, index, setting or stored data. The same pull request adds one index, so the owner job comes first: see [Adding the index of open cars](#adding-the-index-of-open-cars-1444).
 - Installed older versions keep working: the addresses and parameters they use answer as before.
 - Rollback: put the app back first, then the API.
 

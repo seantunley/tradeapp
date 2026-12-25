@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It is in review on 14 December 2026. Hosted coverage, configuration and provider permissions remain unverified. The existing Security console retains investigation and enforcement.
+TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It merged in #1059. Hosted coverage, configuration and provider permissions remain unverified. The existing Security console retains investigation and enforcement.
 
 ## Architecture
 
@@ -224,7 +224,7 @@ The timeline distinguishes the first signal, latest scan pass and last confirmed
 
 Day labels reuse one UTC formatter after applying the SAST offset. The restricted-user list now limits its ID-ordered database read to the display cap. Full counts remain independent of the visible page.
 
-## IPv6 visitors in the readings (#1459, in review)
+## IPv6 visitors in the readings (#1459)
 
 Signed-out activity from one IPv6 /64 network counts as one visitor, in the activity watch and in the Worker's rate limits (after its next release by hand). Expect fewer separate addresses and more **Rate limited** readings from a visitor who changes addresses. The wall still shows aliases, never an address.
 

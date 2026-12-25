@@ -8,7 +8,7 @@
 
 [Result validation](../../backend/routes/submission_ai.py) can use the same fresh vehicle snapshot as the [Give Cover detail](../../backend/routes/cover.py) when the database projection includes every tyre and recall input. It still recalculates each fingerprint. An incomplete projection requires the separate lookup. Market estimates, older fingerprints and mismatches retain the full validation path. [Tests](../../backend/tests_docstore/test_cover_opening.py) change mileage and tyre condition separately and check that only the affected result disappears.
 
-## Recon search isolation (#1414, in review)
+## Recon search isolation (#1414)
 
 [Admission control](../../backend/services/ai_guard.py) assigns background pricing searches their own two concurrent slots, hourly counters and failure breaker. The global limit stays at four. Two outstanding searches leave room for two live calls when no other work is running. Image hints still use the inspection photo budget. A failed web search cannot open the live inspection breaker. Check the [isolation tests](../../backend/tests_docstore/test_recon_research.py) before rollout.
 
@@ -124,7 +124,7 @@ stateDiagram-v2
 
 Done means worker returned successfully (possibly skipped already-current or no longer-needed work); does not imply both results are newly generated. Recovery reconcile actual report order and current result before replay, disable real external calls in restore drill.
 
-### Made only when picked (#1479, in review)
+### Made only when picked (#1479)
 
 The ownership callback no longer enqueues this job. Since 23 December 2026 the owner's rule is that the tyre estimate and recall check, the Trust Report's "Tyres and recall analysis", is made only when the dealer picks it in the Trust Report builder.
 
@@ -134,7 +134,7 @@ The ownership callback no longer enqueues this job. Since 23 December 2026 the o
 - **Reused only while current.** The pick list counts the two results only while each one's `input_fp` matches the car's present details (`submission_ai.analysis_current`), the same rule that decides what the PDF prints. When the derivative, year, mileage or tyre condition changes, the analysis is offered again. The check uses the fields the pick list already reads. Only a result from before per-field fingerprints (prompt version 6 or older) needs the whole car.
 - At delivery both results are checked again, with the car's row locked. If the car changed while they were made, the job goes back to pending with the normal back-off, and nothing is delivered or charged.
 - At delivery, one transaction under the job's lease does three things: marks the job done, adds `tyres` to the car's `trust_report_sections` and charges `tyres_recall` (`capture.record("tyres:<car>", …)`). It charges only while billing is on, and never for an admin. A car whose Trust Report already has the analysis is not charged again when it is remade (`charge` on the job row). That includes cars from before the pick list.
-- When the dealer edits the car, a pending job moves to the new version as `<new car>:picked`, and finished results move with the car while its VIN is unchanged (#1499, in review). An edit waits (423) while a job holds its lease. The charge keeps the key of the version the reports were first bought on.
+- When the dealer edits the car, a pending job moves to the new version as `<new car>:picked`, and finished results move with the car while its VIN is unchanged (#1499). An edit waits (423) while a job holds its lease. The charge keeps the key of the version the reports were first bought on.
 - Rows queued by ownership reports before this change still run as before, with no charge. Cars that already have both results keep them, and a later pick reuses them without a paid call while they are current.
 
 ## 6. Operations, governance and verification
@@ -149,7 +149,7 @@ On the admin AI settings screen, the sign-in page link that fails to open from a
 
 ## Reading current results (#1302)
 
-For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request. The list photo and its revision (`thumbnail_rev`, #1459, in review) are no inputs, so making a list photo again never makes a result look out of date or paid for again.
+For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request. The list photo and its revision (`thumbnail_rev`, #1459) are no inputs, so making a list photo again never makes a result look out of date or paid for again.
 
 ## Fewer database round trips (#1444)
 
@@ -172,7 +172,7 @@ The [cost meter](../../backend/core/running_costs/tokens.py) sees SDK usage on t
 
 ## Development inspection assistance (#1450)
 
-The [inspection language policy](../../backend/services/inspection_languages.py) asks the live model to follow the dealer's language, including mixed English and Afrikaans, in guided and passive conversations (#1556, in review). On reconnect, the last clear dealer language comes from bounded prior turns. Translation into English shares the existing final extraction call. The server checks free wording after normalisation, including recovered legacy descriptions. A term outside the workshop vocabulary requires manual review. No separate language classifier service, stored preference or translation request is added.
+The [inspection language policy](../../backend/services/inspection_languages.py) asks the live model to follow the dealer's language, including mixed English and Afrikaans, in guided and passive conversations (#1556). On reconnect, the last clear dealer language comes from bounded prior turns. Translation into English shares the existing final extraction call. The server checks free wording after normalisation, including recovered legacy descriptions. A term outside the workshop vocabulary requires manual review. No separate language classifier service, stored preference or translation request is added.
 
 The [inspection routes](../../backend/routes/inspection.py) use a dedicated development credential. GPT-Live-1.2 carries the audio conversation over WebRTC. The server sideband supervises closure and usage. Guided mode addresses the next area of the vehicle, while Note-Taker follows the dealer’s order. Neither mode requires a spoken review or operates the camera.
 

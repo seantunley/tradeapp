@@ -106,7 +106,7 @@ Quota checks discard attempts outside the rolling 24 hours when a key is used. T
 
 The buyer receives a branded email naming the selling dealership. It explains the 48-hour deadline, how to report an unexpected request or stop further requests, and that no account or payment is needed. The single review link appears once in each format. No price or vehicle details appear in the invitation. The logo travels with the email and the security code stays on its separate channel.
 
-## Code limits for IPv6 visitors (#1459, in review)
+## Code limits for IPv6 visitors (#1459)
 
 The limit on confirmation codes per visitor, and the guest Worker's own limit, count an IPv6 visitor by their /64 network instead of the full address. The limit per phone number is unchanged. The Worker part starts when that Worker is next released by hand.
 

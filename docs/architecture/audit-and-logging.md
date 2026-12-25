@@ -99,7 +99,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
-| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459, in review) | Yes |
+| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
@@ -312,7 +312,7 @@ Each layer, and what it does not stop:
 
 Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
 
-**Deployment procedure in review.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
+**Deployment procedure.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
 
 ### Signing an existing trail and retaining evidence
 
@@ -427,7 +427,7 @@ again. Managers see the covering dealer, amount, reason, actor and local time un
 log permissions. Failure to write any required event rolls back the edit, all closures and queued
 notifications. A cancelled confirmation writes no closure event.
 
-## Work the system does during a request (#1499, in review)
+## Work the system does during a request (#1499)
 
 Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one: a daily job does it for every car (#1499), and the pages that show outcomes do it for their own cars in between. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
 

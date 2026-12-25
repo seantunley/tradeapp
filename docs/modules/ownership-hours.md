@@ -1,6 +1,6 @@
 # Ownership history service hours
 
-Issue #1449, in review in PR #1447. This reference describes the proposed release. It does not attest to deployment or live hours.
+Issue #1449, merged in PR #1447. This reference describes the code. It does not attest to the hours set on a server.
 
 ## Timing and data
 
@@ -31,7 +31,7 @@ In economy mode the closed service sleeps until the earlier of opening and the s
 
 [Standalone VIN reports](../../backend/services/vin_ownership.py) reserve a 30-minute service interval for ownership updates and duplicate prevention. A delivered report and its PDF open immediately. A no-record answer is final. Earlier records without the new field use their order time. These orders have no automatic follow-up.
 
-### Orders without an answer (#1499, in review)
+### Orders without an answer (#1499)
 
 Our own reference (`client_guid`) is stored with an order before the supplier is called, for a car's order and for one from VIN Reports. What happens next depends on what is known.
 
@@ -48,7 +48,7 @@ A report that arrives finds its order by the reference, completes it and is char
 
 [Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read five seconds after opening. If the same opening remains scheduled, it retries once after 30 seconds. A dealer can reopen a saved report after the ownership update arrives.
 
-[Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`. The orderer's alert names what was bought (#1479, in review): "Finance history ready" when the car's order is for finance history alone, otherwise "Ownership history ready". The time of first receipt is recorded for both, so scheduling and holds don't change.
+[Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`. The orderer's alert names what was bought (#1479): "Finance history ready" when the car's order is for finance history alone, otherwise "Ownership history ready". The time of first receipt is recorded for both, so scheduling and holds don't change.
 
 ## Operations and recovery
 
@@ -58,7 +58,7 @@ The panel reads only cars with an open hold, an order still in progress or a com
 
 A security operator with recent authentication sends the full calendar, current revision and reason to PATCH on the same path. When the last passkey or code is over 10 minutes old, the page asks for it on Save and then sends the change once more (#1499). Cancelling sends nothing and keeps the hours and the reason as typed. An administrator who isn't a security operator can read the hours but not change them. The service confirms permission inside the locked transaction. It stores the previous and new calendars with the reason in the audit trail. On conflict (409) reload before editing again. After commit the worker wakes to reconsider open holds. Restore earlier hours by saving them as a new revision. Do not manually reset paid attempts.
 
-### Settling an unconfirmed order (#1499, in review)
+### Settling an unconfirmed order (#1499)
 
 Two cards under the queue list what the system may not settle by itself. They are read when the screen opens, after an action and on Refresh.
 

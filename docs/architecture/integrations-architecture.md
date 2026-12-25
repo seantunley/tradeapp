@@ -9,7 +9,7 @@
 
 The client excludes generic Other slots in `pendingRepairs`, and the server returns no pricing operations for those IDs in `options_for`. A badge or clip recorded there can retain the dealer’s spoken or typed amount. Its free text does not trigger a market search or select a supplier rate for an unrelated repair. The recording upload and playback paths use TradeApp media storage, without an additional AI request.
 
-## Recon searches and photo hints (#1414, in review)
+## Recon searches and photo hints (#1414)
 
 A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
 
@@ -110,7 +110,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
 | CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs. `reseal` moves a report file to a new encryption key without asking the supplier again (#1499) |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
-| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459, in review) |
+| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459) |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |
 | Ferrari / Porsche | [ferrari_vin.py](../../backend/services/ferrari_vin.py), [porsche_vin.py](../../backend/services/porsche_vin.py) | Manufacturer VIN-specific data |
 | Mercedes | [mbtools_client.py](../../backend/services/mbtools_client.py) | Manufacturer data |
@@ -137,7 +137,7 @@ answer without a price. A figure that is not a finite positive number counts as 
 is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
-## TransUnion by M&M code (#1120, in review)
+## TransUnion by M&M code (#1120)
 
 TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
 [lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
@@ -279,8 +279,8 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 - A later delivery's title holders added to owners on record (`_keep_known_owners`) keep the newest `MAX_OWNERS` (100) rows, so repeated deliveries can't grow the stored summary (#1094). The admin reports card passes only title-holder rows to the timeline for a record without owners, as the Car Feed VIN view does.
 - Plate recovery for an ownership order reads the licence-disc original from the photo store directly; the temporary fallback from before the store is gone (#597).
-- That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459, in review). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
-- The saved barcode text gets the same check (#1493, in review). `_kredo_order` passes the car's VIN to `_extract_plate_from_license_disk`, which raises `OtherCarsDisc` when the text holds another whole VIN. The order stops before the photo is read, so nothing is paid for. The app fills Registration in from the scan, so when the VINs differ a Registration that also appears in the text is refused too, and only a different one is sent. A VIN written with spaces in its own field still counts. Text with no whole VIN gives no verdict. Lists and vehicle pages call the reader without a VIN and show the plate as before.
+- That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
+- The saved barcode text gets the same check (#1493). `_kredo_order` passes the car's VIN to `_extract_plate_from_license_disk`, which raises `OtherCarsDisc` when the text holds another whole VIN. The order stops before the photo is read, so nothing is paid for. The app fills Registration in from the scan, so when the VINs differ a Registration that also appears in the text is refused too, and only a different one is sent. A VIN written with spaces in its own field still counts. Text with no whole VIN gives no verdict. Lists and vehicle pages call the reader without a VIN and show the plate as before.
 - A push carries the screen to open (`action_url`). The app opens only the paths in [pushOpen](../../mobile/src/features/notifications/pushOpen.ts). `/vin-reports`, sent with "Ownership history ready", was missing, so that tap opened nothing (#1499). A test now reads every path the server sends and fails when the app doesn't know one.
 - Android notifications use the brand green `#22C78A`, the same as `mobile/app.json` (#1075).
 
@@ -336,19 +336,19 @@ Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim 
 
 A signed [display request](../../backend/routes/submissions.py) can resolve the vehicle access fields and matching public WebP entry alongside the session. Permission checks still precede any object read or conditional response. Private positions and legacy media use the dedicated lookup. Blob storage and object names stay unchanged.
 
-## Supplier answers and the light copy (#1459, in review)
+## Supplier answers and the light copy (#1459)
 
-Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444, in review).
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Dealership name on a new valuation (#1499, in review)
+## Dealership name on a new valuation (#1499)
 
 [The submission builder](../../backend/services/submission_builder.py) reads the car's dealership once by id and stores its present name on the car. The read is of our own database: no supplier is asked, and nothing sent to a supplier changed.
 
-## Ownership orders for the Trust Report (#1479, in review)
+## Ownership orders for the Trust Report (#1479)
 
 The ownership order record (`reports.kredo_cartrust`) now carries `sections`, which says what the order is for: `ownership`, `finance` or both. One supplier call delivers both, because finance history is the report's title holders (#1087).
 
@@ -359,7 +359,7 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 - New valuations start with an empty `trust_report_sections` list ([submission builder](../../backend/services/submission_builder.py)). It is a few short codes, so it is small enough for the light copy.
 - No new supplier, credential or call.
 
-## At most one paid call per need (#1499, in review)
+## At most one paid call per need (#1499)
 
 | Supplier call | What stops a second payment |
 | --- | --- |
@@ -489,9 +489,9 @@ Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan sa
 [Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 
-## Inspection provider admission (#1350, in review)
+## Inspection provider admission (#1350)
 
-The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556, in review). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 

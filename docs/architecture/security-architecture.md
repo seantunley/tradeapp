@@ -118,7 +118,7 @@ Dealer application documents (#728) are sealed per object in the R2 `application
 
 `core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
 
-### Report and media integrity (#923 and #925, in review)
+### Report and media integrity (#923 and #925)
 
 The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
 
@@ -337,7 +337,7 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The certificate route requires a bearer session and current cover-agent permission. The active offer must match the caller, acting dealership and submission. The full input fingerprint and then current cover identity are rechecked before the PDF attachment is released; a changed or revoked cover is refused. Download authorisation is audited and no personalised certificate is persisted or served from a shared cache. Owner-report access and the existing signing policy remain unchanged.
 
-## Signed media revalidation (#609, in review)
+## Signed media revalidation (#609)
 
 [The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.
 
@@ -371,7 +371,7 @@ A regional manager gained two reads and one kind of photo link. The boundary sta
 
 [Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
 
-## Security wall trust boundary (#1053, in review)
+## Security wall trust boundary (#1053)
 
 The administrator-only wall returns short process-keyed aliases, limited event kinds, coarsened actions and time-bounded counts. Raw credentials, IP addresses, notes, account IDs and request paths stay out of the display. The authenticated host retains the finding ID for an eligible live security operator and hands the renderer a capability flag. A fresh, complete finding read and a note are required before calling the existing administrator acknowledgement route. No replay action can trigger the write. Original step-up and approval checks for account interventions remain in the Security console. Crawler hints cannot authenticate a client.
 
@@ -393,7 +393,7 @@ What a link shows is an allowlist of the fields the page renders, [`cover_view.f
 
 The page's screenshot guards are deterrents, not a lock: a camera, or a copy made before the link ended, cannot be revoked.
 
-## Dealer application boundary (#968, in review)
+## Dealer application boundary (#968)
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
 
@@ -423,11 +423,11 @@ A server that can't be reached at start is not a refused session. The app keeps 
 
 A submission key belongs to one dealer. The same key with other details, or from another dealership, is refused, and the answer names only that dealer's own earlier car.
 
-## Focus ring on framed fields (#1132, in review)
+## Focus ring on framed fields (#1132)
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
-## Two-factor test switch: start time per account (#1129, in review)
+## Two-factor test switch: start time per account (#1129)
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
 
@@ -437,7 +437,7 @@ The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps requ
 
 Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
 
-## Separate recovery authorities (#1158, in review)
+## Separate recovery authorities (#1158)
 
 The archive writer can request a data key and create an archive without decrypting prior backups. Only the isolated verifier receives historical field keys and a KMS decrypt grant. The API receives read-only access to state and mirror objects. Its normal access checks still govern file delivery. The standby proves control of an independently keyed secret bound to its hostname, release and a one-time challenge before the Worker sends user credentials. No owner credentials belong in any service.
 
@@ -486,7 +486,7 @@ A picture or PDF link carries a signed grant instead of a session. Once the rout
 - Stock transfer, untransfer, mark-sold and edit check the user's manager right again under the dealership write lock (the user row is locked there), so a right removed while the request waited is seen. Transfer also checks again that the car is valued and that the stock number is free; an edit checks the new stock number again (#1137).
 - Admin permission flags accept only booleans: `"false"` no longer grants (#1089).
 
-## Password sign-in under concurrent account changes (#1255, in review)
+## Password sign-in under concurrent account changes (#1255)
 
 The initial password read supplies the sign-out clock and a hint for which dealership to lock. [MFA issuance](../../backend/core/mfa.py) locks the dealership and then the account, checks that the role and home dealership still match, and checks the current password version, session generation, account restrictions and required factors. A changed role or home returns 409. MFA and renewals keep their independent reads. [PostgreSQL tests](../../backend/tests_docstore/test_login_round_trips.py) cover sign-out, password change, suspension and reassignment during issuance.
 
@@ -502,7 +502,7 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 
 Sign-in (#1276): the password field now comes before "Forgot password?" in the page, so Tab goes Email, Password, then the link. The screen looks the same; no sign-in check changed. The list photo change (#1275) changes no access rule: the cover card still checks the photo with the allowed-image rules.
 
-Desktop photo rotation (#1480, in review). The [sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects only bundled public photos by local device time converted to the South African date. No user identifier, dealer image, session state or external image host participates. An image error switches to a bundled fallback. The image has no authority over authentication, form submission, verification challenges, session expiry or audit recording.
+Desktop photo rotation (#1480). The [sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects only bundled public photos by local device time converted to the South African date. No user identifier, dealer image, session state or external image host participates. An image error switches to a bundled fallback. The image has no authority over authentication, form submission, verification challenges, session expiry or audit recording.
 
 Desktop sign-in motion (#1482) is presentation only. The primary button receives its motion attribute only when enabled. No animation event initiates or gates submission, token handling or authentication. The existing verification, in-flight lock and audit paths remain unchanged.
 
@@ -566,7 +566,7 @@ For a signed or bearer vehicle photo, [the account read](../../backend/core/auth
 
 A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
 
-## Fresh sign-in for powerful admin changes (#1459, in review)
+## Fresh sign-in for powerful admin changes (#1459)
 
 An admin session can stay open for hours. A stolen or forgotten one could make itself a lasting way in. These changes therefore need a passkey or authenticator code used in the last 10 minutes, the same check staff and security changes already have ([step_up](../../backend/routes/security_operators.py)):
 
@@ -583,11 +583,11 @@ The backup console and [Running costs](../modules/running-costs.md) have the sam
 
 Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. A revoked partner is switched on again and given its new key in one write, so the old key stays off throughout; its other settings save without the check. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
 
-## Limits that count networks on IPv6 (#1459, in review)
+## Limits that count networks on IPv6 (#1459)
 
 A home, phone or server on IPv6 holds a whole /64 network, so a limit on the full address could be walked around by changing the last half. [governance.limit_ip](../../backend/governance.py) turns an IPv6 address into its /64 network. Sign-in, passkeys, password resets, access requests, applications, app error reports, guest codes, the signed-out activity watch and operator address blocks use it. IPv4 is unchanged. The audit trail, the partner allowlist and supplier callbacks still use the full address. The two Cloudflare Workers count the same way once each is next released by hand. Test: [test_ipv6_limits.py](../../backend/tests_docstore/test_ipv6_limits.py).
 
-## Guessing through account routes (#1459, in review)
+## Guessing through account routes (#1459)
 
 - Deleting your own account asks for the password. It now shares the five tries in 15 minutes that Change password has, and each wrong try is recorded as `account.delete_refused`. A wrong password answers 400, not 401, so the app no longer signs the person out.
 - Forgot password does all its account work after the answer has gone, so a known and an unknown address take the same time. One connection may ask five times in 15 minutes.
@@ -595,17 +595,17 @@ A home, phone or server on IPv6 holds a whole /64 network, so a limit on the ful
 
 Test: [test_account_guesses.py](../../backend/tests_docstore/test_account_guesses.py).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Pooled connections and queue photos (#1459, in review)
+## Pooled connections and queue photos (#1459)
 
 A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, a statement that was cut off is followed by the clean-up query, so it leaves no table locked (#1499), and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
 
 `GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
 
-## List photos and the light copy (#1459, in review)
+## List photos and the light copy (#1459)
 
 `GET /api/submissions/photos` needs a dealer account and returns only the ID and small photo of cars in the dealership in view. It counts against the hourly photo budget, takes at most 12 IDs and answers `private, no-store` like the lists. Photos kept in the app's memory go when the sign-in changes.
 
@@ -615,7 +615,7 @@ The light copy adds no new place for personal data outside the car's own row. Se
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
 
-## Granting helpdesk access (#1472, in review)
+## Granting helpdesk access (#1472)
 
 [Provisioning](../../backend/routes/helpdesk_staff.py) uses the existing password policy and a dedicated account. An operator supplies an initial password privately. The staff member enrols an authenticator on first sign-in and can change the password through their sign-in settings. Helpdesk users must supply a real second factor even in a development environment with a password-only test switch. They use the shorter privileged session window. Session checks reject a mismatched role, a password-only proof or a document grant.
 
@@ -690,7 +690,7 @@ Each photo read checks access itself and never relies on the list that named the
 - Both take 12 IDs at most and answer with the ID and the small photo only. An ID out of reach is left out, so the answer does not say whether such a car exists.
 - A covering dealer or regional manager gets a keyed code in place of the time a car last changed. The key is derived from the server's signing secret under its own label, so every server process gives the same code.
 
-## Switched-off dealerships and removed accounts (#1499, in review)
+## Switched-off dealerships and removed accounts (#1499)
 
 [Tenancy](../../backend/core/tenancy.py) `off_dealerships` answers which dealerships are switched off, archived or deleted. The cover lists, the car's cover page, the photo read, the shared link and the saved-search alerts ask it. Placing a cover asks it again inside the write, under the car's lock. A dealership without a record counts as open, as it did before, so old cars aren't lost; that grants no access, because reach is decided elsewhere.
 

@@ -1,6 +1,6 @@
 # Development recovery and read continuity
 
-This is the implementation for #1158 and the [deduplicated backup format](backup-deduplication.md) in #1162, both in review. Every feature is opt-in. The working application, DNS, recovery reader and AWS schedules require separately checked activation. No template or source inspection proves that a recovery point exists.
+This is the implementation for #1158 and the [deduplicated backup format](backup-deduplication.md) in #1162. Both are merged. Every feature is opt-in. The working application, DNS, recovery reader and AWS schedules require separately checked activation. No template or source inspection proves that a recovery point exists.
 
 ## What survives each failure
 
@@ -129,7 +129,7 @@ A recovery archive contains the files in that checkout. Only the normal developm
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Recovery of the web app is the static web Worker's release or archive.
 
-## Visitor limits on the recovery route (#1459, in review)
+## Visitor limits on the recovery route (#1459)
 
 The recovery route reaches the API without the Cloudflare gateway. The API counts an IPv6 visitor by their /64 network itself, so its limits hold there too. The gateway's own limits count the same way after its next release by hand.
 
@@ -155,7 +155,7 @@ The gateway refuses plain `http:` API calls and TLS older than 1.2 before it cho
 
 ## Review checks for #1158
 
-The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs, once the PR is not a draft: a draft skips it, and marking the PR ready runs it (#1310). The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run. Its checkout step is pinned to a commit (#1459, in review). The database image it builds from is not, so compare the versions in the job summary before publishing.
+The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs, once the PR is not a draft: a draft skips it, and marking the PR ready runs it (#1310). The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run. Its checkout step is pinned to a commit (#1459). The database image it builds from is not, so compare the versions in the job summary before publishing.
 
 The base tag and Alpine updates can change between builds. Re-scan the reviewed digest for the reported high-severity libxslt finding before promotion. Keep both recovery inputs mandatory and retain all seven status reads in the [existing reader](../../infrastructure/web-recovery/identity.yaml), including billing and Redis.
 

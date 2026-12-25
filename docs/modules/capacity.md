@@ -37,7 +37,7 @@ Budget one additional indexed lookup on the existing database connection for the
 
 The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
 
-A live update reads the pages a dealer has already opened again (#1499, in review). With only the first page open it costs nothing extra. Each further page adds one 40-row read, sent one after the other, and known pictures are matched by key instead of sent again. When the car being read is no longer in those pages, one more read asks for that car alone. On a local database with 3,000 open cars it took 15 ms and 0.9 KB, against 21 ms and 24 KB for a page of 40 rows without pictures. A list that changes again during the refresh starts over at most once in five seconds. Leaving the screen, changing the list or a newer change stops the rest. Count these reads when many dealers scroll far during a busy hour. Transfer on a hosted server has not been measured yet.
+A live update reads the pages a dealer has already opened again (#1499). With only the first page open it costs nothing extra. Each further page adds one 40-row read, sent one after the other, and known pictures are matched by key instead of sent again. When the car being read is no longer in those pages, one more read asks for that car alone. On a local database with 3,000 open cars it took 15 ms and 0.9 KB, against 21 ms and 24 KB for a page of 40 rows without pictures. A list that changes again during the refresh starts over at most once in five seconds. Leaving the screen, changing the list or a newer change stops the rest. Count these reads when many dealers scroll far during a busy hour. Transfer on a hosted server has not been measured yet.
 
 ### Waiting photo history on phones (#1439)
 
@@ -125,9 +125,9 @@ Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies
 
 A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
 
-Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 (in review) an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
+Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
 
-## Round trips and look-ups (#1459, in review)
+## Round trips and look-ups (#1459)
 
 Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121 accounts and 8 ms added to every database round trip. Both versions ran side by side on one machine. The numbers compare the two versions and do not predict hosted times.
 
@@ -145,7 +145,7 @@ Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121
 
 Each checkout of a pooled connection costs one round trip less. A path that checks out several connections saves one for each. The Give Cover vehicle gallery and the windowed Give Cover page did not change measurably, because their time is spent in the statement itself.
 
-## Lighter car records (#1459, in review)
+## Lighter car records (#1459)
 
 The same method on top of the figures above: 1,000 synthetic cars with a 44 KB list photo, 8 ms added to every database round trip, medians of six requests. "After" uses the light copy of a car and sends list rows before their photos.
 
@@ -289,7 +289,7 @@ Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 
 
 **To repeat it.** From `backend`, against a local database: `python scripts/bench_routes.py --cars 10000 --dealerships 300 --keep big --out after.json --compare before.json`.
 
-### The first page of the feed with switched-off dealerships left out (#1499, in review)
+### The first page of the feed with switched-off dealerships left out (#1499)
 
 [The page query](../../backend/core/cover_browse.py) now reads each dealership's switch in the pass that already read its province, and compares a swipe's time with the cover's. It is still one statement. Measured on 23 December 2026 on one machine shared with other work, with 1,000 cars in the feed, 1,000 older cars, 300 dealerships and 4,300 covers, the median of repeated reads:
 
