@@ -29,7 +29,7 @@ import { Sheet } from "../Sheet";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
 import { serviceLabel } from "../vehicle/model";
-import { CoverBox, ReferenceSource, ReferenceValues } from "./CoverBox";
+import { CoverBox, ReferenceValues } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
@@ -257,7 +257,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>
       <Text style={[TYPE.textSm, { color: C.paper }]}>It stays open until the dealer records the outcome.</Text>
       {mine.status !== "closed" && mine.status !== "accepted" ? <Btn small kind="graphite" label="Revise or renew cover"
-        style={app ? { minHeight: 44 } : undefined} onPress={() => setEditing(true)} testID="revise-cover" /> : null}
+        style={app ? { minHeight: 44 } : onSkip ? { marginTop: 8, alignSelf: "flex-start" } : undefined} onPress={() => setEditing(true)} testID="revise-cover" /> : null}
     </Callout>;
   } else {
     action = (
@@ -270,8 +270,8 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   }
   return (
     <>
+      {onSkip && sub && !d.error ? <ReferenceValues sub={sub} /> : null}
       {action}
-      {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <><ReferenceSource sub={sub} /><ReferenceValues sub={sub} /></> : null}
       {!d.loading ? <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
         amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} /> : null}
     </>

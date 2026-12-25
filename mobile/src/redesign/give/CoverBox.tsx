@@ -5,19 +5,23 @@
  */
 import React from "react";
 import Lock from "lucide-react-native/icons/lock";
-import { StyleSheet, Text, type TextInput, View } from "react-native";
+import Minus from "lucide-react-native/icons/minus";
+import Plus from "lucide-react-native/icons/plus";
+import { StyleSheet, Text, type TextInput, View, type ViewStyle } from "react-native";
 
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, rand } from "../format";
-import { TransUnionWordmark } from "../DesktopValuation";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { EstimateTag, InfoTip } from "../InfoTip";
 import { valueTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone } from "../Phone";
-import { C } from "../tokens";
+import { C, CONTROL } from "../tokens";
+import { TransUnionLogo } from "../TransUnionLogo";
 import { Btn, Labelled, RandField } from "../ui";
+import { ds } from "../vehicle/desktopStyles";
+import { Figure } from "../vehicle/detailDesktop";
 import type { CarDetail } from "./useCarDetail";
 import { coverGauge } from "./view";
 
@@ -37,44 +41,45 @@ export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean })
   );
 }
 
-/** Desktop detail only: keep the reference source, date and list price with the offer and its comparison values. */
-export function ReferenceSource({ sub }: { sub: CarDetail["sub"] }) {
-  const v = carValues(sub);
-  return (
-    <View style={s.sourceStrip} testID="tu-strip">
-      {v.estimate ? <View testID="spec-estimate"><EstimateTag answered={v.answered} wrap /></View>
-        : v.trade != null || v.retail != null ? <TransUnionWordmark />
-        : <Text style={s.sourceLabel}>Reference figures unavailable</Text>}
-      {sub?.tu_values_fetched_at ? <Text style={s.sourceLabel}>{`Updated ${dayMonth(sub.tu_values_fetched_at)}`}</Text> : null}
-      {sub?.tu_values_list_price != null ? (
-        <View style={s.sourcePriceRow}>
-          <Text style={s.sourceLabel}>New list price</Text>
-          <Text style={s.sourcePrice}>{rand(sub.tu_values_list_price)}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
+/** The desktop page's reference figures, over the amount they are compared with: their source and date, then trade, retail and
+ *  the new list price. */
 export function ReferenceValues({ sub }: { sub: CarDetail["sub"] }) {
   const v = carValues(sub);
   return (
-    <View style={s.values}>
-      {(["trade", "retail"] as const).map(key => (
-        <View key={key} style={[s.value, key === "retail" && s.retail]}>
-          <View style={s.labelRow}><Text style={s.detailLabel}>{valueLabel(key, v.estimate)}</Text><InfoTip {...valueTip(key, v.estimate, v.answered)} /></View>
-          <Text style={s.detailAmount}>{rand(v[key])}</Text>
-        </View>
-      ))}
+    <View style={s.references} testID="tu-strip">
+      <View style={s.source}>
+        {v.estimate ? <View testID="spec-estimate"><EstimateTag answered={v.answered} wrap /></View>
+          : v.trade != null || v.retail != null ? <TransUnionLogo height={26} color={C.white} />
+          : <Text style={ds.label}>Reference figures unavailable</Text>}
+        {sub?.tu_values_fetched_at ? <Text style={ds.label}>{`Updated ${dayMonth(sub.tu_values_fetched_at)}`}</Text> : null}
+      </View>
+      <View style={s.figures}>
+        {(["trade", "retail"] as const).map(key => <View key={key} style={[s.figure, key === "retail" ? [s.next, { zIndex: 1 }] : { zIndex: 2 }]}>
+          <Figure label={valueLabel(key, v.estimate)} value={rand(v[key])} tip={valueTip(key, v.estimate, v.answered)} />
+        </View>)}
+        <View style={[s.figure, s.next]}><Figure label="New list price" value={rand(sub?.tu_values_list_price)} /></View>
+      </View>
     </View>
   );
 }
 
-function CoverDifference({ d }: { d: CarDetail }) {
+/** The amount against trade. `row`, on the desktop page, keeps its place before there is an amount. */
+function CoverDifference({ d, row }: { d: CarDetail; row?: boolean }) {
   const { trade, retail, estimate } = carValues(d.sub ?? d.opening);
   const base = estimate ? "estimated trade" : "trade";
   const diff = d.val && trade ? d.val - trade : null;
   const warning = !!(d.val && retail && d.val > retail);
+  if (row) return (
+    <View accessibilityLiveRegion="polite">
+      <View style={s.against}>
+        <Text style={[ds.label, s.againstText]}>{estimate ? "vs estimated trade" : "vs trade value"}</Text>
+        <Text testID="cover-difference" style={[s.againstText, body(700), { color: C.sand }, diff != null && (diff < 0 || warning ? s.amber : s.green)]}>
+          {diff == null ? "—" : diff === 0 ? "At " + base : (diff < 0 ? "↘  " : "↗  ") + rand(Math.abs(diff)) + (diff < 0 ? " below " : " above ") + base}
+        </Text>
+      </View>
+      {warning ? <Text style={[ds.small, s.amber]}>{d.hint}</Text> : null}
+    </View>
+  );
   return (
     <View accessibilityLiveRegion="polite">
       {diff != null ? <Text testID="cover-difference" style={[s.delta, diff < 0 || warning ? s.amber : s.green]}>
@@ -97,14 +102,14 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
     const change = difference == null ? "—" : `${difference > 0 ? "+" : ""}${difference.toFixed(1)}%`;
     const privacy = "The submitting dealer sees your cover and name, and other dealers never do.";
     const stepper = (
-      <View style={s.stepper}>
+      <View style={[s.stepper, onSkip && { gap: 8 }]}>
         <View style={s.inlineField}>
-          <Text style={[s.amount, s.currency, detail && s.detailAmount]} pointerEvents="none">R</Text>
-          <RandField ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" prefix={undefined} placeholder={app ? "Amount" : undefined}
-            value={d.val} onValue={d.setVal} style={[s.inlineInput, detail && s.detailInput]} />
+          <Text style={[s.amount, s.currency, detail && s.detailAmount, onSkip && s.wideCurrency]} pointerEvents="none">R</Text>
+          <RandField ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" prefix={undefined} placeholder={detail ? "Amount" : undefined}
+            value={d.val} onValue={d.setVal} style={[s.inlineInput, detail && s.detailInput, onSkip && s.wideInput]} />
         </View>
-        <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
-        <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
+        <Btn small label={onSkip ? <Minus size={20} color={C.white} aria-hidden /> : "−"} accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, app && s.appAdjust, onSkip && s.wideAdjust]} textStyle={s.stepSymbol} />
+        <Btn small label={onSkip ? <Plus size={20} color={C.white} aria-hidden /> : "+"} accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, app && s.appAdjust, onSkip && s.wideAdjust]} textStyle={s.stepSymbol} />
       </View>
     );
     if (app) return (
@@ -116,21 +121,23 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
       </View>
     );
     if (onSkip) return (
-      <View style={s.detail}>
-        {stepper}
-        <CoverDifference d={d} />
-        <ReferenceSource sub={d.sub} />
-        <ReferenceValues sub={d.sub} />
-        <View style={s.lock}>
-          <Lock size={17} color={C.paper} aria-hidden />
-          <Text style={[s.detailLabel, { flex: 1 }]}>Only the submitting dealer sees your name and cover.</Text>
+      <>
+        <View style={{ gap: 7 }}>
+          {stepper}
+          <CoverDifference d={d} row />
         </View>
-        <View style={s.inlineActions}>
-          <Btn kind="graphite" label="Skip" onPress={onSkip} disabled={d.busy} style={s.detailAction} textStyle={s.detailActionText} testID="cover-skip" />
-          <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive} disabled={!d.val || d.busy}
-            style={[s.detailAction, s.detailPrimary]} textStyle={s.detailActionText} testID="cover-give" />
+        <View style={{ gap: 10 }}>
+          <View style={s.lock}>
+            <Lock size={14} color={C.paper} aria-hidden />
+            <Text style={[ds.text, { flex: 1, fontSize: 12.5 }]}>Only the submitting dealer sees your name and cover.</Text>
+          </View>
+          <View style={[s.inlineActions, { gap: 10 }]}>
+            <Btn label="Skip" onPress={onSkip} disabled={d.busy} style={s.detailAction} textStyle={ds.buttonText} testID="cover-skip" />
+            <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive} disabled={!d.val || d.busy}
+              style={[s.detailAction, s.detailPrimary, !d.val && s.detailOff]} textStyle={[s.detailActionText, !d.val && { color: "#B9CFC3" }]} testID="cover-give" />
+          </View>
         </View>
-      </View>
+      </>
     );
     const values = (
       <View style={s.values}>
@@ -205,11 +212,14 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
 
 const s = StyleSheet.create({
   inline: { flexGrow: 1, justifyContent: "space-between", gap: 8 },
-  detail: { flexGrow: 1, gap: 8, justifyContent: "space-between" },
-  sourceStrip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 8, rowGap: 4, paddingHorizontal: 6 },
-  sourceLabel: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 16 },
-  sourcePriceRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
-  sourcePrice: { ...body(700), ...tabular, color: C.white, fontSize: 14, lineHeight: 18 },
+  // Above the amount below it, so its ⓘ opens over it.
+  references: { gap: 8, zIndex: 3 },
+  source: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8, zIndex: 2 },
+  figures: { flexDirection: "row", gap: 12 },
+  figure: { flexGrow: 1, flexShrink: 1, flexBasis: "30%", minWidth: 0 },
+  next: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 12 },
+  against: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 34 },
+  againstText: { fontSize: 13.5, lineHeight: 18 },
   lock: { flexDirection: "row", alignItems: "center", gap: 8 },
   detailLabel: { ...body(400), color: C.paper, fontSize: 15, lineHeight: 20 },
   delta: { ...body(600), fontSize: 17, lineHeight: 21, paddingLeft: 6 },
@@ -229,7 +239,9 @@ const s = StyleSheet.create({
   detailInput: { minHeight: 44, paddingLeft: 33, fontSize: 24, lineHeight: 30, borderColor: C.fog },
   adjust: { minHeight: 32, width: 32, borderRadius: 7, borderColor: C.fog, paddingHorizontal: 0 },
   appAdjust: { width: 46, minHeight: 46, backgroundColor: C.slate },
-  detailAdjust: { minHeight: 42, width: 42 },
+  wideCurrency: { left: 14 },
+  wideInput: { minHeight: 56, paddingLeft: 38, borderRadius: 9, borderWidth: 1.5, borderColor: C.green, backgroundColor: C.void },
+  wideAdjust: { width: 56, minHeight: 56, borderRadius: 9, borderColor: CONTROL.edge },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
   dial: { flex: 0.95, minWidth: 126, alignItems: "center" },
@@ -239,9 +251,11 @@ const s = StyleSheet.create({
   inlineActions: { flexDirection: "row", gap: 7 },
   action: { flex: 1, minHeight: 32, borderRadius: 7, paddingHorizontal: 4 },
   actionText: { fontSize: 12, lineHeight: 16 },
-  detailAction: { flex: 1, minHeight: 40, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 5 },
-  detailPrimary: { flex: 1.55, backgroundColor: C.green, borderColor: C.green },
-  detailActionText: { fontSize: 17, lineHeight: 21 },
+  detailAction: { flex: 1, minHeight: 44, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 5 },
+  detailPrimary: { flex: 1.7 },
+  // Until there is an amount: quiet, and still readable.
+  detailOff: { opacity: 1, backgroundColor: "#2C4A3C", borderColor: "#2C4A3C", backgroundImage: "none", boxShadow: "none" } as ViewStyle,
+  detailActionText: { ...body(700), fontSize: 14, lineHeight: 18 },
   adj: { flexDirection: "row", gap: 8 },
   two: { flexDirection: "row", alignItems: "flex-start", gap: 20 },
   bar: { paddingTop: 12, paddingHorizontal: 18, paddingBottom: 18, borderTopWidth: 1, borderTopColor: C.mist, backgroundColor: C.ink, gap: 10 },

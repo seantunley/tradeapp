@@ -12,6 +12,7 @@ import { Sheet } from "../Sheet";
 import { InteractivePanelDiagram, PanelDiagram, PanelReadings, ViewSwitcher, viewFor, type ConditionView } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Row } from "../ui";
+import { ds } from "./desktopStyles";
 
 /** A panel's photo, with the loading mark until it is there: never an empty block, nor another panel's photo (#943). */
 function PanelPhoto({ uri, name }: { uri: string; name: string }) {
@@ -130,10 +131,11 @@ export function BodyPanels({ panels, valet, unseen, compact, editedAt, photoIds 
 
   return (
     <>
-      <Row compact={compact} label="Vehicle condition" testID="recon-panels" value={
+      <Row compact={compact} label={compact ? <Text style={ds.rowLabel}>Vehicle condition</Text> : "Vehicle condition"} testID="recon-panels" value={
         <View style={s.action}>
-          <Text style={s.summary}>{summary}</Text>
-          <Btn small kind="graphite" icon="eye" label="View condition" onPress={() => setOpen(true)} testID="view-body-panels" />
+          <Text style={compact ? ds.rowValue : s.summary}>{summary}</Text>
+          {compact ? <Btn small label="View condition" onPress={() => setOpen(true)} testID="view-body-panels" style={s.compact} textStyle={ds.buttonText} />
+            : <Btn small kind="graphite" icon="eye" label="View condition" onPress={() => setOpen(true)} testID="view-body-panels" />}
         </View>
       } />
       <Sheet open={open} onClose={() => setOpen(false)} title="Vehicle condition" width={1000} accent={C.sky} testID="body-panel-details">
@@ -147,6 +149,7 @@ export function BodyPanels({ panels, valet, unseen, compact, editedAt, photoIds 
 
 const s = StyleSheet.create({
   action: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8, flexShrink: 1 },
+  compact: { minHeight: 28, marginVertical: -4, borderRadius: 8 }, // the row stays as high as its neighbours
   summary: { ...body(600), fontSize: 14, lineHeight: 21, color: C.white },
   sideBySide: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
   stacked: { gap: 16 },

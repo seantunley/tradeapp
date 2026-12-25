@@ -11,6 +11,7 @@ import { dayMonthTime, rand } from "../format";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Labelled, RandField } from "../ui";
+import { ds } from "./desktopStyles";
 import { coverPhase, type ExternalCover } from "./useExternalCovers";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -139,14 +140,15 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
 }
 
 /** The heading's button, a way to open one cover, and the sheets for both. The covers themselves are rows of Covers received. */
-export function useExternalCoverSheets(x: VehicleScreen) {
+export function useExternalCoverSheets(x: VehicleScreen, desktop = false) {
   const e = x.external;
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = e.items.find(c => c.id === openId);
   return {
     show: setOpenId,
-    add: e.manager && e.open ? <Btn small kind="graphite" icon="plus" iconColor={C.green} label="Add external cover" style={s.add}
+    add: e.manager && e.open ? <Btn small kind={desktop ? "ghost" : "graphite"} icon="plus" iconColor={C.green} label="Add external cover"
+      style={desktop ? ds.button : s.add} textStyle={desktop ? ds.buttonText : undefined}
       onPress={() => setAdding(true)} testID="add-external-cover" /> : null,
     retry: e.error ? <Btn small kind="link" label="Couldn’t load external covers · Retry" onPress={e.reload} /> : null,
     sheets: <>

@@ -3,11 +3,14 @@
  * An active phone gallery can keep two ahead on browsers without network hints. */
 export type PhotoNetwork = { saveData?: boolean; effectiveType?: string; downlink?: number };
 
+/** The connection asks for as little as possible: nothing beyond the photo chosen. */
+export const frugal = (network?: PhotoNetwork) => !!network?.saveData || network?.effectiveType === "slow-2g" || network?.effectiveType === "2g";
+
 export function photoPlan(
   uris: (string | null | undefined)[], at: number, direction: number, stepped: boolean,
   web: boolean, network?: PhotoNetwork, warmFirst = false, phone = false,
 ): { next?: string; later?: string } {
-  if (uris.length < 2 || network?.saveData || network?.effectiveType === "slow-2g" || network?.effectiveType === "2g") return {};
+  if (uris.length < 2 || frugal(network)) return {};
   // A phone can warm one neighbour alongside its first visible load, even before the user points at an arrow.
   const step = direction || (web && warmFirst ? 1 : 0);
   if (!step) return {};

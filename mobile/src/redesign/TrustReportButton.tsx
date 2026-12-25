@@ -1,11 +1,12 @@
 import FileCheck from "lucide-react-native/icons/file-check";
+import Lock from "lucide-react-native/icons/lock";
 import React, { useId, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { TradeAppMark } from "../components/brand/Wordmark";
 import { body, TYPE } from "./fonts";
-import { C, radius } from "./tokens";
+import { C, CONTROL, radius } from "./tokens";
 
 export function TrustSeal({ compact = false }: { compact?: boolean }) {
   const id = useId().replace(/[^a-z0-9]/gi, "");
@@ -45,10 +46,12 @@ export function TrustSeal({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false, simple = false, certificate = false, locked = false }: {
+export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false, flat = false, simple = flat, certificate = false, locked = false }: {
   onPress: () => void; testID: string; pending?: boolean; disabled?: boolean; block?: boolean; preview?: boolean;
   /** The vehicle history is still arriving (#838): the report can't be opened yet. */
-  waiting?: boolean; simple?: boolean; certificate?: boolean; locked?: boolean;
+  waiting?: boolean; simple?: boolean;
+  /** `simple`, lower and without its glow, for the desktop car pages (#1530). */
+  flat?: boolean; certificate?: boolean; locked?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const face = `report-${useId().replace(/[^a-z0-9]/gi, "")}`;
@@ -57,8 +60,8 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
       accessibilityState={{ disabled: disabled || pending || waiting || locked, busy: pending || waiting }} disabled={disabled || pending || waiting || locked}
       onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} testID={testID}
       style={({ pressed, hovered }) => [s.button, block && s.block, hovered && s.hover, pressed && s.pressed,
-        focused && s.focused, (pending || disabled || waiting || locked) && s.disabled]}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
+        flat && s.flat, flat && locked && s.locked, focused && s.focused, (pending || disabled || waiting || (locked && !flat)) && s.disabled]}>
+      {flat ? null : <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={face} x1="0%" y1="0%" x2="75%" y2="100%">
@@ -69,14 +72,14 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
           </Defs>
           <Rect width="100" height="100" fill={`url(#${face})`} />
         </Svg>
-      </View>
-      {simple ? <FileCheck size={34} color={C.green} aria-hidden /> :
+      </View>}
+      {simple ? <FileCheck size={flat ? 24 : 34} strokeWidth={flat ? 1.75 : 2} color={C.green} aria-hidden /> :
         <View style={s.mark} aria-hidden><TradeAppMark size={29} tone="onDark" /></View>}
       <View style={s.labels}>
-        <Text style={s.title}>{certificate ? (pending ? "Preparing certificate…" : "Cover Certificate") : pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : simple ? "Trust Report PDF" : "Trust Report"}</Text>
-        <Text style={[s.sub, simple && { fontSize: 14, lineHeight: 19 }]}>{certificate ? (locked ? "Submit an active cover to unlock" : waiting ? "Vehicle history still arriving" : "Private · Download PDF") : waiting ? "Vehicle history still arriving" : simple ? "Verified by TradeApp" : "PDF · Verified by TradeApp"}</Text>
+        <Text style={[s.title, flat && s.flatTitle]}>{certificate ? (pending ? "Preparing certificate…" : "Cover Certificate") : pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : simple ? "Trust Report PDF" : "Trust Report"}</Text>
+        <Text style={[s.sub, simple && { fontSize: 14, lineHeight: 19 }, flat && s.flatSub]}>{certificate ? (locked ? "Submit an active cover to unlock" : waiting ? "Vehicle history still arriving" : "Private · Download PDF") : waiting ? "Vehicle history still arriving" : simple ? "Verified by TradeApp" : "PDF · Verified by TradeApp"}</Text>
       </View>
-      {simple ? null : <TrustSeal />}
+      {!simple ? <TrustSeal /> : flat && locked ? <Lock size={16} color={C.sand} aria-hidden /> : null}
     </Pressable>
   );
 }
@@ -89,6 +92,11 @@ const s = StyleSheet.create({
   hover: { backgroundColor: C.slate },
   pressed: { backgroundColor: C.mist },
   focused: { outlineColor: C.green, outlineStyle: "solid", outlineWidth: 2, outlineOffset: 2 },
+  flat: { minHeight: 48, paddingLeft: 11, paddingRight: 14, paddingVertical: 4, borderRadius: 9 },
+  // Locked, it stays readable: it says how to unlock it.
+  locked: { borderStyle: "dashed", borderColor: CONTROL.edge },
+  flatTitle: { fontSize: 14, lineHeight: 17 },
+  flatSub: { ...body(500), fontSize: 12, lineHeight: 15 },
   disabled: { opacity: 0.6 },
   mark: { width: 39, height: 39, alignItems: "center", justifyContent: "center", borderRadius: radius.nav,
     backgroundColor: C.void, borderWidth: 1, borderColor: C.mist },

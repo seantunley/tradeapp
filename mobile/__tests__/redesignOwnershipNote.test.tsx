@@ -1,11 +1,11 @@
 /** #527 (PR #528 review): the new-look My car says what a completed ownership report holds, in both layouts (the
- *  report rows feed ReportsTab on desktop and mobile), the same as the classic card's chips. */
+ *  report rows feed the desktop Reports card and the phone's list), the same as the classic card's chips. */
 import { describe, expect, it } from "@jest/globals";
 import { render } from "@testing-library/react-native";
 import React from "react";
 
 import { ownershipNote } from "@/src/redesign/vehicle/model";
-import { ReportsTab } from "@/src/redesign/vehicle/Tabs";
+import { ReportLine } from "@/src/redesign/vehicle/detailDesktop";
 
 const done = (ownership_status: string, extra: object = {}) => ({ status: "completed", ownership_status, ...extra });
 
@@ -30,13 +30,12 @@ describe("the ownership report's row", () => {
   });
 
   it("shows the outcome on the rendered row", async () => {
-    const row = (ct: any) => ({ key: "kredo_cartrust", badge: "OWN", title: "Ownership report", cta: "Open",
-      sub: ownershipNote(ct) ?? "Ownership, finance and microdot" });
-    const notIncluded = await render(<ReportsTab rows={[row(done("not_included"))]} />);
+    const row = (ct: any) => <ReportLine title="Ownership report" sub={ownershipNote(ct) ?? "Ownership, finance and microdot"} action={null} />;
+    const notIncluded = await render(row(done("not_included")));
     expect(notIncluded.getByText("Ownership history not included in this report")).toBeTruthy();
     expect(notIncluded.queryByText("Ownership, finance and microdot")).toBeNull();
     notIncluded.unmount();
-    const noRecord = await render(<ReportsTab rows={[row(done("no_record"))]} />);
+    const noRecord = await render(row(done("no_record")));
     expect(noRecord.getByText("No ownership record returned")).toBeTruthy();
     expect(noRecord.queryByText("Ownership, finance and microdot")).toBeNull();
   });

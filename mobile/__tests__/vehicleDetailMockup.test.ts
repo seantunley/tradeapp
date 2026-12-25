@@ -1,7 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
 import { coverGauge } from "@/src/redesign/give/view";
-import { coverChange as coverChangeAt, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
+import { coverChange as coverChangeAt, coverPosition, coverTime, coverTimeLines, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
 describe("vehicle detail mockup data", () => {
+  it("splits a cover's time into the day and the hour for the covers table (#1530)", () => {
+    const now = Date.parse("2026-12-11T20:00:00Z");
+    expect(coverTimeLines({ updated_at: "2026-12-11T07:27:00Z" }, now)).toEqual(["Today", "09:27"]);
+    expect(coverTimeLines({ updated_at: "2026-12-10T09:05:00Z" }, now)).toEqual(["10 Dec", "11:05"]);
+    expect(coverTimeLines({}, now)).toEqual(["—"]);
+  });
   it("uses open covers only and the current positive trade value for the gauge", () => {
     const covers = [{ id: "a", price_zar: 435000 }, { id: "b", price_zar: 425000 }, { id: "c", price_zar: 410000 }, { id: "d", price_zar: 900000, status: "expired" }];
     expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("3.6");

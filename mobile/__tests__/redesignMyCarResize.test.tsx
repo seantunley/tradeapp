@@ -61,6 +61,7 @@ jest.mock("@/src/redesign/Page", () => {
 
 jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 const { VehicleRedesign } = require("@/src/redesign/vehicle/VehicleRedesign");
+const { detailScale } = require("@/src/redesign/vehicle/detailDesktop");
 
 const FUTURE = "2099-01-01T00:00:00Z", PAST = "2020-01-01T00:00:00Z";
 const covers = [
@@ -361,7 +362,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
   expect(screen.getByTestId("cover-percent")).toHaveTextContent("6.8% below");
   expect(screen.getByText("vs estimated trade")).toBeTruthy();
-  expect(within(screen.getByTestId("valuation-source-logo")).queryByLabelText("TransUnion")).toBeNull(); // an estimate is not TransUnion's
+  expect(screen.queryByTestId("valuation-source-logo", { includeHiddenElements: true })).toBeNull(); // an estimate is not TransUnion's
   expect(screen.getByText("Back to My Valuations")).toBeTruthy();
   expect(screen.getByText("+R 5 000")).toBeTruthy();
   expect(screen.getByText("−R 2 000")).toBeTruthy();
@@ -417,17 +418,31 @@ it("shows service history, identifiers and the timeline open, and mileage for it
   expect(ids.getByText("Gauteng")).toBeTruthy();
   expect(within(screen.getByTestId("vehicle-details-block")).getByTestId("submission-timeline")).toBeTruthy();
   expect(screen.queryByTestId("show-identifiers")).toBeNull();
-  expect(screen.getByTestId("cover-mileage-value")).toHaveTextContent("184 213");
+  expect(screen.getByTestId("cover-mileage-value")).toHaveTextContent("184 213 km");
   expect(screen.getByTestId("cover-mileage-band")).toBeTruthy();
   expect(within(screen.getByTestId("vehicle-header")).queryByTestId("deal-log-open")).toBeNull();
-  expect(within(screen.getByTestId("valuation-source-logo")).getByLabelText("TransUnion")).toBeTruthy();
+  expect(screen.getAllByTestId("valuation-source-logo", { includeHiddenElements: true })).toHaveLength(2); // trade and retail
+  expect(screen.getByText("TransUnion trade")).toBeTruthy();
+  expect(screen.getByText("TransUnion retail")).toBeTruthy();
   // Trade and retail in their own block directly above Covers received, no longer under My offer (owner, 23 Dec 2026)
   expect(within(screen.getByTestId("vehicle-facts")).queryByTestId("desktop-valuation")).toBeNull();
   expect(within(screen.getByTestId("vehicle-valuation")).getByTestId("valuation-retail")).toBeTruthy();
   const page = JSON.stringify(screen.toJSON());
   expect(page).toContain('"covers"');
   expect(page.indexOf('"vehicle-valuation"')).toBeLessThan(page.indexOf('"covers"'));
+  // The two rows in the order the owner set on 25 Dec 2026 (#1530)
+  const inOrder = (...ids: string[]) => { const at = ids.map(id => page.indexOf(`"${id}"`)); expect(at).not.toContain(-1); expect(at).toEqual([...at].sort((a, b) => a - b)); };
+  inOrder("valuation-trade", "valuation-retail", "cover-percent", "highest-cover", "customer-offer");
+  inOrder("vehicle-market", "vehicle-recon", "vehicle-reports");
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
+});
+
+it("the desktop pages are one picture, sized to the window (#1530)", () => {
+  expect(detailScale(1280)).toBe(1);
+  expect(detailScale(1440)).toBeCloseTo(1.148, 3);
+  expect(detailScale(1920)).toBeCloseTo(1.593, 3);
+  expect(detailScale(900)).toBe(0.85); // small windows stay readable
+  expect(detailScale(3840)).toBe(1.6); // and very wide ones stop growing
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
