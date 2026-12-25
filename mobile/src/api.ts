@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Dimensions, Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
@@ -269,9 +269,19 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   return run;
 }
 
-// First-party API diagnostics only. Browsers already send fetch metadata, so no new CORS preflight.
+/** A tablet is an iPad, or an Android screen at least 600 wide on its short side (Android's own line). Read each time:
+ *  a folding phone is a tablet while it is open. */
+function nativeDevice(): "phone" | "tablet" {
+  const { width, height } = Dimensions.get("screen");
+  return (Platform.OS === "ios" ? Platform.isPad : Math.min(width, height) >= 600) ? "tablet" : "phone";
+}
+
+// First-party API only: diagnostics, and how long a sign-in may sit unused on this device (the agent a native app sends
+// is the same on a phone and a tablet). Browsers already say both, so no new CORS preflight.
 function tagNativeRequest(headers: Record<string, string>) {
-  if (Platform.OS === "ios" || Platform.OS === "android") headers["X-TradeApp-Platform"] = Platform.OS;
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return;
+  headers["X-TradeApp-Platform"] = Platform.OS;
+  headers["X-TradeApp-Device"] = nativeDevice();
 }
 
 function logoutRequest(token: string, signal?: AbortSignal) {

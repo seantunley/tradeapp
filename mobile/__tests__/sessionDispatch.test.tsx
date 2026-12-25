@@ -24,7 +24,7 @@ const { authGeneration } = require("@/src/context/authGeneration");
 const { dialog } = require("@/src/components/feedback/dialog");
 const { describeError, toast, subscribeToasts } = require("@/src/components/feedback/toast");
 /* eslint-enable @typescript-eslint/no-require-imports */
-const { Alert, Platform } = require("react-native");
+const { Alert, Dimensions, Platform } = require("react-native");
 
 type Reply = { status: number; body: unknown; retryAfter?: string };
 let replies: ((r: Reply) => void)[] = [];
@@ -66,6 +66,30 @@ describe("requests go out under the session they were asked for", () => {
       await result;
     } finally {
       Platform.OS = original;
+    }
+  });
+
+  test.each([
+    ["ios", false, 390, "phone"], ["ios", true, 820, "tablet"], ["android", false, 412, "phone"], ["android", false, 800, "tablet"], ["web", false, 390, undefined],
+  ] as const)("the app says whether it is on a phone or a tablet, at sign-in and renewal too (%s, iPad %s, %s wide)", async (os, pad, short, says) => {
+    const original = Platform.OS;
+    const wasPad = Object.getOwnPropertyDescriptor(Platform, "isPad");
+    const screen = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 1180, height: short, scale: 2, fontScale: 1 }); // on its side
+    try {
+      Platform.OS = os;
+      Object.defineProperty(Platform, "isPad", { configurable: true, value: pad });
+      for (const path of ["/api/auth/login", "/api/auth/renew"]) {
+        sent.length = 0;
+        const result = api.apiFetch(path, { method: "POST" });
+        await flush();
+        expect(sent[0].headers["X-TradeApp-Device"]).toBe(says);
+        replies.shift()!({ status: 200, body: {} });
+        await result;
+      }
+    } finally {
+      Platform.OS = original;
+      screen.mockRestore();
+      if (wasPad) Object.defineProperty(Platform, "isPad", wasPad); else delete (Platform as { isPad?: boolean }).isPad;
     }
   });
 

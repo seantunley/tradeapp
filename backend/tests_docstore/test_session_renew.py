@@ -53,10 +53,11 @@ IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605
 ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
 COMPUTER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 TWELVE_HOURS = 43_200
+OKHTTP, CFNETWORK = "okhttp/4.12.0", "TradeAPP/1 CFNetwork/3826.500.131 Darwin/24.5.0"  # the same on a phone and a tablet
 
 
 @pytest.mark.parametrize("agent, phone", [
-    (IPHONE, True), (ANDROID, True), ("okhttp/4.12.0", True), ("TradeAPP/1 CFNetwork/3826.500.131 Darwin/24.5.0", True),
+    (IPHONE, True), (ANDROID, True), (OKHTTP, False), (CFNETWORK, False),  # the phone apps, when they don't say which device
     (COMPUTER, False),
     ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15", False),  # an iPad too
     ("Mozilla/5.0 (iPad; CPU OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1", False),
@@ -241,6 +242,24 @@ def test_a_phone_left_alone_for_a_working_day_is_still_signed_in_and_no_longer_t
     assert abs(first["exp"] - first["iat"] - TWELVE_HOURS) <= 1           # and the server's own limit
     assert admin == {"idle_seconds": 1800, "warn_seconds": 300}
     assert (used, renewed["idle_seconds"], ended) == (200, TWELVE_HOURS, 401)
+
+
+@pytest.mark.parametrize("library", [OKHTTP, CFNETWORK])
+@pytest.mark.parametrize("device, seconds", [("phone", TWELVE_HOURS), ("tablet", 3600), (None, 3600), ("watch", 3600)])
+def test_the_phone_app_has_longer_only_where_it_says_it_is_on_a_phone(monkeypatch, library, device, seconds):
+    """The review of #1549: the iPad and Android tablet apps send the same agent as the phone's."""
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        api.headers.update({"User-Agent": library, **({"X-TradeApp-Device": device} if device else {})})
+        t0 = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).json()["token"]
+        window = (await api.get("/api/auth/me", headers=auth(t0))).json()["user"]["session_window"]["idle_seconds"]
+        clock.advance(3)
+        renewed = (await renew(api, t0)).json()
+        return claims(t0), window, renewed["idle_seconds"], claims(renewed["token"])
+
+    first, window, renewed, second = run(monkeypatch, scenario)
+    assert (window, renewed) == (seconds, seconds)
+    assert all(abs(c["exp"] - c["iat"] - seconds) <= 1 for c in (first, second))
 
 
 def test_a_sign_in_from_a_phone_renewed_on_a_computer_is_back_to_an_hour(monkeypatch):

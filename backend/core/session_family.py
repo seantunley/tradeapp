@@ -78,15 +78,17 @@ def device_label() -> str:
     return "Other device"
 
 
-# A phone's browser or installed web app, or the phone app itself, whose requests name its network library. Tablets and
-# a phone showing the desktop site say otherwise and keep the computer's limits.
-_PHONE = re.compile(r"iphone|android.*\bmobile\b|okhttp|cfnetwork", re.I)
+# A phone's browser or installed web app. Tablets and a phone showing the desktop site say otherwise and keep the
+# computer's limits. The phone apps name only their network library, the same on a phone and a tablet, so they say which
+# they are in a header (X-TradeApp-Device); one that doesn't say counts as a computer.
+_PHONE = re.compile(r"iphone|android.*\bmobile\b", re.I)
 
 
 def on_phone() -> bool:
     """This request says it comes from a phone. Its own word, so only for how long a sign-in may sit unused (whoever
     holds the sign-in could keep renewing it anyway), never for what it may do."""
-    return bool(_PHONE.search((governance._request.get() or {}).get("user_agent") or ""))
+    asked = governance._request.get() or {}
+    return asked.get("device") == "phone" or bool(_PHONE.search(asked.get("user_agent") or ""))
 
 
 async def begin(fid: str, user_id: str, sid: str, ttl: int, amr, auth_time: float, *, generation: int = 0) -> None:

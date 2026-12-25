@@ -219,8 +219,10 @@ device then died, the server would accept the token for up to one more window.
 TradeAPP admins, helpdesk staff and regional managers keep 30 minutes, because they can reach many dealerships. Every
 sign-in and renewal reads the device from its own request (`on_phone` in
 [session_family.py](../../backend/core/session_family.py)), so a sign-in renewed on a computer goes back to the computer's
-limit. Tablets, and a phone set to show the desktop site, count as computers. The browser can claim to be a phone. That
-only lengthens how long the sign-in may sit unused, which its holder could already do by renewing it. It never adds
+limit. Tablets, and a phone set to show the desktop site, count as computers. The iOS and Android apps name only their
+network library, which is the same on a phone and a tablet, so [the app](../../mobile/src/api.ts) sends
+`X-TradeApp-Device` (`phone` or `tablet`) with every request. An app that doesn't send it counts as a computer. The
+browser or app can claim to be a phone. That only lengthens how long the sign-in may sit unused, which its holder could already do by renewing it. It never adds
 access. The accepted risk is a lost phone without a screen lock: it stays signed in for up to 12 hours after its last
 use. Signing the device out, changing the password or suspending the account ends it at once.
 

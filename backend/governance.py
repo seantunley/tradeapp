@@ -1009,6 +1009,7 @@ class GovernanceMiddleware:
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
             "ip": client_ip(headers, (scope.get("client") or ["?"])[0], scope=scope), "user_agent": headers.get("user-agent", "")[:300],
+            "device": headers.get("x-tradeapp-device"),  # the phone apps: "phone" or "tablet" (core.session_family)
             "actor": None,
         }
         token = _request.set(ctx)
