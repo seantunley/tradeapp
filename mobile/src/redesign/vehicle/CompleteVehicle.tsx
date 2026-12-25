@@ -76,7 +76,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   const { width } = useWindowDimensions();
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const fields = useSubmitFields();
-  const { panelPhotos, reconItems, markedPanels, error, setError } = fields;
+  const { panelPhotos, reconItems, markedPanels } = fields;
   useHeldUploads(useMemo(() => [...Object.values(panelPhotos), ...reconItems.flatMap((r) => r.photos)], [panelPhotos, reconItems]));
   // Only the inspection steps are drawn and checked here: no catalogue, draft, photo step or submit behind them.
   const vm = { ...fields, ...usePhotosAndRecon(fields as Parameters<typeof usePhotosAndRecon>[0]) } as unknown as SubmitVehicleVM;
@@ -90,6 +90,9 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   const now = JSON.stringify({ ...answers, reconditioning_items: reconItems, photos: Object.keys(panelPhotos) });
   const [blank] = useState(now);
   const changed = now !== blank;
+  // What is missing, until something is answered.
+  const [missing, setMissing] = useState<{ text: string; at: string } | null>(null);
+  const setError = (text: string | null) => setMissing(text ? { text, at: now } : null);
   const unsaved = useRef(false);
   useEffect(() => { unsaved.current = changed; }, [changed]);
   useEffect(() => guardWork(() => unsaved.current), []);
@@ -137,18 +140,18 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
       {step === 1 ? <View style={{ gap: 16 }}><PanelMap vm={vm} desk={desk} /><ReconCosts vm={vm} narrow={!desk} /></View> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
-      {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="complete-error">{error}</Text> : null}
+      {missing?.at === now ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="complete-error">{missing.text}</Text> : null}
     </>
   );
-  const back = step > 1 ? <Btn label="Back" onPress={() => go(step - 1)} disabled={saving} testID="back" />
-    : <Btn label="Not now" onPress={leave} disabled={saving} testID="complete-skip" />;
+  const notNow = <Btn kind={desk ? undefined : "link"} small label="Not now" onPress={leave} disabled={saving} testID="complete-skip"
+    style={{ minHeight: 44, justifyContent: "center" }} />;
+  const back = step > 1 ? <Btn label="Back" onPress={() => go(step - 1)} disabled={saving} testID="back" /> : <View />;
   const forward = step < 3 ? <Btn kind="primary" label="Continue" onPress={next} testID="continue" />
     : <Btn kind="primary" label={saving ? "Saving…" : "Save details"} onPress={save} disabled={saving} testID="complete-save" />;
   if (desk) {
     return (
       <Page testID="complete-vehicle-page">
-        <PageHead title={LABELS[step - 1]} sub={`${sub} · Step ${step} of 3`}
-          right={step > 1 ? <Btn small label="Not now" onPress={leave} disabled={saving} testID="complete-skip" /> : undefined} />
+        <PageHead title={LABELS[step - 1]} sub={`${sub} · Step ${step} of 3`} right={notNow} />
         <WizardSteps step={step as Step} go={go} labels={LABELS} />
         <View style={s.form}>
           <View key={step}>{body}</View>
@@ -159,8 +162,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   }
   return (
     <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
-      <PhoneHeader title="Condition and recon" back={step > 1 ? () => go(step - 1) : leave} right={step > 1 ?
-        <Btn kind="link" small label="Not now" onPress={leave} disabled={saving} testID="complete-skip" style={{ minHeight: 44 }} /> : undefined} />
+      <PhoneHeader title="Condition and recon" back={step > 1 ? () => go(step - 1) : leave} right={notNow} />
       <ScrollView ref={scroll} key={step} testID="complete-vehicle-page" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={[phone.page, { paddingBottom: 24 }]}>
         <View>

@@ -17,7 +17,7 @@ export async function offerCompletion(id: string, router: Router) {
   if (await dialog.confirm({
     title: "Add the condition and recon?",
     message: "This vehicle was loaded unseen. If you have seen it now, you can add its recon, service history and condition. "
-      + "The valuation and the deal stay as they are.",
+      + "The valuation and the deal stay as they are. Any dealers who covered it will be told.",
     confirmLabel: "Add details", cancelLabel: "Skip",
   })) open(id, router);
 }
@@ -27,7 +27,7 @@ export function CompleteVehicleButton({ id }: { id: string }) {
   const router = useRouter();
   return (
     <View style={{ gap: 8, alignItems: "flex-start", paddingBottom: 6 }}>
-      <Text style={[TYPE.textSm, { color: C.sand }]}>This vehicle was loaded unseen. Add its recon, service history and condition once you have seen it.</Text>
+      <Text style={[TYPE.textSm, { color: C.sand }]}>This vehicle was loaded unseen. Once you have seen it, add its recon, service history and condition. Any dealers who covered it will be told.</Text>
       <Btn small label="Add condition and recon" onPress={() => open(id, router)} testID="complete-vehicle" style={{ minHeight: 44 }} />
     </View>
   );

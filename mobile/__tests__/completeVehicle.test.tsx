@@ -84,6 +84,7 @@ describe("the page", () => {
     await press("continue");
     expect(screen.getByTestId("complete-error").props.children).toBe("Please choose the service history.");
     await press("svc-None");
+    expect(screen.queryByTestId("complete-error")).toBeNull(); // answered: no longer asked for
     await press("continue");
     await press("complete-save");
     expect(saves()).toHaveLength(0);

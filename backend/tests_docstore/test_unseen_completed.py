@@ -111,6 +111,7 @@ def test_the_dealers_whose_covers_stood_until_the_deal_are_told_once(monkeypatch
 
         await _ready(db)
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.users.insert_many([
             {"id": uid, "email": f"{uid}@example.com", "role": "dealer", "dealership_id": "DA", "active": uid != "gone"}
             for uid in ("closed", "declined", "cancelled", "gone")])
@@ -125,9 +126,18 @@ def test_the_dealers_whose_covers_stood_until_the_deal_are_told_once(monkeypatch
             "done": True, "sold": True, "sale_price_zar": 100000, "buyer": choice})
         assert done.status_code == 200, done.text
         covers = await db.cover_offers.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+
+        async def seen_by_the_other_dealer():
+            page = await api.get("/api/cover/submissions/sub-b", headers=auth(tokens["a"]))
+            assert page.status_code == 200, page.text
+            car = page.json().get("submission") or page.json()
+            return car["unseen"], car.get("overall_condition"), car.get("service_history")
+
+        assert await seen_by_the_other_dealer() == (True, None, None)
         for status, dealers in ((200, 2), (409, None)):
             answer = await api.post("/api/submissions/sub-b/condition", headers=owner, json=SEEN)
             assert answer.status_code == status and answer.json().get("told") == dealers
+        assert await seen_by_the_other_dealer() == (False, "Good", "Full Service History with Agents")
         told = await db[notify_outbox.COLL].find({"payload.pref": "cover_completed"}).to_list(None)
         assert sorted(row["to"][0] for row in told) == ["closed", "ua"]
         notice = told[0]["payload"]
