@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import time
+from collections import Counter
 from typing import Optional
 
 from fastapi import HTTPException
@@ -63,8 +65,9 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     # As it is kept now, or as it was sent: kept so until save_runs.submit_key.
     keys = list(dict.fromkeys((save_runs.submit_key(current["id"], key), key)))
     prior = await car(idempotency_key={"$in": keys})
-    if not prior and await older_keys_left(key) and (older := await kept_as_sent(key, current["id"])):
-        prior = await car(id=older)
+    if not prior and key.startswith("draft-") and await older_keys_left():
+        if older := await kept_as_sent(key, current["id"]):
+            prior = await car(id=older)
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
@@ -87,17 +90,32 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
 
 BY_DRAFT = "submit-keys-by-draft"  # its row in `migrations`: every car is kept under its draft's key
 _by_draft = False  # this process has seen that row
+# How long the server being replaced may go on once this one gets requests: the hosting's overlap and draining time (0
+# and 0 unless they are set) and a wide margin. Set at start-up while that row is missing; 0 in tests.
+OUTGOING_S = 30.0
+outgoing_s = 0.0
+_first_car: Optional[float] = None  # when this server was first asked to save a car in that time
 
 
-async def older_keys_left(key: str) -> bool:
-    """Whether the car a draft sends (`key`) may still be under the key as its form sent it: while a server from before
-    `save_runs.submit_key` can still take cars, and until `keep_by_draft` is through. Asked for a car not found under its
+async def older_keys_left() -> bool:
+    """Whether a car may still be, or be put, under the key as its form sent it: while a server from before
+    `save_runs.submit_key` can still save cars, and until `keep_by_draft` is through. Asked for a car not found under its
     own key only, and never again once it is over."""
     global _by_draft
-    if _by_draft or not key.startswith("draft-"):
-        return False
-    _by_draft = bool(await db.migrations.find_one({"id": BY_DRAFT}, {"_id": 0, "id": 1}))
+    _by_draft = _by_draft or bool(await db.migrations.find_one({"id": BY_DRAFT}, {"_id": 0, "id": 1}))
     return not _by_draft
+
+
+async def outgoing_server_stopped() -> None:
+    """Wait until the server being replaced can't save a car any more. It may still hold this car's first try, whose
+    answer was lost, and would keep it under a key that no index ties to this one's: saved after this one, the car would
+    be in twice. Requests come to one server or the other, so the first car asked of this one starts the count."""
+    global _first_car
+    now = time.monotonic()
+    _first_car = now if _first_car is None else _first_car
+    if (left := _first_car + outgoing_s - now) > 0:
+        logger.info("submission held %.0f s: the server being replaced may still be saving it (#1499)", left)
+        await asyncio.sleep(left)
 
 
 async def _as_sent(**which):
@@ -114,23 +132,25 @@ async def _as_sent(**which):
 
 
 async def kept_as_sent(key: str, dealer_id: str) -> Optional[str]:
-    """The id of this dealer's car that comes from the draft `key` names, but is still under the key as its form sent
-    it. A draft's key can't be turned back into its form's, so the dealer's few such cars are compared."""
+    """The id of this dealer's car that `key` was sent for, but that is still under the key as its form sent it. A
+    draft's key can't be turned back into its form's, so the dealer's few such cars are compared."""
+    if not key.startswith("draft-"):
+        return ((await db.submissions.find_one({"idempotency_key": key, "dealer_id": dealer_id}, {"_id": 0, "id": 1})) or {}).get("id")
     async for row in _as_sent(dealer_id=dealer_id):
         if save_runs.submit_key(dealer_id, row["idempotency_key"]) == key:
             return row["id"]
     return None
 
 
-async def keep_by_draft() -> int:
+async def keep_by_draft() -> Counter:
     """Cars kept under the key as their form sent it, from before `save_runs.submit_key`: kept under their draft's from
     here on, so one whose answer was lost is known again when it comes from Saved drafts (#1499). Until this is through,
     `kept_as_sent` finds them. Each is changed on its locked row, and what was made from it stays current. One already
-    loaded twice is left as it is. Safe to run again. Returns how many."""
+    loaded twice is left as it is. Safe to run again. Returns how many were changed (`cars`) and left (`twice`)."""
     import docstore
     from services import cartrust_files
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
-    done = 0
+    done = Counter(cars=0, twice=0)
     async for row in _as_sent():
         try:
             async with docstore.transaction(db):
@@ -140,9 +160,10 @@ async def keep_by_draft() -> int:
                     continue
                 sets = await cartrust_files._restamped(car, {**car, "idempotency_key": kept})
                 await db.submissions.update_one({"id": car["id"]}, {"$set": {"idempotency_key": kept, **sets}})
-                done += 1
+                done["cars"] += 1
         except docstore.DuplicateKeyError:
-            logger.info("submit keys: %s was loaded twice before; both stay as they are", row["id"])
+            done["twice"] += 1
+            logger.warning("submit keys: %s was loaded twice; both stay as they are", row["id"])
     return done
 
 

@@ -683,6 +683,26 @@ After the release, open Operations, Ownership History once. Reports that matched
 
 If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way. It also doesn't use an answer kept on an order that couldn't be saved. A VIN report or an accident lookup would then be paid for again, and a car's factory options or service history order in that state can't be placed again until the API is updated.
 
+## Releasing the submission keys (#1499, in review)
+
+Two servers keep the same car under different keys while this version replaces an older one, and the database can't refuse the
+second. The new server therefore waits for the older one to stop before it saves its first cars
+([how it works](background-processing.md#cars-kept-under-their-drafts-key-1499-in-review)). Development and production each go
+through this once.
+
+1. **Before.** In Railway, check the API service's overlap and draining time (`RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and
+   `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, or the same settings under Deploy). Both are 0 unless they were set
+   ([Railway's reference](https://docs.railway.com/variables/reference)). Together they must stay under 30 seconds for this release.
+2. **Right after it goes live.** Check that the older deployment is shown as removed. The first new car can take up to 30 seconds
+   to save. Its log line starts with `submission held`.
+3. **Both orders, in development.** Send a car from a new form before its draft is saved, and start the release while it is being
+   sent. Open the car again from Saved drafts and send it once more. My Valuations must show it once, whichever server saved it first.
+4. **After ten minutes.** Read the row `submit-keys-by-draft` in `migrations`. `twice` counts cars that are in twice, also from
+   before this release, and the log names each one. A car named there that was sent during the release means that the wait was too
+   short.
+5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
+   that the wait and the change run again.
+
 ## Revision history
 
 | Date | Version | Change |

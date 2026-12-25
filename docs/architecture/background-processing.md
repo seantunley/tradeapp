@@ -262,8 +262,12 @@ who sent the car again from there could load it twice. `submission_builder.keep_
   among that dealer's own cars (`submission_builder.kept_as_sent`): before anything is prepared, and once more under the
   dealership's lock just before it is saved. So a car that the server being replaced took is known at once. When the row is there,
   each server reads it once and never looks again.
-- **What it can't catch.** A server being replaced that is still working on the first try, and saves it after the second try was
-  saved. That car is then in twice.
+- **The first cars wait.** The server being replaced may still be working on the first try when the second one arrives, and would
+  save it under the other key afterwards. So the first new cars after such an update wait up to 30 seconds, counted from the
+  first one this server is asked to save (`submission_builder.outgoing_server_stopped`), and are looked for again after that.
+  By then the hosting has stopped the older server. No connection, lock or stored photo is held meanwhile. The wait is gone for
+  good once the row is there. The overlap and draining time of the hosting together must stay under 30 seconds
+  ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)).
 - **After going back to an older server.** Delete that row before the newer version goes live again, so that the change runs again.
 - **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
   stays as it is, and so does its double.
