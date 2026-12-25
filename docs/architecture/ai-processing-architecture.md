@@ -77,7 +77,7 @@ ai_usage id scope:key:UTC-hour, n, scope,hour. _reserve increments user/dealersh
 | POST /submissions/{id}/ad-blurb | Advertising text |
 | GET /admin/submissions/{id}/market-estimates | Admin previous estimate history |
 
-Results include input_fp, prompt_version, generated_at and provider provenance where defined; _result_fp purpose-specific selected inputs, delivered reports and prompt version, current_ai_results hides stale data. For matching fingerprint and prompt, dealer may reuse cached result under 600s; admin regeneration exception. Market estimates marked aged after30d and previous history retained max10. Result schema is per-purpose, not a generic LLM answer; update schema/test whenever new fields added.
+Results include input_fp, prompt_version, generated_at and provider provenance where defined; _result_fp purpose-specific selected inputs, delivered reports and prompt version, current_ai_results hides stale data. The input covers the car's ownership report in its sealed form, so a new encryption key would make every result look out of date. Code that seals a report again therefore gives the current results their new input_fp, for a live car, a car in the trash and one being restored (#1499, `cartrust_files.restamp_resealed` and `restamp_trashed`). A result that was already out of date stays so, and nothing is made or paid for again. For matching fingerprint and prompt, dealer may reuse cached result under 600s; admin regeneration exception. Market estimates marked aged after30d and previous history retained max10. Result schema is per-purpose, not a generic LLM answer; update schema/test whenever new fields added.
 
 ## 4. Claim and stale-result protection
 

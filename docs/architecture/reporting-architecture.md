@@ -390,7 +390,9 @@ Each server start derives again every completed ownership report that an older v
 A stored ownership report file is named by the hash of its sealed bytes. Sealing it with a new key therefore makes a new file.
 [`cartrust_files.reseal`](../../backend/services/cartrust_files.py) stores that file, reads it back and changes the car, the VIN
 order and the trash entry that name it in one transaction. The report inside is the same, so the texts and prices already made
-from the car stay current and are not made again. No supplier is called.
+from the car stay current and are not made again. That also holds for a car in the trash, and for one that is restored before
+or after the move. A report file that won't open is passed by and reported, and the other files still move. No supplier is
+called.
 
 ## Names and dates on the printed documents (#1499, in review)
 

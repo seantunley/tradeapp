@@ -250,6 +250,20 @@ A car is loaded before it has a Trust Report, so a saved search for cars with on
 
 With 10,000 cars from 300 dealerships the read took 90 to 161 ms and returned 162 bytes for 25 cars. The pass that closed those 25 took 1.7 seconds, and the next one 90 ms. It grows with the cars that are priced and unanswered.
 
+## Cars kept under their draft's key (#1499, in review)
+
+A server from before this change could keep a car under the key as its form sent it. Its Saved draft names another key, so a dealer
+who sent the car again from there could load it twice. `submission_builder.keep_by_draft` changes such a car to its draft's key.
+
+- **When.** Once per database, in the background after the server starts, and again ten minutes later for a car that the server
+  being replaced still took. Then the row `submit-keys-by-draft` in `migrations` records it, and later starts read only that row.
+  A server that stops before that starts over, which is safe.
+- **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
+  stays as it is, and so does its double.
+- **What stays the same.** Its advert text and other results remain current, so nothing is paid for again. Each car is changed on
+  its locked row.
+- **Cost.** One read of the ids to change, 200 at a time, then one short transaction per car. It asks no supplier.
+
 ## Revision history
 
 | Date | Version | Change |
