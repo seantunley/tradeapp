@@ -423,7 +423,9 @@ Normal mode uses the shared change watcher for new activity. Economy mode uses a
 
 The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
 while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
-Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time.
+Cars are named by the shared `carName` (#1552): year, make, then the derivative. The model is added only when the
+derivative doesn't say it, and the catalogue's production years are left out. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
 
 ## Trust Report builder for the owning dealership (#940, in review)
 

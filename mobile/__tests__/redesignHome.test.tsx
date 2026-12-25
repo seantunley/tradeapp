@@ -910,9 +910,9 @@ describe("Home screen", () => {
     expect(request).toBeDefined();
     await act(async () => request!.resolve({ day: sastDay(Date.now()), covers_today: 3, entries: [
       { id: "t0", action: "cover", first_name: "A dealer", dealership_name: "", year: 2022, make: "Ford",
-        model: "Ranger", created_at: new Date().toISOString() },
+        model: "RANGER 2007 - 2022", derivative: "RANGER 2.0D XLT", created_at: new Date().toISOString() },
     ] }));
-    expect(screen.getByText("A dealer is looking for cover on a 2022 Ford Ranger.")).toBeTruthy();
+    expect(screen.getByText("A dealer is looking for cover on a 2022 Ford RANGER 2.0D XLT.")).toBeTruthy(); // the model said once (#1552)
     await fireEvent.press(screen.getByLabelText("Show today’s platform activity"));
     expect(screen.getByText("Today on TradeApp")).toBeTruthy();
     expect(screen.getByText("3 covers placed across TradeApp today.")).toBeTruthy();

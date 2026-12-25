@@ -418,7 +418,8 @@ The [Deal Log](../../backend/routes/deal_log.py) is an on-demand vehicle read fo
 The activity strip shows submissions across the platform and the day's count of covers placed.
 The dealer's own worklist and recent activity remain separate. The strip label opens the daily list.
 An event with an authorised submission link opens its vehicle. Other events open the list without
-revealing a dealer or public lead link. The feed cannot place or change a cover.
+revealing a dealer or public lead link. Cars are named by year, make and derivative (#1552).
+The feed cannot place or change a cover.
 
 ```mermaid
 flowchart LR

@@ -622,7 +622,9 @@ Other dealers' entries use synthetic identifiers, anonymous labels and hourly ti
 have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
 `server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
 The process shares one projected read per SAST day and signal for up to a minute on demand.
-Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+Each request applies its own visibility rules after the read. Every entry has a `derivative`, empty when the car has
+none, for other dealers' cars and public enquiries too (owner, 25 December 2026, #1552). It was withheld before,
+because it makes a car easier to recognise. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
 
 ### Dealer Home analytics (#941)
 

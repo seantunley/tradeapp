@@ -20,3 +20,6 @@ docs/architecture/configuration-register.md	| 2026-12-25 | {version} | `PHONE_SE
 docs/architecture/pwa-architecture.md	| 2026-12-25 | {version} | The idle limit on a phone (#1553). Only the changed section was checked. |
 docs/architecture/disaster-recovery.md	| 2026-12-25 | {version} | How long a lost sign-out can last after a restore (#1553). Only the changed section was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-25 | {version} | Which roles stay signed in longer on a phone (#1553). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | How the activity strip names a car (#1552). Only the changed text was checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | The activity ticker returns each car's derivative (#1552). Only the changed text was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | How the activity strip names a car (#1552). Only the changed text was checked. |
