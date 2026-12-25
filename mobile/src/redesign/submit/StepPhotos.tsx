@@ -11,6 +11,7 @@ import { move, phoneMotion } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
 import { Box, Grid } from "./controls";
+import { PhotoOutline } from "./PhotoOutline";
 
 /** The design's photo names ("Driver's side"), keyed as the form stores them. */
 const PHOTO_LABEL: Record<string, string> = {
@@ -30,13 +31,67 @@ function PhonePhoto({ uri, slot }: { uri?: string | null; slot: string }) {
     }} />;
 }
 
+/** A computer's photo space (#1545): the photo as it was taken, or the outline of the view to match. */
+function PhotoSpace({ slot, uri, body: shape, touch, pick }: {
+  slot: (typeof PHOTO_ORDER)[number]["key"]; uri?: string | null; body?: string | null; touch: boolean; pick: (from?: "gallery") => void;
+}) {
+  const label = PHOTO_LABEL[slot];
+  return (
+    <View>
+      <Pressable onPress={() => pick()} testID={`photo-${slot}`} accessibilityRole="button"
+        accessibilityLabel={uri ? `${label} photo, tap to replace` : `Add the ${label} photo`}
+        style={({ hovered }: any) => [s.space, uri ? s.filled : { borderColor: hovered ? C.sand : C.fog }]}>
+        {({ hovered }: any) => uri ? (
+          <>
+            <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID={`photo-preview-${slot}`} />
+            {hovered ? <View style={s.replace}><Text style={s.choose}>Replace photo</Text></View> : null}
+          </>
+        ) : (
+          <>
+            <PhotoOutline slot={slot} body={shape} />
+            <View style={s.add}><NavIcon name="plus" size={15} color={C.white} /><Text style={s.choose}>Choose photo</Text></View>
+          </>
+        )}
+      </Pressable>
+      {touch ? (
+        <Pressable onPress={() => pick("gallery")} testID={`photo-gallery-${slot}`} accessibilityRole="button"
+          accessibilityLabel={`Choose the ${label} photo from your gallery`} style={s.gallery}>
+          <View style={s.galleryIcon}><NavIcon name="gallery" size={17} color={C.white} /></View>
+        </Pressable>
+      ) : null}
+      <View style={s.caption}>
+        <Text style={[body(700), { fontSize: 14, lineHeight: 20, color: C.white }]}>{label}</Text>
+        <View style={s.status}>
+          {uri ? <NavIcon name="check" size={14} color={C.green} /> : null}
+          <Text style={[TYPE.textSm, { color: uri ? C.green : C.amber }]}>{uri ? "Added" : "Match the outline"}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function StepPhotos({ vm, cols }: { vm: SubmitVehicleVM; cols: number }) {
   const desk = useDesk();
-  const animatePhotos = !desk && phoneMotion();
+  const animatePhotos = phoneMotion();
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const touch = isTouchScreen();
   const next = nextRequiredPhoto(vm.photos);
-  const phoneWeb = Platform.OS === "web" && !desk && touch;
+  const phoneWeb = Platform.OS === "web" && touch;
+  if (desk) {
+    return (
+      <Box label={`Photos · ${taken} of 6 photos`}>
+        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 6 }]}>
+          {`All six photos are needed. ${touch ? "Take new photos in landscape. Gallery photos" : "Uploads"} can be portrait or landscape and skip photo checks.`}
+        </Text>
+        <Grid cols={2} gap={12} colGap={14}>
+          {PHOTO_ORDER.map(({ key }) => (
+            <PhotoSpace key={key} slot={key} uri={vm.photos[key]} body={vm.bodyType} touch={touch}
+              pick={(from) => (from ? vm.pickPhoto(key, from) : vm.pickPhoto(key))} />
+          ))}
+        </Grid>
+      </Box>
+    );
+  }
   return (
     <Box label={`Photos · ${taken} of 6 photos`}>
       <Text style={[TYPE.textSm, { color: C.white }]}>All six photos are needed.</Text>
@@ -52,14 +107,13 @@ export function StepPhotos({ vm, cols }: { vm: SubmitVehicleVM; cols: number }) 
               {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
               <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, undefined, true) : vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                 accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
-                style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field }, touch ? s.touchShot : { aspectRatio: 4 / 3 },
+                style={({ hovered }: any) => [s.shot, { borderRadius: radius.field }, touch ? s.touchShot : { aspectRatio: 4 / 3 },
                   uri ? { borderStyle: "solid", borderColor: phoneWeb ? C.green : C.white } : { borderColor: phoneWeb && check?.status === "checking" ? C.green : hovered ? C.sand : C.fog },
                   phoneWeb && { backgroundColor: "#1B2827" }]}>
                 {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
-                {animatePhotos ? <PhonePhoto uri={uri} slot={key} /> : uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, desk ? null : { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
-                {/* On a computer the name and tick sit on a solid strip, so the photo stays clear and the words readable. */}
-                <View style={uri && desk ? s.strip : s.stack}>
-                  <NavIcon name={uri ? "check" : "plus"} size={uri && desk ? 15 : 22} color={uri ? (phoneWeb || desk ? C.green : C.white) : C.sand} />
+                {animatePhotos ? <PhonePhoto uri={uri} slot={key} /> : uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
+                <View style={s.stack}>
+                  <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? (phoneWeb ? C.green : C.white) : C.sand} />
                   <Text style={[body(600), { fontSize: 12, lineHeight: 18, textAlign: "center", color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
                 </View>
               </Pressable>
@@ -80,10 +134,16 @@ export function StepPhotos({ vm, cols }: { vm: SubmitVehicleVM; cols: number }) 
 }
 
 const s = StyleSheet.create({
+  space: { aspectRatio: 1.9, borderWidth: 1.5, borderStyle: "dashed", borderRadius: 10, overflow: "hidden", alignItems: "center", justifyContent: "center",
+    gap: 6, backgroundColor: "#16181C" },
+  filled: { borderStyle: "solid", borderColor: C.mist },
+  add: { flexDirection: "row", alignItems: "center", gap: 6 },
+  choose: { ...body(600), fontSize: 13, lineHeight: 18, color: C.white },
+  replace: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", paddingVertical: 8, backgroundColor: C.overPhoto },
+  caption: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 6, paddingHorizontal: 2 },
+  status: { flexDirection: "row", alignItems: "center", gap: 5 },
   shot: { borderWidth: 1.5, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 4, overflow: "hidden", paddingHorizontal: 4 },
   stack: { alignItems: "center", gap: 4 },
-  strip: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 5, paddingVertical: 4, paddingHorizontal: 4, backgroundColor: C.void },
   touchShot: { paddingTop: 44, paddingBottom: 8, minHeight: 100 },
   gallery: { position: "absolute", top: 0, right: 0, width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   galleryIcon: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.mist,

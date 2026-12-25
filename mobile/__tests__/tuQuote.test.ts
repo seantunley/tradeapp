@@ -47,16 +47,16 @@ describe("paid lookups", () => {
   });
 
   it("one request per car and dealership, made for that dealership; kept for revisits; in-flight shared", async () => {
-    mockApiFetch.mockResolvedValue({ trade: 100000, quote_id: "q1", dealership_id: "DA" });
+    mockApiFetch.mockResolvedValue({ trade: 100000, retail: 120000, quote_id: "q1", dealership_id: "DA" });
     const [x, y] = await Promise.all([lookUp(A, "DA"), lookUp(A, "DA")]); // StrictMode / double render
-    expect(x).toEqual({ state: "ok", trade: 100000, id: "q1" });
+    expect(x).toEqual({ state: "ok", trade: 100000, retail: 120000, id: "q1" });
     expect(y).toEqual(x);
     expect(mockApiFetch.mock.calls[0][1].headers).toEqual({ "X-Dealership-Id": "DA" });
     await lookUp(B, "DA");
     await lookUp(A, "DA"); // back to the first car: kept, not paid again
     expect(mockApiFetch).toHaveBeenCalledTimes(2);
     mockApiFetch.mockResolvedValue({ trade: 100000, quote_id: "q2", dealership_id: "DB" });
-    expect(await lookUp(A, "DB")).toEqual({ state: "ok", trade: 100000, id: "q2" }); // another dealership: its own
+    expect(await lookUp(A, "DB")).toEqual({ state: "ok", trade: 100000, retail: null, id: "q2" }); // another dealership: its own
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
   });
 
