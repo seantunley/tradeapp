@@ -15,10 +15,11 @@ flowchart TD
   A[Condition form] --> B{Voice mode}
   B --> C[Guided walkthrough]
   B --> D[Note-Taker]
-  C --> E[Finish]
-  D --> E
-  E --> F[Extract dealer findings once]
-  F --> G[Validate marks and prices]
+  C --> M[Follow dealer language and switches]
+  D --> M
+  M --> E[Explicit finish]
+  E --> F[Extract English dealer findings once]
+  F --> G[Validate wording, marks and prices]
   G --> H[Merge into editable form]
   C --> I[Private audio capture]
   D --> I
@@ -28,6 +29,22 @@ flowchart TD
 ```
 
 The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
+
+## Language and report checks (#1556, in review)
+
+Submit and the API reject a remaining “Check description” number in any description or detailing note, including a panel-prefixed accessory. Drafts preserve these entries. Correct the wording in the form before submitting. An Other finding on a tyre exposes the description field without changing the tread or cost. A second dictation that cannot identify an existing named item keeps the first entry intact and shows the proposed amount under Captured observations for review.
+
+Common workshop terms are checked first. The API also uses a [local word index](../../backend/scripts/build_inspection_words.py) generated offline from the English SCOWL dictionary and the bundled vehicle catalogue's makes and models. The modified dictionary's [licence and attribution](../../backend/services/inspection_words.LICENSE) accompany the compressed index. To refresh it, run `python backend/scripts/build_inspection_words.py` with the pinned Hunspell input files and review the regenerated data. The API loads the index when first needed and reuses it (about 9 MB per process after loading). No word lookup sends dealer text elsewhere.
+
+Shared English and Afrikaans words such as “glad” in “Band is glad” can hide untranslated text. The API asks the dealer to check these descriptions and keeps the price. Ordinary English such as “Bull bars bent” stays intact. The vocabulary check recognises doesn’t, won’t, isn’t, don’t, can’t and hasn’t with straight or curly apostrophes. It preserves the original English wording and still checks the rest of the description. It cannot distinguish every word shared between languages or verify the meaning of a translation.
+
+Both modes ask Ava to follow the dealer's last clear language or mix. The targets are English, Afrikaans, isiZulu, isiXhosa, isiNdebele, Sepedi, Sesotho, Setswana, siSwati, Tshivenda and Xitsonga. A borrowed car part name or a short answer need not change the conversation. Before the dealer speaks, a new session defaults to English. Resume uses the form's recent turns. There is no stored language profile. The recording and transcript stay in the original languages.
+
+The [language rules](../../backend/services/inspection_languages.py) supply the same short section and finish phrases to the session and browser. Only complete guide statements can trigger these controls. If a paraphrase is missed, select the section or tap Finish. Live finding previews still depend on recognised English confirmations. Final extraction uses the conversation even if a preview was missed.
+
+The extractor translates into English during the existing request. The server checks free descriptions after resolving aliases and fallback labels. If wording cannot be verified, a numbered English reminder replaces that field. The form keeps valid conditions, prices and tread readings. The dealer can check captured observations and edit the description. The screen counts these entries separately from observations that could not be added. Two different reminders still count separately even if they have the same English wording.
+
+Before rollout, have fluent speakers test each language in both modes on a phone. Check accents, noisy forecourts, switching languages, interruptions, a skipped section and an explicit finish. Try “Die boot badge is weg, R700”, then “No, maak dit nine fifty”. Expect a single missing badge on the boot at R950. Withdraw it and check that it disappears. Confirm no repair is recorded for “geen duik nie”. The automated checks use simulated responses and do not establish spoken accuracy.
 
 ## One finish, one editable form (#1450)
 

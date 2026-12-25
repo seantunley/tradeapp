@@ -28,6 +28,7 @@ describe("page code", () => {
     expect(pageFor("/vehicle/car-1")).toBe("/vehicle/[id]");
     expect(pageFor("/cover/car-1")).toBe("/cover/[id]");
     expect(pageFor("/covers/car-1")).toBe("/covers/[id]");
+    expect(pageFor("/vehicle/complete/car-1")).toBe("/vehicle/complete/[id]");
     for (const other of ["/vehicle/car-1/x", "/nowhere", "/constructor", "/share"]) expect(pageFor(other)).toBeUndefined();
     expect(loadPage("/nowhere")).toBeUndefined();
   });

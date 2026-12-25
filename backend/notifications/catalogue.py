@@ -158,6 +158,15 @@ EVENTS.update({
                           "{car}\nCancelled cover · {amount}\n\nCheck the changes before giving a new cover.",
                   "button": "Review vehicle", "footer": _AGENT_FOOTER},
     },
+    # A car loaded unseen was completed after its deal (#1533). Goes to the dealers whose covers stood until the deal.
+    "cover_completed": {
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_completed", "link": "app",
+        "variables": ("name", "car"),
+        "email": {"subject": "Condition added: {car}", "heading": "The vehicle’s condition was added",
+                  "text": "Hello {name},\n\nYou gave cover on this vehicle before its dealer had seen it. The dealer has now "
+                          "added its condition and recon.\n\n{car}\n\nThe deal has not changed.",
+                  "button": "Open the car", "footer": _AGENT_FOOTER},
+    },
     # The day before a car leaves the live feed (notifications/feed_ending.py). Covers have no timer (#454), so
     # this speaks of the car's place in the feed, never of covers expiring.
     "feed_ending": {
@@ -175,7 +184,7 @@ EVENTS.update({
 # recipient must still reach that dealership when it is queued and when it is sent (recipients.reaches). One
 # without that binding is never queued, and never sent (re-review of PR 1138).
 TRADING = ("cover_offer_received", "cover_changed", "cover_declined", "cover_won", "cover_cancelled_condition",
-           "feed_ending")
+           "cover_completed", "feed_ending")
 for _event in TRADING:
     EVENTS[_event]["scoped"] = True
 
@@ -226,6 +235,10 @@ META = {
                                   "when": "The car's dealer confirms a material condition change. Goes to the "
                                           "covering dealer.",
                                   "sample": {**_COVER_SAMPLE, "change": "condition"}},
+    "cover_completed": {"group": "Covers", "label": "Condition added after the deal",
+                        "when": "A dealer adds the condition and recon of a car loaded unseen, once its deal is done. "
+                                "Goes to the dealers who covered it.",
+                        "sample": _COVER_SAMPLE},
     "feed_ending": {"group": "Cars", "label": "Car closing for covers",
                     "when": "The day before a car closes for covers. Goes to the car's dealer.",
                     "sample": {"name": "Ann", "car": "2020 VW Polo", "until": "Wednesday 16 December at 14:00",
@@ -332,7 +345,7 @@ def lint(event: str, channel: str, parts: dict) -> list:
 
 # Only the default wording has a separate summary paragraph. Custom wording always stays intact.
 _HIGHLIGHT = {"application_received", "application_email_code", "cover_offer_received", "cover_won",
-              "cover_declined", "cover_cancelled_condition", "feed_ending"}
+              "cover_declined", "cover_cancelled_condition", "cover_completed", "feed_ending"}
 
 
 def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -> dict:

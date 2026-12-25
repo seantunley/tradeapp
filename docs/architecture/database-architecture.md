@@ -490,6 +490,8 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 
 ## Inspection data and media (#1450)
 
+An inspection preview or saved draft may carry an English description reminder (#1556, in review). [Panel validation](../../backend/models/submission.py) rejects that marker in both descriptions and detailing notes on submission and condition edits. The dealer must replace the wording first. Validation runs before a write, so rejected edits cannot change totals, cancel covers or append an accepted edit to the audit trail. No new database field is needed.
+
 The existing panel array accommodates up to twelve independent Other marks for each of body, interior, wheels and mechanical. Stable IDs start at `body_other`, `interior_other`, `wheels_other` and `mechanical_other`, with suffixes `_2` through `_12`. Each submitted mark carries condition `Other` and a printable description in `other` of at most 120 characters. Its optional whole-rand cost and evidence stay tied to the same ID after edits. Detailing keeps its own catalogue. The audio uses separate managed media references, so no table or index migration is needed.
 
 ## Vehicle condition storage (#965, #1012, #1033)
@@ -740,6 +742,10 @@ The API and the database are in different cities, so a statement costs about 9 m
 - **The planner is told the storage is solid state.** PostgreSQL's default `random_page_cost` of 4 is for spinning disks, and development had it. For a dealership with a tenth of all cars, PostgreSQL then preferred to read every car rather than use the dealership's index. The pool sends `random_page_cost=1.1` with the setting above. That car's deal log went from 216 ms to 85 ms with 10,000 cars. Like the plan setting, it isn't sent when all three limits are empty.
 
 Tests count what crosses the wire with the `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py): [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) and [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py). No table, index or setting changed.
+
+## Fields written when a car loaded unseen is completed (#1533, in review)
+
+No table, index or new field. The save ([condition route](../../backend/routes/submission_condition.py)) updates the car's existing inspection fields, `unseen`, `reconditioning_items`, `reconditioning_total_zar`, `panel_photo_ids`, `condition_revision`, `cover_revision`, `condition_edited_at` and `body_panels_edited_at` in one transaction with its audit entry, its photos and the queued notices. It locks the car's cover state first, like a cover or an outcome. `condition` is worked out from the four ratings; `price` is never written. [submission_builder.py](../../backend/services/submission_builder.py) builds these fields for a new car and for this save.
 
 ## After the UX check of 25 December 2026 (#1536)
 

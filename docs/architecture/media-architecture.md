@@ -259,6 +259,14 @@ The small list photo is made, checked and stored as before. The lists named in t
 
 The seal on a new PDF names "TradeApp" as the signer and in its reason. The digest, certificate and checks are unchanged, and a PDF sealed before the change still verifies.
 
+## Photos kept when a car loaded unseen is completed (#1533, in review)
+
+An unseen car can already hold recon and inspection photos. Completing it ([condition route](../../backend/routes/submission_condition.py)) writes one manifest update, inside the car's transaction:
+
+- **Recon.** `rebind_recon` ([photo store](../../backend/core/photo_store.py)) keeps each saved line's entry with its line, by the line's old place, and puts the new lines' prepared entries beside them. A saved photo that can't be matched to a line stops the save (409).
+- **Inspection photos.** `append_panel_photos` merges the new slots with the saved ones and refuses a slot already taken.
+- **Lock.** The new files are stored before the transaction. The manifest is written last, after the dealers' notices, so the sweep lock is held for that write and the commit only.
+
 ## Revision history
 
 | Date | Version | Change |

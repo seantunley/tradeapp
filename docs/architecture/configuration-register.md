@@ -570,6 +570,10 @@ This work adds no setting. The connection pool keeps statements of any length pr
 
 No new setting, secret or switch. A new valuation takes the dealership's present name from its record ([submission builder](../../backend/services/submission_builder.py)). An admin's existing Active switch on a dealership now also decides whether its cars are in Give Cover. The saved-search scan after a car's first Trust Report runs only while `STORED_DOCUMENTS_ENABLED` is on.
 
+## Completing a car loaded unseen (#1533, in review)
+
+No new setting, secret or server switch. Dealers get one more notification choice, `cover_completed`, in Profile, Preferences ([account routes](../../backend/routes/account.py)).
+
 ## After the UX check of 25 December 2026 (#1536)
 
 The app's display name, the register's descriptions and the default labels spell the brand "TradeApp". No setting was added, renamed or given a new default, and the app identity stays `za.co.tradeapp.app`. An entry of the secrets register opens in the cockpit's one pop-up instead of a side sheet.
@@ -669,6 +673,8 @@ The action principal needs no direct ECS, database, vault or key administration 
 Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` controls how long an unclaimed recording remains valid (default 24 hours). Saved draft and vehicle recordings follow their parent media lifecycle. Removing the provider secret disables new capture without revoking authorised playback of stored clips. The service uses fixed limits of 16 MiB per clip and two simultaneous recording reads or uploads per worker. No new credential is needed.
 
 ## Development inspection assistance (#1350)
+
+The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556, in review). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
 
 `OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 

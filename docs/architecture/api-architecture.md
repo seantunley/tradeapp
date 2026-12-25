@@ -1254,6 +1254,23 @@ No route or field was added. These answers changed:
 - `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
 - `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
 
+## The route that completes a car loaded unseen (#1533, in review)
+
+`POST /api/submissions/{sub_id}/condition` ([condition route](../../backend/routes/submission_condition.py)) takes the recon, service history and condition of a car loaded "Vehicle unseen", once its deal is done. The body is Submit's own [inspection fields](../../backend/models/submission.py) plus `revision`; the four ratings, the overall word and the service history are required, and any other field is refused (422), so no price, quote or vehicle detail can come with it.
+
+| Answer | When |
+| --- | --- |
+| 200 | Saved. The condition snapshot, plus `told`: how many covering dealers are being told. |
+| 400 | A photo was refused, or its upload was used or expired. Nothing is saved. |
+| 403, 404 | Another dealership's car, or no such car. |
+| 409 | The car was not loaded unseen or is already completed, its deal is not done, it was withdrawn, or `revision` is old. |
+
+`GET` on the same path now also returns `id`, `reference`, `name`, `dealership_id` and `can_complete`, which is all the page needs: about 0.5 KB for a car with nothing recorded yet. `PATCH` is unchanged.
+
+Recon, marks and inspection photos can be saved by `PATCH` while a car is still unseen. While `can_complete` is true, `GET` therefore also returns the saved service and damage fields, each recon line's photos and `panel_photos`, as signed links. In the `POST`, `marked_panels` and `reconditioning_items` are each the whole list when sent and stay as saved when left out. A saved recon line is named by its `index` with only what changed, and keeps its photos; `photos` belong to new lines only (422 otherwise). An inspection photo is only ever added: a slot already taken is refused (409).
+
+Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1384,6 +1401,10 @@ GET and POST on /api/submissions/{sub_id}/external-covers list and add the outsi
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 ## Dealer inspection API (#1450)
+
+In a conditions response, numbered English reminders can replace individual descriptions without losing valid measurements or prices (#1556, in review). The server counts distinct unresolved items before replacing uncertain text. If more than 24 need attention, `unresolved_count` carries the total and `unresolved` holds the first 24 labels. Clients otherwise use the array length.
+
+With `local_cues: true`, the voice response also carries a server-defined `cues` map (#1556, in review). Each language row starts with its closing phrase. Guided rows add the next, reviewed and skip prefixes followed by five local section names in form order. English keeps its original parser. Clients that omit the flag retain the original response and English closing cue. Client-supplied phrases never become instructions. The [language rules](../../backend/services/inspection_languages.py) keep the conditions response in English and route unrecognised descriptions to manual review.
 
 The development [inspection endpoints](../../backend/routes/inspection.py) require an active dealer in a specific dealership and the server’s inspection credential. `POST /api/inspection/voice` accepts a guided or notes mode, audio-only SDP and optional bounded history. It returns a connection answer, duration cap and opaque ticket. `POST /api/inspection/voice/ready` confirms startup for the same identity. A bad or expired ticket returns 409. The assistant no longer sequences photos. The ordinary camera still uses `POST /api/inspection/photo/{slot}` with a small JPEG.
 

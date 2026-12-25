@@ -1,5 +1,6 @@
 /** The outcome draft and its saving (README §5), shared by the desktop card and the phone sheet. */
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useRouter } from "expo-router";
 
 import type { Buyer } from "../ExternalDealers";
 import { apiFetch } from "@/src/api";
@@ -7,6 +8,7 @@ import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { phoneMotion } from "../phoneMotion";
+import { offerCompletion } from "./completeOffer";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
@@ -23,6 +25,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
   // One save or decline at a time, however it is started (a double tap lands before `saving` re-renders): a ref,
   // set before any await (#443 review).
   const inFlight = useRef(false);
+  const router = useRouter();
+  const loadedUnseen = sub?.unseen === true && sub?.deal?.done !== true;
 
   const patch = useCallback(async (body: object, after?: () => void) => {
     if (inFlight.current) return false;
@@ -36,6 +40,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       if ("done" in body && body.done === true && data.deal?.done === true && phoneMotion()) {
         toast.success("Deal done", undefined, "deal");
       }
+      // Not awaited: the deal is saved, and its dialog closes whatever the dealer answers here (#1533).
+      if (loadedUnseen && data.deal?.done === true) void offerCompletion(subId, router);
       reloadCovers?.();
       return true;
     } catch (e: any) {
@@ -46,7 +52,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       inFlight.current = false;
       setSaving(false);
     }
-  }, [subId, setSub, reloadCovers]);
+  }, [subId, setSub, reloadCovers, loadedUnseen, router]);
 
   return {
     draft, selection, select, review, setReview, saleReason, setSaleReason,

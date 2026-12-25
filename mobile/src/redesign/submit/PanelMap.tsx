@@ -11,6 +11,7 @@ import { type MarkedPanel, isDetail, isOtherPart, otherParts, manualValet, MECHA
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { photoUri } from "@/src/utils/vehicle-detail";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
@@ -245,18 +246,26 @@ export function InteractivePanelDiagram({ marks, valet, selected, onSelect, phot
   </PanelDiagram>;
 }
 
-/** Up to three photos of a part: a new one takes the first free slot. */
-export function PartPhotos({ panel, name, photos, pick, remove }: {
-  panel: string; name: string; photos: Record<string, string>;
+const NO_PHOTOS: Record<string, string> = {};
+
+/** Up to three photos of a part: a new one takes the first free slot. The car's own (`saved`) are only shown: they can be
+ *  added to, never replaced or removed (#1533). */
+export function PartPhotos({ panel, name, photos, saved = NO_PHOTOS, pick, remove }: {
+  panel: string; name: string; photos: Record<string, string>; saved?: Record<string, string>;
   pick: (slot: string, source?: "gallery") => void; remove: (slot: string) => void;
 }) {
   const touch = isTouchScreen();
   const slots = photoSlots(panel);
-  const free = slots.find(key => !photos[key]);
-  const count = slots.filter(key => photos[key]).length;
+  const free = slots.find(key => !photos[key] && !(key in saved));
+  const count = slots.filter(key => photos[key] || key in saved).length;
   return <View style={s.attachment}>
     <Text style={s.photoLabel}>{panel.endsWith("_tyre") ? "Tyre" : panel.endsWith("_rim") ? "Rim" : isDetail(panel) || viewFor(panel) === "mechanical" ? name : "Panel"} photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
     <View style={s.photoActions}>
+      {slots.filter(key => key in saved).map(key => <View key={key} style={s.tile}>
+        {saved[key] ? <Image source={{ uri: photoUri(saved[key]) }} resizeMode="cover" style={s.stagedPhoto} accessibilityLabel={"Saved photo of " + name} />
+          : <Text style={s.hint}>The photo is unavailable.</Text>}
+        <Text style={s.hint}>Already saved</Text>
+      </View>)}
       {slots.filter(key => photos[key]).map(key => <View key={key} style={s.tile}>
         <Pressable accessibilityRole="button" onPress={() => pick(key)} accessibilityLabel={"Replace photo of " + name}>
           <Image source={{ uri: photos[key] }} resizeMode="cover" style={s.stagedPhoto} accessibilityLabel={"Photo of " + name} />
@@ -286,15 +295,15 @@ export function PartPhotos({ panel, name, photos, pick, remove }: {
   </View>;
 }
 
-export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
+export function PanelMap({ vm, desk, savedPhotos = NO_PHOTOS }: { vm: SubmitVehicleVM; desk: boolean; savedPhotos?: Record<string, string> }) {
   const photos = vm.panelPhotos ?? {};
-  const pins = photographedParts(Object.keys(photos));
+  const pins = photographedParts(Object.keys({ ...savedPhotos, ...photos }));
   const navigation = useConditionNavigation(vm.markedPanels);
   const valet = manualValet((vm.reconItems ?? []).map(r => ({ category: r.category, amount_zar: Number(r.amount.replace(/,/g, "")) })));
   return <PanelEditor valet={valet} navigation={navigation} marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
     removePhoto={vm.removePanelPhoto}
     photoPanels={vm.markedPanels.filter(({ panel }) => pins.includes(panel)).map(({ panel }) => panel)}
-    attachment={(panel, name) => <PartPhotos panel={panel} name={name} photos={photos}
+    attachment={(panel, name) => <PartPhotos panel={panel} name={name} photos={photos} saved={savedPhotos}
       pick={vm.pickPanelPhoto} remove={vm.removePanelPhoto} />} />;
 }
 
@@ -477,7 +486,7 @@ function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, removePho
             Previously recorded: {panelDetails(cur ?? {}).join(" · ")}
           </Text> : null}
           </> : null}
-          {otherItem || (!tyre && conditions.includes("Other")) ? <>
+          {otherItem || conditions.includes("Other") ? <>
             <Text style={s.label}>{otherItem ? "Item and issue" : mechanical ? "Describe other issue" : "Describe other damage"}</Text>
             <Field value={cur?.other ?? ""} maxLength={OTHER_MAX} testID="panel-other" accessibilityLabel="Other description"
               placeholder="Required" bad={!!cur && !cur.other?.trim()}

@@ -128,7 +128,10 @@ def clean_extras_other(value) -> Optional[str]:
     return value.strip().replace("<", "‹").replace(">", "›") or None
 
 
-def clean_panels(value, *, draft=False) -> list[dict]:
+_DESCRIPTION_REMINDER = re.compile(r"\bcheck\s+description\s+[0-9]+\b", re.I)
+
+
+def clean_panels(value, *, draft=False, inspection_preview=False) -> list[dict]:
     """Normalise old and new clients into one ordered record per panel. Readings remain separate from rand."""
     if value is None:
         return []
@@ -166,6 +169,8 @@ def clean_panels(value, *, draft=False) -> list[dict]:
         if other is not None and (not isinstance(other, str) or len(other) > OTHER_MAX or not other.isprintable()):
             raise ValueError(f"Describe other damage in one line of up to {OTHER_MAX} characters")
         other = (other or "").strip().replace("<", "‹").replace(">", "›")
+        if not (draft or inspection_preview) and any(_DESCRIPTION_REMINDER.search(s) for s in (other, note or "")):
+            raise ValueError(f"Describe the item on {panel_name(p['panel'])} in English.")
         if "Other" in choices and not other and not draft:
             raise ValueError(f"{panel_name(p['panel'])} needs a description for Other")
         if other and "Other" not in choices:
@@ -291,7 +296,125 @@ def recording_ids(value: list) -> list[str]:
     return value
 
 
-class VehicleSubmission(BaseModel):
+class Inspection(BaseModel):
+    """What a look at the car gives: condition, service history and plans, damage and recon. Part of the submission
+    form, and on its own for a car loaded unseen and completed after its deal (#1533): one set of rules for both."""
+    # "Vehicle Unseen, Subject to View & Less to Spend" flag. When the dealer
+    # is requesting a desktop valuation without having inspected the car,
+    # every physical-inspection field below (condition ratings, recon,
+    # service history, damage) becomes non-mandatory and the valuation is
+    # flagged loudly in every UI + the PDF.
+    unseen: Optional[bool] = False
+
+    # Four condition pillars (1-10). We took over the old exterior/tyre
+    # fields with the new mechanical/cosmetic/history pillars — interior
+    # stays as-is. exterior_condition / tyre_condition are kept as optional
+    # for backwards compatibility with legacy submissions.
+    # When `unseen=True` these become optional (defaulted to a neutral 5
+    # so scoring & downstream analytics don't blow up); the UI hides the
+    # rating cards entirely in that mode.
+    mechanical_condition: int = Field(default=5, ge=1, le=10)
+    cosmetic_condition: int = Field(default=5, ge=1, le=10)
+    interior_condition: int = Field(default=5, ge=1, le=10)
+    history_condition: int = Field(default=5, ge=1, le=10)
+
+    # Service history — optional when `unseen=True`.
+    service_history: Optional[ServiceHistory] = None
+    last_service_date: Optional[str] = None   # ISO date or None → "TBC"
+    last_service_mileage: Optional[int] = None
+
+    # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
+    # pillars above still drive the valuation.
+    overall_condition: Optional[OverallCondition] = None
+    marked_panels: list[dict] = []
+    panel_photos: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _panel_details(self):
+        clean_panel_photos(self.panel_photos, [] if self.unseen else self.marked_panels, allow_upload=True)
+        # Rebuild tagged rows even on resubmission. Older clients copy category and area but drop
+        # the tag, so recognise an unchanged echo of our generated line as well.
+        derived = list(panel_recon_lines([] if self.unseen else self.marked_panels))
+        echoes = {(row["area"], row["category"], row["amount_zar"]) for row in derived}
+        manual = []
+        for row in self.reconditioning_items:
+            if "body_panel" in row:
+                if row["body_panel"] not in PANELS:
+                    raise ValueError("Unknown body panel on a recon line")
+                continue
+            if (not row.get("photos") and not row.get("photo") and isinstance(row.get("category"), str)
+                    and (row.get("area"), row["category"], row.get("amount_zar")) in echoes):
+                continue
+            manual.append(row)
+        if not self.unseen and duplicate_valet(manual, self.marked_panels):
+            raise ValueError("Valet is already included in recon")
+        self.reconditioning_items = manual + derived
+        return self
+
+    @field_validator("marked_panels", mode="before")
+    @classmethod
+    def _panels(cls, value):
+        return clean_panels(value)
+
+    # Damage / paint — optional when the vehicle is unseen (we can't
+    # know paint or accident history without inspecting).
+    paint_evidence: Optional[bool] = None
+    # Optional detail selected when paint_evidence == True
+    paint_quality: Optional[Literal["Excellent", "Fair", "Poor"]] = None
+    accident_damage: Optional[bool] = None
+    # Multiple damage categories identifiable in the dealer's inspection.
+    # Free-string list so the enum can grow without a migration; the UI
+    # currently offers: Cosmetic, Structural, Mechanical, Glass,
+    # Electrical/Functional.
+    accident_damage_types: list[str] = []
+
+    # Reconditioning costs: list of {label: str, amount_zar: float}
+    reconditioning_items: list[dict] = []
+
+    @field_validator("reconditioning_items")
+    @classmethod
+    def _recon_amounts(cls, items: list[dict]) -> list[dict]:
+        """Each amount must be a real, non-negative number of rand (CORE-18: text crashed the submission with a
+        500 and negative amounts reduced the recon total). '1 500,50'-style input is accepted and normalised."""
+        clean = []
+        for i, item in enumerate(items or []):
+            if not isinstance(item, dict):
+                raise ValueError(f"reconditioning item {i + 1} must be an object")
+            raw = item.get("amount_zar", 0)
+            if isinstance(raw, str):
+                raw = raw.replace(" ", "").replace("\u00a0", "").replace(",", ".") or "0"
+            try:
+                amount = float(raw if raw is not None else 0)
+            except (TypeError, ValueError):
+                raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
+            if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
+                raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
+            from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
+                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
+            pics = item.get("photos") if isinstance(item.get("photos"), list) else []
+            if len(pics) > MAX_RECON_PHOTOS:
+                raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")
+            for pic in [*pics, item.get("photo")]:
+                check_image_value(pic, f"reconditioning item {i + 1} photo")
+            # The part of the car the line is for ("Rear bumper", #211): one short line, never markup (#162).
+            area = item.get("area")
+            if area is not None and (not isinstance(area, str) or len(area) > 60 or "\n" in area):
+                raise ValueError(f"reconditioning item {i + 1}: area must be one line of at most 60 characters")
+            area = (area or "").strip().replace("<", "‹").replace(">", "›") or None
+            clean.append({**item, "area": area, "amount_zar": round(amount, 2)})
+        return clean
+
+    # Factory Warranty & Maintenance Plan status (dealer-declared at
+    # valuation time). Kept independent so a car can be under Maintenance
+    # Plan but not Factory Warranty, or vice versa. `None` = not answered
+    # (legacy submissions).
+    factory_warranty_status: Optional[Literal["active", "expired"]] = None
+    maintenance_plan_status: Optional[Literal["active", "expired"]] = None
+    service_plan_status: Optional[Literal["active", "expired"]] = None
+
+
+class VehicleSubmission(Inspection):
     # One-use private media references. The submission builder never copies them to the public vehicle record.
     inspection_recording_ids: list[str] = Field(default_factory=list, max_length=12)
     inspection_recording_draft_id: Optional[str] = Field(default=None, max_length=100)
@@ -341,24 +464,6 @@ class VehicleSubmission(BaseModel):
     # attachment to the submission.
     license_disk_photo: Optional[str] = None
 
-    # "Vehicle Unseen, Subject to View & Less to Spend" flag. When the dealer
-    # is requesting a desktop valuation without having inspected the car,
-    # every physical-inspection field below (condition ratings, recon,
-    # service history, damage) becomes non-mandatory and the valuation is
-    # flagged loudly in every UI + the PDF.
-    unseen: Optional[bool] = False
-
-    # Four condition pillars (1-10). We took over the old exterior/tyre
-    # fields with the new mechanical/cosmetic/history pillars — interior
-    # stays as-is. exterior_condition / tyre_condition are kept as optional
-    # for backwards compatibility with legacy submissions.
-    # When `unseen=True` these become optional (defaulted to a neutral 5
-    # so scoring & downstream analytics don't blow up); the UI hides the
-    # rating cards entirely in that mode.
-    mechanical_condition: int = Field(default=5, ge=1, le=10)
-    cosmetic_condition: int = Field(default=5, ge=1, le=10)
-    interior_condition: int = Field(default=5, ge=1, le=10)
-    history_condition: int = Field(default=5, ge=1, le=10)
     # Legacy (deprecated) — accepted but not required by the new mobile form.
     exterior_condition: Optional[int] = Field(default=None, ge=1, le=10)
     tyre_condition: Optional[int] = Field(default=None, ge=1, le=10)
@@ -371,11 +476,6 @@ class VehicleSubmission(BaseModel):
         "Chip", "Crack",  # legacy
     ]] = None
 
-    # Service history — optional when `unseen=True`.
-    service_history: Optional[ServiceHistory] = None
-    last_service_date: Optional[str] = None   # ISO date or None → "TBC"
-    last_service_mileage: Optional[int] = None
-
     # Photos: {front_quarter, front, driver_side, passenger_side, rear, interior}
     # (Feb 2027 Change 15 added front_quarter as the 6th slot. The dict
     #  schema is unchanged — any key is accepted; the mobile client is
@@ -384,39 +484,12 @@ class VehicleSubmission(BaseModel):
     mileage: int
     # Body type, picked on Submit (dealer portal redesign #211); Give cover filters by it.
     body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
-    # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
-    # pillars above still drive the valuation.
-    overall_condition: Optional[OverallCondition] = None
     # How many days the car stays in the live feed, the dealer's choice on Submit (#1063). Not sent: the default, or
     # on a re-submit what the original had.
     feed_days: Optional[int] = Field(default=None, strict=True, ge=1, le=MAX_FEED_DAYS)
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None
-    marked_panels: list[dict] = []
-    panel_photos: dict[str, str] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _panel_details(self):
-        clean_panel_photos(self.panel_photos, [] if self.unseen else self.marked_panels, allow_upload=True)
-        # Rebuild tagged rows even on resubmission. Older clients copy category and area but drop
-        # the tag, so recognise an unchanged echo of our generated line as well.
-        derived = list(panel_recon_lines([] if self.unseen else self.marked_panels))
-        echoes = {(row["area"], row["category"], row["amount_zar"]) for row in derived}
-        manual = []
-        for row in self.reconditioning_items:
-            if "body_panel" in row:
-                if row["body_panel"] not in PANELS:
-                    raise ValueError("Unknown body panel on a recon line")
-                continue
-            if (not row.get("photos") and not row.get("photo") and isinstance(row.get("category"), str)
-                    and (row.get("area"), row["category"], row.get("amount_zar")) in echoes):
-                continue
-            manual.append(row)
-        if not self.unseen and duplicate_valet(manual, self.marked_panels):
-            raise ValueError("Valet is already included in recon")
-        self.reconditioning_items = manual + derived
-        return self
 
     @field_validator("extras_fitted", mode="before")
     @classmethod
@@ -427,11 +500,6 @@ class VehicleSubmission(BaseModel):
     @classmethod
     def _extras_other(cls, value):
         return clean_extras_other(value)
-
-    @field_validator("marked_panels", mode="before")
-    @classmethod
-    def _panels(cls, value):
-        return clean_panels(value)
 
     @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
     @classmethod
@@ -473,66 +541,10 @@ class VehicleSubmission(BaseModel):
         check_image_value(value, "licence disc photo")
         return value
 
-    # Damage / paint — optional when the vehicle is unseen (we can't
-    # know paint or accident history without inspecting).
-    paint_evidence: Optional[bool] = None
-    # Optional detail selected when paint_evidence == True
-    paint_quality: Optional[Literal["Excellent", "Fair", "Poor"]] = None
-    accident_damage: Optional[bool] = None
-    # Multiple damage categories identifiable in the dealer's inspection.
-    # Free-string list so the enum can grow without a migration; the UI
-    # currently offers: Cosmetic, Structural, Mechanical, Glass,
-    # Electrical/Functional.
-    accident_damage_types: list[str] = []
     # Rim size in inches — no longer collected on the form (removed 2026-07)
     # but the field is kept optional so historic drafts / API callers still
     # validate. The AI tyre estimate now assumes OEM factory rim size.
     rim_size: Optional[int] = Field(default=None, ge=12, le=26)
-
-    # Reconditioning costs: list of {label: str, amount_zar: float}
-    reconditioning_items: list[dict] = []
-
-    @field_validator("reconditioning_items")
-    @classmethod
-    def _recon_amounts(cls, items: list[dict]) -> list[dict]:
-        """Each amount must be a real, non-negative number of rand (CORE-18: text crashed the submission with a
-        500 and negative amounts reduced the recon total). '1 500,50'-style input is accepted and normalised."""
-        clean = []
-        for i, item in enumerate(items or []):
-            if not isinstance(item, dict):
-                raise ValueError(f"reconditioning item {i + 1} must be an object")
-            raw = item.get("amount_zar", 0)
-            if isinstance(raw, str):
-                raw = raw.replace(" ", "").replace("\u00a0", "").replace(",", ".") or "0"
-            try:
-                amount = float(raw if raw is not None else 0)
-            except (TypeError, ValueError):
-                raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
-            if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
-                raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
-            from core.media_safety import MAX_RECON_PHOTOS, check_image_value
-            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
-                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
-            pics = item.get("photos") if isinstance(item.get("photos"), list) else []
-            if len(pics) > MAX_RECON_PHOTOS:
-                raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")
-            for pic in [*pics, item.get("photo")]:
-                check_image_value(pic, f"reconditioning item {i + 1} photo")
-            # The part of the car the line is for ("Rear bumper", #211): one short line, never markup (#162).
-            area = item.get("area")
-            if area is not None and (not isinstance(area, str) or len(area) > 60 or "\n" in area):
-                raise ValueError(f"reconditioning item {i + 1}: area must be one line of at most 60 characters")
-            area = (area or "").strip().replace("<", "‹").replace(">", "›") or None
-            clean.append({**item, "area": area, "amount_zar": round(amount, 2)})
-        return clean
-
-    # Factory Warranty & Maintenance Plan status (dealer-declared at
-    # valuation time). Kept independent so a car can be under Maintenance
-    # Plan but not Factory Warranty, or vice versa. `None` = not answered
-    # (legacy submissions).
-    factory_warranty_status: Optional[Literal["active", "expired"]] = None
-    maintenance_plan_status: Optional[Literal["active", "expired"]] = None
-    service_plan_status: Optional[Literal["active", "expired"]] = None
 
     # Live Submissions Ticker (Feb 2026) — persisted so the dealer-home
     # ticker can distinguish "for Cover" vs "for Trade" at submit time.

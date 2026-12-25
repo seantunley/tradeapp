@@ -45,11 +45,12 @@ const OTHER: Record<string, Load> = {
   "/partner-api": () => import("../../app/(app)/partner-api"),
   "/regional": () => import("../../app/(app)/regional"),
   "/since": () => import("../../app/(app)/since"),
+  "/vehicle/complete/[id]": () => import("../../app/(app)/vehicle/complete/[id]"),
 };
 
 /** The page an address opens, or undefined for one this list doesn't know. */
 export function pageFor(path: string): string | undefined {
-  const page = path.replace(/^\/(vehicle|covers?)\/[^/]+$/, "/$1/[id]");
+  const page = path.replace(/^\/(vehicle\/complete|vehicle|covers?)\/[^/]+$/, "/$1/[id]");
   return Object.hasOwn(DEALER, page) || Object.hasOwn(OTHER, page) ? page : undefined;
 }
 

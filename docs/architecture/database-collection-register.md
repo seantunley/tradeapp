@@ -78,6 +78,8 @@ sign-in once they are a day past their end.
 
 ## Vehicle condition records (#965, #1012, #1033)
 
+Drafts can retain numbered description reminders in `marked_panels[].other` and `marked_panels[].note` (#1556, in review). A submit, resubmit or condition edit rejects a remaining reminder before writing to `submissions`. The reminder number only identifies wording to correct within one dictation. It is never a permanent item key.
+
 Detailing uses `submissions.marked_panels` with `detail_*` keys, optional `note`, `recon_zar` and the existing `other` description. Derived `reconditioning_items` are matched by `body_panel`. There is no new collection or independent subtotal stored.
 
 `marked_panels[].other` stores a single-line description. `marked_panels[].tread_mm` is optional on tyres. A wheel can have two linked costs, for example `left_front_tyre` and `left_front_rim`, each with independent evidence. The server derives `Tyres`, `Rims` or `Mechanical` from the part ID.
@@ -254,6 +256,10 @@ No collection, field or index was added. These are now read in one statement, ea
 | Billing clients | `dealer_groups`, `dealerships`, `billing_clients` |
 
 An earlier valuation of the same VIN is now matched in PostgreSQL on the light copy of `submissions`. It scans that copy. An index on the lower-case VIN would avoid the scan and needs an owner migration.
+
+## Collections touched when a car loaded unseen is completed (#1533, in review)
+
+`submissions` (the car's inspection fields), `submission_media` (recon photos and photos of damaged parts), the audit trail (one `submission.condition_updated` entry), `notification_outbox` and `notification_deliveries` (notices to covering dealers). `users.notification_preferences` and `notification_email` may hold the new key `cover_completed`. Nothing new to prepare and no retention change.
 
 ## After the UX check of 25 December 2026 (#1536)
 
