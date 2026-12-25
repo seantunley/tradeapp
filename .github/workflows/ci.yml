@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Never cancel an in-flight release between publication and archival.
+  # A cancelled run on main can make Railway skip that commit's API release.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -314,82 +314,6 @@ jobs:
           echo "changes: $CHANGES (app build needed: $NEEDED); build: $BUILD"
           if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "docs-only change: app build skipped"; exit 0; fi
           test "$BUILD" = success
-
-  cloudflare-web-dev:
-    # Only trusted main can deploy. PR jobs never receive this environment or token.
-    if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
-    needs: [mobile, backend, secrets, audit-mobile, audit-python]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: cloudflare-web-dev
-    outputs:
-      published: ${{ steps.publish.outputs.published }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: tradeapp-web-${{ github.sha }}
-          path: mobile/dist
-      - name: Publish checked development web output
-        id: publish
-        env:
-          PUBLIC_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
-          PUBLIC_API: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
-          ECONOMY: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
-          SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}  # part of the release tag, as the export bakes it
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_WEB_DEV_TOKEN: ${{ secrets.CLOUDFLARE_WEB_DEV_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}  # the repository is private: main's tip is read with the job's token
-        run: node infrastructure/cloudflare/web/publish.mjs
-
-  archive-web-dev:
-    # Railway gates development API deployments on CI. Only this backup job is non-blocking.
-    continue-on-error: true
-    needs: cloudflare-web-dev
-    if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && needs.cloudflare-web-dev.outputs.published == 'true' && vars.WEB_RECOVERY_ENABLED == 'true' }}
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: web-archive-dev
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: >-
-          python -m pip install --disable-pip-version-check --only-binary=:all: 'botocore[crt]==1.44.20'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: tradeapp-web-${{ github.sha }}
-          path: mobile/dist
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ vars.WEB_ARCHIVE_ROLE }}
-          aws-region: af-south-1
-          role-session-name: web-${{ github.run_id }}
-          mask-aws-account-id: true
-      - name: Archive and read back the published release
-        env:
-          WEB_ARCHIVE_BUCKET: ${{ vars.WEB_ARCHIVE_BUCKET }}
-          GITHUB_TOKEN: ${{ github.token }}  # the repository is private: main's tip is read with the job's token
-        run: python infrastructure/web-recovery/release.py archive
-      - name: Flag missing archive even if AWS credentials or report delivery failed
-        if: failure()
-        run: |
-          echo "::warning title=Frontend archive failed::Check this job and the last verified release before recovery."
-          echo "### Frontend archive failed" >> "$GITHUB_STEP_SUMMARY"
-          echo "Check the failed step for $GITHUB_SHA. The previous S3 report may still be visible. Republish current main if needed." >> "$GITHUB_STEP_SUMMARY"
 
   secrets:
     runs-on: ubuntu-latest

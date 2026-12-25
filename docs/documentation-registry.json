@@ -392,6 +392,7 @@
         ".github/workflows/release-please.yml",
         ".github/workflows/schema-migration.yml",
         ".github/workflows/uptime.yml",
+        ".github/workflows/web-release.yml",
         ".gitignore",
         ".gitleaksignore",
         ".release-please-manifest.json",
@@ -686,6 +687,7 @@
         "mobile/src/redesign/history/**",
         "mobile/src/redesign/home/**",
         "mobile/src/redesign/nav.ts",
+        "mobile/src/redesign/sidebarWidth.ts",
         "mobile/src/redesign/profile/**",
         "mobile/src/redesign/regional/**",
         "mobile/src/redesign/reloadGate.ts",
@@ -1177,7 +1179,8 @@
       "doc": "docs/modules/web-recovery.md",
       "globs": [
         "infrastructure/web-recovery/**",
-        ".github/workflows/web-recovery.yml"
+        ".github/workflows/web-recovery.yml",
+        ".github/workflows/web-release.yml"
       ]
     },
     {

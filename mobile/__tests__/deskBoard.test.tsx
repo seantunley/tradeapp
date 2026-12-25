@@ -91,5 +91,7 @@ it("marks a car as changed only when its covers change", () => {
 it("words a change in rand, and keeps the rows' shape in a small window", () => {
   expect(changeText({ kind: "placed", at: "", amount: 90000 })).toBe("New R 90 000");
   expect(changeText({ kind: "reduced", at: "", amount: 80000, previous: 90000 })).toBe("Reduced R 10 000");
-  expect([1100, 1440, 1920].map(boardScale)).toEqual([0.9, 1, 1]);
+  expect([1100, 1440, 1920].map((width) => boardScale(width))).toEqual([0.9, 1, 1]);
+  expect(boardScale(1300)).toBe(0.9);
+  expect(boardScale(1300, 56)).toBe(1); // a collapsed menu leaves the board more room (#1551)
 });

@@ -6,7 +6,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { parseTime } from "@/src/utils/sast";
 import { km, rand } from "../format";
-import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
+import { SIDEBAR_WIDTH } from "../sidebarWidth";
 import { body, heading } from "../fonts";
 import { timeLeft } from "../give/filters";
 import { InfoTip } from "../InfoTip";
@@ -124,7 +124,7 @@ export function BoardHead({ pane }: { pane: Pane }) {
 /** A column's least width; what is left over goes mostly to the car's name. */
 const column = (basis: number, grow = 0.16) => ({ flexGrow: grow, flexShrink: 0, flexBasis: basis, minWidth: 0 });
 /** The rows are drawn for a 1440 window. A smaller one shrinks them a little, so a row keeps its shape; a larger one shows more cars. */
-export const boardScale = (windowWidth: number) => Math.min(1, Math.max(0.9, (windowWidth - DEALER_SIDEBAR_WIDTH) / (1440 - DEALER_SIDEBAR_WIDTH)));
+export const boardScale = (windowWidth: number, menu = SIDEBAR_WIDTH) => Math.min(1, Math.max(0.9, (windowWidth - menu) / (1440 - SIDEBAR_WIDTH)));
 export const BOARD_PHOTO = { width: 48, height: 36 } as const;
 export const boardRow = { minHeight: 66, gap: 8, paddingVertical: 7, paddingHorizontal: 12 } as const;
 const s = StyleSheet.create({

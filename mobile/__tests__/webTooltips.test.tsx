@@ -92,6 +92,17 @@ describe("WebTooltips", () => {
     expect(strip.scrollLeft).toBe(47); // Shift+Tab: its left edge meets the strip's
   });
 
+  it("beside the collapsed menu a tip shows to the right of its icon, not cut off by the window's edge (#1551)", async () => {
+    const s = await render(<WebTooltips />);
+    const rail = document.body.appendChild(document.createElement("div"));
+    rail.setAttribute("data-tooltip-side", "right");
+    const el = rail.appendChild(button("Valuation History"));
+    el.getBoundingClientRect = () => ({ left: 6, right: 49, width: 43, top: 300, bottom: 335, height: 35 }) as DOMRect;
+    pointer(el, "pointerover", "mouse");
+    await later();
+    expect(s.getByText("Valuation History").parent).toHaveStyle({ left: 57, top: 317.5, transform: "translateY(-50%)" });
+  });
+
   it("a click hides a tip that is showing", async () => {
     const s = await render(<WebTooltips />);
     const el = button("Close");

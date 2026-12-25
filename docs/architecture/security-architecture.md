@@ -164,7 +164,7 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Password | bcrypt cost 12; minimum 12 chars, maximum 72 UTF-8 bytes, dummy check for unknown users, opportunistic rehash; core/auth.py |
 | Login guard | 5 attempts/email and 20/IP per window; 8 concurrent hashes, 5 s queue wait, 200 admissions/min/process; core/login_guard.py. An attempt the server was too busy to check is withdrawn at sign-in, Change password and, since #1499, the password step-up: no password was looked at. The admissions a minute still count it |
 | JWT | HS256, kid, current plus previous keys, default expiry 604800 s; core/jwt_keys.py |
-| Session length | The idle window, renewed while the person works: SESSION_IDLE_SECONDS 3600 s for a dealer, ADMIN_SESSION_SECONDS 1800 s for an admin, manager or group manager. Both capped by JWT_EXPIRES_IN; core/mfa.py `session_seconds` |
+| Session length | The idle window, renewed while the person works: SESSION_IDLE_SECONDS 3600 s for a dealer, ADMIN_SESSION_SECONDS 1800 s for an admin, manager or group manager. On a phone, PHONE_SESSION_SECONDS 43200 s for a dealer and their managers (#1553). All capped by JWT_EXPIRES_IN; core/mfa.py `session_seconds` |
 | Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
@@ -214,6 +214,17 @@ not move that time. The screen has this deadline from its first moment. The idle
 launch (`session_window`; 30 minutes if it is missing). `GET /api/auth/session` then gives the server's own end. If that read
 fails or is never answered, the screen still warns and ends on time. The server's own limit is the idle window from the last renewal. If a renewal got through late and the
 device then died, the server would accept the token for up to one more window.
+
+**On a phone (#1553; owner, 25 December 2026).** Dealers, dealership managers and dealer group managers have 12 hours.
+TradeAPP admins, helpdesk staff and regional managers keep 30 minutes, because they can reach many dealerships. Every
+sign-in and renewal reads the device from its own request (`on_phone` in
+[session_family.py](../../backend/core/session_family.py)), so a sign-in renewed on a computer goes back to the computer's
+limit. Tablets, and a phone set to show the desktop site, count as computers. The iOS and Android apps name only their
+network library, which is the same on a phone and a tablet, so [the app](../../mobile/src/api.ts) sends
+`X-TradeApp-Device` (`phone` or `tablet`) with every request. An app that doesn't send it counts as a computer. The
+browser or app can claim to be a phone. That only lengthens how long the sign-in may sit unused, which its holder could already do by renewing it. It never adds
+access. The accepted risk is a lost phone without a screen lock: it stays signed in for up to 12 hours after its last
+use. Signing the device out, changing the password or suspending the account ends it at once.
 
 JWT claims are not proof of current role or membership: reload the account, home dealership and session version. Factor changes, security actions and password changes can invalidate sessions. The server uses session cutoffs and generation counters; write_guard rechecks locked rows. Cookie transport only when both flags agree, with Secure/HttpOnly/SameSite Strict and custom header for CSRF. Native/legacy bearer mode uses platform storage. Web browser token storage is an XSS risk to account for; cookie mode not established live. Passkeys are bound to RP ID and origins; changing domain affects enrolled credentials.
 

@@ -372,7 +372,7 @@ def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
         assert (await api.get(path)).status_code == 401
         # FastAPI reads each route's types on the first request: the fake clock waits until after it (#955)
         monkeypatch.setattr(submissions, "datetime", Clock)
-        car = {"dealership_id": "DB", "year": 2022, "make_name": "Ford", "model_name": "Ranger",
+        car = {"dealership_id": "DB", "year": 2022, "make_name": "Ford", "model_name": "Ranger", "derivative_name": "2.0D XLT",
                "dealer_first_name": MARK, "company_name": MARK, "seeking_cover": True}
         await db.submissions.insert_many([
             {**car, "id": "private-foreign", "created_at": start},
@@ -384,7 +384,7 @@ def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
         ])
         for key, stamp in [("fresh", "2030-01-01T22:23:00+00:00"), ("old", yesterday)]:
             await db.public_submissions.insert_one({"id": key, "created_at": stamp,
-                                                    "vehicle": {"year": 2020, "make": "Kia", "model": "Rio"}})
+                                                    "vehicle": {"year": 2020, "make": "Kia", "model": "Rio", "derivative": "1.4 LS"}})
             await db.cover_offers.insert_one({"id": key, "submission_id": key, "agent_user_id": "ub",
                                               "created_at": stamp, "price_zar": 345678})
         response = await api.get(path, headers=auth(tokens["a"]))
@@ -397,7 +397,8 @@ def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
     assert feed["change_version"] and feed["server_time"]
     assert feed["entries"][0]["action"] == "evaluation"
     assert feed["entries"][0]["created_at"] == start
-    assert all("derivative" not in e for e in feed["entries"])
+    # The owner asked for the derivative on every car, other dealers' included (#1552); who has it stays private.
+    assert [(e["make"], e["derivative"]) for e in feed["entries"]] == [("Kia", "1.4 LS"), ("Ford", "2.0D XLT"), ("Ford", "2.0D XLT")]
     assert {e["first_name"] for e in feed["entries"]} == {"Dave", "Someone", "A dealer"}
     assert [e["submission_id"] for e in feed["entries"] if "submission_id" in e] == ["legacy"]
     assert all(private not in json.dumps(feed) for private in [MARK, "private-foreign", "345678"])

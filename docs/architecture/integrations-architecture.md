@@ -310,7 +310,7 @@ The security operator can compare queue_wait and queue_full with source_read in 
 
 ## Shared provider limits (#1304)
 
-Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
+Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. A worker that is told to stop ends a read under way, and asks again every 5 seconds until its loops have ended (#1539). Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
 
 For detailed adverts, [market_queue.py](../../backend/services/market_queue.py) checks each optional photo against the source's HTTPS image hosts on publication and again on read (#1331). AutoTrader uses `img.autotrader.co.za` and WeBuyCars uses `photos.webuycars.co.za`. The temporary result keeps a printable ASCII URL with a nonempty path, limited to 512 characters after removing the query and fragment. The client checks the host again before displaying the photo. Missing photos cause no extra marketplace search.
 

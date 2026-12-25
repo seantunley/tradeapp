@@ -225,6 +225,8 @@ readings contain no submission ID and cannot establish which write caused a pass
 Completion of a database call leaves the transaction, after-commit actions, job
 deadline and business state transitions under their existing owners.
 
+A pass that is cancelled at shutdown rolls back its open transaction. `job_loop.stop` cancels the loops and waits for them, and cancels again after 5 seconds if one missed the request (#1539).
+
 ### Startup before a trading workflow
 
 With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
@@ -418,7 +420,8 @@ The [Deal Log](../../backend/routes/deal_log.py) is an on-demand vehicle read fo
 The activity strip shows submissions across the platform and the day's count of covers placed.
 The dealer's own worklist and recent activity remain separate. The strip label opens the daily list.
 An event with an authorised submission link opens its vehicle. Other events open the list without
-revealing a dealer or public lead link. The feed cannot place or change a cover.
+revealing a dealer or public lead link. Cars are named by year, make and derivative (#1552).
+The feed cannot place or change a cover.
 
 ```mermaid
 flowchart LR

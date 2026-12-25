@@ -272,6 +272,14 @@ def check_group_menu(browser):
             button = sidebar.get_by_test_id(f"web-nav-{key}")
             button.scroll_into_view_if_needed()
             expect(button).to_be_in_viewport(ratio=1)
+        for key in ("help", "settings"):  # each shares its line with a small button, and keeps its whole name (#1551)
+            name = sidebar.get_by_test_id(f"web-nav-{key}").locator("div").last
+            assert name.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height < 25"), (size, key)
+        sidebar.get_by_test_id("web-nav-collapse").click()
+        expect(joke).to_have_count(0)
+        assert sidebar.bounding_box()["width"] == 56
+        sidebar.get_by_test_id("web-nav-collapse").click()
+        expect(joke).to_be_visible()
         sidebar.get_by_test_id("web-nav-settings").click()
         expect(page.get_by_test_id("dealer-setting-vin-reports")).to_be_visible()
         context.close()

@@ -1,6 +1,7 @@
 """Renewable session families (#714; the reviews of PR #717).
 
-A session token lasts the idle window (30 minutes for admin, manager and group manager, an hour for a dealer) and is renewed
+A session token lasts the idle window (30 minutes for admin, manager and group manager, an hour for a dealer; on a phone 12
+hours for dealers and their managers, core.mfa.session_seconds) and is renewed
 while the person works (POST /auth/renew). A renewal must not be a way to keep any old token alive for ever, so every
 sign-in starts a FAMILY, a row here, and the tokens of that sign-in belong to it (`fid`):
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import secrets
 import time
 from typing import Optional
@@ -74,6 +76,19 @@ def device_label() -> str:
         if marker in agent:
             return label
     return "Other device"
+
+
+# A phone's browser or installed web app. Tablets and a phone showing the desktop site say otherwise and keep the
+# computer's limits. The phone apps name only their network library, the same on a phone and a tablet, so they say which
+# they are in a header (X-TradeApp-Device); one that doesn't say counts as a computer.
+_PHONE = re.compile(r"iphone|android.*\bmobile\b", re.I)
+
+
+def on_phone() -> bool:
+    """This request says it comes from a phone. Its own word, so only for how long a sign-in may sit unused (whoever
+    holds the sign-in could keep renewing it anyway), never for what it may do."""
+    asked = governance._request.get() or {}
+    return asked.get("device") == "phone" or bool(_PHONE.search(asked.get("user_agent") or ""))
 
 
 async def begin(fid: str, user_id: str, sid: str, ttl: int, amr, auth_time: float, *, generation: int = 0) -> None:

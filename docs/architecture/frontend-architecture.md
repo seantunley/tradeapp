@@ -55,7 +55,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 
 | Part | Source | Behaviour |
 | --- | --- | --- |
-| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo comes first, then "Signed in as" with the person's name and dealership, which opens Profile, then the group switcher and the menu. Cover agents see My Covers below My Valuations throughout the desktop app. Every page, Home included, lists the same links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings, with a red Sign out icon beside Settings. Reports, Recon suppliers and External dealers (managers only) open from Settings. In a window under 820 px high, a dealer group's menu, which also holds the dealership switcher, uses closer spacing so the whole joke still shows; text and icons keep their size. |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide, or 56 px when collapsed to its icons (#1551, [below](#collapsing-the-desktop-menu-1551)). The logo comes first, then "Signed in as" with the person's name and dealership, which opens Profile, then the group switcher and the menu. Cover agents see My Covers below My Valuations throughout the desktop app. Every page, Home included, lists the same links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings, with a red Sign out icon beside Settings. Reports, Recon suppliers and External dealers (managers only) open from Settings. In a window under 820 px high, a dealer group's menu, which also holds the dealership switcher, uses closer spacing so the whole joke still shows; text and icons keep their size. |
 | Privacy | [HelpCentre.tsx](../../mobile/src/redesign/support/HelpCentre.tsx), [PolicyArticle.tsx](../../mobile/src/redesign/support/PolicyArticle.tsx) | Help & support opens the policy in a scrollable dialog. Closing it preserves the current topic and feedback draft. The public `/privacy` page uses the same article. Why TradeAPP stays on signed-out pages. |
 | Help content | [content.ts](../../mobile/src/redesign/support/content.ts) | The guides and questions in Help & support, in four topics. Every label matches the screens on main. Since #1278 they cover editing a loaded vehicle, recording a sale outside TradeAPP, External dealers (managers), sharing a vehicle, Give cover's My picks, a customer who sold elsewhere (No Deal Done) and the Push and Email choice for each notification. Since #1497 they also cover the current Get cover steps, voice inspection with Ava, support tickets and help with signing in, the Home counts, the Cover Certificate, uninspected vehicles, live listings, passkeys, notifications on a phone, and prepaid credits (what they are, and how a manager requests an invoice for a bundle in Profile). The text is bundled with the app: no request and no database read. |
 | Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. Each sortable heading is a full-cell button. Paired chevrons mark available sorts and a single arrow shows the active direction. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
@@ -409,6 +409,12 @@ The [390 × 844 header capture](../evidence/1417/header-390x844.png) shows the i
 
 The [Waiting make control](../../mobile/src/redesign/give/Recommendation.tsx) shares the make lookup with the picker. The logo and preference symbol remain inside the same button, with no extra API request. See [Cover picks](../modules/cover-picks.md) for fallback and tap behaviour.
 
+## Collapsing the desktop menu (#1551)
+
+A small button at the foot of the desktop menu collapses it to its icons and opens it again. In the dealer's menu it sits beside Help & support, in the regional manager's beside Sign out. It shares that line, so the menu gets no longer and the whole daily joke still shows (#1560). Collapsed, the joke is hidden. Collapsed, each link shows its name beside its icon on hover or keyboard focus, the current page stays marked and the unread alert count stays on the bell. The browser remembers the choice for that computer, under `dealer.sidebar.collapsed`. If storage is blocked, the choice lasts until the page is reloaded.
+
+[sidebarWidth.ts](../../mobile/src/redesign/sidebarWidth.ts) holds the two widths and the choice. Pages that work out their own layout beside the menu (Home, the dashboard, the vehicle page, the vehicle grid and the regional workspace) read the width from it, and so does the alerts panel, so they use the freed 144 px at once. The choice is read before the first paint, so the page doesn't open at one width and jump to the other. Phones have no such menu and are unchanged.
+
 ## Dealer Home activity strip (#811)
 
 `mobile/src/redesign/home/PlatformActivity.tsx` sits below the dashboard on desktop and phone.
@@ -419,7 +425,9 @@ Normal mode uses the shared change watcher for new activity. Economy mode uses a
 
 The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
 while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
-Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time.
+Cars are named by the shared `carName` (#1552): year, make, then the derivative. The model is added only when the
+derivative doesn't say it, and the catalogue's production years are left out. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
 
 ## Trust Report builder for the owning dealership (#940, in review)
 
