@@ -4,7 +4,7 @@
  * falls back to a link. Cars.co.za is offered alongside AutoTrader and WeBuyCars.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
 const mockApiFetch = jest.fn<(path: string, options?: { signal: AbortSignal }) => Promise<unknown>>();
@@ -248,9 +248,9 @@ describe("live listings: review hardening (PR #60)", () => {
     mockApiFetch.mockResolvedValue({ ...OK, older_observation: true, fetched_at: 1764576000, listings: [bad, good] });
     await render(<LiveListingsResults site="carscoza" {...props} />);
     const rows = await screen.findAllByTestId("live-listings-row");
-    await fireEvent.press(rows[0]);
+    await fireEvent.press(within(rows[0]).getByRole("link"));
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();               // a bad link is never opened
-    await fireEvent.press(rows[1]);
+    await fireEvent.press(within(rows[1]).getByRole("link"));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/for-sale/1");
     expect(screen.getByText(/as at .* SAST/)).toBeTruthy();
     expect(screen.getByTestId("market-observation-age")).toBeTruthy();
@@ -388,7 +388,7 @@ describe("exact model, filters and figures (#377)", () => {
     expect(rows()).toHaveLength(2);
     expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();         // not this car's exact value
     expect(screen.getByText("SAME TRIM, NOT CONFIRMED")).toBeTruthy();
-    expect(screen.getByText("Not stated: generation")).toBeTruthy();
+    expect(screen.queryByText(/^Not stated:/)).toBeNull();                      // owner, 25 Dec 2026: not on the card
     expect(screen.getAllByText(formatZAR(310000))).toHaveLength(2);              // average and median of the two
 
     await fireEvent.press(screen.getByTestId("live-listings-year-all"));        // and the 2026
@@ -551,13 +551,13 @@ describe("exact model, filters and figures (#377)", () => {
     expect(openingFilters([], 2025).year).toBe("2025");                           // nothing at all: unchanged
   });
 
-  test("an exact figure that rests on unstated details says so, and each advert names what it leaves out", async () => {
+  test("an exact figure that rests on unstated details says so, once, above the list", async () => {
     // #519 review: under the owner's rule an exact advert may leave its drive (or generation, or body) unstated.
     const unstated = { ...jimny(2021, "1.5 GLX", 310000, "exact", "Gen 4", ["drive"]) };
     mockApiFetch.mockResolvedValue({ ...JIMNY, listings: [...LISTINGS, unstated] });
     await render(<LiveListingsResults site="autotrader" {...jprops} />);
     expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(2);
-    expect(screen.getByText("Not stated: drive")).toBeTruthy();
+    expect(screen.queryByText(/^Not stated:/)).toBeNull();
     expect(screen.getByTestId("live-listings-unstated").props.children).toMatch(/^1 of these 2 adverts doesn't state every detail/);
   });
 
@@ -568,7 +568,7 @@ describe("exact model, filters and figures (#377)", () => {
     await fireEvent.press(screen.getByTestId("live-listings-match-all"));
     expect(rows()).toHaveLength(4);
     await host.rerender(<LiveListingsResults site="autotrader" {...jprops} submissionId="car-b" />);
-    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockApiFetch.mock.calls.filter(([p]) => p.startsWith("/api/live-listings?"))).toHaveLength(2)); // searches, not details
     expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(1);  // exact again, not the wider choice
     expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();
   });

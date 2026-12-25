@@ -308,6 +308,35 @@ class R2Blobs:
         names = await self._run(self._names_after, after)
         return dict(zip(names, await all_of(self._run(self._label, n) for n in names)))
 
+    def _reseal(self, name: str) -> bool:
+        from botocore.exceptions import ClientError
+        client = self._c()
+        try:
+            r = client.get_object(Bucket=self.bucket, Key=name)
+        except ClientError as e:
+            if _missing(e):
+                return False
+            raise
+        with r["Body"] as body:
+            data = field_crypto.open_bytes(body.read(), name)
+        again = field_crypto.seal_bytes(data, name)
+        try:
+            client.put_object(Bucket=self.bucket, Key=name, Body=again, IfMatch=r["ETag"],
+                              ContentType=r.get("ContentType") or "application/octet-stream",
+                              ContentMD5=base64.b64encode(hashlib.md5(again).digest()).decode())  # noqa: S324 (R2's check)
+        except ClientError as e:
+            if _missing(e) or e.response.get("Error", {}).get("Code") in ("PreconditionFailed", "412"):
+                return False
+            raise
+        return True
+
+    async def reseal(self, name: str) -> bool:
+        """The object `name` (its full name in the bucket) sealed again with the first key, the same bytes inside. R2
+        takes the new copy only while the object is still the one read (If-Match, checked as part of the write), so a
+        file swept or saved again meanwhile is never brought back or undone: False then. Raises ValueError when it
+        won't open."""
+        return await self._run(self._reseal, name)
+
 
 # ----------------------------------------------------------------------------- the one-time copy, and the clean-up
 

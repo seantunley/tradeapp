@@ -15,6 +15,9 @@ import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAnd
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
+/** How many cars whose answers were lost one form looks past before it says so. */
+const MAX_CARS = 5;
+
 /** Submitting: once, with an idempotency key. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const [submittedId, setSubmittedId] = useState<string | null>(null);
@@ -228,13 +231,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         generation,
       }));
       let resp: any;
-      try {
-        resp = await post(key);
-      } catch (e: any) {
-        const used = e?.status === 409 ? e.data?.detail : null;
-        if (used?.code !== "already_submitted" || !used.other_vehicle) throw e;
-        // The car sent before from this form was saved, though its answer was lost. This is another one: its own key.
-        resp = await post(prev.writer.renewSubmitKey());
+      for (let car = 1; ; car += 1) {
+        try {
+          resp = await post(car === 1 ? key : prev.writer.nextSubmitKey());
+          break;
+        } catch (e: any) {
+          const used = e?.status === 409 ? e.data?.detail : null;
+          if (used?.code !== "already_submitted" || !used.other_vehicle || car === MAX_CARS) throw e;
+          // The car sent before from this form was saved, though its answer was lost. This is another one: the next key.
+        }
       }
       const before = firstTry.current;
       firstTry.current = null;

@@ -310,7 +310,7 @@ A change to more than 50 records is written in parts inside one transaction. It 
 
 ## Automatic closes and removed accounts (#1499, in review)
 
-A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
+A car that closes by itself is recorded as the system's work (`outcome-expiry`), whether the daily job or a screen closed it (#1499), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
 
 Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 

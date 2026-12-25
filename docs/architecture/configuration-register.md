@@ -171,7 +171,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `OPS_BACKUP_STATUS_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `OPS_EXTERNAL_MONITOR_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CLOUDFLARE_ZONE_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `FIELD_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Encrypts SA ID numbers and bank account numbers (SEC-03): base64 of 32 random bytes; comma-separated to rotate (the first encrypts). Required in production. Keep an offline escrow copy (SD-4): without it the values can't be read. |
+| `FIELD_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Encrypts SA ID numbers and bank account numbers (SEC-03): base64 of 32 random bytes; comma-separated to rotate (the first encrypts). To retire an earlier key, move the records and the stored files off it first with the [key command](deployment-and-release.md#protected-data-rollout-and-rollback-14-december-2026-362) (#1499). Required in production. Keep an offline escrow copy (SD-4): without it the values can't be read. |
 | `MAX_REQUEST_BYTES` | Review classification | Private | 50331648 | Request and upload limits (code review #157, #162). Defaults suit the app; raise only with a reason. Largest request body accepted, in bytes (default 48 MB), and only on the endpoints that take photos and files. The rest take 1 MB, or 64 KB without a session (#1508). |
 | `MAX_IMAGE_CHARS` | Review classification | Private | 8388608 | Largest single photo, as base64 text (default 8 MB). |
 | `PHOTO_DISPLAY_EDGE` | Review classification | Private | 1000 | A car photo's display copy (#546, core/photo_store): WebP, this many px on the long edge, at this quality. |
@@ -514,7 +514,7 @@ The `ownership-service-calendar` setting in `operations_settings` defaults to Mo
 
 ## Repeated saves and submissions have no setting (#1499)
 
-Recognising a repeated save or submission is always on. The draft's `save_mark`, the application's `draft_save_mark` and the car's `idempotency_details` are fields inside the stored record, so there is no table, column, index or variable to prepare. An app that sends no save number, and records from before these fields, work as before.
+Recognising a repeated save or submission is always on. So is the daily close of cars without an outcome ([deals.py](../../backend/core/deals.py)): its interval, 24 hours, is fixed in code. The draft's `save_mark`, the application's `draft_save_mark` and the car's `idempotency_details` are fields inside the stored record, so there is no table, column, index or variable to prepare. An app that sends no save number, and records from before these fields, work as before.
 
 The time limits in the app are fixed in code: eight seconds to release a device at sign-out, three for one registered by an older app, and 10, 20, 40, then 60 seconds between tries when the server can't be reached at start.
 
@@ -546,6 +546,16 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
+
+## Advert details (#1529)
+
+No new setting. `LIVE_LISTINGS_ENABLED`, `MARKET_QUEUE_ENABLED` and the live listings kill switch decide whether and where adverts are read. The limits are constants:
+
+| Constant | Value | Where |
+| --- | --- | --- |
+| `ADVERT_PER_HOUR` | 300 of the 600 requests an hour: past it, no advert page is read | [live_listings_net.py](../../backend/services/live_listings_net.py) |
+| `USER_ADVERTS`, `DEALERSHIP_ADVERTS` | 100 and 200 fresh advert pages per 10 minutes | the same file |
+| `MAX_ADVERTS`, `KEEP_S`, `MAX_IN_FLIGHT`, `WAIT_S` | 10 adverts in one request, kept 24 hours, at most 100 being read; a request waits up to 2 seconds for its first advert | [advert_details.py](../../backend/services/advert_details.py) |
 
 ### Transport rules in the workers (#1503)
 

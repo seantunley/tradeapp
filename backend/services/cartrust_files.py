@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import logging
 from typing import Optional
@@ -219,23 +220,108 @@ def bundle_keys(entry: dict) -> set:
     return out
 
 
+# ----------------------------------------------------------------------------- a new encryption key
+
+async def named_by() -> dict:
+    """{file key: [(collection, record id)]} for every record naming a report file, trash entries included. Reads only
+    the key fields of live records, a page at a time, and the trash one entry at a time."""
+    import governance
+    trash, out = governance.TRASH_COLLECTION, {}
+    for coll, prefix in HOLDERS.items():
+        fields, last = {f"{prefix}.{k}": 1 for k, _kind, _f in FILES.values()}, ""
+        while rows := await db[coll].find({**_holding(prefix, False), "id": {"$gt": last}},
+                                          {"_id": 0, "id": 1, **fields}).sort("id", 1).limit(500).to_list(500):
+            for r in rows:
+                for key in _keys(_at(r, prefix)):
+                    out.setdefault(key, []).append((coll, r["id"]))
+            last = rows[-1]["id"]
+    for entry_id in await _trash_entries():
+        for key in bundle_keys(await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1}) or {}):
+            out.setdefault(key, []).append((trash, entry_id))
+    return out
+
+
+async def reseal(key: str, holders: list) -> bool:
+    """One report file sealed again with the first key. A file is named by the hash of its sealed bytes, so this makes a
+    new file, and every one of `holders` (from `named_by`) still naming the old one is changed to it in the same
+    transaction. The old file goes with the next sweep. False when none names it any more. Raises ValueError when it
+    is missing or won't open; nothing is changed then."""
+    import governance
+    trash = governance.TRASH_COLLECTION
+    name = next(n for n, (_k, _kind, folder) in FILES.items() if key.startswith(folder + "/"))
+    key_field, kind, _folder = FILES[name]
+    new, blob = _sealed_file(field_crypto.open_bytes(await _file(key), kind), name)
+    await photo_store.tables()
+    await docstore.prepare(db, [*HOLDERS, "report_orders", trash, governance.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        changed = 0
+        for coll, doc_id in sorted(holders, key=lambda h: (h[0] == trash, h)):  # live rows first, then the trash
+            locked = (await db[coll].find_locked({"id": doc_id}) or [None])[0]
+            sets: dict = {}
+            if coll == trash:
+                before = copy.deepcopy((locked or {}).get("bundle"))
+                reports = [r for _pi, _di, r in _trash_reports(locked) if r.get(key_field) == key]
+                for report in reports:
+                    report[key_field] = new
+                if reports:
+                    await restamp_trashed(before, locked["bundle"])
+                    sets = {"bundle": locked["bundle"]}
+            else:
+                prefix = HOLDERS[coll]
+                now = _at(locked, prefix)
+                if isinstance(now, dict) and now.get(key_field) == key:
+                    sets = {f"{prefix}.{key_field}": new}
+                    if coll == "submissions":  # what was made from this car stays current: the report is the same
+                        sets |= await restamp_resealed(locked, {**now, key_field: new})
+            if sets:
+                await db[coll].update_one({"id": doc_id}, {"$set": sets})
+                await governance.record("security.keys_rewrapped", "Protected file re-encrypted", entity_type=coll,
+                                        db=db, must_commit_with_change=True)
+                changed += 1
+        if not changed:
+            return False
+        await store({new: blob})
+        if await _file(new) != blob:  # read back before the records let go of the old file
+            raise RuntimeError(f"cartrust files: the new copy of {key} did not verify")  # rolled back
+    return True
+
+
 # ----------------------------------------------------------------------------- the cutover move and the way back
 
-async def _restamped(before: dict, after: dict) -> dict:
+async def _restamped(before: dict, after: dict, trashed: Optional[list] = None) -> dict:
     """AI results whose input fingerprint is `before`'s, re-stamped with `after`'s: the same car, its supplier PDFs
-    moved off its record or put back (the report is an AI input; what it holds hasn't changed)."""
+    moved off its record or put back, or sealed with another key (the report is an AI input; what it holds hasn't
+    changed). `trashed`: its report orders, for a car in the trash."""
     from routes import submission_ai as ai
     keys = [k for k in ai.AI_RESULTS if isinstance(before.get(k), dict) and before[k].get("input_fp")]
     if not keys:
         return {}
     try:
-        reports = await ai._reports(before)
+        reports = await ai._reports(before, trashed)
     except Exception as e:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
         logger.warning("cartrust files: the reports of %s couldn't be read (%s); its AI results keep their stamps",
                        before.get("id"), type(e).__name__)
         return {}
     old, new = ai._input_fp(before, reports), ai._input_fp(after, reports)
     return {f"{k}.input_fp": new for k in keys if before[k]["input_fp"] == old}
+
+
+async def restamp_resealed(car: dict, report: dict) -> dict:
+    """What to set on the live `car` (whole) beside its ownership report sealed again, so its advert text stays current."""
+    return await _restamped(car, _changed(car, HOLDERS["submissions"], report))
+
+
+async def restamp_trashed(before: list, after: list) -> None:
+    """The same for every car in a trash entry. `after` is its bundle with something sealed again, and is changed in
+    place: a restore puts the car back as it stands there. A result that was out of date stays so."""
+    orders = [o for part in before if part.get("collection") == "report_orders" for o in part.get("documents") or []]
+    for was, now in zip(before, after):
+        for old, new in zip(was["documents"], now["documents"]) if was.get("collection") == "submissions" else ():
+            if old == new:
+                continue
+            own = [o for o in orders if o.get("submission_id") == old.get("id")]
+            for path, stamp in (await _restamped(old, new, own)).items():
+                new[path.split(".")[0]]["input_fp"] = stamp
 
 
 def _changed(doc: dict, prefix: str, report: dict) -> dict:
