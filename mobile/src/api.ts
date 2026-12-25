@@ -272,8 +272,9 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
 /** A tablet is an iPad, or an Android screen at least 600 wide on its short side (Android's own line). Read each time:
  *  a folding phone is a tablet while it is open. */
 function nativeDevice(): "phone" | "tablet" {
+  if (Platform.OS === "ios") return Platform.isPad ? "tablet" : "phone";
   const { width, height } = Dimensions.get("screen");
-  return (Platform.OS === "ios" ? Platform.isPad : Math.min(width, height) >= 600) ? "tablet" : "phone";
+  return Math.min(width, height) >= 600 ? "tablet" : "phone";
 }
 
 // First-party API only: diagnostics, and how long a sign-in may sit unused on this device (the agent a native app sends
