@@ -68,7 +68,7 @@ export function CurrentCovers() {
         {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
-    { key: "feed", label: "Time left", minWidth: 92, sortValue: car => sortDate(car.feed_until),
+    { key: "feed", label: "Open for covers", minWidth: 124, sortValue: car => sortDate(car.feed_until),
       render: car => <CoverDeadline until={car.feed_until} now={now} ended={car.can_place_cover === false} /> },
     { key: "activity", label: "Last activity", minWidth: 100, flex: 1.25, sortValue: car => sortDate(car.last_cover_at),
       render: car => <View style={row.stack}>
@@ -77,7 +77,7 @@ export function CurrentCovers() {
       </View> },
     { key: "covers", label: "Open covers", minWidth: compact ? 78 : 102, align: "center", sortValue: count,
       render: car => <Text style={row.amount}>{count(car)}</Text> },
-    { key: "top", label: "Highest", minWidth: 86, align: "right", sortValue: highest,
+    { key: "top", label: "Highest cover", minWidth: 104, align: "right", sortValue: highest,
       render: car => <Text style={row.amount}>{rand(highest(car))}</Text> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
@@ -90,11 +90,11 @@ export function CurrentCovers() {
     <View style={s.section}>
       <View style={s.heading}>
         <Text accessibilityRole="header" style={s.title}>Current valuations</Text>
-        {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
+        <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" />
         <View style={s.tools}>
           <View style={{ width: compact ? 198 : 214 }}><ListSearch fluid value={q} onChangeText={setQ} placeholder="Search your vehicles"
             accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" /></View>
-          <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.white} />
+          <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
           <Btn small kind="graphite" label="All valuations" icon="external" onPress={() => router.push("/submissions")} testID="all-valuations" />
         </View>
       </View>

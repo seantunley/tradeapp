@@ -5,7 +5,6 @@
  */
 import { useState } from "react";
 
-import type { Cover } from "./model";
 import type { Outcome } from "./useOutcome";
 
 export type SheetKind = "sale" | "nodeal" | null;
@@ -20,12 +19,6 @@ export function useOutcomeSheet(o: Outcome) {
     reviewBuyer: (amount: number, revision?: string, reason?: string) => {
       o.setDraft({ outcome: "done", buyer: "outside", final: amount, reason: null });
       o.reviewEvidence(revision, reason);
-      setWhich("sale");
-    },
-    recordCover: (cover: Cover) => {
-      o.setDraft({
-        outcome: "done", buyer: cover.id, final: null, reason: null, version: cover.updated_at || cover.created_at || null,
-      });
       setWhich("sale");
     },
     noDeal: () => { o.setDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }); setWhich("nodeal"); },

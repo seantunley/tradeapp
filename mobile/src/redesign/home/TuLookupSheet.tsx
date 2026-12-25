@@ -79,8 +79,8 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
       <Rows>
         <Row label="M&M code" value={result.mm_code || "—"} />
         <Row label="New list price" value={fmtZar(result.list_price) ?? "—"} />
-        <Row label="Trade value" value={fmtZar(result.trade) ?? "—"} />
-        <Row label="Retail value" value={fmtZar(result.retail) ?? "—"} />
+        <Row label="TransUnion trade" value={fmtZar(result.trade) ?? "—"} />
+        <Row label="TransUnion retail" value={fmtZar(result.retail) ?? "—"} />
       </Rows>
       {!!note && <Text style={[TYPE.textMd, { color: C.amber }]}>{note}</Text>}
       <Text style={[TYPE.textSm, { color: C.sand }]}>{fmtWhen(result.fetched_at)}</Text>

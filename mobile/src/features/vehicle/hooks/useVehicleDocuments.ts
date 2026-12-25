@@ -107,7 +107,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
   };
   const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
-    await openDocument("valuation.pdf", "TradeAPP_Trust_Report", "Trust Report", "Couldn't open the Trust Report");
+    await openDocument("valuation.pdf", "TradeApp_Trust_Report", "Trust Report", "Couldn't open the Trust Report");
     setDownloadingPdf(false);
   };
   const [downloadingRecon, setDownloadingRecon] = useState(false);

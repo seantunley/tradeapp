@@ -2,25 +2,25 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
-import { km, plateMatches, rand } from "../format";
+import { km, plateMatches, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { warmDealerRoute } from "../nav";
 import { ListPhoto, listPicture, RowPhoto, type ListPicture, type PhotoCar } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
-import { Page, PageControls } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { phone as p } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
-import { C, HOME, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Tag, TextLink } from "../ui";
+import { C, HOME, radius, useDesk } from "../tokens";
+import { Back, Btn, Callout, Chip, Chips, Empty, Panel, Plate, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
@@ -30,7 +30,7 @@ import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, VehicleListCard, coverList } from "../CoverList";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleListName } from "../VehicleListName";
-import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
+import { HomeOverview, HomeStats } from "./HomeOverview";
 import { DealerDashboard } from "./DealerDashboard";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 import { AccountHold } from "../billing/Billing";
@@ -95,9 +95,9 @@ type HomeFilter = "all" | "ready" | "progress" | "give" | "expiring" | "check";
 const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "ready", label: "Review covers" },
-  { id: "progress", label: "In Progress" },
+  { id: "progress", label: "In progress" },
   { id: "give", label: "Give cover" },
-  { id: "expiring", label: "Expiring soon" },
+  { id: "expiring", label: "Closing soon" },
   { id: "check", label: CHECK_SUBMISSION },
 ];
 const CARD_PAGE = 18;
@@ -117,7 +117,7 @@ const homeActions = {
   call: { label: "Choose a cover", id: "choose" },
   give: { label: "Give cover", id: "give" },
   given: { label: "View cover", id: "view" },
-  mine: { label: "View Vehicle", id: "open" },
+  mine: { label: "Open", id: "open" },
 };
 const homeVehiclePath = (row: Todo) => row.k === "give" || row.k === "given" ? `/cover/${row.id}` : `/vehicle/${row.id}`;
 const homeRowKey = (row: Todo) => `${row.k}-${row.id}`;
@@ -176,7 +176,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
 
 function Desktop({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const now = useNow();
   const [filter, setFilter] = useState<HomeFilter>("all");
   const [query, setQuery] = useState("");
@@ -188,7 +188,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
   const layout = useVehicleLayout("home", "grid");
   const chooseFilter = (next: HomeFilter) => { setFilter(next); setLimit(CARD_PAGE); };
   const open = (row: Todo) => router.push(homeVehiclePath(row) as never);
-  const beside = width >= 1200 && height >= 560;
+  const beside = width >= 1200;
   const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
   const q = query.trim().toLowerCase();
   const matching = h.items.filter(row => matches(filter, row, now)
@@ -203,7 +203,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
       </CoverVehicle>}</RowPicture>
     ) },
     { key: "status", label: "Status", align: "center", minWidth: 106, sortValue: row => worklistStatus(row).label, render: row => <CoverStatus {...worklistStatus(row)} /> },
-    { key: "feed", label: "Covers close", minWidth: 98, sortValue: row => row.at,
+    { key: "feed", label: "Open for covers", minWidth: 98, sortValue: row => row.at,
       render: row => <CoverDeadline until={row.at} now={now} ended={feedState(row, now) === "out"} /> },
     { key: "open", label: "", width: compact ? 124 : 144, render: row => (
       <OpenLabel label={homeActions[row.k].label} testID={`home-${homeActions[row.k].id}-${row.id}`} />
@@ -230,18 +230,14 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
     onPress={() => setLimit(count => count + CARD_PAGE)} style={s.showMore} /> : null;
 
   return (
-    <Page fit testID="home-page" style={s.desktopPage}>
+    <Page fit testID="home-page">
       <PageControls gap={12} fraction={0.36} testID="home-controls">
-        <View style={s.homeHeading}>
-          <View style={s.homeHeadingCopy}>
-            <Text accessibilityRole="header" style={s.homeTitle}>{h.dealership || "Home"}</Text>
-            <SubLine h={h} />
-          </View>
-          <View style={s.headerActions}>
-            <Btn small label="Back to Home" onPress={back} testID="worklist-back" />
+        <View>
+          <Back label="Back to Home" onPress={back} testID="worklist-back" />
+          <PageHead title="Worklist" sub={<SubLine h={h} />} right={<>
             {!beside && h.data ? <Btn small label="Overview" onPress={() => setOverviewOpen(true)} testID="home-overview-open" /> : null}
-            <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
-          </View>
+            <Btn kind="primary" small icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" />
+          </>} />
         </View>
         <LoadError h={h} />
         <AccountHold />
@@ -252,17 +248,17 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
           <PageControls gap={10} fraction={0.27} testID="home-worklist-controls">
             <NewBanner h={h} />
             <ListToolbar search={<ListSearch value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }}
-              placeholder="Search vehicle, plate, reference or VIN" testID="home-search" />} filters={<>
+              placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="home-search" />} filters={<>
               <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
-              <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
-                options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Covers closing" }] : []), { value: "latest", label: "Latest expiry first" },
+              <SelectBox label="Sort by" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
+                options={[{ value: "priority", label: "Closing soonest" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Open for covers" }] : []), { value: "latest", label: "Closing latest" },
                   { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" },
                   ...identifiers.map(({ key, label }) => ({ value: key, label }))]}
                 onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" />
               {identifiers.some(c => c.key === sort.key) ? <Btn small label={sort.dir === 1 ? "Ascending" : "Descending"}
                 icon={sort.dir === 1 ? "up" : "downArrow"} onPress={() => sortBy(sort.key)} testID="home-sort-direction" /> : null}
             </>}>
-              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.brandGreenMuted} />
+              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
             </ListToolbar>
           </PageControls>
           <Panel style={s.worklistPanel} testID="home-todo">
@@ -299,8 +295,10 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
         </View>
         {beside ? (
           <View style={[s.overview, { width: overviewWidth }]} testID="home-overview">
-            <HomeOverview h={h} now={now} {...overviewActions} showPipeline={height >= 800}
-              onInsights={height < 840 ? () => setOverviewOpen(true) : undefined} />
+            {/* The same panels at every window height: a short window scrolls them (#1536). */}
+            <ScrollRegion style={s.overviewScroll} contentContainerStyle={s.overviewBody}>
+              <HomeOverview h={h} now={now} embedded {...overviewActions} />
+            </ScrollRegion>
           </View>
         ) : null}
       </View>
@@ -310,8 +308,8 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
             onPress={() => { chooseFilter(item.id); setFiltersOpen(false); }} />)}
         </View>
       </Sheet>
-      <Sheet open={overviewOpen} onClose={() => setOverviewOpen(false)} title={beside ? "Cover insights" : "Overview"} testID="home-overview-dialog">
-        {beside ? <HomeInsights h={h} now={now} /> : <HomeOverview h={h} now={now} embedded {...overviewActions} onNavigate={() => setOverviewOpen(false)} />}
+      <Sheet open={overviewOpen} onClose={() => setOverviewOpen(false)} title="Overview" testID="home-overview-dialog">
+        <HomeOverview h={h} now={now} embedded {...overviewActions} onNavigate={() => setOverviewOpen(false)} />
       </Sheet>
     </Page>
   );
@@ -441,6 +439,8 @@ function HomeView({ worklist, coversView }: { worklist: boolean; coversView: boo
   useEffect(() => {
     if (coversView && !showCovers) router.setParams({ view: undefined });
   }, [coversView, showCovers, router]);
+  // An older link to the covers given: on the desktop they have a page of their own (#1536).
+  if (desk && showCovers) return <Redirect href="/my-covers" />;
   if (!worklist) return <DealerDashboard key={h.scope} h={h} coversView={showCovers}
     worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
   const Worklist = desk ? Desktop : Phone;
@@ -449,12 +449,8 @@ function HomeView({ worklist, coversView }: { worklist: boolean; coversView: boo
 
 
 const s = StyleSheet.create({
-  desktopPage: { paddingHorizontal: 25, paddingTop: 9, gap: 13 },
-  homeHeading: { justifyContent: "space-between", alignItems: "center", flexDirection: "row", gap: 15 },
-  homeHeadingCopy: { flex: 1, minWidth: 0, gap: 3 },
-  headerActions: { flexDirection: "row", gap: 8, alignItems: "center" },
-  homeTitle: { ...body(700), color: C.white, fontSize: 36, lineHeight: 41 },
-  headerButton: { minHeight: 38, borderRadius: 9, paddingHorizontal: 13 },
+  overviewScroll: { flex: 1, minHeight: 0 },
+  overviewBody: { gap: 10, paddingBottom: 4 },
   dashboard: { flex: 1, minHeight: 0, gap: 12 },
   dashboardBeside: { flexDirection: "row", alignItems: "stretch" },
   worklist: { flex: 1, gap: 10, minWidth: 0, minHeight: 0 },

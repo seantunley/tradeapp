@@ -36,7 +36,7 @@ export default function PartnerApiDocsScreen() {
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>TradeAPP VIN Data API</Text>
+            <Text style={s.title}>TradeApp VIN Data API</Text>
             <Text style={s.subtitle}>
               Whitelabel VIN factory-options decode service. Production example (not the development API):
               {"\n"}
@@ -60,7 +60,7 @@ export default function PartnerApiDocsScreen() {
           <Text style={s.codeText}>Authorization: Bearer fbp_XXXXXXXXXXXX</Text>
         </View>
         <Text style={s.p}>
-          Keys are provisioned per client. Contact your TradeAPP account
+          Keys are provisioned per client. Contact your TradeApp account
           manager to receive one. Keep it server-side — never embed in a
           browser or mobile app.
         </Text>
@@ -74,7 +74,7 @@ export default function PartnerApiDocsScreen() {
         <View style={s.code}>
           <Text style={s.codeText}>{`{
   "ok": true,
-  "service": "TradeAPP VIN Data API",
+  "service": "TradeApp VIN Data API",
   "version": "1.0"
 }`}</Text>
         </View>
@@ -111,7 +111,7 @@ export default function PartnerApiDocsScreen() {
       ...
     ]
   },
-  "source": "TradeAPP VIN Data API",
+  "source": "TradeApp VIN Data API",
   "cached": false,
   "call_id": "6a30…"
 }`}</Text>
@@ -126,7 +126,7 @@ export default function PartnerApiDocsScreen() {
             ["403 Forbidden", "IP address not on the client's allowlist."],
             ["404 Not Found", "No factory data available for this VIN. Not billed."],
             ["429 Too Many Requests", "Over your requests per minute. Not billed."],
-            ["500 Internal Error", "TradeAPP-side error. Not billed."],
+            ["500 Internal Error", "TradeApp-side error. Not billed."],
             ["502 Bad Gateway", "The data couldn't be fetched just now. Not billed. Try again in a few minutes."],
             ["503 Unavailable", "The service is not available, or this VIN is still being looked up. Not billed."],
           ].map(([code, desc], i) => (
@@ -194,7 +194,7 @@ export default function PartnerApiDocsScreen() {
         </Text>
 
         <Text style={[s.p, { marginTop: spacing.lg, color: colors.textSecondary, textAlign: "center" }]}>
-          © TradeAPP · TradeAPP VIN Data API v1.0
+          © TradeApp · TradeApp VIN Data API v1.0
         </Text>
       </ScrollView>
     </SafeAreaView>

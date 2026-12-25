@@ -169,7 +169,7 @@ const Waiting = React.memo(function Waiting({
             <View pointerEvents="none" style={[p.row, { gap: 6 }]}>
               <NavIcon name="clock" size={15} color={C.white} />
               <Text style={[p.small, { color: C.white }]}>
-                {left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}
+                {left.endsWith(" left") ? "Open for covers · " + left : left}
               </Text>
             </View>
             {left.endsWith(" left") ? <View style={s.deadlineTip}><InfoTip {...FEED_TIP} /></View> : null}
@@ -346,7 +346,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               : waiting
                 ? "You’re through the queue."
                 : g.tab === "given"
-                  ? "No covers standing."
+                  ? "No active covers."
                   : "No declined cars."
         }
       >

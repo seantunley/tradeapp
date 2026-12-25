@@ -112,7 +112,7 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
               1) My Offer         — enlarged, high-contrast card
               2) Market Values    — Kredo trade / retail / new-list
               3) VIN-Linked Rep.  — on-demand vendor reports
-              4) Advertising Blurb — gated behind Deal Done
+              4) Advertising Blurb — gated behind Deal done
               5) Deal Outcome     — what the dealership recorded (read-only)
             =========================== */}
         {(() => { return null; })()}

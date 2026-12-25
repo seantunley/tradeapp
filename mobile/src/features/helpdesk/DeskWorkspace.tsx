@@ -112,7 +112,7 @@ export function DeskWorkspace({ user }: { user: User }) {
     <View style={[styles.header, { borderBottomColor: c.border, backgroundColor: c.paper }]}>
       <View style={styles.line}>
         <Headset color={c.primary} size={26} />
-        <Text accessibilityRole="header" style={{ color: c.text, fontSize: 23, fontWeight: "700" }}>TradeAPP Helpdesk</Text>
+        <Text accessibilityRole="header" style={{ color: c.text, fontSize: 23, fontWeight: "700" }}>TradeApp Helpdesk</Text>
         <Badge label={manager ? "Manager" : "Agent"} tone="ok" />
       </View>
       <View style={styles.line}>

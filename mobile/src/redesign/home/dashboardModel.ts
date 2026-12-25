@@ -68,11 +68,11 @@ export function dashboardCars(items: Todo[], given: Row[] | null, now: number) {
     { title: "Receiving cover", source: "mine", total: mine.length, unit: "with cover", color: C.green,
       first: { key: "hasCover", label: "With open cover", rows: mine.filter(r => r.open_cover_count > 0) },
       second: { key: "needsCover", label: "No open cover", rows: mine.filter(r => r.open_cover_count === 0) },
-      due: { key: "mineDue", label: "My valuations leaving within 24h", rows: mineDue.sort(earliest) } },
+      due: { key: "mineDue", label: "My valuations closing within 24h", rows: mineDue.sort(earliest) } },
     { title: "Giving cover", source: "available", total: available.length, unit: "viewed", color: C.sky,
       first: { key: "viewed", label: "Viewed before", rows: available.filter(r => r.viewed_before === true) },
       second: { key: "unseen", label: "Not yet viewed", rows: available.filter(r => r.viewed_before === false) },
-      due: { key: "queueDue", label: "Available cars leaving within 24h", rows: queueDue.sort(earliest) } },
+      due: { key: "queueDue", label: "Available cars closing within 24h", rows: queueDue.sort(earliest) } },
   ] as const;
   return { mine, available, today, summaries, covered: Array.from(covered.values()), active };
 }

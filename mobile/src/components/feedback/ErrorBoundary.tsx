@@ -108,16 +108,16 @@ export class ErrorBoundary extends React.Component<Props, State> {
           {this.state.offline ? "No connection" : again ? "Still not working" : "Something went wrong"}
         </Text>
         <Text style={{ color: "#B9B9B4", fontSize: 15, textAlign: "center", marginBottom: 20 }} testID="app-crashed-message">
-          {this.state.offline ? "TradeAPP opens as soon as the connection is back. Check your signal and try again."
-            : this.state.stuck ? "TradeAPP could not restart itself. Close the app completely and open it again."
-            : again ? "TradeAPP stopped again and has been told. Restart the app to carry on."
-              : "This screen stopped working. TradeAPP has been told. Try again."}
+          {this.state.offline ? "TradeApp opens as soon as the connection is back. Check your signal and try again."
+            : this.state.stuck ? "TradeApp could not restart itself. Close the app completely and open it again."
+            : again ? "TradeApp stopped again and has been told. Restart the app to carry on."
+              : "This screen stopped working. TradeApp has been told. Try again."}
         </Text>
         {this.state.stuck ? null : (
           <Pressable onPress={again ? this.restart : this.retry} accessibilityRole="button"
             testID={again ? "app-crashed-restart" : "app-crashed-retry"}
             style={{ paddingVertical: 12, paddingHorizontal: 20, borderRadius: 10, backgroundColor: "#C6F432" }}>
-            <Text style={{ color: "#050505", fontSize: 16, fontWeight: "600" }}>{again ? "Restart TradeAPP" : "Try again"}</Text>
+            <Text style={{ color: "#050505", fontSize: 16, fontWeight: "600" }}>{again ? "Restart TradeApp" : "Try again"}</Text>
           </Pressable>
         )}
       </View>

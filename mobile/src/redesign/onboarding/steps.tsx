@@ -99,7 +99,7 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
     {f.entity_type !== "sole_proprietor" && field("company_reg_no", 40, { placeholder: "YYYY/NNNNNN/NN" })}
     {choices("vat_registered", VAT_LABELS)}
     {f.vat_registered === "yes" && field("vat_no", 20, { keyboardType: "number-pad" })}
-    {note("Additional business registration and tax details are encrypted in your application. Only authorised TradeAPP staff can review them.")}
+    {note("Additional business registration and tax details are encrypted in your application. Only authorised TradeApp staff can review them.")}
     {field("tax_no", 30, { keyboardType: "number-pad", placeholder: "Optional — may be supplied during verification" })}
   </>;
   if (step === 2) return <>
@@ -136,9 +136,9 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
   if (step === 4) return <>
     {choices("notifications", CONTACT_LABELS)}
     {check("privacy_acknowledged", "I have read the privacy policy and understand how my application information is processed.")}
-    <TextLink label="Read TradeAPP's privacy policy" size={14} onPress={openPrivacy} />
+    <TextLink label="Read TradeApp's privacy policy" size={14} onPress={openPrivacy} />
     {check("application_declaration", "I confirm that I am authorised to apply on behalf of this business and that the information is accurate. I understand that access is subject to verification and approval.")}
-    {check("marketing_opt_in", "I would like to receive optional TradeAPP news and marketing updates.")}
+    {check("marketing_opt_in", "I would like to receive optional TradeApp news and marketing updates.")}
     {note("Marketing is optional and does not affect your application. Platform trading terms will be provided before activation.")}
   </>;
   return <>{STEP_KEYS.slice(0, 5).map((keys, i) => keys.length ? <View key={i} style={{ gap: 10, borderWidth: 1, borderRadius: 12, borderColor: C.mist, padding: 14 }}>

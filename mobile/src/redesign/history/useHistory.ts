@@ -1,4 +1,4 @@
-/** Dealer history. Request one page in the chosen SAST period. Covers given is paged separately. */
+/** Dealer history: the cars finished with. Request one page of those closed in the chosen SAST period. Covers given is paged separately. */
 import { sastDate, sastMonthStart } from "@/src/utils/sast";
 import { useCallback, useRef, useMemo, useState } from "react";
 import { Platform } from "react-native";
@@ -52,7 +52,7 @@ export function useHistory() {
   const clock = useNow();
   const now = useMemo(() => new Date(clock), [clock]);
   const span = range(tf, now).span;
-  const pages = useListPages({ history: true, sort, outcome: OUTCOME[chip],
+  const pages = useListPages({ history: true, finished: true, sort, outcome: OUTCOME[chip],
     start: span ? sastMonthStart(span[0]).toISOString() : undefined,
     end: span ? sastMonthStart(span[1] + 1).toISOString() : undefined });
   const { data, total, query } = pages;

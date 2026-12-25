@@ -26,7 +26,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   // Deal-outcome filter chip row — sits directly below the greeting/new
   // header. Chips are subtle by default; the active one lights up in
   // the outcome's tint (amber for Pending, emerald for Done Deal, red
-  // for No Deal). Count badges make the split obvious at a glance.
+  // for No deal). Count badges make the split obvious at a glance.
   // Deal filter tiles (Feb 2027 Change 12).
   // Three equal-width tiles aligned to the header's lg horizontal
   // padding so the row doesn't bleed closer to the screen edge than

@@ -12,8 +12,9 @@ import { C, radius } from "../tokens";
 import { Btn } from "../ui";
 import { useChangeWatch } from "../useChangeWatch";
 import { coverEvents, offerAge, type CoverEvent } from "./coverActivity";
-import { detailTime, feedCountdown } from "./desktopModel";
-import { isOpen, openCovers, type Cover } from "./model";
+import { bandSide } from "../give/view";
+import { BAND_COLOR, detailTime, feedCountdown } from "./desktopModel";
+import { openCovers, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverAgentName, coverDealerName, coverStatus } from "./view";
 
@@ -72,9 +73,8 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
   const lead = offers[0];
   const selected = x.covers.find(cover => cover.id === selectedId) ?? lead ?? x.covers[0];
   const trade = x.tu.trade;
-  const tradeLabel = x.tu.estimate ? "Estimated trade" : "Trade value";
+  const tradeLabel = x.tu.estimate ? "Estimated trade" : "TransUnion trade";
   const canDecide = x.canEdit && !x.committed && x.stage === "decide";
-  const canReview = !!selected && canDecide && isOpen(selected);
   const feed = feedCountdown(x.sub?.feed_until, now);
   const updating = sync.busy || x.outcome.saving;
   const status = (c: Cover) => c.status === "expired" ? "Expired" : coverStatus(c, x.sub?.deal).text;
@@ -92,7 +92,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Cover trading desk" width={1360} accent={C.green} icon="giveCover" testID="cover-trading-desk"
+    <Sheet open={open} onClose={onClose} title="Cover history" width={1360} accent={C.green} icon="giveCover" testID="cover-trading-desk"
       actions={<>
         <Text style={s.versionDate} testID="desk-version-date">{[version && `TradeApp v${version}`, `${date} · SAST`].filter(Boolean).join("  ·  ")}</Text>
         {selected?.agent_phone?.trim() ? (
@@ -100,8 +100,9 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
         ) : null}
         {canDecide ? <>
           <Btn kind="graphite" icon="info" iconColor={C.amber} label={SUBMISSION_STATUS.nodeal.label} disabled={updating} onPress={x.sheet.noDeal} testID="desk-no-deal" />
-          <Btn kind="graphite" icon="check" iconColor={C.green} label={canReview && selected ? `Review sale · ${coverDealerName(selected)} · ${rand(selected.price_zar)}` : "Review sale"}
-            style={s.review} disabled={updating} testID="desk-review-sale" onPress={() => canReview && selected ? x.sheet.recordCover(selected) : x.sheet.record()} />
+          {/* The buyer and the price are chosen in the next step, never here (owner, 7 Dec 2026). */}
+          <Btn kind="graphite" icon="check" iconColor={C.green} label={SUBMISSION_STATUS.done.label}
+            disabled={updating} testID="desk-review-sale" onPress={x.sheet.record} />
         </> : null}
       </>}>
       <View style={s.toolbar}>
@@ -132,7 +133,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
       <View style={[s.workspace, split && [s.split, { height: workspaceHeight }]]}>
         <View style={[s.panel, split && s.timelineWide]} testID="desk-offer-activity">
           <View style={s.panelHead}>
-            <Text style={s.heading}>Offer timeline</Text>
+            <Text style={s.heading}>Cover timeline</Text>
             <Text style={s.label}>Newest first · SAST</Text>
           </View>
           {incomplete ? <Text style={s.label}>Timeline for {x.covers.length} of {totalCoverOffers} covers. Timing figures include all covers.</Text> : null}
@@ -166,16 +167,16 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
         <View style={[s.panel, split && s.sidebarWide]} testID="desk-selected-cover">
           <ScrollRegion style={split ? s.scrollingPanel : { maxHeight: workspaceHeight }} contentContainerStyle={s.sidebarContent}>
             <View style={s.selectedDetails}>
-              <Text style={s.label}>{selected?.id && selected.id === lead?.id ? "Leading offer" : "Selected cover"}</Text>
+              <Text style={s.label}>{selected?.id && selected.id === lead?.id ? "Highest cover" : "Selected cover"}</Text>
               {selected ? <>
                 <Text style={s.heading} testID="desk-selected-dealer">{coverDealerName(selected)}</Text>
                 <AgentName cover={selected} />
                 <Text style={s.label}>Current cover</Text>
                 <Text style={s.selectedPrice}>{rand(selected.price_zar)}</Text>
-                {trade != null ? <Text style={s.label}>{signed(selected.price_zar - trade)} vs {x.tu.estimate ? "estimated trade" : "trade"}</Text> : null}
+                {trade != null ? <Text style={[s.label, { color: BAND_COLOR[bandSide(selected.price_zar, trade)] }]}>{signed(selected.price_zar - trade)} vs {x.tu.estimate ? "estimated trade" : "trade"}</Text> : null}
                 <Text style={s.label}>{status(selected)} · Placed {detailTime(selected.created_at)}</Text>
                 {selectedPlacement?.amount != null && selectedChange ? (
-                  <Text style={s.label}>Original offer {rand(selectedPlacement.amount)}</Text>
+                  <Text style={s.label}>Original cover {rand(selectedPlacement.amount)}</Text>
                 ) : null}
                 {selectedChange && selectedChange.amount != null && selectedChange.previous != null ? (
                   <Text style={[s.label, { color: eventColor[selectedChange.kind] }]}>
@@ -184,7 +185,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
                 ) : null}
                 {selected.price_history_incomplete ? <Text style={s.label}>Price history incomplete</Text> : null}
                 {selected.agent_phone?.trim() ? null : <Text style={s.label}>No phone on file</Text>}
-              </> : <Text style={s.empty}>Select a cover to see the dealer and offer details.</Text>}
+              </> : <Text style={s.empty}>Select a cover to see the dealer and its prices.</Text>}
             </View>
             <View style={s.panelHead}>
               <Text style={s.heading}>{x.committed ? "Recorded covers" : "Open covers"}</Text>
@@ -226,7 +227,6 @@ const s = StyleSheet.create({
   dotFailed: { backgroundColor: C.amber },
   warning: { color: C.amber },
   versionDate: { ...TYPE.textSm, color: C.sand, flexGrow: 1 },
-  review: { borderColor: "#5B8C70", borderRadius: radius.nav },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   metric: { flexGrow: 1, flexBasis: 140, minWidth: 0, gap: 6, backgroundColor: C.head,
     borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, padding: 12 },

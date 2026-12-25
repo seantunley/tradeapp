@@ -34,7 +34,7 @@ export function describeError(cause: unknown, fallback?: string): { detail?: str
   const message = /^HTTP \d+$/.test(raw) || raw === "[object Object]" ? "" : raw;
   const status = e?.status;
   if (!status && /network|failed to fetch|load failed|timeout|timed out|aborted/i.test(raw)) {
-    return { detail: "TradeAPP couldn't be reached.", hint: "Check your internet connection, then try again." };
+    return { detail: "TradeApp couldn't be reached.", hint: "Check your internet connection, then try again." };
   }
   const hints: Record<number, string> = {
     400: "Check the details you entered, then try again.",
@@ -47,9 +47,9 @@ export function describeError(cause: unknown, fallback?: string): { detail?: str
     413: "The file is too large. Choose a smaller one.",
     422: "Some of the details aren't valid. Check them, then try again.",
     429: "Too many requests in a short time. Wait a few minutes, then try again.",
-    500: "Something went wrong on our side. Try again; if it keeps happening, contact TradeAPP support.",
-    502: "TradeAPP is restarting or unreachable. Try again in a moment.",
-    503: "TradeAPP is busy right now. Try again in a moment.",
+    500: "Something went wrong on our side. Try again; if it keeps happening, contact TradeApp support.",
+    502: "TradeApp is restarting or unreachable. Try again in a moment.",
+    503: "TradeApp is busy right now. Try again in a moment.",
     504: "The server took too long to answer. Check whether the change went through before trying again.",
   };
   const hint = status ? hints[status] ?? (status >= 500 ? hints[500] : undefined) : undefined;

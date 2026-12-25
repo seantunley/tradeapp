@@ -18,7 +18,7 @@ export function missing(f: Form) {
   if (!isVin(f.vin)) return ["Check the VIN", VIN_RULE]; // #456
   if (!f.make) return ["Make required", "Choose the vehicle's make."];
   if (!f.pick || !f.reports.some((r) => r.id === f.pick)) return ["Report required", "Choose a report."];
-  if (f.pick === CARTRUST && f.plate.replace(/\s+/g, "").length < 4) return ["Registration required", "Enter the licence plate: the ownership report needs it to find the NaTIS record."];
+  if (f.pick === CARTRUST && f.plate.replace(/\s+/g, "").length < 4) return ["Registration required", "Enter the registration: the ownership report needs it to find the NaTIS record."];
   if (f.pick === CARTRUST && !(Number(f.km.replace(/\D/g, "")) > 0)) return ["Mileage required", "Enter the current odometer reading in km."];
   return null;
 }
@@ -139,9 +139,9 @@ function linesOf(o: OwnershipSchedule & { report_type?: string; result_data?: an
     const blocks: Lines[] = ["history", "vehicle"].flatMap((p) => (Array.isArray(d.reports?.[p]?.sections) ? d.reports[p].sections : []))
       .map((sec: any) => ({ title: sec?.title || "Details", rows: (Array.isArray(sec?.rows) ? sec.rows : []).map((r: any) => [String(r?.label ?? ""), plain(r?.value) ? String(r.value) : "—"] as [string, string]) }));
     const notes = (Array.isArray(d.unavailable) ? d.unavailable : []).filter((p: string) => PARTS[p])
-      .map((p: string) => `The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeAPP if you need them.`);
+      .map((p: string) => `The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeApp if you need them.`);
     if (!blocks.length && !notes.length) notes.push("No service records came back for this VIN.");
-    if (d.shortened) notes.push("Part of this report could not be shown in full. Contact TradeAPP if you need it.");
+    if (d.shortened) notes.push("Part of this report could not be shown in full. Contact TradeApp if you need it.");
     return { blocks, notes };
   }
   // Spec decodes: only the approved fields of the server's allowlist (core.cover_view _spec_view, _VIN_DECODE).

@@ -251,7 +251,7 @@ function GetCover() {
   return (
     <Page fit testID="get-cover" style={coverList.page}>
       <PageControls fraction={0.59} gap={16} testID="get-cover-controls">
-        <PageHead style={{ alignItems: "center" }} title="Get cover" sub="Scan the licence disc or start with a registration or VIN." right={
+        <PageHead title="Get cover" sub="Scan the licence disc or start with a registration or VIN." right={
         <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
           <Btn small kind="graphite" style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
             onPress={() => router.push("/saved-drafts" as never)}

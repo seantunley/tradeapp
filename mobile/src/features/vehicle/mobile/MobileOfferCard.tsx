@@ -54,7 +54,7 @@ export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                     <Ionicons name="time-outline" size={14} color={colors.textSecondary} />
                     <Text style={styles.nestedHistoryTitle}>
-                      TradeAPP Offer History ({sub.price_history.length})
+                      TradeApp Offer History ({sub.price_history.length})
                     </Text>
                   </View>
                   <Ionicons

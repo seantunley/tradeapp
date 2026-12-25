@@ -12,10 +12,10 @@ export function deviceLine(state: WebPushState): string {
   switch (state) {
     case "on": return "Push notifications are on for this device.";
     case "default": return "This device doesn't get push notifications yet.";
-    case "denied": return "Notifications are blocked for TradeAPP on this device. Allow them in this browser's site settings, then come back here.";
+    case "denied": return "Notifications are blocked for TradeApp on this device. Allow them in this browser's site settings, then come back here.";
     default: return isApple()
-      ? "On an iPhone or iPad, add TradeAPP to your Home Screen first, then open it from there to turn on notifications."
-      : "This browser can't receive push notifications. Use Chrome, Edge or Firefox, or TradeAPP from your Home Screen.";
+      ? "On an iPhone or iPad, add TradeApp to your Home Screen first, then open it from there to turn on notifications."
+      : "This browser can't receive push notifications. Use Chrome, Edge or Firefox, or TradeApp from your Home Screen.";
   }
 }
 

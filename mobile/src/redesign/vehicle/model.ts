@@ -98,7 +98,7 @@ export function marketLine(sub: any) {
 }
 
 export function validLine(sub: any, now = Date.now()) {
-  if (sub?.status === "declined") return "Trade value unavailable";
+  if (sub?.status === "declined") return "TransUnion trade unavailable";
   if (sub?.status !== "priced") return "In progress";
   const n = daysLeft(sub?.valuation_valid_until, now);
   if (n == null) return "";
@@ -167,7 +167,7 @@ export function buyerOptions(covers: Cover[]): BuyerOption[] {
   return [
     ...openCovers(covers).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
       price: c.price_zar, version: c.updated_at || c.created_at || null })),
-    { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
+    { key: "outside", name: "A dealer outside TradeApp", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },
   ];
 }
@@ -216,7 +216,7 @@ export function coverResult(c: Cover, deal: any): { bought: boolean; text: strin
   if (c.status === "expired") return { bought: false, text: "Expired before the outcome" };
   if (deal.done === false) return { bought: false, text: "Closed, no deal" };
   if (buyer?.kind === "cover") return { bought: false, text: "Closed: sold to another dealer's cover" };
-  if (buyer?.kind === "outside") return { bought: false, text: "Closed: sold outside TradeAPP" };
+  if (buyer?.kind === "outside") return { bought: false, text: "Closed: sold outside TradeApp" };
   if (buyer?.kind === "stock") return { bought: false, text: "Closed: kept for stock" };
   return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
 }
@@ -227,7 +227,7 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
   if (deal.done === false) return { title: SUBMISSION_STATUS.nodeal.label, sub: deal.no_deal_reason || "Not specified" };
   if (deal.done !== true) return null;
   const b = deal.buyer || {};
-  const who = b.kind === "outside" ? "a dealer outside TradeAPP" : b.kind === "stock" ? "my stock" :
+  const who = b.kind === "outside" ? "a dealer outside TradeApp" : b.kind === "stock" ? "my stock" :
     covers.find((c) => c.id === b.cover_id)?.agent_name || "a dealer";
   const price = deal.sale_price_zar;
   return { title: `${SUBMISSION_STATUS.done.label}${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };

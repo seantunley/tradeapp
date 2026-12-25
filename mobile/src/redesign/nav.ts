@@ -17,14 +17,16 @@ let cars = 0;
  * keeps its form's contents as its own draft. "scan": a disc just read is waiting to be filled in; "new": nothing is. */
 export const newCar = (how: "scan" | "new" = "new") => `/submit?${how}=${Date.now().toString(36)}${(cars += 1)}` as const;
 
-export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
+export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk" | "myCovers" | "suppliers" | "externalDealers";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
 
-const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label, icon: key, to });
+const item = (key: NavKey, label: string, to: string, icon = key as IconName): NavItem => ({ key, label, icon, to });
 const home = item("home", "Home", "/");
 const giveCover = item("giveCover", "Give cover", "/cover");
 const submissions = item("submissions", "My Valuations", "/submissions");
 const history = item("history", "Valuation History", "/history");
+/** The covers this dealer gave: a page of its own on the desktop, for dealers who may give cover. */
+const myCovers = item("myCovers", "My Covers", "/my-covers", "giveCover");
 
 export const MENU: NavItem[] = [
   home,
@@ -32,8 +34,11 @@ export const MENU: NavItem[] = [
   item("getCover", "Get cover", "/get-cover"),
   giveCover,
   submissions,
+  myCovers,
   history,
   item("vinReports", "Reports", "/vin-reports"),
+  item("suppliers", "Recon suppliers", "/suppliers", "phone"),
+  item("externalDealers", "External dealers", "/external-dealers", "user"),
   item("rewards", "Rewards", "/rewards"),
 ];
 
@@ -47,24 +52,31 @@ export const TABS: NavItem[] = [
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Get cover", to: "/get-cover", icon: "getCover" },
   { label: "Trading desk", to: "/trading-desk", icon: "tradingDesk" },
-  { label: "Reports", to: "/vin-reports", icon: "info" },
+  { label: "Reports", to: "/vin-reports", icon: "vinReports" },
   { label: "Rewards", to: "/rewards", icon: "rewards" },
   { label: "Profile", to: "/profile", icon: "user" },
   { label: "Recon suppliers", to: "/suppliers", icon: "phone" },
   { label: "Support & FAQs", to: "/support", icon: "help" },
 ];
 
-export function dealerTools(items: typeof MORE_LIST, user?: { role: string; is_manager?: boolean; is_pricing_agent?: boolean } | null) {
-  if (user?.role !== "dealer" || !(user.is_manager ?? user.is_pricing_agent)) return items;
+type Manager = { role: string; is_manager?: boolean; is_pricing_agent?: boolean } | null;
+/** Only managers keep external dealers (the server refuses anyone else). */
+export const managesDealers = (user?: Manager) => user?.role === "dealer" && !!(user.is_manager ?? user.is_pricing_agent);
+
+export function dealerTools(items: typeof MORE_LIST, user?: Manager) {
+  if (!managesDealers(user)) return items;
   const result = [...items];
   result.splice(items.findIndex(i => i.to === "/suppliers") + 1, 0,
     { label: "External dealers", to: "/external-dealers", icon: "user" });
   return result;
 }
 
-/** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
-export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean; tradingDesk?: boolean }): T[] {
-  return items.filter(({ to }) => (features.rewards || to !== "/rewards") && (features.tradingDesk || to !== "/trading-desk"));
+/** A menu as the server's switched-on modules (src/utils/features) and the user's own rights allow: no Rewards while it
+ * is off (#440), My Covers for dealers who may give cover, External dealers for managers. */
+export function shownWith<T extends { to: string; key?: NavKey }>(items: readonly T[],
+  features: { rewards: boolean; tradingDesk?: boolean; covers?: boolean; manager?: boolean }): T[] {
+  return items.filter(({ to, key }) => (features.rewards || to !== "/rewards") && (features.tradingDesk || to !== "/trading-desk")
+    && (features.covers || key !== "myCovers") && (features.manager || key !== "externalDealers"));
 }
 
 const SECTIONS: [string, NavKey][] = [
@@ -72,18 +84,20 @@ const SECTIONS: [string, NavKey][] = [
   ["/saved-drafts", "getCover"],
   ["/submit", "getCover"],
   ["/scan", "getCover"],
-  ["/covers", "getCover"],
+  ["/covers", "submissions"],
   ["/cover", "giveCover"],
   ["/submissions", "submissions"],
   ["/deal-outcomes", "history"],
   ["/vehicle", "submissions"],
+  ["/my-covers", "myCovers"],
   ["/history", "history"],
   ["/vin-reports", "vinReports"],
   ["/rewards", "rewards"],
   ["/trading-desk", "tradingDesk"],
   ["/more", "more"],
   ["/profile", "more"],
-  ["/suppliers", "more"],
+  ["/suppliers", "suppliers"],
+  ["/external-dealers", "externalDealers"],
   ["/regional", "more"],
 ];
 

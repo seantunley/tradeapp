@@ -20,7 +20,7 @@ export type Credits = { available: boolean; balance: number; bundles: CreditBund
 
 /** What a movement was, in plain words: "Bought", "Adjusted by TradeAPP", or the report it paid for. */
 export const moveLabel = (m: CreditMove) =>
-  m.kind === "purchase" ? "Bought" : m.kind === "adjust" ? "Adjusted by TradeAPP" : m.name || "Report";
+  m.kind === "purchase" ? "Bought" : m.kind === "adjust" ? "Adjusted by TradeApp" : m.name || "Report";
 export type InvoiceLine = { name?: string | null; units?: number | null; amount_cents?: number | null; vat_cents?: number | null };
 export type InvoiceDetail = Invoice & { lines?: InvoiceLine[] };
 export type Account = {

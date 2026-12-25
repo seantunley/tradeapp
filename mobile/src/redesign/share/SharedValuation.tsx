@@ -186,7 +186,7 @@ function Expired() {
         <View style={{ gap: 12 }}>
           <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>This link has expired</Text>
           <Text style={s.sand}>Shared links last 24 hours, or until the car closes for covers.</Text>
-          <Text style={s.sand}>TradeAPP dealers see new cars every day, read their valuation details and give cover from their phone.</Text>
+          <Text style={s.sand}>TradeApp dealers see new cars every day, read their valuation details and give cover from their phone.</Text>
           <Btn label="Sign in" kind="primary" block onPress={() => router.push("/(auth)/login")} />
           <Btn label="Request access" block onPress={() => router.push("/(auth)/register")} />
         </View>

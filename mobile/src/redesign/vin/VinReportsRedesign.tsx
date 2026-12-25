@@ -244,7 +244,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
   const err = (f: string) => (at === f ? v.gap!.text : undefined);
   const blurb = v.reports.find((r) => r.id === v.pick)?.blurb;
   const plate = (
-    <Labelled label="Licence plate" error={err("plate")} style={desk ? { flex: 1 } : null}>
+    <Labelled label="Registration" error={err("plate")} style={desk ? { flex: 1 } : null}>
       <Field value={v.plate} onChangeText={(x) => v.setPlate(x.toUpperCase())} placeholder="e.g. CA 482-913" autoCapitalize="characters"
         autoCorrect={false} maxLength={12} testID="vin-plate" />
     </Labelled>

@@ -210,7 +210,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
             ["My offer", rand(x.offer.saved)],
           ]}
         >{figures}</Figures>
-        {/* Deal Done and No Deal sit in the bottom bar (owner, 20 Dec 2026, #1399). */}
+        {/* Deal done and No deal sit in the bottom bar (owner, 20 Dec 2026, #1399). */}
         {x.committed && x.canEdit && x.outcome.outsideSale ?
           <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}
             key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}

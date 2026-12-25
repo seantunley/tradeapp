@@ -24,8 +24,8 @@ import { reportCaught } from "@/src/utils/reportError";
 
 /** What each web push state tells the user on this browser (#178). "default" is a button, "on" says nothing. */
 const WEB_NOTE: Partial<Record<WebPushState, string>> = {
-  unsupported: "This browser can't receive notifications from TradeAPP.",
-  "off-on-server": "Notifications to browsers aren't switched on for TradeAPP yet.",
+  unsupported: "This browser can't receive notifications from TradeApp.",
+  "off-on-server": "Notifications to browsers aren't switched on for TradeApp yet.",
   denied: "Notifications are blocked for this site. Allow them in the browser's site settings, then come back.",
 };
 
@@ -142,7 +142,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
           <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} />
           <Text style={[styles.permBannerSub, { flex: 1 }]}>
             {webState === "unsupported" && isIos()
-              ? "On iPhone and iPad, add TradeAPP to your Home Screen first (Share, then Add to Home Screen), then turn notifications on from there."
+              ? "On iPhone and iPad, add TradeApp to your Home Screen first (Share, then Add to Home Screen), then turn notifications on from there."
               : WEB_NOTE[webState]}
           </Text>
         </View>

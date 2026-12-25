@@ -134,7 +134,7 @@ function Details({ c, x, close }: { c: ExternalCover; x: VehicleScreen; close: (
       {editing ? <Amount value={amount} onChange={setAmount} /> : <Text style={[body(700), { fontSize: 24, lineHeight: 30, color: C.green }]}>{rand(c.amount)}</Text>}
       <Text style={[TYPE.textMd, { color: C.white }]}>{editing ? "A new amount cancels the current request and any earlier reply." : note(c)}</Text>
       <Text selectable style={sand}>{c.person} · {c.email} · {c.mobile}</Text>
-      {e.open && c.buyer ? <Text style={sand}>To sell to this dealer, choose Deal Done and pick them from the list.</Text> : null}
+      {e.open && c.buyer ? <Text style={sand}>To sell to this dealer, choose Deal done and pick them from the list.</Text> : null}
     </View>
   </Sheet>;
 }

@@ -189,7 +189,7 @@ export function AppDetail({
           }}
         >
           <DetailIdentity car={sub}>
-            <Text style={p.meta}>{left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}</Text>
+            <Text style={p.meta}>{left.endsWith(" left") ? "Open for covers · " + left : left}</Text>
             {!d.loading && left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
           </DetailIdentity>
           {condition ? <Text style={p.meta}>Condition & recon · {condition}</Text> : null}

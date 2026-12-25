@@ -21,7 +21,6 @@ import { useCoverSignal } from "../useCoverSignal";
  * A write needs this session's detail loaded. One write at a time, guarded by a ref so a second tap in the same
  * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
  */
-export type CoverDraft = { amount: number | null | undefined; edit: (change: (amount: number | null | undefined) => number | null) => void };
 
 function historyState(r: OwnershipSchedule & { history_arriving?: boolean }) {
   return {
@@ -70,21 +69,19 @@ function draftBasis(car: GiveCar, revision?: number) {
     conditionLabel(car), reconTotal(car), carValues(car)]);
 }
 
-export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft, launch?: DetailLaunch,
+export function useCarDetail(id: string | null, session = "", recordView = false, launch?: DetailLaunch,
   card?: GiveCar) {
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
   const [data, setData] = useState<ReturnType<typeof historyState> & { key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; canDownloadCertificate: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
-  const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
-  const val = draft?.amount === undefined ? loadedAmount : draft.amount;
+  const [val, setAmount] = useState<number | null>(null);
   const edited = useRef(false);
   const basis = useRef<string | null>(null);
   const setVal = (amount: number | null) => {
     if (opening) basis.current = draftBasis(opening, opening.opening_revision);
     edited.current = true;
-    if (draft) draft.edit(() => amount);
-    else setLoadedAmount(amount);
+    setAmount(amount);
   };
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
@@ -114,7 +111,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
         if (basis.current !== null && !keep) toast.error("Vehicle updated", "Review the vehicle before entering a new amount.");
         basis.current = null;
         edited.current = keep;
-        if (!keep) setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
+        if (!keep) setAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live && generation === authGeneration()) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; request.abort(); basis.current = null; };
@@ -196,7 +193,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
       const mine = r.my_cover ?? null;
       setData(d => d?.key === key ? { ...d, mine, canPlace: r.can_place_cover === true,
         canDownloadCertificate: r.can_download_certificate === true } : d);
-      if (!edited.current) setLoadedAmount(mine?.status === "cancelled" ? null : mine?.price_zar ?? null);
+      if (!edited.current) setAmount(mine?.status === "cancelled" ? null : mine?.price_zar ?? null);
       return "done";
     } catch (e: any) {
       if (stale()) return "done";
@@ -240,9 +237,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     val, setVal, adjust: (n: number) => {
       if (opening) basis.current = draftBasis(opening, opening.opening_revision);
       edited.current = true;
-      const step = (amount: number | null | undefined) => Math.max(0, ((amount === undefined ? loadedAmount : amount) ?? values.trade ?? 0) + n);
-      if (draft) draft.edit(step);
-      else setLoadedAmount(step);
+      setAmount(amount => Math.max(0, (amount ?? values.trade ?? 0) + n));
     },
     busy,
     /** A write is in flight (read synchronously, before `busy` has rendered). */

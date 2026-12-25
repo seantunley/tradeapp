@@ -13,17 +13,17 @@ import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, rand } from "../format";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
-import { EstimateTag, InfoTip } from "../InfoTip";
+import { EstimateTag } from "../InfoTip";
 import { valueTip } from "../keyTerms";
-import { NavIcon } from "../NavIcon";
 import { phone } from "../Phone";
 import { C, CONTROL } from "../tokens";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { Btn, Labelled, RandField } from "../ui";
+import { BAND_COLOR } from "../vehicle/desktopModel";
 import { ds } from "../vehicle/desktopStyles";
 import { Figure } from "../vehicle/detailDesktop";
 import type { CarDetail } from "./useCarDetail";
-import { coverGauge } from "./view";
+import { bandSide, coverGauge } from "./view";
 
 const ADJ: [string, number][] = [["−5k", -5000], ["−1k", -1000], ["+1k", 1000], ["+5k", 5000]];
 
@@ -69,11 +69,12 @@ function CoverDifference({ d, row }: { d: CarDetail; row?: boolean }) {
   const base = estimate ? "estimated trade" : "trade";
   const diff = d.val && trade ? d.val - trade : null;
   const warning = !!(d.val && retail && d.val > retail);
+  const tone = d.val && trade ? { color: BAND_COLOR[bandSide(d.val, trade)] } : null;
   if (row) return (
     <View accessibilityLiveRegion="polite">
       <View style={s.against}>
         <Text style={[ds.label, s.againstText]}>{estimate ? "vs estimated trade" : "vs trade value"}</Text>
-        <Text testID="cover-difference" style={[s.againstText, body(700), { color: C.sand }, diff != null && (diff < 0 || warning ? s.amber : s.green)]}>
+        <Text testID="cover-difference" style={[s.againstText, body(700), { color: C.sand }, tone]}>
           {diff == null ? "—" : diff === 0 ? "At " + base : (diff < 0 ? "↘  " : "↗  ") + rand(Math.abs(diff)) + (diff < 0 ? " below " : " above ") + base}
         </Text>
       </View>
@@ -82,7 +83,7 @@ function CoverDifference({ d, row }: { d: CarDetail; row?: boolean }) {
   );
   return (
     <View accessibilityLiveRegion="polite">
-      {diff != null ? <Text testID="cover-difference" style={[s.delta, diff < 0 || warning ? s.amber : s.green]}>
+      {diff != null ? <Text testID="cover-difference" style={[s.delta, tone]}>
         {diff === 0 ? "At " + base : (diff < 0 ? "↘  " : "↗  ") + rand(Math.abs(diff)) + (diff < 0 ? " below " : " above ") + base}
       </Text> : null}
       {warning ? <Text style={[s.detailLabel, s.amber]}>{d.hint}</Text> : null}
@@ -90,23 +91,19 @@ function CoverDifference({ d, row }: { d: CarDetail; row?: boolean }) {
   );
 }
 
-export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip, app, amountRef }: {
+export function CoverBox({ d, label, onGive, onDecline, compact, onSkip, app, amountRef }: {
   amountRef?: React.Ref<TextInput>;
-  d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; inline?: boolean; onSkip?: () => void; app?: boolean;
+  d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; onSkip?: () => void; app?: boolean;
 }) {
   const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
   const g = coverGauge(v.trade, v.retail, d.val);
-  if (app || inline || onSkip) {
-    const detail = !!onSkip || app;
-    const difference = v.trade && d.val ? (100 * (d.val - v.trade)) / v.trade : null;
-    const change = difference == null ? "—" : `${difference > 0 ? "+" : ""}${difference.toFixed(1)}%`;
-    const privacy = "The submitting dealer sees your cover and name, and other dealers never do.";
+  if (app || onSkip) {
     const stepper = (
       <View style={[s.stepper, onSkip && { gap: 8 }]}>
         <View style={s.inlineField}>
-          <Text style={[s.amount, s.currency, detail && s.detailAmount, onSkip && s.wideCurrency]} pointerEvents="none">R</Text>
-          <RandField ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" prefix={undefined} placeholder={detail ? "Amount" : undefined}
-            value={d.val} onValue={d.setVal} style={[s.inlineInput, detail && s.detailInput, onSkip && s.wideInput]} />
+          <Text style={[s.amount, s.currency, s.detailAmount, onSkip && s.wideCurrency]} pointerEvents="none">R</Text>
+          <RandField ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" prefix={undefined} placeholder={"Amount"}
+            value={d.val} onValue={d.setVal} style={[s.inlineInput, s.detailInput, onSkip && s.wideInput]} />
         </View>
         <Btn small label={onSkip ? <Minus size={20} color={C.white} aria-hidden /> : "−"} accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, app && s.appAdjust, onSkip && s.wideAdjust]} textStyle={s.stepSymbol} />
         <Btn small label={onSkip ? <Plus size={20} color={C.white} aria-hidden /> : "+"} accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, app && s.appAdjust, onSkip && s.wideAdjust]} textStyle={s.stepSymbol} />
@@ -120,7 +117,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
           disabled={d.loading || !d.canPlace || !d.val || d.busy} style={[phone.btn, phone.primary]} testID="cover-give" />
       </View>
     );
-    if (onSkip) return (
+    return (
       <>
         <View style={{ gap: 7 }}>
           {stepper}
@@ -132,48 +129,13 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
             <Text style={[ds.text, { flex: 1, fontSize: 12.5 }]}>Only the submitting dealer sees your name and cover.</Text>
           </View>
           <View style={[s.inlineActions, { gap: 10 }]}>
+            {onDecline ? <Btn label="Decline" accessibilityLabel="Decline this car" onPress={onDecline} disabled={d.busy} style={s.detailAction} textStyle={ds.buttonText} testID="cover-decline" /> : null}
             <Btn label="Skip" onPress={onSkip} disabled={d.busy} style={s.detailAction} textStyle={ds.buttonText} testID="cover-skip" />
             <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive} disabled={!d.val || d.busy}
               style={[s.detailAction, s.detailPrimary, !d.val && s.detailOff]} textStyle={[s.detailActionText, !d.val && { color: "#B9CFC3" }]} testID="cover-give" />
           </View>
         </View>
       </>
-    );
-    const values = (
-      <View style={s.values}>
-        <View style={s.value}>
-          <View style={s.labelRow}><Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text><InfoTip {...valueTip("trade", v.estimate, v.answered)} /></View>
-          <Text style={s.amount}>{rand(v.trade)}</Text>
-        </View>
-        <View style={[s.value, s.retail]}>
-          <View style={s.labelRow}><Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text><InfoTip {...valueTip("retail", v.estimate, v.answered)} /></View>
-          <Text style={s.amount}>{rand(v.retail)}</Text>
-        </View>
-      </View>
-    );
-    return (
-      <View style={s.inline}>
-        {values}
-        <View style={{ gap: 4 }}>
-          <Text style={s.inlineText}>Your cover</Text>
-          {stepper}
-        </View>
-        <View style={s.insight}>
-          {g ? <View style={s.dial}>
-            <Gauge width={164} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} retail={v.retail ?? undefined} amount={d.val ?? v.trade ?? 0}
-              title="Your cover" caption={change} coverComparison={{ estimated: v.estimate, hasAmount: difference != null }} />
-          </View> : null}
-          <View style={[s.privacy, g && s.privacyDivider]}>
-            <NavIcon name="info" size={15} color={C.paper} />
-            <Text style={s.privacyText}>{privacy}</Text>
-          </View>
-        </View>
-        {d.val != null && v.retail != null && d.val > v.retail ? <Text style={[s.inlineText, { color: C.amber }]}>{d.hint}</Text> : null}
-        <View style={s.inlineActions}>
-          {onDecline ? <Btn small kind="graphite" label="Decline this car" onPress={onDecline} disabled={d.busy} style={s.action} textStyle={s.actionText} testID="cover-decline" /> : null}
-          <Btn small kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={s.action} textStyle={s.actionText} testID="cover-give" />
-        </View>
-      </View>
     );
   }
   if (compact) {
@@ -223,7 +185,6 @@ const s = StyleSheet.create({
   lock: { flexDirection: "row", alignItems: "center", gap: 8 },
   detailLabel: { ...body(400), color: C.paper, fontSize: 15, lineHeight: 20 },
   delta: { ...body(600), fontSize: 17, lineHeight: 21, paddingLeft: 6 },
-  green: { color: C.green },
   amber: { color: C.amber },
   values: { flexDirection: "row" },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },

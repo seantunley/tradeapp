@@ -87,9 +87,9 @@ function Recalls({ sub }: { sub: Sub }) {
   </Card>;
 }
 
-export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, onListings, onTrustReport, queue, status, cover }: {
+export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, onListings, onTrustReport, queue, saved, status, cover }: {
   d: CarDetail; now: number; market: SiteSummary[];
-  onBack: () => void; fromDesk: boolean; onReport: (report: any) => void; queue: QueueNavigation | null;
+  onBack: () => void; fromDesk: boolean; onReport: (report: any) => void; queue: QueueNavigation | null; saved: { on: boolean; toggle: () => void } | null;
   onListings: (site: SiteSummary) => void;
   onTrustReport: () => void;
   status: React.ReactNode; cover: React.ReactNode;
@@ -100,11 +100,15 @@ export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, on
     <VehicleDetailHeader testID="cover-vehicle-header" year={yearOf(sub)}
       make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
       back={<BackLink label={fromDesk ? "Back to Trading desk" : "Back to Give cover"} onPress={onBack} testID="cover-back" />}
-      actions={queue ? <View style={s.queue} accessibilityLabel="Give cover queue">
+      actions={<>
+        {saved ? <Btn small icon="bookmark" label={saved.on ? "Saved for later" : "Save for later"} on={saved.on} accessibilityLabel={saved.on ? "Saved for later. Remove" : "Save for later"}
+          onPress={saved.toggle} style={[ds.button, ds.tall]} textStyle={ds.buttonText} testID="cover-save" /> : null}
+        {queue ? <View style={s.queue} accessibilityLabel="Give cover queue">
         <Btn small icon="back" label="Previous" onPress={queue.previous} style={[ds.button, ds.tall]} textStyle={ds.buttonText} testID="cover-prev" />
         <Text style={ds.text}>{queue.position}</Text>
         <Btn small icon="chevron" label="Next" onPress={queue.next} style={[ds.button, ds.tall, { flexDirection: "row-reverse" }]} textStyle={ds.buttonText} testID="cover-next" />
-      </View> : null}>
+        </View> : null}
+      </>}>
       <View style={ds.meta}>
         <Text style={ds.text}>{[sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join(" · ")}</Text>
         {condition ? <Tag label={condition} tone={gradeTone(condition)} /> : null}
@@ -131,7 +135,7 @@ export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, on
           { label: "Fuel", value: fuelOf(sub) },
           { label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
           { label: "VIN", value: sub.vin, code: true },
-          { label: "Plate", value: sub.license_number, code: true },
+          { label: "Registration", value: sub.license_number, code: true },
           { label: "Engine no.", value: sub.engine_number, code: true },
         ]} />
         <MileageForAge brief sub={sub} now={now} />

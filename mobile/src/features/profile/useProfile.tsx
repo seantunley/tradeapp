@@ -203,7 +203,7 @@ export function useProfile({ details = true }: { details?: boolean } = {}) {
     try {
       const url = buildShareUrl(referralCode);
       const message =
-        `Join TradeAPP — the vehicle valuation app for dealers.\n\n` +
+        `Join TradeApp — the vehicle valuation app for dealers.\n\n` +
         `Use my referral code when you sign up:  ${referralCode}\n\n` +
         `${url}`;
       // React Native's cross-platform Share API — falls back to the OS
@@ -214,14 +214,14 @@ export function useProfile({ details = true }: { details?: boolean } = {}) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const nav: any = globalThis.navigator;
           if (nav?.share) {
-            await nav.share({ title: "TradeAPP", text: message, url });
+            await nav.share({ title: "TradeApp", text: message, url });
           } else if (nav?.clipboard?.writeText) {
             await nav.clipboard.writeText(message);
             toast.success("Copied", "Referral message copied to the clipboard.");
           }
         } catch { /* silent-ok: the person closed the share sheet */ }
       } else {
-        await Share.share({ message, url, title: "TradeAPP" });
+        await Share.share({ message, url, title: "TradeApp" });
       }
     } finally {
       setSharing(false);

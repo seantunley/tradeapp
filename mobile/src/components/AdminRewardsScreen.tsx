@@ -3,21 +3,22 @@
  * `view === "rewards"`. Lists every voucher request across all dealerships
  * with Fulfil / Reject actions.
  */
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useState, useMemo } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, Linking, Platform } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Linking, Platform } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { spacing, radius, fonts } from "@/src/theme";
-import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import PlusCircle from "lucide-react-native/icons/plus-circle";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
+import { Field } from "@/src/features/admin-users/Field";
 import { AdminPage, Button, Card, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
-import { sastLocaleString } from "@/src/utils/sast";
+import { adminTime } from "@/src/features/admin-shell/dates";
 
 type Redemption = {
   id: string;
@@ -264,7 +265,7 @@ export default function AdminRewardsScreen() {
         ];
         if (r.requested_email) lines.push("", `Sent to: ${r.requested_email}`);
         if (note) lines.push("", note);
-        lines.push("", "Thanks for being part of the TradeAPP Rewards Programme.", "— TradeAPP");
+        lines.push("", "Thanks for being part of the TradeApp Rewards Programme.", "— TradeApp");
         const rawPhone = (r.user_phone || "").replace(/[^0-9+]/g, "");
         // Normalise SA numbers: strip a leading "0" and prepend "27"
         // so international WhatsApp always resolves. Leave already-
@@ -351,7 +352,7 @@ export default function AdminRewardsScreen() {
                   </Text>
                   <Text style={styles.userEmail}>Login: {r.user_email}</Text>
                   <Text style={styles.userEmail}>Send to: <Text style={styles.mono}>{r.requested_email}</Text></Text>
-                  <Text style={styles.userEmail}>Requested: {r.requested_at ? sastLocaleString(r.requested_at, "en-ZA") : "date not recorded"}</Text>
+                  <Text style={styles.userEmail}>Requested: {adminTime(r.requested_at) || "date not recorded"}</Text>
                 </View>
                 <View style={styles.rightCol}>
                   <Text style={styles.amount}>R{r.voucher_value_zar}</Text>
@@ -484,72 +485,32 @@ export default function AdminRewardsScreen() {
       </View>
 
       {actionModal ? (
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {actionModal.type === "fulfill" ? "Send voucher" : "Reject request"}
-            </Text>
-            <Text style={styles.modalSub}>
-              {actionModal.r.user_name || actionModal.r.user_email} · R{actionModal.r.voucher_value_zar} {actionModal.r.voucher_provider}
-            </Text>
-            {actionModal.type === "fulfill" ? (
-              <>
-                <Text style={styles.modalLabel}>Voucher code</Text>
-                <TextInput
-                  testID="voucher-code-input"
-                  style={styles.modalInput}
-                  value={voucherCode}
-                  onChangeText={setVoucherCode}
-                  placeholder="TAKEALOT-XXXX-XXXX-XXXX"
-                  placeholderTextColor={colors.textDisabled}
-                  editable={!submitting}
-                  autoCapitalize="characters"
-                />
-                <Text style={styles.modalHint}>
-                  Paste the code you&apos;ll email to {actionModal.r.requested_email}. The dealer will see this code in-app once you send.
-                </Text>
-              </>
-            ) : null}
-            <Text style={styles.modalLabel}>NOTE {actionModal.type === "reject" ? "(shown to dealer)" : "(optional)"}</Text>
-            <TextInput
-              testID="admin-note-input"
-              style={[styles.modalInput, { minHeight: 60 }]}
-              value={adminNote}
-              onChangeText={setAdminNote}
-              multiline
-              placeholder={actionModal.type === "reject" ? "Reason for rejection" : "Any note for the dealer"}
-              placeholderTextColor={colors.textDisabled}
-              editable={!submitting}
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnGhost]} onPress={() => setActionModal(null)} disabled={submitting}>
-                <Text style={styles.modalBtnGhostText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                testID="modal-submit"
-                style={[styles.modalBtn, actionModal.type === "fulfill" ? styles.modalBtnPrimary : styles.modalBtnDanger]}
-                onPress={submit}
-                disabled={submitting}
-              >
-                {submitting ? <TradeAppLoading color={actionModal.type === "fulfill" ? colors.onPrimary : "#FFFFFF"} /> : (
-                  <Text style={actionModal.type === "fulfill" ? styles.modalBtnPrimaryText : styles.modalBtnDangerText}>
-                    {actionModal.type === "fulfill" ? "Send" : "Reject"}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        <AdminDialog title={actionModal.type === "fulfill" ? "Send voucher" : "Reject request"} onClose={() => setActionModal(null)} closeDisabled={submitting}
+          description={`${actionModal.r.user_name || actionModal.r.user_email} · R${actionModal.r.voucher_value_zar} ${actionModal.r.voucher_provider}`}
+          footer={<>
+            <Button label="Cancel" onPress={() => setActionModal(null)} disabled={submitting} />
+            <Button testID="modal-submit" label={actionModal.type === "fulfill" ? "Send" : "Reject"} loading={submitting} onPress={submit}
+              variant={actionModal.type === "fulfill" ? "primary" : "danger"} />
+          </>}>
+          {actionModal.type === "fulfill" ? (
+            <Field label="Voucher code" testID="voucher-code-input" value={voucherCode} onChangeText={setVoucherCode} editable={!submitting}
+              placeholder="TAKEALOT-XXXX-XXXX-XXXX" autoCapitalize="characters"
+              hint={`Emailed to ${actionModal.r.requested_email}. The dealer also sees the code in the app once you send it.`} />
+          ) : null}
+          <Field label={actionModal.type === "reject" ? "Note (shown to the dealer)" : "Note (optional)"} testID="admin-note-input" value={adminNote}
+            onChangeText={setAdminNote} multiline editable={!submitting}
+            placeholder={actionModal.type === "reject" ? "Reason for rejection" : "Any note for the dealer"} />
+        </AdminDialog>
       ) : null}
 
       {grantOpen ? (
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { maxHeight: "90%" }]}>
-            <Text style={styles.modalTitle}>Grant bonus points</Text>
-            <Text style={styles.modalSub}>
-              Credit or debit a dealer&apos;s reward balance. Adjustments are recorded in the audit ledger under your admin account.
-            </Text>
-
+        <AdminDialog title="Grant points" onClose={() => setGrantOpen(false)} closeDisabled={grantSubmitting}
+          description="Add to or take from a dealer's reward balance. Each change is recorded in the audit log under your account."
+          footer={<>
+            <Button label="Cancel" onPress={() => setGrantOpen(false)} disabled={grantSubmitting} />
+            <Button testID="grant-submit" variant="primary" label="Apply" loading={grantSubmitting} onPress={submitGrant}
+              disabled={!grantSelected || !grantPoints.trim() || !grantReason.trim()} />
+          </>}>
             {grantSelected ? (
               <View style={styles.selectedUserBox}>
                 <View style={{ flex: 1 }}>
@@ -568,15 +529,7 @@ export default function AdminRewardsScreen() {
               </View>
             ) : (
               <>
-                <Text style={styles.modalLabel}>Select dealer</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={grantSearch}
-                  onChangeText={setGrantSearch}
-                  placeholder="Search by name, email or dealership"
-                  placeholderTextColor={colors.textDisabled}
-                  autoCapitalize="none"
-                />
+                <Field label="Dealer" value={grantSearch} onChangeText={setGrantSearch} placeholder="Search by name, email or dealership" autoCapitalize="none" />
                 <ScrollView style={styles.userList} nestedScrollEnabled>
                   {grantLoading ? (
                     <TradeAppLoading style={{ marginVertical: spacing.md }} color={colors.primary} />
@@ -616,17 +569,8 @@ export default function AdminRewardsScreen() {
 
             {grantSelected ? (
               <>
-                <Text style={styles.modalLabel}>Points (positive adds, negative removes)</Text>
-                <TextInput
-                  testID="grant-points-input"
-                  style={styles.modalInput}
-                  value={grantPoints}
-                  onChangeText={setGrantPoints}
-                  keyboardType="numbers-and-punctuation"
-                  placeholder="50"
-                  placeholderTextColor={colors.textDisabled}
-                  editable={!grantSubmitting}
-                />
+                <Field label="Points (a minus takes points away)" testID="grant-points-input" value={grantPoints} onChangeText={setGrantPoints}
+                  keyboardType="numbers-and-punctuation" placeholder="50" editable={!grantSubmitting} />
                 <View style={styles.quickRow}>
                   {[10, 25, 50, -10].map((v) => (
                     <TouchableOpacity
@@ -638,47 +582,11 @@ export default function AdminRewardsScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-                <Text style={styles.modalLabel}>Reason (kept in the audit log)</Text>
-                <TextInput
-                  testID="grant-reason-input"
-                  style={[styles.modalInput, { minHeight: 60 }]}
-                  value={grantReason}
-                  onChangeText={setGrantReason}
-                  multiline
-                  placeholder="Bonus for onboarding / correction / verification test…"
-                  placeholderTextColor={colors.textDisabled}
-                  editable={!grantSubmitting}
-                />
+                <Field label="Reason (kept in the audit log)" testID="grant-reason-input" value={grantReason} onChangeText={setGrantReason} multiline
+                  placeholder="Bonus for onboarding, a correction or a test" editable={!grantSubmitting} />
               </>
             ) : null}
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalBtnGhost]}
-                onPress={() => setGrantOpen(false)}
-                disabled={grantSubmitting}
-              >
-                <Text style={styles.modalBtnGhostText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                testID="grant-submit"
-                style={[
-                  styles.modalBtn,
-                  styles.modalBtnPrimary,
-                  (!grantSelected || !grantPoints.trim() || !grantReason.trim()) && { opacity: 0.4 },
-                ]}
-                onPress={submitGrant}
-                disabled={grantSubmitting || !grantSelected || !grantPoints.trim() || !grantReason.trim()}
-              >
-                {grantSubmitting ? (
-                  <TradeAppLoading color={colors.onPrimary} />
-                ) : (
-                  <Text style={styles.modalBtnPrimaryText}>Apply</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        </AdminDialog>
       ) : null}
     </AdminPage>
   );
@@ -703,40 +611,6 @@ const buildStatusTextStyles = (colors: CockpitPalette) => ({
 } as Record<string, any>);
 
 const makeStyles = (colors: CockpitPalette) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg, padding: spacing.md },
-  header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, marginBottom: spacing.md },
-  h1: { color: colors.text, fontSize: 22, fontWeight: "800", letterSpacing: 0.4 },
-  sub: { color: colors.textSecondary, fontSize: 13, marginTop: 4 },
-  grantBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: colors.text,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    borderRadius: radius.sm,
-  },
-  grantBtnText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 0.4, fontSize: 12 },
-  tabs: { flexDirection: "row", gap: 4, marginBottom: spacing.md },
-  tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-  tabActive: { backgroundColor: colors.text, borderColor: colors.text },
-  tabBadge: {
-    minWidth: 20,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 10,
-    backgroundColor: colors.warn,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tabBadgeText: {
-    color: colors.onPrimary,
-    fontSize: 10,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  tabText: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
-  tabTextActive: { color: colors.onPrimary },
   empty: { color: colors.textSecondary, textAlign: "center", padding: spacing.xl },
   emptyBox: {
     alignItems: "center",
@@ -779,36 +653,12 @@ const makeStyles = (colors: CockpitPalette) => StyleSheet.create({
   fulfillBtnText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 0.4 },
 
   // Modal (overlays)
-  modalBackdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: spacing.md },
   // modalCard lifts to colors.card so it visibly rises above the
   // charcoal backdrop (previously was colors.bg, which blended into
   // the darkened scrim).
-  modalCard: { width: "100%", maxWidth: 480, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
-  modalTitle: { color: colors.text, fontSize: 18, fontWeight: "800", letterSpacing: 0.4 },
-  modalSub: { color: colors.textSecondary, fontSize: 13 },
-  modalLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, marginTop: 4 },
-  modalHint: { color: colors.textSecondary, fontSize: 12, fontStyle: "italic" },
-  modalInput: {
-    backgroundColor: colors.bg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.text,
-    fontSize: 14,
-  },
-  modalActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
-  modalBtn: { flex: 1, paddingVertical: 12, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
-  modalBtnGhost: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-  modalBtnGhostText: { color: colors.textSecondary, fontWeight: "700" },
-  modalBtnPrimary: { backgroundColor: colors.text },
-  modalBtnPrimaryText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 1 },
   // Destructive confirm button uses a solid red ground (high
   // emphasis) — only reachable from the explicit "Reject request"
   // modal, so the saturated colour is intentional.
-  modalBtnDanger: { backgroundColor: colors.danger },
-  modalBtnDangerText: { color: "#FFFFFF", fontWeight: "800", letterSpacing: 1 },
 
   // Grant modal specifics
   userList: {

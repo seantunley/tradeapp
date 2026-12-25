@@ -106,7 +106,7 @@ export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: Gi
     <View style={s.ping} role="status">
       <View style={s.pingIcon}><NavIcon name="bell" size={18} color={C.void} /></View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{`TradeAPP · ${ping.s.channels.join(" · ")} · now`}</Text>
+        <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{`TradeApp · ${ping.s.channels.join(" · ")} · now`}</Text>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, marginTop: 2, color: C.white }]}>{`New match · ${ping.s.name}`}</Text>
         <Text style={[TYPE.textSm, { marginTop: 2, color: C.white }]}>{[car, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>

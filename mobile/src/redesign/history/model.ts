@@ -7,7 +7,6 @@ import { CHECK_SUBMISSION, needsSubmissionCheck, submissionStatusOf, SUBMISSION_
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["label"];
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
@@ -15,21 +14,30 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "year", label: "This year" }, { key: "all", label: "All time" },
 ];
 
-export const CHIPS = ["All", SUBMISSION_STATUS.progress.label, SUBMISSION_STATUS.done.label, SUBMISSION_STATUS.nodeal.label] as const;
+/** A car archived without a deal or a no deal recorded. The cars still in progress are in My Valuations (#1536). */
+export const NO_OUTCOME = "No outcome";
+export const CHIPS = ["All", SUBMISSION_STATUS.done.label, SUBMISSION_STATUS.nodeal.label, NO_OUTCOME] as const;
+export type Status = Exclude<(typeof CHIPS)[number], "All">;
 export type Chip = (typeof CHIPS)[number] | typeof CHECK_SUBMISSION;
-export const OUTCOME = { All: "all", "In Progress": "progress", "Deal Done": "done", "No Deal Done": "nodeal",
+export const OUTCOME = { All: "all", [NO_OUTCOME]: "progress", "Deal done": "done", "No deal": "nodeal",
   [CHECK_SUBMISSION]: "check" } as const satisfies Record<Chip, string>;
 export type HistoryFacets = Record<(typeof OUTCOME)[Chip], number>;
 
-export const TONE = Object.fromEntries(
-  Object.values(SUBMISSION_STATUS).map(({ label, tone }) => [label, tone]),
-) as Record<Status, (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["tone"]>;
+export const TONE = { [NO_OUTCOME]: "dim", [SUBMISSION_STATUS.done.label]: SUBMISSION_STATUS.done.tone,
+  [SUBMISSION_STATUS.nodeal.label]: SUBMISSION_STATUS.nodeal.tone } as const satisfies Record<Status, string>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function statusOf(s: Row): Status {
-  return SUBMISSION_STATUS[submissionStatusOf(s)].label;
+  const status = submissionStatusOf(s);
+  return status === "progress" ? NO_OUTCOME : SUBMISSION_STATUS[status].label;
 }
+
+/** When the outcome was recorded, by the server's rule (core/vehicle_page `_ENDED`). Null for a car without one: it
+ *  is placed by the date it was loaded. */
+export const closedAt = (s: Row): string | null =>
+  (s.deal?.done === true ? s.deal.sold_at || s.deal.purchased_at || s.deal.updated_at : s.deal?.done === false ? s.deal.updated_at : null) || null;
+const endedAt = (s: Row) => closedAt(s) ?? s.created_at;
 
 const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
 
@@ -68,9 +76,9 @@ const searchText = (raw: Row) => [titleOf(raw), raw.reference, raw.vin].join(" "
 export function historyPeriod(rows: Row[], tf: Timeframe, now: Date, facets?: HistoryFacets, searching = false) {
   const { span, label } = range(tf, now);
   const inTime = rows
-    .filter((s) => !s.retracted && inSpan(s.created_at, span))
+    .filter((s) => !s.retracted && inSpan(endedAt(s), span))
     .map((s) => ({ raw: s, status: statusOf(s), needsCheck: needsSubmissionCheck(s) }))
-    .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
+    .sort((a, b) => String(endedAt(b.raw)).localeCompare(String(endedAt(a.raw))));
   const counts = facets ? Object.fromEntries(Object.entries(OUTCOME).map(([label, key]) => [label, facets[key]])) as Record<Chip, number> : {
     ...Object.fromEntries(CHIPS.map(chip => [chip, inTime.filter(row => inChip(chip, row.status)).length])),
     [CHECK_SUBMISSION]: inTime.filter(row => row.needsCheck).length,
@@ -79,7 +87,7 @@ export function historyPeriod(rows: Row[], tf: Timeframe, now: Date, facets?: Hi
   // Build the title once per loaded row while the search box has text. The index
   // belongs only to this scoped period and is discarded when the user clears it.
   const index = searching ? new Map(inTime.map(r => [r.raw, searchText(r.raw)] as const)) : null;
-  return { inTime, counts, index, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
+  return { inTime, counts, index, summary: `${label} · ${plural(counts.All, "vehicle")} closed · ${plural(done, "deal")} done` };
 }
 
 export function filterHistory({ inTime, counts, index, summary }: ReturnType<typeof historyPeriod>, chip: Chip, q: string) {
@@ -105,9 +113,9 @@ export const cell = (v: unknown) => {
 
 /** The rows on screen as CSV: plain numbers and ISO dates so a spreadsheet reads them. */
 export function toCsv(shown: { raw: Row; status: Status }[]) {
-  const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Valuation (R)", "Top cover (R)", "Status"];
+  const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Closed", "Valuation (R)", "Highest cover (R)", "Status"];
   const lines = shown.map(({ raw: s, status }) => [
-    s.reference, titleOf(s), s.vin, s.mileage, sastDay(s.created_at), // the SAST date (#671)
+    s.reference, titleOf(s), s.vin, s.mileage, sastDay(s.created_at), closedAt(s) ? sastDay(closedAt(s)) : "", // the SAST date (#671)
     s.status === "priced" ? s.price : "", s.highest_cover_zar ?? "", status,
   ].map(cell).join(","));
   return [head.join(","), ...lines].join("\n");

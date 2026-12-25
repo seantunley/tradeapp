@@ -112,7 +112,7 @@ export function useSubmissionsGrid(prev: ReturnType<typeof useSubmissionsData>) 
               {item.status === "priced" && item.price != null ? (
                 <View style={styles.offersRow}>
                   <View style={[styles.offersDot, { backgroundColor: TRADEAPP_OFFER_ACCENT }]} />
-                  <Text style={styles.offersRowLabel}>TradeAPP Offer</Text>
+                  <Text style={styles.offersRowLabel}>TradeApp Offer</Text>
                   <Text style={[styles.offersRowValue, { color: colors.text, fontSize: 14 }]}>
                     R {item.price.toLocaleString()}
                   </Text>
@@ -120,7 +120,7 @@ export function useSubmissionsGrid(prev: ReturnType<typeof useSubmissionsData>) 
               ) : item.status === "declined" ? (
                 <View style={styles.offersRow}>
                   <View style={[styles.offersDot, { backgroundColor: TRADEAPP_OFFER_ACCENT }]} />
-                  <Text style={styles.offersRowLabel}>TradeAPP Offer</Text>
+                  <Text style={styles.offersRowLabel}>TradeApp Offer</Text>
                   <Text style={[styles.offersRowValueMuted, { color: colors.textSecondary }]}>
                     No offer
                   </Text>
@@ -128,7 +128,7 @@ export function useSubmissionsGrid(prev: ReturnType<typeof useSubmissionsData>) 
               ) : (
                 <View style={styles.offersRow}>
                   <View style={[styles.offersDot, { backgroundColor: TRADEAPP_OFFER_ACCENT }]} />
-                  <Text style={styles.offersRowLabel}>TradeAPP Offer</Text>
+                  <Text style={styles.offersRowLabel}>TradeApp Offer</Text>
                   <Text style={[styles.offersRowValueMuted, { color: colors.textSecondary }]}>
                     Awaiting
                   </Text>

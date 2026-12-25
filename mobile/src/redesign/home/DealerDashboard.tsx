@@ -15,9 +15,9 @@ import { AccountHold } from "../billing/Billing";
 import { body, TYPE } from "../fonts";
 import { warmDealerRoute } from "../nav";
 import { NavIcon } from "../NavIcon";
-import { Page } from "../Page";
+import { DESK_TITLE, Page } from "../Page";
 import { Sheet } from "../Sheet";
-import { C, HOME, useDesk } from "../tokens";
+import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TransUnionLogo, TransUnionMark } from "../TransUnionLogo";
 import { FOCUS_ROOM, TextLink } from "../ui";
 import { useNow } from "../useNow";
@@ -113,7 +113,7 @@ function DesktopAction({ kind, secondary, compact, onPress, count }: {
   const tone = HOME.tiles[kind];
   const Icon = get ? Layers : ShieldCheck;
   const id = secondary ? (get ? "dashboard-link-submissions" : "dashboard-link-cover") : "dashboard-action-" + kind;
-  return <Card id={id} route={secondary ? (get ? "/submissions" : "/history") : get ? "/get-cover" : "/cover"} label={tileLabel(title, count)} onPress={onPress} action={kind}
+  return <Card id={id} route={secondary ? (get ? "/submissions" : "/my-covers") : get ? "/get-cover" : "/cover"} label={tileLabel(title, count)} onPress={onPress} action={kind}
     face={secondary ? tone.secondary : tone.face}
     style={{ flex: 1, justifyContent: "space-between", gap: 12, padding: compact ? 15 : 24,
       minHeight: compact ? 150 : clamp(182, height * .175, 222) }}>
@@ -241,9 +241,9 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const wide = desk && w >= 1230;
   const snug = wide && height < 1100;
   const gap = wide ? clamp(6, 10 + (height - 1000) / 30, 18) : desk && !short ? 12 : 10;
-  const pad = desk ? compact ? 14 : height >= 1140 ? 26 : 17 : 12;
-  const verticalPad = wide ? gap : pad;
-  const side = desk ? clamp(290, (w - 200) * .29, 480) : undefined;
+  // The same edges as every other page (#1536).
+  const pad = desk ? LAYOUT.gutterDesk : 12;
+    const side = desk ? clamp(290, (w - 200) * .29, 480) : undefined;
   const dialLimit = snug && short ? (height < 900 ? 92 : 112) : 128;
   const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);
@@ -268,18 +268,18 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
-  // Get Cover: my cars open for covers. Give Cover: the cars in its Waiting list. My Valuations: every
-  // valuation its list shows under All. My Covers: the covers I gave that are still open.
+  // Get Cover: my cars open for covers. Give Cover: the cars in its Waiting list. My Valuations: the
+  // cars in progress its list shows. My Covers: the covers I gave that are still open.
   const totals = data?.totals ?? { ...h.early?.mine?.totals, ...h.early?.queue };
   const tile = (n: number | undefined, unit: string, more = false): TileCount =>
     n == null ? null : { value: `${n}${more ? "+" : ""}`, unit };
   const tiles = {
     get: tile(totals.open, "open"), give: tile(totals.available, "waiting"), tu: null,
-    submissions: tile(totals.listed, "total"), cover: tile(data?.standing.length, "open", data?.standingCut),
+    submissions: tile(totals.mine, "in progress"), cover: tile(data?.standing.length, "open", data?.standingCut),
   };
 
   const myValuations = () => router.push("/submissions" as never);
-  const myCovers = () => router.push({ pathname: "/history", params: { tab: "given" } } as never);
+  const myCovers = () => router.push((desk ? "/my-covers" : "/history?tab=given") as never);
 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
@@ -385,11 +385,11 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </View>
   </View>;
 
-  return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? verticalPad : 0,
-    paddingBottom: desk ? verticalPad : 0, gap, backgroundColor: HOME.canvas }}>
+  return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? LAYOUT.pageTop : 0,
+    paddingBottom: desk ? LAYOUT.pageBottom : 0, gap, backgroundColor: HOME.canvas }}>
     <View style={[s.inline, { gap: 12 }]}>
       <View style={[s.flex, desk && s.inline]}>
-        <Text accessibilityRole="header" style={[desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
+        <Text accessibilityRole="header" style={[desk ? DESK_TITLE : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
         {data && (data.totals.mine != null || data.totals.available != null) &&
           <View style={[s.inline, { gap: 5 }, desk && s.timeDivider]}>
             <NavIcon name="clock" size={desk ? 16 : 14} color={h.error ? C.amber : mint} />

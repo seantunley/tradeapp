@@ -8,7 +8,7 @@ export const DESCRIPTIONS = [
   "Tell us where you trade and how your dealership operates.",
   "Add the documents that help us verify your dealership, or prepare them for later.",
   "Choose how we contact you and confirm your application.",
-  "Check your details before sending your application to TradeAPP.",
+  "Check your details before sending your application to TradeApp.",
 ];
 
 export const emptyForm = {

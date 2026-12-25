@@ -150,7 +150,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       // Phone mail apps don't open an .eml as a draft: share the PDF itself. Called straight from the press.
       const file = new File([pdf.current], filename, { type: "application/pdf" });
       if (navigator.canShare?.({ files: [file] })) {
-        navigator.share({ files: [file], title: "TradeAPP Trust Report" }).catch(error => {
+        navigator.share({ files: [file], title: "TradeApp Trust Report" }).catch(error => {
           if (error?.name !== "AbortError") toast.error("Couldn’t share the Trust Report", "Download the PDF and attach it in your email app.");
         });
       } else {

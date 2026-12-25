@@ -14,6 +14,7 @@ import type { VehicleSupport } from "../dealerDialogContext";
 import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
+import { DESK_TITLE } from "../Page";
 import { C, LAYOUT, radius } from "../tokens";
 import { Btn, Callout, Field, Toggle } from "../ui";
 import { CONTACT } from "./content";
@@ -143,7 +144,7 @@ export function SupportContent({ embedded = false, vehicle, initialTicket }: { e
         {user?.role === "dealer" ? <View style={wide && s.half}><Feedback key={vehicle?.reference ?? "support"} vehicle={vehicle} /></View> : null}
       </View>
       {!user ? <View style={s.links}>
-        <TextLink label="Why TradeAPP" onPress={() => router.push("/why")} />
+        <TextLink label="Why TradeApp" onPress={() => router.push("/why")} />
       </View> : null}
     </View>
   );
@@ -155,7 +156,7 @@ export function SupportContent({ embedded = false, vehicle, initialTicket }: { e
   return (
     <SupportShell>
       <ScrollRegion ref={scroll} contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        {wide ? <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help centre</Text> : null}
+        {wide ? <Text accessibilityRole="header" style={[DESK_TITLE, s.pageTitle]}>Help centre</Text> : null}
         {body}
       </ScrollRegion>
     </SupportShell>
@@ -169,7 +170,7 @@ export function SupportRedesign({ initialTicket }: { initialTicket?: string } = 
 const s = StyleSheet.create({
   page: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 32, gap: 20 },
   pageWide: { paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 40 },
-  pageTitle: { color: C.white, lineHeight: 48 },
+  pageTitle: { color: C.white },
   contactPage: { gap: 14 },
   columns: { gap: 12 },
   columnsWide: { flexDirection: "row", alignItems: "flex-start" },

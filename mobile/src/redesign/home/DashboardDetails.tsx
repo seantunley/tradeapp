@@ -43,7 +43,7 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
         const status = active.has(row.id) ? "Active" : standingCut ? "Status unavailable" : "Closed";
         const detail = queue ? row.queueLabel : covered ? `${status} · ${rand(row.my_cover?.price_zar)}` : mine ? coversLine(row)
           : [outcome(row).label, dayMonth(dealTime(row))].filter(Boolean).join(" · ");
-        const deadline = row.deadline && "Leaves " + dayMonthTime(new Date(row.deadline).toISOString()) + " SAST";
+        const deadline = row.deadline && "Closes " + dayMonthTime(new Date(row.deadline).toISOString()) + " SAST";
         return <Pressable key={row.id} testID={`dashboard-car-${row.id}`} accessibilityRole="button"
           onPress={() => go(`/${other ? "cover" : "vehicle"}/${encodeURIComponent(row.id)}`)}
           style={({ pressed }) => [s.item, pressed && { backgroundColor: C.wash }]}>

@@ -18,7 +18,7 @@ function selection(id: string, reference: string, offer: boolean, covers: boolea
   const suffix = covers ? (offer ? "_Dealer_File" : "_Dealer_File_Covers_Only") : offer ? "_Customer_Offer" : "";
   return {
     path: "/api/submissions/" + encodeURIComponent(id) + "/" + file,
-    filename: ("TradeAPP_Trust_Report_" + (reference || id) + suffix + ".pdf").replace(/[^A-Za-z0-9._-]+/g, "_"),
+    filename: ("TradeApp_Trust_Report_" + (reference || id) + suffix + ".pdf").replace(/[^A-Za-z0-9._-]+/g, "_"),
     label: "Trust Report" + (offer ? " + Purchase Offer" : "") + (covers ? " + Covers Received" : ""),
     internal: covers,
   };

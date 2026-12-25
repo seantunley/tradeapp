@@ -113,7 +113,7 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
   return (
     <View style={[desk ? s.headDesk : s.headPhone, style]}>
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <Text accessibilityRole="header" style={[heading(700), desk ? s.desktopTitle : s.phoneTitle]}>{title}</Text>
+        <Text accessibilityRole="header" style={[heading(700), desk ? DESK_TITLE : s.phoneTitle]}>{title}</Text>
         {sub == null ? null : typeof sub === "string"
           ? <Text style={[desk ? TYPE.textSm : TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
           : <View style={{ marginTop: 6 }}>{sub}</View>}
@@ -123,18 +123,21 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
   );
 }
 
+/** The size of a page title on desktop, for the pages that draw their own head. */
+export const DESK_TITLE = { ...heading(700), fontSize: 36, lineHeight: 40, color: C.white } as const;
+
 const s = StyleSheet.create({
   fill: { flex: 1, minHeight: 0 },
   desk: { paddingHorizontal: LAYOUT.gutterDesk, paddingTop: LAYOUT.pageTop, gap: 16 },
   fit: { flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: LAYOUT.pageBottom },
   fitShort: { paddingTop: 12, paddingBottom: 12, gap: 10 },
   // 6 wider on each side than its content, so it does not clip the focus ring of a link at its edge (FOCUS_ROOM).
-  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0, marginHorizontal: -6 },
+  // Never squeezed by a long table below it: the table scrolls, the buttons stay whole (maxHeight still bounds them).
+  controls: { flexGrow: 0, flexShrink: 0, minHeight: 0, marginHorizontal: -6 },
   phoneFrame: { flex: 1, backgroundColor: C.void },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },
   headDesk: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 24 },
-  desktopTitle: { fontSize: 36, lineHeight: 40, color: C.white },
   phoneTitle: { fontSize: 40, lineHeight: 39, color: C.white },
   headPhone: { gap: 14 },
   headRight: { flexDirection: "row", alignItems: "center", gap: 10 },

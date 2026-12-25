@@ -16,12 +16,12 @@ export type VehicleListIdentity = {
 };
 
 /** The detail heading's name and dark make badge, sized for a list cell. */
-export function VehicleListName({ vehicle, fallback = "Vehicle", small = false }: {
-  vehicle: VehicleListIdentity; fallback?: string; small?: boolean;
+export function VehicleListName({ vehicle, fallback = "Vehicle", small = false, badge = true }: {
+  vehicle: VehicleListIdentity; fallback?: string; small?: boolean; badge?: boolean;
 }) {
   const { year, year_registered, year_of_production, make_name, model_name, derivative_name } = vehicle;
   const { yearAndMake, modelAndDerivative } = carNameParts(year_registered ?? year ?? year_of_production, make_name, model_name, derivative_name);
-  const logo = makeLogo(make_name);
+  const logo = badge ? makeLogo(make_name) : null;
 
   return (
     <View style={[s.name, small && s.smallName]} testID="vehicle-list-name">

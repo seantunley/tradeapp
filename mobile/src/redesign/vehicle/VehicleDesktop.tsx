@@ -22,7 +22,7 @@ import { serviceLabel, stripItems } from "./model";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable } from "./DesktopCovers";
 import { MileageForAge } from "./MileageForAge";
-import { feedCountdown, pricePosition } from "./desktopModel";
+import { BAND_COLOR, feedCountdown, pricePosition } from "./desktopModel";
 import { BackLink, Card, DetailFrame, Facts, Figure, Lines, ListingLines, ReportLine, Split, Thirds } from "./detailDesktop";
 import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -32,9 +32,6 @@ function serviceTone(raw: unknown) {
   const v = String(raw ?? "");
   return v.startsWith("Full") ? D.green : v.startsWith("Partial") ? D.amber : v.startsWith("No") ? D.red : undefined;
 }
-
-/** The percentage is red below trade, green inside the trade band and amber above it. */
-const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
 
 /** One row of figures, in the owner's order (25 Dec 2026): trade, retail, the highest cover against trade, the highest cover,
  *  then My offer. */

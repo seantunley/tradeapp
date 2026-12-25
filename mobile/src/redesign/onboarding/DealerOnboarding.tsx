@@ -279,7 +279,7 @@ function Wizard() {
             <Btn label="Start a new application" disabled={busy || conflict} onPress={() => setConfirmDiscard(true)} />
             {confirmDiscard && <View style={{ gap: 8 }}>{paragraph("Starting again deletes the saved draft.")}<Btn kind="danger" label="Discard saved draft" disabled={busy} onPress={discard} /><Btn label="Keep draft" onPress={() => setConfirmDiscard(false)} disabled={busy} /></View>}
           </> : !token ? <>
-            <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Welcome to TradeAPP</Text>
+            <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Welcome to TradeApp</Text>
             {paragraph("Complete six short steps with your contact, business and dealership details. Have your registration and trading address handy. You can resume a saved application on this device for up to seven days, or email yourself a link to continue on another device.")}
             {error ? alert(error) : null}
             {loaded && loadBlocked && <Btn label="Retry loading saved draft" disabled={busy} onPress={() => { void load(true); }} />}

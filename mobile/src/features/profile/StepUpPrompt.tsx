@@ -56,7 +56,7 @@ export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, o
     <View style={s.box} testID="step-up">
       <Text style={s.text}>{text ?? "Confirm it's you to change your sign-in settings."}</Text>
       {byPasskey && !passkeysAvailable() ? (
-        <Text style={s.sub}>Use TradeAPP on the web to confirm with your passkey.</Text>
+        <Text style={s.sub}>Use TradeApp on the web to confirm with your passkey.</Text>
       ) : byPasskey ? null : totp ? (
         <>
           <Text style={s.sub}>Enter a code from your authenticator app (or a recovery code).</Text>

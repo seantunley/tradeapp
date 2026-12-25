@@ -78,7 +78,7 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
                 nativeControls={false}
                 fullscreenOptions={{ enable: false }}
                 allowsPictureInPicture={false}
-                accessibilityLabel="TradeAPP"
+                accessibilityLabel="TradeApp"
               />
             </View>
           </View>

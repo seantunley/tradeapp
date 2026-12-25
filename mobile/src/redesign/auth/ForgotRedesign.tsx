@@ -52,7 +52,7 @@ function Forgot() {
           <View testID="forgot-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Check your email</Text>
             <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>
-              {`If ${email.trim()} has a TradeAPP account, a reset link is on its way. It works for 30 minutes, once. Check your spam folder if it hasn't arrived in a few minutes.`}
+              {`If ${email.trim()} has a TradeApp account, a reset link is on its way. It works for 30 minutes, once. Check your spam folder if it hasn't arrived in a few minutes.`}
             </Text>
             {failure ? <View style={{ marginTop: 16 }}>{failure}</View> : null}
             <View style={s.row}>

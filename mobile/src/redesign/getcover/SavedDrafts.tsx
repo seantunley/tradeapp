@@ -95,7 +95,7 @@ function DraftsTable() {
     <Page fit testID="saved-drafts">
       <PageControls>
         <PageHead title="Saved drafts" sub="Continue a valuation."
-          right={<Btn kind="primary" icon="plus" label="New valuation" onPress={() => router.push(newCar())} />} />
+          right={<Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push(newCar())} />} />
         {pager}
       </PageControls>
       <DTable label="Saved valuation drafts" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume} testID="saved-drafts-table"

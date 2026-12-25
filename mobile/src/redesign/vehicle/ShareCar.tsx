@@ -51,7 +51,7 @@ export function shareMessage(sub: any, sharer: string, url: string, expiresAt?: 
   const ends = linkEnds(expiresAt);
   return {
     subject: `Valuation details: ${name}`,
-    text: `${who} the valuation details of a ${name} with you on TradeAPP. Read only; the link works ${ends ? `until ${ends}` : "for a limited time"}: ${url}`,
+    text: `${who} the valuation details of a ${name} with you on TradeApp. Read only; the link works ${ends ? `until ${ends}` : "for a limited time"}: ${url}`,
   };
 }
 

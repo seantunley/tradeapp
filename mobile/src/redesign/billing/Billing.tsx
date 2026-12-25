@@ -202,7 +202,7 @@ function InvoiceSheet({ invoice, load, onClose }: { invoice: Invoice | null; loa
     const isCurrent = () => open.current === was;
     setBusy(true);
     // "download" on every platform: the phone gets the share sheet with the file, with no download grant needed.
-    openGuardedPdf(`/api/billing/invoices/${encodeURIComponent(was)}/pdf`, `TradeAPP_Tax_Invoice_${inv.number || was}.pdf`,
+    openGuardedPdf(`/api/billing/invoices/${encodeURIComponent(was)}/pdf`, `TradeApp_Tax_Invoice_${inv.number || was}.pdf`,
       "download", { isCurrent, title: "Tax invoice" })
       .catch((e) => { if (isCurrent()) toast.error("Couldn't download the invoice", e); })
       .finally(() => setBusy(false));

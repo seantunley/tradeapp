@@ -65,7 +65,7 @@ function InstallBanner() {
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <Image source={{ uri: "/icons/icon-192.png" }} style={{ width: 44, height: 44, borderRadius: 10 }} accessibilityIgnoresInvertColors />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>Install TradeAPP</Text>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>Install TradeApp</Text>
           <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 2 }}>
             {state === "ios"
               ? "Tap Share, then “Add to Home Screen”. It opens in its own window, like an app."
