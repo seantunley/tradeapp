@@ -45,7 +45,16 @@ if [ -n "$py" ]; then
   # pyflakes on code; test files only compile (they import shared fixtures on purpose, which pyflakes calls unused).
   code=$(printf '%s\n' "$py" | grep -v -E '/tests?_[^/]*/|/tests/')
   tests=$(printf '%s\n' "$py" | grep -E '/tests?_[^/]*/|/tests/')
-  [ -n "$code" ] && { say "pyflakes on changed server files"; "$PY" -m pyflakes $code || fail=1; }
+  # Only what this branch adds counts. server.py and notification_worker.py import 91 names for tests and scripts to
+  # use, which pyflakes calls unused, and that stopped every push that touched them (#1565).
+  [ -n "$code" ] && say "pyflakes on changed server files"
+  for f in $code; do
+    old=$(git show "$base:$f" 2>/dev/null | "$PY" -m pyflakes 2>&1 | tr -d '\r' | sed -E 's/^[^:]*:[0-9]+:([0-9]+:)? *//')
+    added=$("$PY" -m pyflakes "$f" 2>&1 | tr -d '\r' | OLD="$old" awk '
+      BEGIN { n = split(ENVIRON["OLD"], a, "\n"); for (i = 1; i <= n; i++) known[a[i]] }
+      { said = $0; sub(/^[^:]*:[0-9]+:([0-9]+:)? */, "", said) } !(said in known)')
+    [ -n "$added" ] && { printf '%s\n' "$added"; fail=1; }
+  done
   [ -n "$tests" ] && { say "compile changed server test files"; "$PY" -m py_compile $tests || fail=1; }
   tests=$(printf '%s\n' "$py" | grep -E '^backend/tests_docstore/test_[^/]*\.py$' | sed 's#^backend/##')
   if [ -n "$tests" ]; then

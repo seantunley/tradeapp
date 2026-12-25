@@ -315,6 +315,23 @@ The balance is on purpose. Every card shows its details without a press, but an 
 
 A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
+## What the first look-up of a car costs in the market lists (#1565, in review)
+
+On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:
+
+| Search | One page after another | Now | WeBuyCars |
+|---|---|---|---|
+| Ford Ranger 2022, 75 adverts on 3 pages | 0.67 s | 0.50 s | 0.22 s |
+| Toyota Corolla Cross 2023, 75 adverts on 3 pages | 0.61 s | 0.34 s | 0.27 s |
+| Suzuki Jimny 2021, 18 adverts on 1 page | 0.20 s | 0.14 s | 0.36 s |
+
+The rest was our own waiting. The server queued the search and said "not yet" at once. The app then waited 1.25 s before it asked again, and 1.9 s the time after. Two changes:
+
+- **The request waits for its answer**, looking every 0.1 s for up to 2.5 s (`SHARED_WAIT_S` in [live_listings](../../backend/services/live_listings.py)). A search that takes longer still gets "not yet", and the app asks again as before. No app change is needed, so older installed apps gain too.
+- **AutoTrader's second and third pages are read together.** The same pages are read, in the same order in the list, and never more than two at a time.
+
+**Cost.** No more requests to the sites. Waiting takes up to ten small Redis reads a second for each search, and saves the app's second request. A waiting request also keeps a place on the server, so at most half of the places for market requests (25 of 50 by default) may wait. In a rush the others hear "not yet" at once, as all of them did before.
+
 ## What the report order fixes cost (#1499, in review)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.

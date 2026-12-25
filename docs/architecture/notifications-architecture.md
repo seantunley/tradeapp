@@ -504,7 +504,7 @@ The push preference `ownership_ready` covers vehicle and VIN orders plus vehicle
 
 The [alert](../../backend/core/alerts.py) for a push is one insert. A queued push stores it under the outbox's own savepoint, so a second copy of the same notice adds nothing and spoils nothing. The alert list and its unread count are read at the same time. The owner's push about a new, raised or reduced cover is queued with the cover, as the one about a re-priced cover already was. The alert is there as soon as the cover is, and the push follows the owner's switches.
 
-## Condition added to a car a dealer covered (#1533, in review)
+## Condition added to a car a dealer covered (#1533)
 
 When a car loaded unseen is completed after its deal, `tell_completed` ([condition_covers.py](../../backend/core/condition_covers.py)) tells the dealers whose covers stood until that deal, in the save's own transaction: a push ("Vehicle condition added", kept in the alert centre as `update`) and the email `cover_completed`. Both open the car at `/cover/{id}`. The text names the car and says the deal has not changed; it carries no amount, no condition and no dealership name.
 

@@ -698,7 +698,7 @@ Admin removal and a dealer's own deletion close the dealer's covers in the remov
 
 The dealer's [invoice details PDF](../../backend/routes/account.py) treats every typed value as text, never as layout markup, and its file name holds only letters and digits.
 
-## Who may complete a car loaded unseen, and what is accepted (#1533, in review)
+## Who may complete a car loaded unseen, and what is accepted (#1533)
 
 The [condition route](../../backend/routes/submission_condition.py) takes the save only from the dealership that loaded the car, or an admin, by the same check as every condition edit; it is checked before any photo is processed and again under the car's lock. The body refuses unknown fields, so a price, quote, owner or vehicle field can't be set through it. Photos must be the caller's own uploads or valid images, go through the same checks as on Submit, and are stored or claimed in the save's transaction. The route is in the [access matrix](../../backend/tests_docstore/test_endpoint_access_matrix.py) and on the signed-in list of [larger requests](../../backend/core/body_limit.py).
 

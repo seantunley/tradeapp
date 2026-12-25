@@ -431,7 +431,7 @@ notifications. A cancelled confirmation writes no closure event.
 
 Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one: a daily job does it for every car (#1499), and the pages that show outcomes do it for their own cars in between. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
 
-## Condition added after a deal (#1533, in review)
+## Condition added after a deal (#1533)
 
 Completing a car loaded unseen records one required `submission.condition_updated` event with `loaded_unseen: true`, the person, and the inspection fields and recon lines before and after ([condition route](../../backend/routes/submission_condition.py)). If it can't be written, nothing is saved, no photo is claimed and no dealer is told. The notices are entered in the outbox in the same transaction.
 

@@ -823,7 +823,7 @@ flowchart TD
   W -->|Swiped again| D
 ```
 
-## How a car loaded unseen is completed after its deal (#1533, in review)
+## How a car loaded unseen is completed after its deal (#1533)
 
 A car loaded "Vehicle unseen" is valued as if perfect and shown to others as "Subject to View". Once its deal is done the dealership has usually seen it, so the app offers the recon, service history and condition steps then (owner, 25 Dec 2026).
 

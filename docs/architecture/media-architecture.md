@@ -259,7 +259,7 @@ The small list photo is made, checked and stored as before. The lists named in t
 
 The seal on a new PDF names "TradeApp" as the signer and in its reason. The digest, certificate and checks are unchanged, and a PDF sealed before the change still verifies.
 
-## Photos kept when a car loaded unseen is completed (#1533, in review)
+## Photos kept when a car loaded unseen is completed (#1533)
 
 An unseen car can already hold recon and inspection photos. Completing it ([condition route](../../backend/routes/submission_condition.py)) writes one manifest update, inside the car's transaction:
 

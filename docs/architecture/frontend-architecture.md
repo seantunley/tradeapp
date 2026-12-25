@@ -1150,7 +1150,7 @@ Support staff who sign in on TradeApp's own page still land on the help desk.
 
 A tapped notification puts its ticket in the address with `setParams` (#1562), which keeps the page and any reply being typed; a navigation would start the page again. [The workspace](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) opens the ticket and clears the address, so the same ticket can be tapped again.
 
-## The offer, the later button and the page that completes a car loaded unseen (#1533, in review)
+## The offer, the later button and the page that completes a car loaded unseen (#1533)
 
 - **Offer.** [useOutcome](../../mobile/src/redesign/vehicle/useOutcome.ts) records outcomes for both the vehicle page and Covers received. When a save turns the deal of an unseen car to done, it asks "Add the condition and recon?" with Skip and Add details ([completeOffer.tsx](../../mobile/src/redesign/vehicle/completeOffer.tsx)). Nothing waits for the answer: the deal is already saved.
 - **Later.** Condition & recon keeps an "Add condition and recon" button for the car's own dealership while the car is unseen and its deal is done.

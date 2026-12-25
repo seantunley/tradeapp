@@ -316,7 +316,7 @@ A car that closes by itself is recorded as the system's work (`outcome-expiry`),
 
 Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
-## Condition added after a deal (#1533, in review)
+## Condition added after a deal (#1533)
 
 Completing a car loaded unseen stores the same vehicle details as an ordinary submission: condition, service history, recon and their photos. No personal data is added. They become visible to every dealer who can already open the car, through the existing cover view, which leaves out private notes to the detailer. The notice to covering dealers names the car only.
 

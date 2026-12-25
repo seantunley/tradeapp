@@ -385,6 +385,8 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 
 **Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. Each is read clause by clause: a denial holds through the list it starts ("not stolen and recovered, accident damaged or rebuilt"), and one "no" at the end answers the whole question ("stolen and recovered, accident damaged or rebuilt? No"), while "no finance available" or "trade-ins welcome" beside a disclosure leaves its label in place. When in doubt there is no label, so a missing label is not proof of a clean history.
 
+**The list itself (#1565, in review).** With `MARKET_QUEUE_ENABLED=1` a request waits up to 2.5 seconds for its search to come out of the shared queue before it answers `pending`. AutoTrader's first page says how many there are, and pages 2 and 3 are then read together, within the limit of two requests at a time for the site.
+
 **WeBuyCars.** `webuycars_condition` in [live_listings](../../backend/services/live_listings.py) takes the condition grade (1 to 5), the category (Certified, Ready or Note), the service history and the roadworthy issues from the search answer already read, so they cost no request. Results saved for later (`market_snapshots`) carry it too. Those saved before the release that added it did not, and were served for up to six hours, so the cards had no grade or condition. `FEATURE_VERSION` in [market_queue](../../backend/services/market_queue.py) now goes up whenever a kept advert gains a field, and a test fails when a field changes without it (#1540). It covers both stores: `market_snapshots`, and the shared result Redis keeps for 30 minutes, which starts with the version it was made in. A result of another version is read again. The admission script replaces it with the job in one step, so everyone else joins that one read. While the site is paused or a limit is reached, the older Redis result is shown instead of nothing. The site's interactive condition report is closed to automated readers in its robots.txt, and TradeAPP doesn't request it. The search answer says nothing about stolen, recovered or salvage cars: none of its fields did for 121 adverts on 25 December 2026.
 
 ## Fewer ways to reach a supplier (#1510)
@@ -398,7 +400,7 @@ No supplier is called more or less often. [Home's figures](../../backend/service
 
 One search covers at most 15 production years. A version sold for longer, such as the Land Cruiser 79 (2009 to 2026), is searched over the 15 years around the car's own year (`within_limit`, #1499). The listings, the queue's own check and the market estimate use the same limit. Such a search used to be refused.
 
-## No supplier is asked when a car loaded unseen is completed (#1533, in review)
+## No supplier is asked when a car loaded unseen is completed (#1533)
 
 The save values nothing and orders nothing: no call to a valuation, history or market supplier is made, and the stored figures stay. The [server tests](../../backend/tests_docstore/test_unseen_completed.py) fail if it values the car. A result worked out from the earlier details, such as a market estimate, is no longer shown once they change, as for any condition edit ([submission_ai.py](../../backend/routes/submission_ai.py)); the save does not ask for a new one. Notices use the existing push and email providers.
 

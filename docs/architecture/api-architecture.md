@@ -1256,7 +1256,7 @@ No route or field was added. These answers changed:
 - `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
 - `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
 
-## The route that completes a car loaded unseen (#1533, in review)
+## The route that completes a car loaded unseen (#1533)
 
 `POST /api/submissions/{sub_id}/condition` ([condition route](../../backend/routes/submission_condition.py)) takes the recon, service history and condition of a car loaded "Vehicle unseen", once its deal is done. The body is Submit's own [inspection fields](../../backend/models/submission.py) plus `revision`; the four ratings, the overall word and the service history are required, and any other field is refused (422), so no price, quote or vehicle detail can come with it.
 
