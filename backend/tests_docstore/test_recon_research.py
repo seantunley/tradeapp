@@ -220,6 +220,42 @@ def test_concurrent_requests_and_admin_review_are_scoped(monkeypatch):
     run(scenario)
 
 
+def as_first_released(row):
+    """Whether a stored answer has the identity it had before #1568, so what was decided then is still found."""
+    where = row.get("publish_id") or rr._specification(row["vehicle"], row["operation"])
+    return row["id"] == rr._digest("v3", row["dealership_id"], where, row["operation"], row["label"])
+
+
+@database
+@pytest.mark.parametrize("status, searches", [("rejected", 0), ("approved", 0), ("review", 0), ("pending", 0), ("empty", 1)])
+def test_only_an_old_empty_result_is_looked_up_again(monkeypatch, status, searches):
+    """#1568 reads results differently. What was found, decided or claimed before it stands."""
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        calls = []
+
+        async def nothing(user, dealer, purpose, payload):
+            calls.append(payload)
+            return output()
+        monkeypatch.setattr(rr, "_provider", nothing)
+
+        async def research():
+            for _ in range(2):
+                await rr.lookup(USER, CAR, OPS, request=True)
+                await asyncio.gather(*rr._background)
+        await research()
+        assert len(calls) == 1  # an empty answer of this version is kept
+        row = await db.recon_research.find_one({"operation": "body_spray"})
+        assert row["status"] == "empty" and as_first_released(row)
+        stored = {k: v for k, v in row.items() if k not in ("_id", "reader")}  # as the release before stored it
+        await db.recon_research.delete_many({})
+        await db.recon_research.insert_one({**stored, "status": status, "prices": []})
+        calls.clear()
+        await research()
+        assert len(calls) == searches
+    run(scenario)
+
+
 @database
 def test_automatic_market_average_needs_distinct_sites_and_respects_rejection(monkeypatch):
     async def scenario(db):
@@ -255,8 +291,10 @@ def test_automatic_market_average_needs_distinct_sites_and_respects_rejection(mo
         data.vehicle.pricing = "market"
         item = next(i for i in (await rr.queue(Response(), 20, 0, ADMIN))["rows"] if i["operation"] != "checks")
         await rr.review(item["id"], rr.Decision(decision="reject", revision=item["revision"]), ADMIN)
-        assert (await recon.calculate(data, identity))["lines"][0]["amount"] == 1300
+        for request in (False, True):
+            assert (await recon.calculate(data, identity, request=request))["lines"][0]["amount"] == 1300
         assert len(calls) == 1
+        assert as_first_released(await db.recon_research.find_one({"id": item["id"]}))
 
     async def local(*args):
         return [dict(source="invoice", make=CAR["make"], model=CAR["model"], panel="bonnet",
