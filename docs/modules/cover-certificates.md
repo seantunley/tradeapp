@@ -74,7 +74,7 @@ The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from 
 
 ## Trust Report front page, Find anything and moving numbers (#1546, in review)
 
-The certificate does not get the Trust Report's front page. It keeps its own heading, identity line and seal at the end. It shares the new order of its sections, the open condition map, and the line that shows TransUnion trade and retail. Only the submitting dealer's own cover can stand on that line; no other dealer's cover reaches the builder. On a computer the Give Cover page, its Review cover button and the confirmation are blue, the colour of giving cover; the steps and the checks are the same. Tests: [test_cover_trust_report](../../backend/tests_docstore/test_cover_trust_report.py) and test_trust_report_front.
+The certificate does not get the Trust Report's front page. It keeps its own heading, identity line and seal at the end. It shares the new order of its sections, the open condition map, and the line that shows TransUnion trade and retail. No cover stands on that line. The agent's own cover keeps its place in the certificate, and no other dealer's cover reaches the builder. On a computer the Give Cover page, its Review cover button and the confirmation are blue, the colour of giving cover; the steps and the checks are the same. Tests: [test_cover_trust_report](../../backend/tests_docstore/test_cover_trust_report.py) and test_trust_report_front.
 
 ## Revision history
 
