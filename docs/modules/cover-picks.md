@@ -189,6 +189,10 @@ The older read of the whole list sends a photo with the first 40 cars and marks 
 
 Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
 
+## The car's own province (#1558)
+
+The province on a card is the one the dealer picked for the car, or its dealership's. The province filter, the list of provinces in it, sorting by province and saved searches all use the same value.
+
 ## Edited cars and saved searches (#1499, in review)
 
 A car the dealership edits is matched with every saved search again, because its corrected details may be what another dealer is looking for. A dealer who was alerted about the car before, or gave a cover on an earlier version, isn't alerted again. The alert they have opens the current version. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).

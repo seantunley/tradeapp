@@ -551,6 +551,10 @@ audit write and a price change between preview and approval.
 
 A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
 
+## The car's own province (#1558)
+
+No table or index changes. A car row gains one small value, `province`, which is null when the dealer keeps the dealership's. The Give cover query and the cover deadline search read `coalesce(doc->>'province', …)` in front of the dealership's province they already read. Older rows have no value and need no backfill.
+
 ## Days in the live feed (#1063)
 
 No table or index changes. Each car row gains one small value, `feed_days`. The end of a car's time in the feed is not stored. The Give cover query and the automatic no deal work it out from the car's own dates and `feed_days` as they are now, so a write by an older release can't leave a wrong end behind. `list_until` moves to rule `r3`, so the existing start-up backfill rewrites each car once, 200 at a time. Until it reaches a car, lists judge that car by its dates.

@@ -326,7 +326,7 @@ async def deadline_ids(db, scope: dict, own, r: DeadlinePage):
             f"coalesce({registered}, {produced})", _label("make_name", 80), _label("model_name", 120), _label("derivative_name", 160))
         joins += f""" LEFT JOIN (SELECT doc->>'id' AS dealer, doc->>'province' AS province FROM {db.dealerships._tbl}
                                  WHERE doc->>'province' = ANY({w.arg(list(PROVINCES))}::text[])) sellers ON dealer = dealership_id"""
-        found = f"strpos(lower(concat(name, ' ', {_code('reference', 30)}, ' ', province)), {w.arg(r.q)}) > 0"
+        found = f"strpos(lower(concat(name, ' ', {_code('reference', 30)}, ' ', coalesce(doc->>'province', province))), {w.arg(r.q)}) > 0"
         if compact := re.sub(r"[\s-]", "", r.q).upper():
             found = f"({found} OR coalesce(strpos({_plate()}, {w.arg(compact)}) > 0, false))"
     shown = "found" + {"all": "", "standing": " AND grp <> 'history'", "history": " AND grp = 'history'"}[r.filter]

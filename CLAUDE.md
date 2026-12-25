@@ -226,7 +226,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ### Other dealer-portal decisions (3 to 4 Dec 2026, #211)
 - Submit wizard: the Overall condition word is stored as its own field and shown to other dealers; the condition pills are numbers for the valuation (Poor 3, Fair 6, Good 9, Excellent 10); picking Overall pre-sets the pills. Phone gets the same four steps stacked (step strip on top, no summary). Keep the paint and accident follow-ups, recon line photos, the "Vehicle unseen" toggle and "Enter manually".
-- Province is the dealership's province (admin sets it). Body type is picked on Submit.
+- Province is picked for each car on Submit from the nine provinces, starting with the dealership's (owner, 25 Dec 2026, #1558; was the dealership's only). An admin sets the dealership's own. Body type is picked on Submit.
 - Request access is stored on the server and emailed to support; admins still create accounts. Access requests are kept 180 days.
 - Support shows today's support contact details and hours, kept in one place. Send feedback is emailed to support, not stored.
 - FAQ answers come from today's rules, with no "What does a submission cost?".

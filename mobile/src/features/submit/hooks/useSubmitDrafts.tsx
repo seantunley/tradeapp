@@ -48,6 +48,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setAccidentTypes,
     setReconItems,
     setBodyType,
+    setProvince,
     setOverallCondition,
     setFeedDays,
     setExtrasFitted,
@@ -158,6 +159,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         : [],
     );
     setBodyType(d.body_type ?? null);
+    setProvince(d.province ?? null);
     setOverallCondition(d.overall_condition ?? null);
     setFeedDays(String(d.feed_days ?? FEED_DAYS));
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars

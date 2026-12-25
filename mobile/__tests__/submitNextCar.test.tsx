@@ -71,7 +71,7 @@ const FULL = {
   photos: { front_quarter: photo("a"), front: photo("b"), driver_side: photo("c"), passenger_side: photo("d"), rear: photo("e"), interior: photo("f") },
   mileage: "86000", paint_evidence: true, paint_quality: "Fair", accident_damage: true, accident_damage_types: ["Minor"],
   recon_items: [{ category: "Tyres", amount: "2000", photos: [photo("g")], area: "Left front" }],
-  factory_warranty_status: "active", maintenance_plan_status: "active", service_plan_status: "active", body_type: "Bakkie",
+  factory_warranty_status: "active", maintenance_plan_status: "active", service_plan_status: "active", body_type: "Bakkie", province: "Limpopo",
   overall_condition: "Good", feed_days: "7", extras_fitted: ["Canopy"], extras_other: "Rack",
   marked_panels: [{ panel: "bonnet", state: "Dents", additional_states: [], microns: null }], panel_photos: { bonnet: photo("h") },
 };
