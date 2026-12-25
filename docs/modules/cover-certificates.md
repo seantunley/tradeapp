@@ -64,6 +64,10 @@ The sections are part of the copy's fingerprint, so a later pick by the owner re
 
 The [pick list](../../backend/routes/submission_pdfs.py) finds the car's certificate order in the same statement as its other reports. The certificate itself stays admin-only and no link to it is answered.
 
+## Market listings on Give cover (#1532, in review)
+
+[CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) passes the car's name, mileage and first photo to the AutoTrader and WeBuyCars listings, which show where this car would fit among the adverts. The dealer uses it to judge what the car could retail for before pricing a cover. It shows no price for the car, fills in nothing on the cover form and says it isn't a suggested selling price or cover. It uses only what the page has already loaded, and the certificate, its permissions and its content don't change. The rules are in the [frontend architecture](../architecture/frontend-architecture.md), "Where a car fits in the market listings".
+
 ## Revision history
 
 | Date | Change |
