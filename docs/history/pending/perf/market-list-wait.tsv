@@ -1,6 +1,6 @@
 docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
 docs/architecture/audit-and-logging.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
-docs/architecture/configuration-register.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | How many market requests may wait (#1565). Completing a car loaded unseen (#1533) is merged. Only the changed lines were checked. |
 docs/architecture/data-governance.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
 docs/architecture/database-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
 docs/architecture/database-collection-register.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
@@ -12,6 +12,7 @@ docs/architecture/notifications-architecture.md	| 2026-12-25 | {version} | Compl
 docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | What the first look-up of a car costs in the market lists (#1565). Only the changed section was checked. |
 docs/architecture/reporting-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
 docs/architecture/security-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
-docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | The pre-push check counts only what a branch adds (#1565). Completing a car loaded unseen (#1533) is merged. Only the changed lines were checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
+docs/modules/capacity.md	| 2026-12-25 | {version} | How long a market list waits for its search, and how many may wait (#1565). Only the changed paragraph was checked. |
 docs/modules/cover-certificates.md	| 2026-12-25 | {version} | The place for the dealer's own car in the market lists (#1532) is merged. Only the changed line was checked. |

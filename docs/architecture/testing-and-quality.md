@@ -537,7 +537,7 @@ CI is the full check, but a push that fails a cheap check costs a whole CI run a
 
 - ESLint errors on changed app `.ts` and `.tsx` files (the CI lint ratchet counts errors);
 - the changed app test files, plus the rule tests that scan the whole app: no AI wording, no data-source names, silent catches, dependency boundary;
-- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused);
+- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused). Only what the branch adds counts (#1565, in review): `server.py` and `notification_worker.py` import 91 names for tests and scripts to use, and those stopped every push that touched either file;
 - changed server test files, only when `PREPUSH_DATABASE_URL` names a disposable test database;
 - the documentation validator.
 
