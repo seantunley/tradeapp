@@ -1,5 +1,6 @@
 import React from "react";
 import { Redirect, useIsFocused, useRouter } from "expo-router";
+import { CockpitFrame } from "@/src/features/admin-shell/CockpitFrame";
 import { useNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useAuth } from "@/src/context/AuthContext";
 
@@ -13,8 +14,10 @@ export default function Backups() {
   if (!focused || user?.role !== "admin") return null;
   if (!supported) return <Redirect href="/(app)" />;
   return (
-    <React.Suspense fallback={null}>
-      <BackupHost key={user.id} exit={() => (router.canGoBack() ? router.back() : router.replace("/(app)"))} />
-    </React.Suspense>
+    <CockpitFrame key={user.id} active="backups">
+      <React.Suspense fallback={null}>
+        <BackupHost exit={() => (router.canGoBack() ? router.back() : router.replace("/(app)"))} />
+      </React.Suspense>
+    </CockpitFrame>
   );
 }

@@ -28,7 +28,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
   const strong = { color: c.text, fontSize: 14, fontWeight: "600" as const };
   const columns: Column<Submission>[] = [
     {
-      key: "car", label: "Car", flex: 2.4, render: (s) => (
+      key: "car", label: "Car", flex: 1.7, render: (s) => (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0, alignSelf: "stretch" }}>
           <QueuePhoto car={s} style={{ width: 54, height: 38, borderRadius: 6, overflow: "hidden", backgroundColor: c.cardElev,
             alignItems: "center", justifyContent: "center" }}>
@@ -44,7 +44,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
       ),
     },
     {
-      key: "ref", label: "Reference · loaded", width: 100, render: (s) => (
+      key: "ref", label: "Reference", width: 96, render: (s) => (
         <View style={{ gap: 2 }}>
           <Text numberOfLines={1} style={{ color: c.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>{s.reference || "—"}</Text>
           <Text style={small}>{dayMonth(s.submitted_at || s.created_at)}</Text>
@@ -54,24 +54,24 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
     {
       key: "dealer", label: "Dealer", flex: 1, render: (s) => (
         <View style={{ gap: 2, minWidth: 0, alignSelf: "stretch" }}>
-          <Text numberOfLines={2} style={{ color: c.text, fontSize: 14 }}>{rowPerson(s) || "Not recorded"}</Text>
-          {rowDealership(s) ? <Text numberOfLines={2} style={small}>{rowDealership(s)}</Text> : null}
+          <Text numberOfLines={1} style={{ color: c.text, fontSize: 14 }}>{rowPerson(s) || "Not recorded"}</Text>
+          {rowDealership(s) ? <Text numberOfLines={1} style={small}>{rowDealership(s)}</Text> : null}
         </View>
       ),
     },
     {
-      key: "feed", label: "Open for covers", width: 116, render: (s) => {
+      key: "feed", label: "Open for covers", width: 112, render: (s) => {
         const f = feedCell(s);
         return f.live ? <Badge label={f.label} tone="info" /> : <Text style={{ color: c.textSecondary, fontSize: 14 }}>{f.label}</Text>;
       },
     },
     {
-      key: "covers", label: "Covers · highest", width: 118, render: (s) => (
+      key: "covers", label: "Covers · highest", width: 112, render: (s) => (
         <Text numberOfLines={1} style={{ color: c.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>{coversCell(s, (n) => formatRand(n).replace(/ /g, "\u00a0"))}</Text>
       ),
     },
     {
-      key: "tu", label: "TransUnion trade", width: 136, align: "right", render: (s) => (
+      key: "tu", label: "TransUnion trade", width: 124, align: "right", render: (s) => (
         <View style={{ alignItems: "flex-end", gap: 4 }}>
           {currentTrade(s) != null
             ? <Text style={{ color: c.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>{formatRand(currentTrade(s))}</Text>
@@ -81,7 +81,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
       ),
     },
     {
-      key: "outcome", label: "Outcome", width: 176, render: (s) => {
+      key: "outcome", label: "Outcome", width: 160, render: (s) => {
         const o = outcomeBadge(s);
         return <Badge label={o.label} tone={o.tone} />;
       },

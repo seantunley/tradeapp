@@ -1,4 +1,5 @@
 import { Redirect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { CockpitFrame } from "@/src/features/admin-shell/CockpitFrame";
 import { useNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useAuth } from "@/src/context/AuthContext";
 import { OperationsScreen } from "@/src/features/admin-shell/OperationsPanel";
@@ -11,7 +12,7 @@ export default function Operations() {
   const supported = useNocLayout();
   if (!focused || user?.role !== "admin") return null;
   if (!supported) return <Redirect href="/(app)" />;
-  return <Console key={user.id} />;
+  return <CockpitFrame key={user.id} active="operations" rail><Console /></CockpitFrame>;
 }
 
 /** Drop all measurements and operator drafts when leaving this page or changing accounts. */

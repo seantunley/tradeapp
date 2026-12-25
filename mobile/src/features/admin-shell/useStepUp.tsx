@@ -12,21 +12,18 @@
  *   True when the form may open now; false when the person cancelled, or the check failed (said in a toast).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { PopupModal } from "@/src/components/PopupModal";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
-import { useAdminUi } from "@/src/features/admin-shell/ui";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import StepUpPrompt from "@/src/features/profile/StepUpPrompt";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 type Question = { totp: boolean; passkeys: number; answer: (session: number | null) => void };
 
 export function useStepUp() {
-  const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
   const [question, setQuestion] = useState<Question | null>(null);
@@ -79,17 +76,11 @@ export function useStepUp() {
 
   // Mounted only while it asks, so it opens above a form that is already open.
   const prompt = question ? (
-    <PopupModal visible transparent onRequestClose={() => settle(null)}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 16 }}>
-        <View testID="admin-step-up" accessibilityViewIsModal
-          style={{ backgroundColor: c.card, borderRadius: 12, padding: 20, width: "100%", maxWidth: 460, gap: 12 }}>
-          <Text style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{"Confirm it's you"}</Text>
-          <StepUpPrompt totp={question.totp} passkeys={question.passkeys} userId={user?.id} colors={colors}
-            text="This change needs a sign-in check from the last 10 minutes."
-            onCancel={() => settle(null)} onDone={() => settle(authGeneration())} />
-        </View>
-      </View>
-    </PopupModal>
+    <AdminDialog title="Confirm it's you" testID="admin-step-up" onClose={() => settle(null)}>
+      <StepUpPrompt totp={question.totp} passkeys={question.passkeys} userId={user?.id} colors={colors}
+        text="This change needs a sign-in check from the last 10 minutes."
+        onCancel={() => settle(null)} onDone={() => settle(authGeneration())} />
+    </AdminDialog>
   ) : null;
 
   return { prompt, ready, send };

@@ -47,7 +47,7 @@ export default function WebAdminDashboard({ nav, onAttentionCount }: { nav?: Coc
         <ReconReview />
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
-          <AdminUsersScreen />
+          <AdminUsersScreen address={nav?.setPerson ? { person: nav.person ?? null, open: nav.setPerson } : undefined} />
         </View>
       ) : view === "rating" ? (
         <View style={{ flex: 1 }}>

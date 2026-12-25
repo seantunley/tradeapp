@@ -16,10 +16,10 @@ import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, useAdminUi, typ
 import { Field } from "@/src/features/admin-users/Field";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { fetchModels, PROVIDER_LABEL, useAiSettings, type AiModel, type AiProvider, type AiStatus } from "./useAiSettings";
-import { sastLocaleString } from "@/src/utils/sast";
 import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
+import { adminTime } from "@/src/features/admin-shell/dates";
 
-const when = (iso?: string | null) => (iso ? sastLocaleString(iso) : "—");
+const when = (iso?: string | null) => adminTime(iso) || "—";
 
 // An API from before Claude (the web app can deploy before the API does) has no anthropic_api: no key.
 const NO_CLAUDE: AiStatus["anthropic_api"] = { configured: false, source: null, unreadable: false };

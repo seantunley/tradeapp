@@ -39,7 +39,7 @@ const SERVICE_NAMES: Record<string, string> = {
   disk: "Server disk",
   certificates: "Certificates",
   vehicle_reports: "Vehicle data providers",
-  email: "E-mail",
+  email: "Email",
   push: "Push notifications",
   background_jobs: "Background jobs",
   capacity: "Server capacity",
@@ -48,6 +48,7 @@ const SERVICE_NAMES: Record<string, string> = {
 export function serviceName(id: string): string {
   if (id.startsWith("job:")) return "Background jobs";
   if (SERVICE_NAMES[id]) return SERVICE_NAMES[id];
+  if (id === "provider:E-mail") return "Email"; // the server's own key for it
   if (id.startsWith("provider:")) return id.slice("provider:".length);  // one outside provider, e.g. Kredo
   const words = id.replace(/_/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "Unknown";

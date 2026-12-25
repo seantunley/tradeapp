@@ -72,7 +72,7 @@ export function HealthPanel() {
 
   const verify = async (against?: string) => {
     if (against !== undefined && !ANCHOR.test(against.trim())) {
-      toast.warning("That is not an anchor", "An anchor looks like 1234:9f2c… (a number, a colon and 64 characters). Copy it whole from the e-mail or the log line.");
+      toast.warning("That is not an anchor", "An anchor looks like 1234:9f2c… (a number, a colon and 64 characters). Copy it whole from the email or the log line.");
       return;
     }
     setVerifying(true);
@@ -146,7 +146,7 @@ export function HealthPanel() {
             {verified?.head?.anchor ? <Line label={`Anchor (newest seal at the last verification, ${when(verified.at)})`} value={verified.head.anchor} mono /> : null}
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
               <View style={{ flex: 1, minWidth: 260 }}>
-                <Text style={{ color: c.textSecondary, fontSize: 12, marginBottom: 4 }}>Verify against an anchor saved earlier (from the weekly e-mail or the daily log line)</Text>
+                <Text style={{ color: c.textSecondary, fontSize: 12, marginBottom: 4 }}>Verify against an anchor saved earlier (from the weekly email or the daily log line)</Text>
                 <TextInput testID="health-anchor" accessibilityLabel="Anchor" value={anchor} onChangeText={setAnchor} autoCapitalize="none" autoCorrect={false}
                   placeholder="1234:9f2c…" placeholderTextColor={c.textDisabled}
                   style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight, backgroundColor: c.inputBg, color: c.text, fontSize: 13 }} />

@@ -143,7 +143,7 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
         </View>
       </Card>
 
-      <Card title="Valuation" description="TradeAPP's figure on the Trust Report" testID="admin-valuation">
+      <Card title="Valuation" description="TradeApp's figure on the Trust Report" testID="admin-valuation">
         {val.price != null ? <Figure label="At submission" value={formatRand(val.price)} big /> : <Text style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>None set</Text>}
         <Muted style={{ marginTop: 8 }}>{val.source}{val.setAt ? `, set ${fullTime(val.setAt)}` : ""}</Muted>
         <Sep />

@@ -1,6 +1,6 @@
 /**
  * Findings (#293): what the log scans found. A finding stays here, open, until an admin acknowledges it with a note
- * saying what was checked or done. Serious ones were also e-mailed.
+ * saying what was checked or done. Serious ones were also emailed.
  */
 import React, { useCallback, useState } from "react";
 import { Text, TextInput, View } from "react-native";
@@ -35,17 +35,17 @@ export function coverageProblem(coverage?: Coverage | null): string | null {
     coverage.failed?.length ? `these checks failed and did not run: ${plain(coverage.failed)}` : "",
     coverage.behind?.length ? `these checks are still catching up on older events: ${plain(coverage.behind)}` : "",
     coverage.capped?.length ? `these counts hit their read limit, so their numbers are lower bounds: ${plain(coverage.capped)}` : "",
-    coverage.notices_owed ? `${coverage.notices_owed} serious finding(s) have not been e-mailed to anyone yet` : "",
+    coverage.notices_owed ? `${coverage.notices_owed} serious finding(s) have not been emailed to anyone yet` : "",
   ].filter(Boolean);
   return parts.length ? `The last scan (${when(coverage.at)}) was not complete: ${parts.join("; ")}.` : null;
 }
 
-/** What became of a finding's e-mail. Queued is not delivered. */
+/** What became of a finding's email. Queued is not delivered. */
 export function noticeText(f: { notice_state?: string; emailed?: boolean }): string {
-  if (f.notice_state === "delivered") return " · e-mailed to admins";
-  if (f.notice_state === "partly delivered") return " · e-mailed to some admins; the rest is still being sent";
-  if (f.notice_state === "undeliverable") return " · the e-mail to admins could NOT be delivered";
-  if (f.notice_state === "queued" || f.emailed) return " · e-mail to admins queued";
+  if (f.notice_state === "delivered") return " · emailed to admins";
+  if (f.notice_state === "partly delivered") return " · emailed to some admins; the rest is still being sent";
+  if (f.notice_state === "undeliverable") return " · the email to admins could NOT be delivered";
+  if (f.notice_state === "queued" || f.emailed) return " · email to admins queued";
   return "";
 }
 

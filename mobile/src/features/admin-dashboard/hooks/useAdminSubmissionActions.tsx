@@ -52,13 +52,13 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
   const handleDelete = async () => {
     if (!selected) return;
     const generation = authGeneration(); // the delete goes out under this session or not at all
-    if (!(await dlg.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
+    if (!(await dlg.confirm({ title: "Delete submission?", message: `${selected.reference ?? "This vehicle"} moves to the trash. It can be restored from Audit and logs.`,
       confirmLabel: "Delete", destructive: true }))) return;
     setDeleting(true);
     try {
       await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE", generation });
       setSelectedId((open) => (open === selected.id ? null : open)); // a car opened since then stays open
-      toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
+      toast.success("Submission deleted", "It is in the trash and can be restored from Audit and logs.");
       loadList();
     } catch (e: any) {
       toast.error("Couldn't delete the submission", e);

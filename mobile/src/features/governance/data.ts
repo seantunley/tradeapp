@@ -3,11 +3,12 @@
  * the filters offer, and the CSV download. Nothing here swallows an error: a failed load is returned to the panel,
  * which shows it, and apiFetch has already reported a server failure (#290).
  */
-import { sastDayStart, sastLocaleString, sastParts, sastStartOfDay } from "@/src/utils/sast";
+import { sastDayStart, sastParts, sastStartOfDay } from "@/src/utils/sast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { adminSeconds } from "@/src/features/admin-shell/dates";
 
 export type Params = Record<string, string | number | boolean | null | undefined>;
 
@@ -59,7 +60,7 @@ export function rangeBounds(range: Range, now = new Date()): { since: string; un
 
 /** A stored time in SAST; "" when it isn't one (never the raw value, #672 re-review). */
 export const when = (iso?: string | null) =>
-  sastLocaleString(iso, undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  adminSeconds(iso);
 
 type Page<T> = { items: T[]; next_before?: number | null };
 type Loaded<T> = { key: string; items: T[]; next: number | null; error: string | null };

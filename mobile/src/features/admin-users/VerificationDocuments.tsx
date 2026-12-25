@@ -9,9 +9,9 @@ import type { Dialog } from "@/src/components/feedback/dialog";
 import { DialogButton, DialogFrame } from "@/src/components/feedback/DialogHost";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
-import { sastLocaleString } from "@/src/utils/sast";
 import { downloadAuthedWeb } from "@/src/utils/authedDownload";
 import { Button, useAdminUi } from "../admin-shell/ui";
+import { adminTime } from "@/src/features/admin-shell/dates";
 
 export type FiledDocument = { id: string; kind: string; label: string; type: string; size: number; uploaded_at: string };
 
@@ -42,7 +42,7 @@ export function DocumentList({ title, documents, path, empty, remove, busy }: {
       <View style={{ flexGrow: 1, flexBasis: 240, gap: 2 }}>
         <Text style={{ color: c.text, fontSize: 15 }}>{doc.label}</Text>
         <Text style={muted}>{[doc.type === "application/pdf" ? "PDF" : "Image", size(doc.size),
-          "Uploaded " + sastLocaleString(doc.uploaded_at, "en-ZA")].join(" · ")}</Text>
+          "Uploaded " + adminTime(doc.uploaded_at)].join(" · ")}</Text>
       </View>
       <Button size="small" label="Download" testID={"document-open-" + doc.id} disabled={busy} onPress={() => { void open(path(doc.id), doc); }} />
       {remove && <Button size="small" label="Remove" variant="danger" testID={"document-remove-" + doc.id} disabled={busy}

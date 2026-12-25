@@ -2,6 +2,7 @@
  *  permission. Both need a reason; ActionDialog asks for a passkey or authenticator code when the server does. */
 import React, { useState } from "react";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
+import { FormGrid, FullRow } from "@/src/features/admin-shell/AdminDialog";
 import { Field } from "./Field";
 import type { NewAdmin, StaffRow } from "./useAdminStaff";
 
@@ -17,18 +18,20 @@ export function AddAdminDialog({ visible, onClose, onAdd }: {
     && form.password.length >= 12 && !!form.reason.trim();
   const close = () => { setForm(EMPTY); onClose(); };
   return (
-    <ActionDialog visible={visible} title="Add an admin" confirmLabel="Add admin" confirmDisabled={!ready}
+    <ActionDialog visible={visible} size="form" title="Add an admin" confirmLabel="Add admin" confirmDisabled={!ready}
       run={() => onAdd({ ...form, email: form.email.trim(), reason: form.reason.trim() })} onClose={close}
       testPrefix="staff-add" note={NOTE}
       message="The new admin signs in with this password and must set up a passkey or authenticator app before they can do anything.">
-      <Field label="First name" value={form.first_name} onChangeText={set("first_name")} testID="staff-add-first" />
-      <Field label="Last name" value={form.last_name} onChangeText={set("last_name")} testID="staff-add-last" />
-      <Field label="E-mail" value={form.email} onChangeText={set("email")} autoCapitalize="none" keyboardType="email-address"
-        testID="staff-add-email" />
-      <Field label="Temporary password" value={form.password} onChangeText={set("password")} secureTextEntry
-        hint="At least 12 characters. Share it privately; they can change it after signing in." testID="staff-add-password" />
-      <Field label="Reason" value={form.reason} onChangeText={set("reason")} placeholder="Why this person needs admin access"
-        testID="staff-add-reason" />
+      <FormGrid>
+        <Field label="First name" value={form.first_name} onChangeText={set("first_name")} testID="staff-add-first" />
+        <Field label="Last name" value={form.last_name} onChangeText={set("last_name")} testID="staff-add-last" />
+        <Field label="Email" value={form.email} onChangeText={set("email")} autoCapitalize="none" keyboardType="email-address"
+          testID="staff-add-email" />
+        <Field label="Temporary password" value={form.password} onChangeText={set("password")} secureTextEntry
+          hint="At least 12 characters. Share it privately; they can change it after signing in." testID="staff-add-password" />
+        <FullRow><Field label="Reason" value={form.reason} onChangeText={set("reason")} placeholder="Why this person needs admin access"
+          testID="staff-add-reason" /></FullRow>
+      </FormGrid>
     </ActionDialog>
   );
 }

@@ -68,7 +68,7 @@ export function ReportsPanel() {
             <Button testID="report-run" variant="primary" icon={Play} label="Run report" onPress={run} loading={loading} disabled={held} />
             <Button testID="report-export" icon={Download} label="Export CSV" onPress={exportCsv} loading={exporting} disabled={held || Platform.OS !== "web"} />
           </View>
-          <Text style={{ color: c.textSecondary, fontSize: 12 }}>A summary of the week is e-mailed to every admin on Monday morning.</Text>
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>A summary of the week is emailed to every admin on Monday morning.</Text>
         </View>
       </Card>
       <Problem text={error} />

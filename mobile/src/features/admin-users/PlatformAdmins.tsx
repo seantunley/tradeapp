@@ -14,13 +14,12 @@ import {
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
 import { DeskStaff } from "./DeskStaff";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
-import { sastLocaleDateString } from "@/src/utils/sast";
+import { adminDay } from "@/src/features/admin-shell/dates";
 
 const STATUS: Record<StaffRow["status"], [string, Tone]> = {
   active: ["Active", "ok"], locked: ["Locked", "danger"], held: ["On hold", "warn"], inactive: ["Inactive", "neutral"],
 };
 
-const day = (iso?: string | null) => (iso ? sastLocaleDateString(iso, undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function twoFactor(r: StaffRow): [string, Tone] {
   const parts = [r.two_factor.totp && "Authenticator", r.two_factor.passkeys > 0 && `${r.two_factor.passkeys} passkey${r.two_factor.passkeys > 1 ? "s" : ""}`];
@@ -47,7 +46,7 @@ export default function PlatformAdmins() {
       <View style={{ gap: 2 }}>
         <Badge label={r.security_operator ? "Yes" : "No"} tone={r.security_operator ? "info" : "neutral"} testID={`staff-operator-${r.id}`} />
         {r.security_operator && r.operator_granted_by ? (
-          <Text style={{ color: c.textSecondary, fontSize: 12 }}>By {r.operator_granted_by}{r.operator_since ? `, ${day(r.operator_since)}` : ""}</Text>
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>By {r.operator_granted_by}{r.operator_since ? `, ${adminDay(r.operator_since)}` : ""}</Text>
         ) : null}
       </View>) },
     { key: "status", label: "Status", flex: 1, sortValue: (r) => r.status, render: (r) => <Badge label={STATUS[r.status][0]} tone={STATUS[r.status][1]} /> },

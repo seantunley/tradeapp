@@ -8,7 +8,7 @@ export type Analytics = { days: number; as_of: string; active_dealerships: numbe
   current: Metrics; previous: Metrics; dealerships_with_activity: number; dealerships: (Metrics & { id: string; name: string })[] };
 export const metrics: { key: keyof Metrics; label: string; suffix?: string }[] = [
   { key: "submissions", label: "Valuations" }, { key: "priced", label: "With a trade value" },
-  { key: "deals_done", label: "Deals completed" }, { key: "no_deal", label: "No deal" },
+  { key: "deals_done", label: "Deals done" }, { key: "no_deal", label: "No deal" },
   { key: "unanswered", label: "No outcome recorded" }, { key: "conversion_pct", label: "Conversion", suffix: "%" },
 ];
 export const format = (value: number | null, suffix = "") => value === null ? "Not available" : value.toLocaleString("en-ZA") + suffix;

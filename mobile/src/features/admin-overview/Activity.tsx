@@ -69,10 +69,10 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
   const data = mtdError || mtdLoading ? null : mtd;
   const period = data?.period?.start && sastLocaleDateString(data.period.start, "en-ZA", { month: "long", year: "numeric" });
   const figures = [
-    { label: "Cars valued", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
+    { label: "Submissions valued", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
     { label: "VIN reports", value: data?.reports?.count, icon: FileSearch, tone: c.info, fill: c.infoBg },
-    { label: "Cover offers", value: data?.covers?.count, icon: Handshake, tone: c.warn, fill: c.warnBg },
-    { label: "Value of cover offers", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },
+    { label: "Covers given", value: data?.covers?.count, icon: Handshake, tone: c.warn, fill: c.warnBg },
+    { label: "Value of covers given", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },
   ];
   return (
     <View style={{ gap: 16 }}>

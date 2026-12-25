@@ -129,7 +129,7 @@ export const labels: Record<string, string> = {
   access: "Access outside assigned dealership",
 };
 export const sourceName = {
-  audit: "TradeAPP audit",
+  audit: "TradeApp audit",
   threats: "App detector",
   findings: "Security scan",
   edge: "Cloudflare",

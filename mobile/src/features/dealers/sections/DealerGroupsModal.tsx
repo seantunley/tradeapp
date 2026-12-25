@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { PopupModal } from "@/src/components/PopupModal";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -115,16 +115,8 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
   );
 
   return (<>
-    <PopupModal visible={visible} transparent onRequestClose={dismiss}>
-      <View style={s.backdrop}>
-        <View style={s.card} testID="dealer-groups-modal">
-          <View style={s.head}>
-            <Text style={s.title}>Dealer groups</Text>
-            <Pressable onPress={dismiss} accessibilityRole="button" testID="dealer-groups-close">
-              <Text style={s.link}>Close</Text>
-            </Pressable>
-          </View>
-          <Text style={s.hint}>A group manager signs in once and works across every dealership in their group.</Text>
+    <AdminDialog visible={visible} size="form" testID="dealer-groups-modal" title="Dealer groups" onClose={dismiss} closeTestID="dealer-groups-close"
+      description="A group manager signs in once and works across every dealership in their group.">
           {choicesFailed ? <Text style={s.error}>Couldn’t load all choices. Close and reopen Dealer groups to retry.</Text> : null}
           {error ? <Text style={s.error}>{error}</Text> : null}
           {billing.length ? <View style={s.group} testID="dealer-groups-billing">
@@ -145,7 +137,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                 <Text style={s.danger}>{pending.site ? "Remove dealership" : "Delete group"}</Text>
               </Pressable>
             </View>
-          </View> : <ScrollView style={{ maxHeight: 520 }} pointerEvents={busy ? "none" : "auto"} contentContainerStyle={{ gap: spacing.md }}>
+          </View> : <View pointerEvents={busy ? "none" : "auto"} style={{ gap: spacing.md }}>
             {groups.map((g) => {
               const q = (managerQuery[g.id] || "").trim().toLowerCase();
               const matches = q.length < 2 ? [] : dealers.filter((d) => d.email.toLowerCase().includes(q)
@@ -171,7 +163,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                       </Pressable>
                     </View>
                   )) : <Text style={s.hint}>None yet.</Text>}
-                  <TextInput placeholder="Add a manager: type their e-mail" placeholderTextColor={colors.textSecondary}
+                  <TextInput placeholder="Add a manager: type their email" placeholderTextColor={colors.textSecondary}
                     value={managerQuery[g.id] || ""} onChangeText={(t) => setManagerQuery({ ...managerQuery, [g.id]: t })}
                     style={s.input} testID={`group-${g.id}-manager-search`} autoCapitalize="none" />
                   {matches.map((d) => (
@@ -201,20 +193,16 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                 <Text style={s.buttonText}>Create group</Text>
               </Pressable>
             </View>
-          </ScrollView>}
-        </View>
-      </View>
-    </PopupModal>
+          </View>}
+    </AdminDialog>
     {stepUp.prompt}
   </>);
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: spacing.md },
   card: { backgroundColor: colors.paper, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm, maxWidth: 720,
     width: "100%", alignSelf: "center", borderWidth: 1, borderColor: colors.border },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  title: { color: colors.text, fontSize: 18, fontWeight: "700" },
   groupName: { color: colors.text, fontSize: 15, fontWeight: "700" },
   group: { gap: spacing.sm, padding: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md },
   hint: { color: colors.textSecondary, fontSize: 13 },

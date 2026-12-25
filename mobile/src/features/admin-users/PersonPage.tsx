@@ -17,11 +17,11 @@ import DealerPhotosModal from "@/src/components/DealerPhotosModal";
 import { EditDealerModal } from "@/src/features/dealers/EditDealerModal";
 import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { Dealer } from "@/src/features/dealers/model";
-import { sastLocaleDateString } from "@/src/utils/sast";
 import { ActionDialog } from "../admin-shell/ActionDialog";
 import { useStepUp } from "../admin-shell/useStepUp";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi, type Tone } from "../admin-shell/ui";
 import { job, label, type Person, type Site } from "./access";
+import { adminDay } from "@/src/features/admin-shell/dates";
 
 const STATUS: Record<Person["status"], [string, Tone]> = {
   active: ["Active", "ok"], invited: ["Invited", "info"], suspended: ["Suspended", "warn"], archived: ["Archived", "neutral"],
@@ -196,7 +196,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         {line("Phone", dealer?.dealer_info.phone)}
         {line("Job title", dealer?.dealer_info.job_title)}
         {line("Dealership", site?.name || person.base)}
-        {line("Joined", dealer?.created_at ? sastLocaleDateString(dealer.created_at, undefined, { day: "numeric", month: "short", year: "numeric" }) : null)}
+        {line("Joined", adminDay(dealer?.created_at) || null)}
         {line("Submissions", dealer ? String(subs) : null)}
         <View style={{ alignItems: "flex-start", paddingTop: 10 }}>
           <Button size="small" label={dealer?.has_photos ? "Change photos" : "Add photos"} testID="person-photos" disabled={!dealer} onPress={() => setPhotos(true)} />

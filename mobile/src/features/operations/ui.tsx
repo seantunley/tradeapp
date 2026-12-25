@@ -1,8 +1,9 @@
 /** Small building blocks shared by the operations views. Colours come from the app theme, so light mode works. */
 import React, { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { radius, spacing, type as typeScale, useThemeColors, type Palette } from "@/src/theme";
+import { useFrame } from "@/src/features/admin-shell/CockpitFrame";
 import type { Level } from "./model";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
@@ -13,7 +14,7 @@ export const RevealDetails = React.createContext<(target: View) => void>(() => {
 export function useDetailsTarget() {
   const target = React.useRef<View>(null);
   const reveal = React.useContext(RevealDetails);
-  const { width } = useWindowDimensions();
+  const { width } = useFrame();
   const show = () => {
     if (width < 1200) requestAnimationFrame(() => {
       if (target.current) reveal(target.current);
@@ -23,8 +24,8 @@ export function useDetailsTarget() {
 }
 
 export function useLayout() {
-  const { width } = useWindowDimensions();
-  return { width, wide: width >= 1000, compact: width < 600 };
+  const { width, framed } = useFrame(); // the room this page has, beside the cockpit menu
+  return { width, framed, wide: width >= 1000, compact: width < 600 };
 }
 
 function makeStyles(c: Palette, desktop: boolean) {

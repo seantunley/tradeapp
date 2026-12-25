@@ -11,7 +11,7 @@
  * Reads stay bounded: the network a page at a time, people 40 at a time, a person's dealership roster only when
  * their page opens, and manager choices only while the Dealer groups editor is open.
  */
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, Switch, Text, useWindowDimensions, View } from "react-native";
 import Building from "lucide-react-native/icons/building-2";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -99,7 +99,25 @@ type Page =
   | { kind: "find" } | { kind: "add" }
   | { kind: "person"; person: Person } | { kind: "reporting"; person: Person | "new" };
 
-export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
+/** A person opened from their address, for instance after a refresh: read that one person, then show their page. */
+function PersonByAddress({ id, found, back }: { id: string; found: (org: Organisation, person: Person) => void; back: () => void }) {
+  const { c } = useAdminUi();
+  const { data, error } = useRead<Team>("/api/admin/people?role=network&limit=1&person_id=" + encodeURIComponent(id));
+  const person = data?.people.find(p => p.id === id);
+  const home = person?.destinations?.[0];
+  useEffect(() => { if (person && home) found(home, person); }, [person, home]); // eslint-disable-line react-hooks/exhaustive-deps -- once per answer
+  return <AdminPage scroll testID="person-by-address">
+    <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to accounts" variant="ghost" onPress={back} /></View>
+    <Text accessibilityRole={error ? "alert" : undefined} style={{ color: error ? c.danger : c.textSecondary }}>
+      {error || (data && !home ? "This person is no longer in the dealer network." : "Loading…")}</Text>
+  </AdminPage>;
+}
+
+export default function AdminUsersScreen({ onExit, address }: {
+  onExit?: () => void;
+  /** The open person in the page's address, and how to change it. */
+  address?: { person: string | null; open: (id: string | null) => void };
+}) {
   const { c } = useAdminUi();
   const dlg = useDialog();
   const [tab, setTab] = useState<"network" | "admins" | "applications" | "performance">("network");
@@ -113,7 +131,11 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const [view, setView] = useState("all");
   const [sort, setSort] = useState("grouped");
   const [desc, setDesc] = useState(false);
-  const [page, setPage] = useState<Page>();
+  const [kept, setPage] = useState<Page>();
+  // With an address, it decides who is open: a kept page about someone else, or about nobody any more, isn't shown.
+  const about = kept && "person" in kept && kept.person !== "new" ? kept.person.id : null;
+  const wanted = address?.person ?? null;
+  const page = address && about && about !== wanted ? undefined : kept;
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [editingSite, setEditingSite] = useState<Site>();
   const [switching, setSwitching] = useState(false);
@@ -144,7 +166,10 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const title = { color: c.text, fontWeight: "600", fontSize: 14 } as const;
   const border = { borderColor: c.border, borderTopWidth: 1 };
   const panel = { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: "hidden" } as const;
-  const close = () => { setPage(undefined); changed(); };
+  const close = () => {
+    if (address && about) address.open(null); else setPage(undefined);
+    changed();
+  };
   const choose = (o: Organisation, site?: Site) => {
     setSelected(o); setBranch(site); setChoosing(false); setTerm(""); setView("all"); setOffset(0); setSort("grouped"); setDesc(false);
   };
@@ -154,7 +179,8 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     forms.setNewDealershipForm(emptyDealershipForm());
     forms.setCreatingDealership(true);
   };
-  const open = (p: Person) => setPage(p.office ? { kind: "reporting", person: p } : { kind: "person", person: p });
+  const show = (p: Person) => setPage(p.office ? { kind: "reporting", person: p } : { kind: "person", person: p });
+  const open = (p: Person) => { show(p); address?.open(p.id); };
   const switchSite = async (site: Site) => {
     const asked = authGeneration(); // the session the switch was decided under, before the confirmation
     const on = !live(site);
@@ -184,6 +210,8 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     {groupsOpen && <GroupChoices close={() => { setGroupsOpen(false); changed(); }} />}
   </>;
 
+  if (wanted && about !== wanted) return <PersonByAddress key={wanted} id={wanted} back={() => address?.open(null)}
+    found={(o, p) => { choose(o); show(p); }} />;
   if (page?.kind === "find") return <>{modals}<FindPerson close={() => setPage(undefined)} open={(o, p) => { choose(o); open(p); }} /></>;
   if (page?.kind === "person") {
     const home = sites.find(s => s.id === page.person.dealership_id);

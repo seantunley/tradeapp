@@ -25,7 +25,7 @@ const MONTH_LABEL: Record<string, string> = {
 const MONTH_DETAIL: Record<string, string> = {
   loading: "The monthly estimate is pending. Unpaid and overdue invoices are available now.",
   unavailable: "Lago didn't answer for this client, or sent something unreadable. Try Read Lago again shortly.",
-  not_in_lago: "TradeAPP bills this client, but Lago isn't running its subscription yet: the sync hasn't set it up, or charges were recorded that Lago hasn't received.",
+  not_in_lago: "TradeApp bills this client, but Lago isn't running its subscription yet: the sync hasn't set it up, or charges were recorded that Lago hasn't received.",
   final_invoice_due: "This subscription has ended (billing stopped, or who pays changed). The final invoice for the days used hasn't arrived from Lago yet.",
   none: "No running subscription this month.",
 };

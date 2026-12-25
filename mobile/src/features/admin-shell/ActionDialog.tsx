@@ -5,11 +5,11 @@
  * refusal is shown here and the dialog stays open; success closes it.
  */
 import React, { useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { PopupModal } from "@/src/components/PopupModal";
+import { Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import StepUpPrompt from "@/src/features/profile/StepUpPrompt";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -31,6 +31,7 @@ type Props = {
   generation?: number;
   onClose: () => void;
   note?: string;
+  size?: "small" | "form";
   /** testIDs: `${testPrefix}-confirm-dialog`, `-step-up`, `-confirm-error`, `-confirm`. */
   testPrefix: string;
 };
@@ -41,7 +42,7 @@ export const needsStepUp = (e: unknown) => {
   return err?.status === 428 || !!err?.data?.step_up || !!err?.data?.detail?.step_up;
 };
 
-export function ActionDialog({ visible, title, message, children, confirmLabel = "Confirm", confirmDisabled, run, onClose, note, testPrefix, generation }: Props) {
+export function ActionDialog({ visible, title, message, children, confirmLabel = "Confirm", confirmDisabled, run, onClose, note, size, testPrefix, generation }: Props) {
   const { c, s } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
@@ -104,31 +105,24 @@ export function ActionDialog({ visible, title, message, children, confirmLabel =
   };
 
   return (
-    <PopupModal visible={visible} transparent onRequestClose={close}>
-      <Pressable onPress={close} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 16 }}>
-        <Pressable onPress={(e) => e.stopPropagation?.()} testID={`${testPrefix}-confirm-dialog`} accessibilityViewIsModal
-          style={{ backgroundColor: c.card, borderRadius: 12, padding: 20, width: "100%", maxWidth: 460, gap: 12 }}>
-          <Text style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{title}</Text>
-          {stepUp ? (
-            <View testID={`${testPrefix}-step-up`}>
-              <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
-                onCancel={close} onDone={steppedUp} />
-            </View>
-          ) : (
-            <>
-              {message ? <Text style={{ color: c.textSecondary, fontSize: 14 }}>{message}</Text> : null}
-              {children}
-              {error ? <Text testID={`${testPrefix}-confirm-error`} accessibilityRole="alert" style={{ color: c.danger, fontSize: 13 }}>{error}</Text> : null}
-              <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-                <Button label="Back" onPress={close} disabled={busy} />
-                <Button testID={`${testPrefix}-confirm`} variant="primary" label={confirmLabel} loading={busy}
-                  disabled={confirmDisabled} onPress={submit} />
-              </View>
-              {note ? <Text style={s.label}>{note}</Text> : null}
-            </>
-          )}
-        </Pressable>
-      </Pressable>
-    </PopupModal>
+    <AdminDialog visible={visible} size={size} title={title} onClose={close} testID={`${testPrefix}-confirm-dialog`}
+      footer={stepUp ? null : <>
+        <Button label="Cancel" onPress={close} disabled={busy} />
+        <Button testID={`${testPrefix}-confirm`} variant="primary" label={confirmLabel} loading={busy} disabled={confirmDisabled} onPress={submit} />
+      </>}>
+      {stepUp ? (
+        <View testID={`${testPrefix}-step-up`}>
+          <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
+            onCancel={close} onDone={steppedUp} />
+        </View>
+      ) : (
+        <>
+          {message ? <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20 }}>{message}</Text> : null}
+          {children}
+          {error ? <Text testID={`${testPrefix}-confirm-error`} accessibilityRole="alert" style={{ color: c.danger, fontSize: 13 }}>{error}</Text> : null}
+          {note ? <Text style={s.label}>{note}</Text> : null}
+        </>
+      )}
+    </AdminDialog>
   );
 }

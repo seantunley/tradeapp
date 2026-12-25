@@ -3,20 +3,20 @@
  * gets the same cards as a list, with its alert settings underneath. One small read serves both.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import BellRing from "lucide-react-native/icons/bell-ring";
 import Maximize from "lucide-react-native/icons/maximize";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { AdminText as Text, useAdminFace } from "@/src/features/admin-shell/AdminText";
+import { useFrame } from "@/src/features/admin-shell/CockpitFrame";
 import { useNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { Button, useNow } from "@/src/features/admin-shell/ui";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { formatClock, formatSpan } from "@/src/features/operations/model";
 import { useInsight } from "@/src/features/operations/noc/useInsight";
-import { PopupModal } from "@/src/components/PopupModal";
-import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import { onAppVisible } from "@/src/utils/appVisible";
 import { reportCaught } from "@/src/utils/reportError";
@@ -44,7 +44,7 @@ function fullScreen() {
 export function StatusScreen({ onOpen, onBack }: { onOpen: (path: string) => void; onBack: () => void }) {
   const c = useCockpitColors();
   useAdminFace(c.info, c.borderLight);
-  const { width, height } = useWindowDimensions();
+  const { width, height, framed } = useFrame();
   const canOpen = useNocLayout(); // a phone can't show the full panels
   const board = canOpen && width >= BOARD_WIDTH;
   const manual = manualMonitoring();
@@ -94,7 +94,7 @@ export function StatusScreen({ onOpen, onBack }: { onOpen: (path: string) => voi
         {board ? (
           <ScrollView contentContainerStyle={{ flexGrow: 1, padding: u * 1.4, gap: u * 1.2 }}>
             <View testID="noc-board" style={{ flexDirection: "row", alignItems: "center", gap: u }}>
-              {back}
+              {framed ? null : back}
               {headline}
               <Clock u={u} />
               {check}
@@ -120,16 +120,9 @@ export function StatusScreen({ onOpen, onBack }: { onOpen: (path: string) => voi
           </ScrollView>
         )}
       </SafeAreaView>
-      <PopupModal visible={alerts} transparent onRequestClose={() => setAlerts(false)}>
-        <View style={popupBackdrop}>
-          <ScrollView style={[popupCard(c), { flexGrow: 0 }]} contentContainerStyle={{ padding: 22, gap: 18 }}>
-            <AlertSettings />
-            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-              <Button testID="noc-alerts-close" label="Close" onPress={() => setAlerts(false)} />
-            </View>
-          </ScrollView>
-        </View>
-      </PopupModal>
+      <AdminDialog visible={alerts} title="Alerts" onClose={() => setAlerts(false)} closeTestID="noc-alerts-close">
+        <AlertSettings bare />
+      </AdminDialog>
     </View>
   );
 }

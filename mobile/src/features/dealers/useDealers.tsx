@@ -1,11 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { useStepUp } from "@/src/features/admin-shell/useStepUp";
-import { makeStyles } from "@/src/features/dealers/styles";
 import { EMPTY_ADDRESS } from "@/src/features/dealers/addressLines";
-import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** A blank New dealer form: the address on separate lines and the province (#834). */
 export const emptyDealershipForm = () => ({
@@ -19,8 +17,6 @@ const EMPTY_INVITE = { first_name: "", last_name: "", phone: "", job_title: "", 
 /** The New dealership and Add user forms of Cockpit > Accounts (#1081): their fields, their errors and their saves. They
  *  read nothing; `onChanged` tells the page to read its own bounded lists again. */
 export function useDealers(onChanged?: () => void) {
-  const colors = useCockpitColors();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
   // Add-user-to-dealership modal state
   const [invitingDealership, setInviting] = useState<{ id: string; name: string } | null>(null);
   const [inviteForm, setInviteForm] = useState(EMPTY_INVITE);
@@ -127,8 +123,6 @@ export function useDealers(onChanged?: () => void) {
   };
 
   return {
-    colors,
-    styles,
     invitingDealership,
     setInvitingDealership,
     inviteForm,
