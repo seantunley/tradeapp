@@ -18,6 +18,11 @@ export function coverTime(c: Pick<Cover, "updated_at" | "created_at">, now: numb
   const time = `${pad(d.hours)}:${pad(d.minutes)}`;
   return sastDay(value) === sastDay(now) ? time : `${d.day} ${months[d.month]}, ${time}`;
 }
+/** The same in the covers table's two lines: the day, then the time. */
+export function coverTimeLines(c: Pick<Cover, "updated_at" | "created_at">, now: number): [string, string?] {
+  const text = coverTime(c, now), at = text.indexOf(", ");
+  return at > 0 ? [text.slice(0, at), text.slice(at + 2)] : text === "—" ? [text] : ["Today", text];
+}
 export function feedCountdown(until: string | null | undefined, now: number, format: "remaining" | "open-for-cover" = "remaining") {
   const time = parseTime(until)?.getTime();
   if (time == null || !Number.isFinite(time)) return "Closing time unavailable";

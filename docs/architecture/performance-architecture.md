@@ -326,6 +326,26 @@ A press on the first version took 1.8 s on a phone, on 25 December 2026, althoug
 
 These are counts from the code. No timing was measured, because no page or list read changed.
 
+## Every photo in view on the dealer's own vehicle page (#1530)
+
+The owner asked on 25 December 2026 for a bigger photo with the rest of the car's photos under it. Opening the page on a computer therefore asks for every photo of the car, six at most, where it asked for one. The Give cover vehicle page already did.
+
+| Opening one car on a computer | Before | After |
+| --- | --- | --- |
+| Photo requests, own vehicle page | 1 | 1, then the others once the first is on screen (3 more for the four-photo test car) |
+| Photo bytes, a car with six photos at about 82 KB each | about 82 KB | about 490 KB, the first time only |
+| Photo requests, Give cover vehicle page | all of them | all of them |
+| Other API reads | unchanged | unchanged |
+
+The 82 KB is the mean of eight sample photos made into display copies with the server's own settings (1,000 px, quality 80; 28 to 145 KB each). Real cars were not measured. What keeps the cost down:
+
+- The large photo is never held up: the small ones wait until it has loaded.
+- Stepping to another photo is then instant, and costs nothing more. Before, each step was its own download, so a dealer who looked at every photo paid the same.
+- Photos are private, so a browser keeps the copies but asks whether each is still allowed (`private, no-cache` with an ETag). A second visit sends up to six of those checks where it sent one, each answered 304 without the picture.
+- On a connection that saves data, or a very slow one, the small photos stay as names.
+
+The cost grows with the photos of the one car on screen, never with the number of cars, covers or dealers. The display copy stays 1,000 px. The photo is 943 px wide in a 1920 px window, so it is sharp on an ordinary screen and slightly soft on a high-density one; a larger copy would cost storage and transfer for every car.
+
 ## Revision history
 
 | Date | Version | Change |

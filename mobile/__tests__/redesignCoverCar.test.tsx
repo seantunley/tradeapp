@@ -243,16 +243,11 @@ describe("the covering dealer's car page (#621)", () => {
     const coverPanel = within(screen.getByTestId("cover-panel"));
     expect(coverPanel.getByTestId("tu-strip")).toBeTruthy();
     expect(coverPanel.getByText("New list price")).toBeTruthy();
-    const galleryReports = within(screen.getByTestId("gallery-reports-strip"));
-    expect(galleryReports.getByTestId("open-reports")).toBeTruthy();
-    expect(galleryReports.queryByTestId("tu-strip")).toBeNull();
+    expect(within(screen.getByTestId("cover-reports")).getByTestId("report-view-bmw_options")).toBeTruthy(); // on the page, no strip to open (#1530)
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
     const details = within(screen.getByTestId("cover-vehicle-details"));
-    expect(details.queryByText("VIN")).toBeNull();
-    await fireEvent.press(details.getByTestId("cover-identifiers"));
-    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy();
-    await fireEvent.press(details.getByTestId("cover-identifiers"));
-    expect(details.queryByText("VIN")).toBeNull();
+    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy(); // always in view, no longer behind a button (#1530)
+    expect(screen.queryByTestId("cover-identifiers")).toBeNull();
     expect(screen.getByText("Live listings")).toBeTruthy();
     expect(screen.getByText("Condition & service")).toBeTruthy();
     expect(screen.getByText("Reconditioning")).toBeTruthy();
@@ -262,7 +257,7 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.queryByTestId("cover-decline")).toBeNull();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
     expect(screen.getByTestId("open-trust-report")).toBeTruthy();
-    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /Order/]) {
+    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /^Order( |$)/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
   });
@@ -292,10 +287,8 @@ describe("the covering dealer's car page (#621)", () => {
 
   it("reads only what the API gives a cover agent: never the owner's record or the other dealers' covers", async () => {
     await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     const asked = [...gets(), ...posts().map((p) => p.path)];
     expect(asked.filter((p) => /^\/api\/submissions\/c1(\?|$)/.test(p) || /\/covers$/.test(p) || /\/media$/.test(p))).toEqual([]);
-    expect(screen.getByTestId("reports-sheet")).toBeTruthy();
     expect(screen.getByText("BMW factory options")).toBeTruthy(); // the reports the seller ordered, read only
     expect(screen.queryByText(/Order a/)).toBeNull();
     await fireEvent.press(screen.getByTestId("report-view-bmw_options")); // the report's own Car Feed sheet
@@ -508,7 +501,6 @@ describe("the covering dealer's car page (#621)", () => {
   it("the same car again (A, B, A) is a new page: the first opening's sheets, report and late give never reach it", async () => {
     const view = await open();
     await giveCover("251 000"); // still in flight when the dealer moves on
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     expect(screen.getByTestId("report-sheet")).toBeTruthy();
     mockParams = { id: "c2" };
@@ -528,7 +520,6 @@ describe("the covering dealer's car page (#621)", () => {
 
   it("a report PDF goes through the guarded delivery, and one answering after the page closed says nothing", async () => {
     const view = await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     await fireEvent.press(screen.getByTestId("open-report-pdf"));
     const [path, name, mode, opts] = mockPdf[0].args as [string, string, string, { isCurrent: () => boolean }];
@@ -542,14 +533,12 @@ describe("the covering dealer's car page (#621)", () => {
 
   it("a PDF still on its way when its sheet closes, or the same report opens again, is dropped", async () => {
     await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     await fireEvent.press(screen.getByTestId("open-report-pdf"));
     const opts = mockPdf[0].args[3] as { isCurrent: () => boolean };
     expect(opts.isCurrent()).toBe(true);
     await fireEvent.press(screen.getByText("Close"));
     expect(opts.isCurrent()).toBe(false);
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     expect(opts.isCurrent()).toBe(false); // the same report again is a new showing
   });

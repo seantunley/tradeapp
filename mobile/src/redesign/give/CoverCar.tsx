@@ -145,7 +145,7 @@ function CoverStatus({ d }: { d: CarDetail }) {
   if (mine?.status === "cancelled") return <Tag label="Cancelled · vehicle changed" />;
   if (mine?.status === "declined") return <Tag label={`Declined ${rand(mine.price_zar)} · give another price`} />;
   if (mine) return <Tag label={`You covered ${rand(mine.price_zar)}`} tone="green" />;
-  return <Tag label="Waiting for your cover" />;
+  return <Tag label="Waiting for your cover" tone="line" />;
 }
 
 /**
@@ -279,8 +279,8 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   if (desk && !d.loading) {
     return (
       <>
-        <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back} fromDesk={fromDesk}
-          onReports={() => setReportView("vin")} onListings={site => setListingSite(site.site)} onTrustReport={downloadCertificate}
+        <CoverCarDesktop d={d} now={now} market={market} onBack={back} fromDesk={fromDesk}
+          onReport={show} onListings={site => setListingSite(site.site)} onTrustReport={downloadCertificate}
           queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>

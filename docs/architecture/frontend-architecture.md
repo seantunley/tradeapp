@@ -166,23 +166,30 @@ The vehicle summary in `useMarket.ts` keys figures by submission, make, model, d
 
 ### The dealer's own vehicle page on a computer
 
-[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Opening the page downloads only the photo on show. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name and the caption says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
+[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block on this page and on the Give cover vehicle page: one large photo, 3 to 2, with round arrows on it, and every photo of the car small in a row under it (owner, 25 December 2026, #1530, which replaced the single photo of #874). The large photo is always shown whole, whatever its shape: one that isn't 3 to 2 has plain edges beside or above it, and nothing is cut off. Only the small photos are trimmed to fit. The photo's name and its place in the set ("2 of 4") stand at the end of the row. Pressing the photo opens it uncropped in a larger window, with Previous and Next. The small photos use the same files as the large one, and are asked for only once the large one has loaded. On a connection that saves data they stay as names, and only a chosen photo is downloaded. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name, and the row says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
-The page has three columns (owner, 15 December 2026, #1101): the photo with the quick facts (gearbox, fuel, colour), My offer and the reference values; a details block; and [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) with the covers received (#884), the widest of the three. Below 1400 px the covers take more of the width from the photo. Under 1180 px wide, the covers move above the photo and the details block follows it.
+**One picture at every size** (owner, 25 December 2026, #1530). A laptop and a wide screen show the same arrangement, the same photo shape and the same lines of text; only the size differs. [detailDesktop.tsx](../../mobile/src/redesign/vehicle/detailDesktop.tsx) holds what this page and the Give cover vehicle page share. The page is drawn for a 1280 px window, 1080 px wide beside the dealer menu, and `DetailFrame` scales it as a whole with CSS `zoom`: `detailScale` gives 1 at 1280, about 1.15 at 1440 and 1.59 at 1920. It never goes under 0.85 or over 1.6. The menu keeps its size. No part of either page may switch its columns, photo shape or text on the window's width. Two cards that can't fit beside each other, under about 1030 px, stack. A browser that doesn't know `zoom` shows the page at its base size. `PageScale` tells the ⓘ explanations how much the page is enlarged, so they open in the right place.
 
-The details block folds nothing away. Service history comes first, as a tile that is green for a full history, amber for partial and red for none. Then come the identifiers (year, province, VIN, M&M code), the valuation timeline and, for managers, the Deal log row. Its Open button shows the same log as before. The log is written by the server as things happen, so moving the button changes nothing that is recorded.
+From top to bottom:
+
+1. The values in one row, in the owner's order: TransUnion trade, TransUnion retail, vs trade value, Highest cover, My offer to customer.
+2. The photos beside [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx), the covers received (#884), both the same height. The photo takes 57% of the width.
+3. Vehicle details beside the valuation timeline.
+4. Live market listings, Condition & recon, and Reports, in the owner's order.
+
+Nothing is folded away or behind a tab. Vehicle details starts with the service history, green for a full history, amber for partial and red for none. Then come the year, province, gearbox, fuel, colour, VIN and M&M code, and the mileage for its age. The timeline card ends, for managers, with the Deal log row. Its Open button shows the same log as before. The log is written by the server as things happen, so moving the button changes nothing that is recorded.
 
 | Part | Behaviour |
 | --- | --- |
 | Mileage for its age | [MileageForAge.tsx](../../mobile/src/redesign/vehicle/MileageForAge.tsx) replaced the trade dial (#1101). It shows the mileage, the km a year and five bands (Very low to Very high, green through yellow to red) with a marker for this car and the typical range for its age. It uses the same bands as Give cover (`mileageScale` in `give/filters.ts`) and stays after an outcome is recorded |
-| Highest cover and vs trade | The highest open cover and its percentage against trade, or estimated trade when that is all there is. The percentage is red more than 5% below, green within 5% either way, and amber above. Without a trade figure it shows a dash. Both are hidden once the outcome is recorded |
-| List | Dealership and agent name, cover, change, updated. It scrolls inside its panel. Any column except the buttons can be sorted |
+| Highest cover and vs trade | The highest open cover and its percentage against trade, or estimated trade when that is all there is. The percentage is red more than 5% below, green within 5% either way, and amber above. Without a trade figure it shows a dash. Both stand in the values row and are hidden once the outcome is recorded |
+| List | Dealership and agent name, cover, change, updated. Eight covers fit; with more, the list scrolls inside its panel. Any column except the buttons can be sorted |
 | Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
-| Updated | The time alone for today, with the day for anything older. SAST |
+| Updated | "Today" or the day, over the time. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
 | My offer to customer (**Place offer** without a saved offer, **Change offer** with one) | Changes `dealer_offer_zar` only. An amount typed while the last one is saving stays in the box, still to be saved (#1499) |
-| Trade and retail values | TransUnion's one-colour logo ([TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx)) sits at the right of the two figures (#1101). An estimate is not TransUnion's, so it shows no logo, and the slot keeps its width so the figures stay put |
+| Trade and retail values | First in the values row (#1530). Each label carries TransUnion's one-colour mark ([TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx)). An estimate is not TransUnion's, so it shows no mark and is named as an estimate |
 | Share and Trust Report PDF | Top right of the header: Share while the car is live (#1096), then the Trust Report, which took the Deal log button's place (#1101) |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
@@ -219,17 +226,18 @@ Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN
 
 ### The Give cover vehicle page on a computer
 
-[CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877). [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.
+[CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877), from the same parts and at the same scale as the dealer's own vehicle page (#1530): the photos beside Your cover, then Vehicle details beside Live listings, then Condition & service, Reconditioning with Reports under it, and Recalls & known issues. [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.
 
 | Part | Behaviour |
 | --- | --- |
-| Photos | One photo with arrows and up to five small photos. A photo that nearly matches the frame fills it; any other shape keeps its margins so the car stays in view. The small photos supply each photo's shape, so the large one doesn't jump |
-| Your cover | The amount, the rand difference from trade as the dealer types, and the trade and retail figures. Estimated figures are labelled as estimated. The warning above retail stays |
+| Photos | The same photo block as the dealer's own vehicle page |
+| Your cover | TransUnion's trade, retail and new list price with their date, the amount, and the rand difference from trade as the dealer types. Estimated figures are labelled as estimated. The warning above retail stays |
 | Skip | Goes to the next car in the Give cover queue, or back when there is no queue. It sends nothing to the server |
 | Review cover | Opens the confirmation. Nothing is sent until the dealer confirms |
 | Declining | Not on this page (owner, 12 December 2026). On a computer, a dealer declines from the opened row in the Give cover list. The phone layout keeps its Decline button |
 | Live listings | One row per site. Pressing a row opens the listings window inside the app |
-| Identifiers | Plate, VIN and engine number are hidden until the dealer chooses View identifiers |
+| Identifiers | Plate, VIN and engine number are always in view, in Vehicle details (owner, 25 December 2026, #1530) |
+| Reports | The reports the seller ordered, each with View. A `tab=reports` link still opens them in a window |
 
 Test: redesignCoverCar.
 

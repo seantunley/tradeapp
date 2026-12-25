@@ -16,6 +16,7 @@ import { Sheet } from "../Sheet";
 import { WhatsAppLogo } from "../WhatsAppLogo";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, RandField, Row, Rows, Tag } from "../ui";
+import { ds } from "./desktopStyles";
 import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverPhase } from "./useExternalCovers";
@@ -118,6 +119,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   return <Callout lead={x.statusBadge.label}>{[`Covers stay open until you record the outcome. Choose ${SUBMISSION_STATUS.done.label} or ${SUBMISSION_STATUS.nodeal.label} to record what happened.`, feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
+/** `inline`: the last figure in the desktop page's values row (#1530). */
 export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const [editing, setEditing] = useState(false);
   const hint = "Your purchase offer to the customer. You can include it in the Trust Report.";
@@ -126,8 +128,8 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
     testID="save-my-offer" accessibilityLabel="Save My Offer" />;
   const field = (
     <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(typedRand(t))}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer"
-      style={inline ? { fontSize: 14, minWidth: 0 } : null} />
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer" short={inline}
+      style={inline ? { fontSize: 15, minWidth: 0 } : null} />
   );
   if (!inline) {
     return (
@@ -139,19 +141,17 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   const open = x.canEdit && (editing || offer.dirty);
   return (
-    <View style={s.myOffer}>{/* it wraps on a narrow card, so the button never runs off the edge (#1229) */}
-      {open ? <>
-        <Text style={sand}>My offer to customer</Text>
-        <View style={{ flexGrow: 1, minWidth: 115 }}>{field}</View>
-        <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
-        {save}
-      </> : <>
-        {/* On a narrow card the button moves to its own line. */}
-        <Text style={[body(600), { fontSize: 16, color: C.paper, flexShrink: 1 }]}>My offer to customer</Text>
-        <Text testID="customer-offer" numberOfLines={1} style={[body(700), { fontSize: 19, color: C.white, flexShrink: 0 }]}>{rand(offer.saved)}</Text>
-        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"}
-          testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
-      </>}
+    <View style={s.myOffer}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[ds.label, { lineHeight: 20 }]}>My offer to customer</Text>
+        {open ? <View style={s.offerEdit}>
+          <View style={{ flex: 1, minWidth: 0 }}>{field}</View>
+          <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
+          {save}
+        </View> : <Text testID="customer-offer" numberOfLines={1} style={ds.figure}>{rand(offer.saved)}</Text>}
+      </View>
+      {x.canEdit && !open ? <Btn small icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"} style={ds.button} textStyle={ds.buttonText}
+        testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
     </View>
   );
 }
@@ -297,7 +297,8 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 42, paddingVertical: 4, borderTopWidth: 1, borderColor: C.mist },
+  myOffer: { flexDirection: "row", alignItems: "center", gap: 8 },
+  offerEdit: { flexDirection: "row", alignItems: "center", gap: 8 },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
