@@ -115,6 +115,30 @@ let releasing: Promise<boolean> | null = null;
  *  there was one. The server gives a new secret at each registration, so an answer that comes late never releases the
  *  person who signed in since. */
 const releasePendingPush = () => (releasing ??= releaseKept().finally(() => { releasing = null; }));
+
+/** Bind this device to the person signed in, at every sign-in and start: the server stops sending to one that hasn't
+ *  registered for 30 days. Also from Settings, once a phone allows notifications there. */
+export async function registerForPush(): Promise<void> {
+  await releasing;  // never register a shared device before the last person's release was tried
+  // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
+  // allowed notifications moves to the user now signed in (#178).
+  if (Platform.OS === "web") return syncWebPush();
+  try {
+    const { status } = await Notifications.requestPermissionsAsync();
+    if (status !== "granted") return;
+    const tokenResp = await Notifications.getDevicePushTokenAsync();
+    const res = await apiFetch("/api/register-push", {
+      method: "POST",
+      body: JSON.stringify({ platform: Platform.OS, device_token: tokenResp.data }),
+    });
+    // Remembered so logout can release the device even if notification permission is turned off later, and
+    // without needing the session (the secret proves it is this device).
+    await storage.secureSet(PUSH_DEVICE_KEY, tokenResp.data);
+    if (res?.device_secret) await storage.secureSet(PUSH_SECRET_KEY, res.device_secret);
+  } catch (e) {
+    console.log("Push registration skipped:", e);
+  }
+}
 async function releaseKept(): Promise<boolean> {
   let tried = "";
   for (;;) {
@@ -131,6 +155,14 @@ async function releaseKept(): Promise<boolean> {
   }
 }
 
+/** Whoever signs in or is still signed in: TradeAPP's own staff act for no dealership, and everyone who can be sent a
+ *  notification has this device bound again. Regional managers get none. */
+function settle(user?: User) {
+  const regional = user?.role === "regional_manager";
+  if (regional || isHelpdesk(user?.role)) setActingDealership(null);
+  if (!regional) void registerForPush();
+}
+
 type Checked = { user?: User; notice?: string | null; unreachable?: boolean };
 /** No answer, or one that says nothing about the sign-in: the server is busy, restarting or in trouble. */
 const noAnswer = (status?: number) => !status || status === 408 || status === 429 || status >= 500;
@@ -143,28 +175,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [passkeyOffer, setPasskeyOffer] = useState(false);
   const endPasskeyOffer = useCallback(() => setPasskeyOffer(false), []);
-
-  const registerForPush = useCallback(async () => {
-    await releasing;  // never register a shared device before the last person's release was tried
-    // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
-    // allowed notifications moves to the user now signed in (#178).
-    if (Platform.OS === "web") return syncWebPush();
-    try {
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== "granted") return;
-      const tokenResp = await Notifications.getDevicePushTokenAsync();
-      const res = await apiFetch("/api/register-push", {
-        method: "POST",
-        body: JSON.stringify({ platform: Platform.OS, device_token: tokenResp.data }),
-      });
-      // Remembered so logout can release the device even if notification permission is turned off later, and
-      // without needing the session (the secret proves it is this device).
-      await storage.secureSet(PUSH_DEVICE_KEY, tokenResp.data);
-      if (res?.device_secret) await storage.secureSet(PUSH_SECRET_KEY, res.device_secret);
-    } catch (e) {
-      console.log("Push registration skipped:", e);
-    }
-  }, []);
 
   // The saved session, checked at launch. Only a rejected session (401) signs the user out. A network blip, timeout or
   // server restart is retried; after three tries the app says it can't reach the server and keeps trying (#1499).
@@ -181,8 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // If we waited on that network call, verify the tab still owns this sign-in.
         if (await release && !(await storedToken())) return {};
         if (generation !== authGeneration()) return {};
-        if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
-        else registerForPush();
+        settle(data.user);
         applyStart(data.start, generation);
         return { user: data.user };
       } catch (e: any) {
@@ -199,7 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // silent-ok: a sign-in that can't be read is no sign-in to wait for: the sign-in screen shows
     const kept = await storedToken().catch(() => "");
     return { unreachable: !!kept && generation === authGeneration() };
-  }, [registerForPush]);
+  }, []);
   const bootstrap = useCallback(() => check([0, 1500, 4000]), [check]);
   const applyBootstrap = useCallback((r: Checked) => {
     if (r.user) setUser(r.user);
@@ -257,14 +266,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
-    if (data.user?.role === "regional_manager" || isHelpdesk(data.user?.role)) setActingDealership(null);
+    settle(data.user);
     if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUnreachable(false);
     applyStart(data.start, authGeneration());
     setUser(data.user);
-    if (data.user?.role !== "regional_manager" && !isHelpdesk(data.user?.role)) registerForPush();
-  }, [registerForPush]);
+  }, []);
 
   const login = useCallback(async (email: string, password: string, headers?: Record<string, string>): Promise<SecondStep | null> => {
     const data = await apiFetch("/api/auth/login", {
@@ -293,8 +301,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     await keepSession(data.token);
     setUser(data.user);
-    registerForPush();
-  }, [registerForPush]);
+    void registerForPush();
+  }, []);
 
   const logout = useCallback(async () => {
     dropUnfinished();

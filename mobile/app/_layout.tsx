@@ -17,10 +17,10 @@ import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { HOME, clearReturn, rootRedirect } from "@/src/navigation/returnTo";
 import "@/src/redesign/regional/place"; // loaded with the app: it reads the address before the router tidies it
-import { isHelpdesk } from "@/src/navigation/helpdesk";
+import { deskIsOwnApp, isHelpdesk } from "@/src/navigation/helpdesk";
 import { loadPage, pageFor } from "@/src/navigation/pageCode";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
-import { registerServiceWorker } from "@/src/pwa/pwa";
+import { registerServiceWorker, showApp } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { WebTooltips } from "@/src/components/feedback/WebTooltips";
@@ -191,6 +191,8 @@ function RootNavigation() {
     setReportContext({ screen: "/" + segments.join("/") });  // an error report says which screen it came from
   }, [segments]);
 
+  useEffect(() => showApp(pathname), [pathname]); // the help desk installs as its own app (#1554)
+
   useEffect(() => {
     if (loading || cantReach) return;
     if (isHelpdesk(user?.role) && !PUBLIC_ROUTES.has(segments[0] || "")) {
@@ -199,7 +201,9 @@ function RootNavigation() {
       if (segments[0] !== "helpdesk") router.replace("/helpdesk" as never);
       return;
     }
-    if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
+    // In a browser the help desk is its own app: signed out, or in with another account, its page deals with it (#1554).
+    const inPublic = PUBLIC_ROUTES.has(segments[0] || "") || (segments[0] === "helpdesk" && deskIsOwnApp());
+    if (user?.role === "regional_manager" && !inPublic && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);
       return;
@@ -211,7 +215,7 @@ function RootNavigation() {
       signedIn: !!user, wasSignedIn: wasSignedIn.current,
       inAuth: segments[0] === "(auth)",
       inApp,
-      inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
+      inPublic,
       canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
       isAdmin: user?.role === "admin",
       pathname, params: params as Record<string, string>,
@@ -226,8 +230,13 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && inApp, user?.id,
-    (url) => { if (url !== pathname) router.push(url as any); });
+  const desk = isHelpdesk(user?.role);
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && (desk ? segments[0] === "helpdesk" : inApp), user?.id,
+    (url) => {
+      // The help desk is one page: the ticket goes into its address, so an open reply isn't thrown away (#1562).
+      if (desk) router.setParams({ ticket: url.split("ticket=")[1] });
+      else if (url !== pathname) router.push(url as any);
+    });
 
   // The boundary of every screen, also those inside the app's own layouts (#1499).
   return (

@@ -36,6 +36,14 @@
       "continue": true
     },
     {
+      "src": "/helpdesk.webmanifest",
+      "headers": {
+        "Content-Type": "application/manifest+json; charset=utf-8",
+        "Cache-Control": "public, max-age=3600"
+      },
+      "continue": true
+    },
+    {
       "src": "/_expo/static/(.*)",
       "headers": {
         "Cache-Control": "public, max-age=31536000, immutable"

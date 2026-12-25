@@ -23,6 +23,7 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: u
   info: (...a: unknown[]) => mockInfo(...a) } }));
 const mockUser = { id: "dealer" };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock("expo-router", () => ({ usePathname: () => "/" }));
 jest.mock("@/src/pwa/pwa", () => ({ useInstallState: () => "installed", useOnline: () => true, promptInstall: async () => false }));
 
 import { PwaBanners } from "@/src/pwa/PwaBanners";

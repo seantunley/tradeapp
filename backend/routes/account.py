@@ -16,6 +16,7 @@ from core import field_crypto, session_family
 from core.auth import SESSION_ENDED, get_current_user, get_user_flexible, is_manager
 from core.config import logger
 from core.db import db
+from core.helpdesk_access import HELPDESK_ROLES
 from core.util import now_utc
 
 router = APIRouter()
@@ -102,6 +103,12 @@ NOTIFICATION_PREF_KEYS = {
         "description": "When a NOC panel turns red, and when it clears.",
         "roles": ["admin"],
         "channels": ["push", "email"],
+    },
+    "helpdesk_tickets": {
+        "label": "Support tickets",
+        "description": "When a ticket arrives, a dealer replies or reopens one, or a ticket is assigned to you.",
+        "roles": ["helpdesk_agent", "helpdesk_manager"],
+        "channels": ["push"],
     },
 }
 
@@ -229,9 +236,11 @@ async def get_notification_preferences(current: dict = Depends(get_current_user)
 
 
 def _items(user: dict) -> dict:
-    """The catalogue without what only administrators get (the NOC alerts, #1468)."""
+    """The dealers' catalogue, plus what this role alone gets (administrators: the NOC alerts, #1468). Help desk staff
+    get only their own (#1562)."""
+    role = user.get("role")
     return {k: meta for k, meta in NOTIFICATION_PREF_KEYS.items()
-            if user.get("role") == "admin" or meta["roles"] != ["admin"]}
+            if role in meta["roles"] or ("dealer" in meta["roles"] and role not in HELPDESK_ROLES)}
 
 
 def _view(user: dict) -> dict:

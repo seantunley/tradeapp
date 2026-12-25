@@ -447,6 +447,7 @@
         "mobile/public/offline.html",
         "mobile/public/robots.txt",
         "mobile/scripts/copy-zxing-wasm.js",
+        "mobile/scripts/helpdesk-page.js",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/site-names.cjs",
         "mobile/scripts/web-icons.js",
@@ -929,6 +930,8 @@
       "globs": [
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app/_layout.tsx",
+        "mobile/public/helpdesk.webmanifest",
+        "mobile/public/icons/helpdesk/*",
         "mobile/public/manifest.webmanifest",
         "mobile/public/sw.js",
         "mobile/src/api.ts",

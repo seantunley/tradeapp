@@ -712,6 +712,14 @@ The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `ge
 
 A car's position is shown to TradeAPP admins only. [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) reads the dealer answers of the loading and a covering dealership and fails if one holds it. The position is what the device reports: it can be wrong or faked, and is no proof of where a car stood.
 
+## Help desk sign-in at its own address (#1554)
+
+The help desk's page draws the normal sign-in form, so passwords, passkeys, the sign-in check, the second step and its limits are the same server calls as before. The page decides only what is drawn. The [ticket API](../../backend/core/helpdesk_access.py) still checks the role on every request, and a dealer or admin account at `/helpdesk` reads no ticket. Its notice shows that person only their own email address. Both apps share one address, and therefore one session on a device.
+
+## Help desk notifications (#1562)
+
+[The access list](../../backend/core/helpdesk_access.py) lets help desk accounts reach five more routes: registering and removing their own device, reading and changing their own notification switches, and opening one notification. Each works on the caller's own record, and a notification opens only for the people it was sent to. It holds a ticket number and an address, no ticket text; the ticket itself is still read through the ticket API with its role check and audit entry. Suspended or removed staff are left out when a notice is sent. Signing out, or being signed out remotely, removes the device as it does for dealers.
+
 ## Revision history
 
 | Date | Version | Change |

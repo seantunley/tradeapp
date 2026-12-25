@@ -56,6 +56,14 @@ describe("redesigned sign-in", () => {
     expect(heading(600).fontFamily).toContain("sans-serif");
   });
 
+  test("in the help desk's app it shows that app, and nothing for dealers (#1554)", async () => {
+    await render(<SignInRedesign helpdesk />);
+    expect(screen.getByText("TradeApp Helpdesk")).toBeTruthy();
+    expect(screen.queryByText(/Give cover/)).toBeNull();
+    for (const id of ["login-request-account-link", "login-help-link", "login-why-link"]) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByTestId("login-forgot-password-link")).toBeTruthy();
+  });
+
   test("the web form accepts input before fonts finish loading", async () => {
     await render(<SignInRedesign />);
     expect(screen.queryByTestId("font-gate")).toBeNull();

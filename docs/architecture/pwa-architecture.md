@@ -334,6 +334,18 @@ An address typed without https goes to https with a 308 from the gateway, path a
 
 The web app's name, install banner and push fallback spell the brand "TradeApp". The manifest's id, scope and icons are unchanged, so an installed app stays the same app. The root layout reads a regional manager's address before the router tidies it.
 
+## The help desk installs as its own app (#1554)
+
+One site now offers two installable apps. TradeApp keeps the [root manifest](../../mobile/public/manifest.webmanifest). The help desk has [its own](../../mobile/public/helpdesk.webmanifest), with `id` and `scope` `/helpdesk`, its own name and its own [icon](../../mobile/public/icons/helpdesk/icon.svg).
+
+- The export writes `helpdesk.html` from the finished `index.html` ([script](../../mobile/scripts/helpdesk-page.js)): the same app, with the help desk's title, manifest and icons in its head. The build fails if one of the texts it swaps is missing.
+- `showApp()` in [pwa.ts](../../mobile/src/pwa/pwa.ts) makes the same switch when the address changes inside the running app, so the browser always offers the app of the page on screen.
+- The install banner names the app of the page, and each app remembers its own dismissal. The notifications banner does the same: dealers are asked about covers, help desk staff about tickets (#1562). A browser that allowed notifications registers again at every start and sign-in, for staff as for dealers, because the server leaves out devices older than 30 days. Regional managers' devices are left out of this.
+- The [worker](../../mobile/public/sw.js) keeps the help desk's page under its own key, so it opens without a signal and never in place of TradeApp's page.
+- A push for the help desk carries `app: "helpdesk"` (#1562). The worker then shows the help desk's icon, and a tap brings forward an open help desk window or opens `/helpdesk`. Every other push looks for a TradeApp window or opens `/`.
+
+Both apps share one address, so on one device they share one sign-in. Signing in to the help desk replaces the dealer sign-in there, and the other way round. Two separate sign-ins would need a second address. When TradeApp is already installed, some browsers offer the second app only from their own menu.
+
 ## Revision history
 
 | Date | Version | Change |

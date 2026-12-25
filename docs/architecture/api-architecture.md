@@ -1175,6 +1175,8 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
 
+Help desk accounts may also call `POST /api/register-push`, `POST /api/unregister-push`, `GET` and `PUT /api/notifications/preferences` and `GET /api/push/events/{id}` (#1562), for their own devices, switch and notifications. The preferences answer has one entry for them, `helpdesk_tickets`, which no other role receives. No route or field was added.
+
 ## Verification recovery and monitoring (#1470)
 
 The existing `POST /api/client-errors` endpoint accepts a strict second payload. It requires exactly `kind` set to `verification`, a `surface` of `login`, `forgot_password`, `access_request` or `onboarding`, and an `event` of `load`, `widget`, `timeout`, `retry`, `manual`, `exhausted` or `recovered`. Unknown fields or values return 422. Admission limits return 429. A 202 response acknowledges a diagnostic counter only. A report cannot authorise a form, create a session or increment a server verification outcome.

@@ -737,6 +737,10 @@ Any order is safe: an older server ignores the field and an older app doesn't se
 
 To stop collecting, set `geolocation=()` in the web policy and publish the web app. Cars still load.
 
+## The help desk's page in the web export (#1554)
+
+The export has a second page, `helpdesk.html`, written after preload-layouts.mjs. The [origin](../../infrastructure/cloudflare/web/origin.mjs) serves it for `/helpdesk`, always revalidated, and `/helpdesk.webmanifest` is kept for an hour like the root manifest. No new Worker, address or setting is needed. After a release, check that `/helpdesk` returns the title "TradeApp Helpdesk" and links `/helpdesk.webmanifest`. The recovery site serves only `index.html`; there the app itself switches the page's title, manifest and icons.
+
 ## Revision history
 
 | Date | Version | Change |
