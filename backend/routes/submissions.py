@@ -38,7 +38,7 @@ from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
 from services.submission_builder import (
-    _build_submission_doc, details_mark, kept_as_sent, next_version_reference, older_keys_left, outgoing_server_stopped, repeated)
+    _build_submission_doc, details_mark, next_version_reference, outgoing_left, repeated)
 
 router = APIRouter()
 router.include_router(inspection_recordings.router)
@@ -54,6 +54,7 @@ async def create_submission(
         raise HTTPException(403, "Only dealers can submit vehicles")
     # The app sends one key per vehicle: a repeat (double click, retry after a timeout) returns the submission
     # already created instead of creating a second one (APP-4); other details under the same key are refused (#1499).
+    closed = outgoing_left() if idempotency_key else 0  # asked before the look: what is saved by then is found
     if idempotency_key and (first := await repeated(idempotency_key, payload, current)):
         return first
     if current.get("active") is False:
@@ -61,6 +62,9 @@ async def create_submission(
             403,
             "Your account has been suspended. Please contact TradeAPP.",
         )
+    if closed:  # the server before this one may still be saving this very car, under another key (#1499)
+        raise HTTPException(503, f"TradeApp was just updated and is finishing the cars sent before that. Nothing is lost: keep this "
+                                 f"form open and submit again in {closed} seconds.", headers={"Retry-After": str(closed)})
     dealership_id = await _get_user_dealership_id(current)
     # Guardrail — every 1-10 rating we actually care about. Skipped when
     # the submission is flagged as `unseen` (dealer hasn't inspected).
@@ -104,18 +108,12 @@ async def create_submission(
     await docstore.prepare(db, [notify_outbox.COLL])
     if payload.inspection_recording_ids:
         await docstore.prepare(db, ["submission_drafts"])
-    # A server being replaced may still be saving this very car, under another key (#1499).
-    older = bool(idempotency_key) and await older_keys_left()
-    if older:
-        await outgoing_server_stopped()
     timings = {}
     # New photo files (inline, inspection, recon) are stored now, with no lock or transaction held (#923).
     await photo_store.stage(media, timings=timings)
     writing = time.monotonic()
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
-            if older and await kept_as_sent(idempotency_key, current["id"]):
-                raise DuplicateKeyError("already kept under the key its form sent")  # answered below with that car
             await db.submissions.insert_one(doc)
             await inspection_recordings.bind(payload, media, current, dealership_id)
             await photo_store.put(sub_id, media, timings=timings)

@@ -13,6 +13,7 @@ docs/architecture/ha-slo-and-operations.md	| 2026-12-24 | {version} | What a fai
 docs/architecture/integrations-architecture.md	| 2026-12-24 | {version} | Moving an ownership report file to a new key asks no supplier (#1499). Only that row was checked. |
 docs/architecture/media-architecture.md	| 2026-12-24 | {version} | Files move to a new encryption key without a lock (#1499). Only those lines were checked. |
 docs/architecture/operations-control-centre.md	| 2026-12-24 | {version} | The daily close in Jobs, and the check in place on Running costs and the backup console (#1499). Only those lines were checked. |
+docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | When a server got its first real request, and the refusals in the release that changes submission keys (#1499). Only that paragraph was checked. |
 docs/architecture/reporting-architecture.md	| 2026-12-24 | {version} | Ownership report files and a new encryption key (#1499). Only that section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-24 | {version} | Stored files move to the first key; the check in place on two consoles (#1499). Only those paragraphs were checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-24 | {version} | The daily close of cars without an outcome, and a car sent before its first draft (#1499). Only those lines were checked. |

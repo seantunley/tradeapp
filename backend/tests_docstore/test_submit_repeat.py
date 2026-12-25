@@ -194,10 +194,8 @@ def test_a_car_kept_as_its_form_sent_it_is_known_again_from_its_draft(monkeypatc
 
 def test_a_car_the_outgoing_server_takes_during_an_update_is_known_from_its_draft(monkeypatch):
     """The server being replaced still takes cars after the first pass of `keep_by_draft`. Until the second one, a car sent
-    from its draft is looked for under the form's key too: before anything is prepared, and once more under the
-    dealership's lock. When both passes are through, that look is over."""
+    from its draft is looked for under the form's key too. When both passes are through, that look is over."""
     async def scenario(api, tokens, db):
-        from core import photo_store
         from services import submission_builder as builder
         from unique_indexes import ensure_unique_indexes
         assert not await ensure_unique_indexes(db, migrate=set())
@@ -222,27 +220,13 @@ def test_a_car_the_outgoing_server_takes_during_an_update_is_known_from_its_draf
         assert changed.status_code == 409 and changed.json()["detail"]["id"] == first
         assert await cars() == 1
 
-        # The outgoing server's own answer lands while the second try is being prepared.
-        second = (await send("form-key-1", CAR_B)).json()["id"]
-        await kept_under(second, "draft-not-there-yet")
-        draft, stage, landed = await draft_of("form-key-1", CAR_B), photo_store.stage, []
-
-        async def meanwhile(*args, **kwargs):
-            landed.append(await kept_under(second, "form-key-1"))
-            return await stage(*args, **kwargs)
-        monkeypatch.setattr(photo_store, "stage", meanwhile)
-        again = await send(draft, CAR_B)
-        monkeypatch.setattr(photo_store, "stage", stage)
-        assert landed and again.status_code == 200 and again.json()["id"] == second, again.text
-        assert await cars() == 2
-
-        assert await builder.keep_by_draft() == {"cars": 2, "twice": 0}  # the second pass, then the row that ends it
+        assert await builder.keep_by_draft() == {"cars": 1, "twice": 0}  # the second pass, then the row that ends it
         await db.migrations.insert_one({"id": builder.BY_DRAFT})
 
         async def never(*_args):
             raise AssertionError("no car is left under its form's key")
         monkeypatch.setattr(builder, "_as_sent", never)
-        assert (await send(draft, CAR_B)).json()["id"] == second
+        assert (await send(draft, CAR_A)).json()["id"] == first
         other = {**CAR_A, "vin": "WVWZZZ6RZEY000009", "license_number": "DDD 444 GP"}
         assert (await send(await draft_of("form-key-3", other), other)).json().get("duplicate") is None
         assert builder._by_draft and not await builder.older_keys_left()
@@ -251,48 +235,50 @@ def test_a_car_the_outgoing_server_takes_during_an_update_is_known_from_its_draf
 
 
 @pytest.mark.parametrize("second_key", ["its draft's", "its form's"])
-def test_the_outgoing_server_saves_the_first_try_only_after_the_second_one_came(monkeypatch, second_key):
+@pytest.mark.parametrize("lands_after", [29, 35, 44, None])
+def test_no_new_car_is_saved_while_the_outgoing_server_may_still_save_its_first_try(monkeypatch, second_key, lands_after):
     """The other order: the server being replaced is still working on the first try when the second one reaches this
-    server, and saves it under the form's key later. The second try waits until that server must have stopped, looks again
-    under the dealership's lock, and gets the first try's car. Only the first cars after an update wait."""
+    server. It gets 45 seconds to finish, and may save it, or not, under the form's key. Until it has stopped no new car
+    is saved here. A try after that gets the first one's car, or is saved when that never landed."""
     async def scenario(api, tokens, db):
-        import asyncio
         import time
-        from core import photo_store
+        from core import request_admission
         from services import submission_builder as builder
         from unique_indexes import ensure_unique_indexes
         assert not await ensure_unique_indexes(db, migrate=set())
         monkeypatch.setattr(builder, "_by_draft", False)
-        monkeypatch.setattr(builder, "_first_car", None)
         a = auth(tokens["a"])
         await _dealer(db)
         send = lambda key, car: api.post("/api/submissions", headers={**a, "Idempotency-Key": key}, json=car)  # noqa: E731
         kept_under = lambda sid, key: db.submissions.update_one({"id": sid}, {"$set": {"idempotency_key": key}})  # noqa: E731
+        cars = lambda: db.submissions.count_documents({"dealer_id": "ua", "idempotency_key": {"$exists": True}})  # noqa: E731
+
+        def after(seconds):  # this many since the hosting sent this server its first request
+            monkeypatch.setattr(request_admission, "first_request_at", time.monotonic() - seconds)
 
         first = (await send("form-key-0", CAR_A)).json()["id"]
         await kept_under(first, "not-saved-yet")
         saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "form-key-0", "data": {"vin": CAR_A["vin"]}})
         key = f"draft-{saved.json()['draft']['id']}" if second_key == "its draft's" else "form-key-0"
-        monkeypatch.setattr(builder, "outgoing_s", 1.5)
-        monkeypatch.setattr(builder, "_first_car", None)
-        stored, stage = [], photo_store.stage
-
-        async def staged(*args, **kwargs):
-            stored.append(time.monotonic())
-            return await stage(*args, **kwargs)
-        monkeypatch.setattr(photo_store, "stage", staged)
-        second = asyncio.create_task(send(key, CAR_A))
-        while builder._first_car is None:  # nothing was found, and it is prepared: now it waits
-            await asyncio.sleep(0.02)
-        assert not stored and not second.done()
-        await kept_under(first, "form-key-0")  # the outgoing server's commit
-        again = await second
-        assert again.status_code == 200 and again.json()["id"] == first and again.json()["duplicate"] is True, again.text
-        assert stored[0] - builder._first_car >= 1.5
-        assert await db.submissions.count_documents({"dealer_id": "ua", "idempotency_key": {"$exists": True}}) == 1
-
-        began = time.monotonic()  # that server has stopped: the next car doesn't wait
-        assert (await send("form-key-1", CAR_B)).json().get("duplicate") is None
-        assert time.monotonic() - began < 1.5
+        monkeypatch.setattr(builder, "outgoing_s", builder.OUTGOING_S)
+        for seconds in (0, 28, 31, 46):
+            after(seconds)
+            if lands_after and seconds > lands_after:
+                await kept_under(first, "form-key-0")  # the outgoing server's commit
+            again = await send(key, CAR_A)
+            if lands_after and seconds > lands_after:
+                assert again.status_code == 200 and again.json()["id"] == first, again.text
+            else:
+                assert again.status_code == 503 and int(again.headers["retry-after"]) == 90 - seconds, again.text
+                assert "Nothing is lost" in again.json()["detail"]
+            assert await cars() == 1
+        after(91)
+        again = await send(key, CAR_A)
+        assert again.status_code == 200, again.text
+        if lands_after:
+            assert again.json()["duplicate"] is True and again.json()["id"] == first and await cars() == 1
+        else:  # that server stopped before it saved the first try
+            assert not again.json().get("duplicate") and await cars() == 2
+        assert (await send("form-key-1", CAR_B)).json().get("duplicate") is None  # and every other car goes in
 
     run(monkeypatch, scenario)

@@ -686,22 +686,23 @@ If the API is rolled back, an ownership order that was marked not confirmed stay
 ## Releasing the submission keys (#1499, in review)
 
 Two servers keep the same car under different keys while this version replaces an older one, and the database can't refuse the
-second. The new server therefore waits for the older one to stop before it saves its first cars
+second. The new server therefore saves no new car until the older one has stopped
 ([how it works](background-processing.md#cars-kept-under-their-drafts-key-1499-in-review)). Development and production each go
 through this once.
 
-1. **Before.** In Railway, check the API service's overlap and draining time (`RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and
-   `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, or the same settings under Deploy). Both are 0 unless they were set
-   ([Railway's reference](https://docs.railway.com/variables/reference)). Together they must stay under 30 seconds for this release.
-2. **Right after it goes live.** Check that the older deployment is shown as removed. The first new car can take up to 30 seconds
-   to save. Its log line starts with `submission held`.
+1. **Before.** In Railway, check the API service's overlap and draining time under Deploy (`overlapSeconds` and `drainingSeconds`).
+   Development had 0 and 45 on 25 December 2026, read by the reviewer. Together they must stay under 90 seconds. If they don't,
+   raise `OUTGOING_S` in [submission_builder.py](../../backend/services/submission_builder.py) to twice their sum first.
+2. **When.** Choose a quiet moment. For the first 90 seconds dealers can do everything except send a new car. They are told how many
+   seconds are left, and their form stays as it is.
 3. **Both orders, in development.** Send a car from a new form before its draft is saved, and start the release while it is being
-   sent. Open the car again from Saved drafts and send it once more. My Valuations must show it once, whichever server saved it first.
+   sent. Open the car again from Saved drafts and send it once more, also after the 90 seconds. My Valuations must show it once,
+   whichever server saved it first.
 4. **After ten minutes.** Read the row `submit-keys-by-draft` in `migrations`. `twice` counts cars that are in twice, also from
-   before this release, and the log names each one. A car named there that was sent during the release means that the wait was too
-   short.
+   before this release, and the log names each one. A car named there that was sent during the release means that 90 seconds
+   were not enough.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
-   that the wait and the change run again.
+   that the 90 seconds and the change run again.
 
 ## Revision history
 

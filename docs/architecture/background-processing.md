@@ -259,22 +259,23 @@ who sent the car again from there could load it twice. `submission_builder.keep_
   being replaced still took. Then the row `submit-keys-by-draft` in `migrations` records it, and later starts read only that row.
   A server that stops before that starts over, which is safe.
 - **Until then.** A new car sent from a draft that isn't found under the draft's key is also looked for under its form's key,
-  among that dealer's own cars (`submission_builder.kept_as_sent`): before anything is prepared, and once more under the
-  dealership's lock just before it is saved. So a car that the server being replaced took is known at once. When the row is there,
-  each server reads it once and never looks again.
-- **The first cars wait.** The server being replaced may still be working on the first try when the second one arrives, and would
-  save it under the other key afterwards. So the first new cars after such an update wait up to 30 seconds, counted from the
-  first one this server is asked to save (`submission_builder.outgoing_server_stopped`), and are looked for again after that.
-  By then the hosting has stopped the older server. No connection, lock or stored photo is held meanwhile. The wait is gone for
-  good once the row is there. The overlap and draining time of the hosting together must stay under 30 seconds
-  ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)).
+  among that dealer's own cars (`submission_builder.kept_as_sent`). So a car that the server being replaced took is known at
+  once. When the row is there, each server reads it once and never looks again.
+- **No new car until the older server has stopped.** The server being replaced may still be working on the first try when the
+  second one arrives, and would save it under the other key afterwards. The hosting gives it 45 seconds to finish in
+  development. So for 90 seconds after this server gets its first real request, it answers a new car with 503, the seconds left
+  in `Retry-After` and a plain message (`submission_builder.outgoing_left`). Nothing is prepared or paid for, and the form stays
+  as it is. A car already saved is still answered at once. After that everything the older server saved is there to be found.
+  The hosting's readiness checks don't count as a request (`request_admission.first_request_at`). A new database has no older
+  server, and once the row is there this never happens again. A restart in the first ten minutes repeats it. The hosting's overlap and draining time together must stay under
+  90 seconds ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)).
 - **After going back to an older server.** Delete that row before the newer version goes live again, so that the change runs again.
 - **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
   stays as it is, and so does its double.
 - **What stays the same.** Its advert text and other results remain current, so nothing is paid for again. Each car is changed on
   its locked row.
 - **Cost.** One read of the ids to change, 200 at a time, then one short transaction per car. It asks no supplier. Measured on 10,000 cars from 300 dealerships: 0.8 s when no car needs it and 6 s for 300 cars. The extra look for a new car takes about
-  70 ms for the busiest dealer (486 cars). A new car from a draft pays it twice, and only until the row is there.
+  70 ms for the busiest dealer (486 cars). A new car from a draft pays it once, and only until the row is there.
 
 ## Revision history
 

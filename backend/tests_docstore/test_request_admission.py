@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.requests import Request
 
+from core import request_admission
 from core.request_admission import admit
 from services.live_listings import local_wait_limit
 
@@ -139,4 +140,21 @@ def test_only_admission_timeouts_are_safe_to_replay():
             with pytest.raises(TimeoutError, match="handler ran"):
                 await admit(request(MARKET), failed, gates, 1, 0.1)
 
+    asyncio.run(scenario())
+
+
+def test_the_hostings_own_checks_are_not_the_first_real_request(monkeypatch):
+    """#1499: the server being replaced gets requests until this one does, and the readiness checks come before that."""
+    async def scenario():
+        async def answer(_request):
+            return "answered"
+        gates = {}
+        for path in ("/api/operations/ready", "/api/operations/live", "/"):
+            await admit(request(path), answer, gates, 5, 1)
+        assert request_admission.first_request_at is None
+        await admit(request("/api/auth/me"), answer, gates, 5, 1)
+        first = request_admission.first_request_at
+        await admit(request("/api/submissions", "POST"), answer, gates, 5, 1)
+        assert first is not None and request_admission.first_request_at == first
+    monkeypatch.setattr(request_admission, "first_request_at", None)
     asyncio.run(scenario())

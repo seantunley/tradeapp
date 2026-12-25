@@ -240,22 +240,23 @@ def _start_photo_move() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
-def _start_submit_keys() -> None:
+async def _start_submit_keys() -> None:
     """Once per database (#1499): cars kept under the key as their form sent it are kept under their draft's. Again ten
     minutes later, for a car the server before this one still took while it was being replaced. Until both are through,
-    a car is also looked for under its form's key (`submission_builder.kept_as_sent`), and the first ones wait until the
-    server before this one has stopped. In the background; a server stopped before that starts over."""
+    a car is also looked for under its form's key (`submission_builder.kept_as_sent`), and none is saved before the server
+    this one replaces has stopped (`outgoing_left`). In the background; a server stopped before that starts over."""
     from core.config import APP_ENV
     if APP_ENV == "test":  # tests call keep_by_draft themselves
         return
     from services import submission_builder
-    submission_builder.outgoing_s = submission_builder.OUTGOING_S  # before the first request
+    if not await submission_builder.older_keys_left():
+        return
+    if await db.submissions.find_one({}, {"_id": 0, "id": 1}):  # a new database had no server before this one
+        submission_builder.outgoing_s = submission_builder.OUTGOING_S  # before this server is ready for requests
 
     async def run():
         import governance
         try:
-            if not await submission_builder.older_keys_left():
-                return
             with governance.system_actor("submit-keys"):
                 first = await submission_builder.keep_by_draft()
                 await asyncio.sleep(600)
@@ -328,7 +329,7 @@ async def _seed_and_migrate():
     await cartrust_files.load_cutover()  # #588: and supplier PDFs, once it is recorded by a build whose sweep knows them
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
     _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
-    _start_submit_keys()  # #1499: cars kept under the key as their form sent it, once; in the background
+    await _start_submit_keys()  # #1499: cars kept under the key as their form sent it, once; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes

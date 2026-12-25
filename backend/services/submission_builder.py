@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import time
 from collections import Counter
 from typing import Optional
@@ -19,7 +20,7 @@ from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
-from core import report_carry, save_runs
+from core import report_carry, request_admission, save_runs
 from core.vin import vin_unknown
 
 
@@ -90,11 +91,10 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
 
 BY_DRAFT = "submit-keys-by-draft"  # its row in `migrations`: every car is kept under its draft's key
 _by_draft = False  # this process has seen that row
-# How long the server being replaced may go on once this one gets requests: the hosting's overlap and draining time (0
-# and 0 unless they are set) and a wide margin. Set at start-up while that row is missing; 0 in tests.
-OUTGOING_S = 30.0
-outgoing_s = 0.0
-_first_car: Optional[float] = None  # when this server was first asked to save a car in that time
+# How long the server being replaced may go on once this one gets requests: twice the 45 seconds that the hosting gives it in
+# development (its draining time, with no overlap; checked on 25 December 2026). The release steps check it again.
+OUTGOING_S = 90.0
+outgoing_s = 0.0  # set at start-up while cars under older keys may be left
 
 
 async def older_keys_left() -> bool:
@@ -106,16 +106,15 @@ async def older_keys_left() -> bool:
     return not _by_draft
 
 
-async def outgoing_server_stopped() -> None:
-    """Wait until the server being replaced can't save a car any more. It may still hold this car's first try, whose
-    answer was lost, and would keep it under a key that no index ties to this one's: saved after this one, the car would
-    be in twice. Requests come to one server or the other, so the first car asked of this one starts the count."""
-    global _first_car
+def outgoing_left() -> int:
+    """Seconds until the server being replaced can't save a car any more; 0 once it has stopped. Until then it may still
+    hold a car's first try, whose answer was lost, and keep it under a key that no index ties to this server's. Saved
+    here before that, the car would be in twice. So no new car is saved here until then, and one sent after that is
+    looked for when everything the older server saved is there to be found."""
+    if not outgoing_s:
+        return 0
     now = time.monotonic()
-    _first_car = now if _first_car is None else _first_car
-    if (left := _first_car + outgoing_s - now) > 0:
-        logger.info("submission held %.0f s: the server being replaced may still be saving it (#1499)", left)
-        await asyncio.sleep(left)
+    return max(0, math.ceil((request_admission.first_request_at or now) + outgoing_s - now))
 
 
 async def _as_sent(**which):
@@ -132,10 +131,8 @@ async def _as_sent(**which):
 
 
 async def kept_as_sent(key: str, dealer_id: str) -> Optional[str]:
-    """The id of this dealer's car that `key` was sent for, but that is still under the key as its form sent it. A
-    draft's key can't be turned back into its form's, so the dealer's few such cars are compared."""
-    if not key.startswith("draft-"):
-        return ((await db.submissions.find_one({"idempotency_key": key, "dealer_id": dealer_id}, {"_id": 0, "id": 1})) or {}).get("id")
+    """The id of this dealer's car that comes from the draft `key` names, but is still under the key as its form sent
+    it. A draft's key can't be turned back into its form's, so the dealer's few such cars are compared."""
     async for row in _as_sent(dealer_id=dealer_id):
         if save_runs.submit_key(dealer_id, row["idempotency_key"]) == key:
             return row["id"]
