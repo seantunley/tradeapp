@@ -15,10 +15,11 @@ flowchart TD
   A[Condition form] --> B{Voice mode}
   B --> C[Guided walkthrough]
   B --> D[Note-Taker]
-  C --> E[Finish]
-  D --> E
-  E --> F[Extract dealer findings once]
-  F --> G[Validate marks and prices]
+  C --> M[Follow dealer language and switches]
+  D --> M
+  M --> E[Explicit finish]
+  E --> F[Extract English dealer findings once]
+  F --> G[Validate wording, marks and prices]
   G --> H[Merge into editable form]
   C --> I[Private audio capture]
   D --> I
@@ -28,6 +29,16 @@ flowchart TD
 ```
 
 The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
+
+## Language and report checks (#1556, in review)
+
+Both modes ask Ava to follow the dealer's last clear language or mix. The targets are English, Afrikaans, isiZulu, isiXhosa, isiNdebele, Sepedi, Sesotho, Setswana, siSwati, Tshivenda and Xitsonga. A borrowed car part name or a short answer need not change the conversation. Before the dealer speaks, a new session defaults to English. Resume uses the form's recent turns. There is no stored language profile. The recording and transcript stay in the original languages.
+
+The [language rules](../../backend/services/inspection_languages.py) supply the same short section and finish phrases to the session and browser. Only complete guide statements can trigger these controls. If a paraphrase is missed, select the section or tap Finish. Live finding previews still depend on recognised English confirmations. Final extraction uses the conversation even if a preview was missed.
+
+The extractor translates into English during the existing request. Canonical states are fixed. The server checks free descriptions after resolving aliases and fallback labels. An unrecognised word, including a rare English one, can leave an item for manual review. Check captured observations and enter it in English. Dealer edits remain under the usual manual rules.
+
+Before rollout, have fluent speakers test each language in both modes on a phone. Check accents, noisy forecourts, switching languages, interruptions, a skipped section and an explicit finish. Try “Die boot badge is weg, R700”, then “No, maak dit nine fifty”. Expect a single missing badge on the boot at R950. Withdraw it and check that it disappears. Confirm no repair is recorded for “geen duik nie”. The automated checks use simulated responses and do not establish spoken accuracy.
 
 ## One finish, one editable form (#1450)
 

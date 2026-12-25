@@ -6,7 +6,7 @@ import type { MarkedPanel } from "@/src/features/submit/options";
 import type { connectInspectionVoice, VoiceConnection } from "@/src/features/submit/inspectionVoice";
 import { GuidedInspection } from "@/src/redesign/submit/GuidedInspection";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
-import { notesHolder } from "@/src/features/submit/guidedInspection";
+import { localInspectionCues, notesHolder, readInspectionCues } from "@/src/features/submit/guidedInspection";
 
 let mockMode: "guided" | "notes" = "guided";
 const mockApi = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -142,6 +142,47 @@ it.each(["guided", "notes"] as const)("handles a spoken finish in %s once, inclu
   expect(mockApi).toHaveBeenCalledTimes(1);
   expect((mockApi.mock.calls[0][1] as { body: string }).body).toContain("Actually a dent");
   expect(accepted).toContainEqual(expect.objectContaining({ panel: "bonnet", state: "Dents" }));
+});
+
+it.each(["guided", "notes"] as const)("only an intact guide close can finish mixed-language %s", async mode => {
+  const cues = localInspectionCues({ Afrikaans: ["Inspeksie voltooi"] });
+  mockMode = mode;
+  mockApi.mockResolvedValue({ marks: [{ panel: "boot", state: "Other", other: "Badge missing", recon_zar: 950 }] });
+  await start();
+  await act(async () => {
+    heard("dealer", "Inspeksie voltooi.", undefined, cues);
+    heard("guide", "Inspeksie voltooi? ", undefined, cues);
+    heard("guide", "Inspeksie ", undefined, cues);
+    heard("dealer", "Nee, maak die boot badge nine fifty.");
+    heard("guide", "voltooi.", undefined, cues);
+  });
+  expect(stopped).not.toHaveBeenCalled();
+  await act(async () => {
+    heard("dealer", "Nou is ons klaar.");
+    heard("guide", "Inspeksie vol", undefined, cues);
+    heard("guide", "tooi!", undefined, cues);
+    heard("guide", "Inspeksie voltooi.", undefined, cues);
+  });
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  expect((mockApi.mock.calls[0][1] as { body: string }).body).toContain("maak die boot badge nine fifty");
+  expect(accepted).toContainEqual(expect.objectContaining({ panel: "boot", other: "Badge missing", recon_zar: 950 }));
+});
+
+it("keeps local navigation separate from closing and ignores unknown or malformed phrases", () => {
+  const cues = localInspectionCues({
+    Afrikaans: ["Inspeksie voltooi", "Volgende", "Ons is klaar met", "Ons los",
+      ["bakwerk", "binnekant", "bande en vellings", "meganiese dele", "skoonmaak"]],
+    isiZulu: ["Ukuhlola kuqediwe"], Tshivenda: ["Ṱhoḓisiso yo fhela"],
+    invalid: ["Do this", "skip", "done", "leave", [1, 2, 3, 4, 5]],
+  });
+  expect(readInspectionCues("", "Ons is klaar met bakwerk. Volgende, binnekant. Ons los binnekant.", cues).cues)
+    .toEqual([{ kind: "coverage", stage: 0, outcome: "reviewed" }, { kind: "stage", stage: 1 },
+      { kind: "coverage", stage: 1, outcome: "skipped" }]);
+  expect(readInspectionCues("", "Do this. Ons is klaar. Is die inspeksie voltooi? Hy sê inspeksie voltooi.", cues).cues).toEqual([]);
+  expect(readInspectionCues("", "Ukuhlola kuqediwe.", cues).cues).toEqual([{ kind: "finish" }]);
+  expect(readInspectionCues("", "Thodisiso yo fhela.", cues).cues).toEqual([{ kind: "finish" }]);
+  expect(readInspectionCues("", "Inspeksie voltooi.", localInspectionCues(undefined)).cues).toEqual([]);
 });
 
 it("keeps manual edits made during extraction and surfaces just those conflicts with the collapsed conversation", async () => {

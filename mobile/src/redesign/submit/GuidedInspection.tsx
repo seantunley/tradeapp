@@ -251,7 +251,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     let closed = false;
     const valid = () => current() && !signal.aborted && voiceSequence.current === sequence;
     try {
-      const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing) => {
+      const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing, cues) => {
         if (!valid() || closed || overflow.current) return;
         const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence };
         fragments.current.push(fragment);
@@ -260,8 +260,8 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           fragments.current.pop(); overflow.current = true; setAtLimit(true); finish(); return;
         }
         transcriptRef.current = full; setTranscript(full);
-        if (speaker !== "guide") return;
-        const parsed = readInspectionCues(cueTail.current, delta);
+        if (speaker !== "guide") { cueTail.current = ""; return; }
+        const parsed = readInspectionCues(cueTail.current, delta, cues);
         cueTail.current = parsed.tail;
         for (const cue of parsed.cues) {
           if (cue.kind === "finish" && !intent.current) { finish(); return; }

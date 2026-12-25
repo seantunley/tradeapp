@@ -1381,6 +1381,8 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ## Dealer inspection API (#1450)
 
+With `local_cues: true`, the voice response also carries a server-defined `cues` map (#1556, in review). Each language row starts with its closing phrase. Guided rows add the next, reviewed and skip prefixes followed by five local section names in form order. English keeps its original parser. Clients that omit the flag retain the original response and English closing cue. Client-supplied phrases never become instructions. The [language rules](../../backend/services/inspection_languages.py) keep the conditions response in English and route unrecognised descriptions to manual review.
+
 The development [inspection endpoints](../../backend/routes/inspection.py) require an active dealer in a specific dealership and the server’s inspection credential. `POST /api/inspection/voice` accepts a guided or notes mode, audio-only SDP and optional bounded history. It returns a connection answer, duration cap and opaque ticket. `POST /api/inspection/voice/ready` confirms startup for the same identity. A bad or expired ticket returns 409. The assistant no longer sequences photos. The ordinary camera still uses `POST /api/inspection/photo/{slot}` with a small JPEG.
 
 On finish, `POST /api/inspection/conditions` accepts a transcript of up to 12,000 characters and returns validated marks and any unresolved fields. It cannot write the submission. Accessory descriptions use the named panel or a section-specific Other slot. The server preserves supported observations if one item fails validation. See the [mapping examples](../modules/inspection-assistance.md#mapping-observations).

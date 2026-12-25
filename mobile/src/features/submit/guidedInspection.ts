@@ -180,13 +180,41 @@ export type InspectionCue =
   | { kind: "finding"; mark: MarkedPanel; correction: boolean }
   | { kind: "withdraw"; panel: string }
   | { kind: "finish" };
+
+export type LocalCues = ReadonlyMap<string, InspectionCue>;
+const cueKey = (s: string) => spokenKey(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[:,]/g, " "));
+
+/** The same phrases go to the voice session and its browser. No dealer text or
+ * model output can register a command. Older servers only send English cues. */
+export function localInspectionCues(table: unknown): LocalCues {
+  const cues = new Map<string, InspectionCue>();
+  if (!table || typeof table !== "object" || Array.isArray(table)) return cues;
+  const phrase = (s: unknown): s is string => typeof s === "string" && s.length <= 60 && /^[\p{L} ]+$/u.test(s) && !!s.trim();
+  for (const row of Object.values(table).slice(0, 10)) {
+    if (!Array.isArray(row) || !phrase(row[0]) || !row[0].trim().includes(" ")) continue;
+    if (row.length === 5 && row.slice(1, 4).every(phrase) && Array.isArray(row[4]) && row[4].length === 5 && row[4].every(phrase)) {
+      row[4].forEach((name: string, stage: number) => {
+        cues.set(cueKey(row[1] + " " + name), { kind: "stage", stage });
+        cues.set(cueKey(row[2] + " " + name), { kind: "coverage", stage, outcome: "reviewed" });
+        cues.set(cueKey(row[3] + " " + name), { kind: "coverage", stage, outcome: "skipped" });
+      });
+    } else if (row.length !== 1) continue;
+    cues.set(cueKey(row[0]), { kind: "finish" });
+  }
+  return cues;
+}
+
 function stageFor(text: string): number {
   const name = spokenKey(text).replace(/\band\b/g, "&");
   return INSPECTION_STAGES.findIndex(item => spokenKey(item.title) === name);
 }
 function partFor(text: string): string | undefined { return partNames.get(spokenKey(text).replace(/^the /, "")); }
-export function parseInspectionCue(sentence: string): InspectionCue | null {
+export function parseInspectionCue(sentence: string, local?: LocalCues): InspectionCue | null {
   const text = sentence.trim().replace(/[.!?]+$/, "").trim();
+  if (/[.!]$/.test(sentence.trim()) && !sentence.includes("?")) {
+    const translated = local?.get(cueKey(text));
+    if (translated) return translated;
+  }
   let m = /^(?:moving to|returning to|let['’]s move to|let['’]s return to|let['’]s look at|let['’]s go back to|let['’]s check|let['’]s take a look at)\s+(?:the )?(.+?)(?:\s+next)?$/i.exec(text);
   if (m) { const stage = stageFor(m[1]); return stage >= 0 ? { kind: "stage", stage } : null; }
   m = /^(reviewed|skipping|we['’]ve covered|we['’]ll leave|let['’]s skip)\s+(?:the )?(.+?)(?:\s+for now)?$/i.exec(text);
@@ -222,14 +250,14 @@ export function parseInspectionCue(sentence: string): InspectionCue | null {
     return { kind: "finding", mark, correction: finding.correction };
   } catch { return null; } // silent-ok: Noncanonical confirmations are retained in the conversation for review.
 }
-export function readInspectionCues(previous: string, delta: string): { tail: string; cues: InspectionCue[] } {
+export function readInspectionCues(previous: string, delta: string, local?: LocalCues): { tail: string; cues: InspectionCue[] } {
   const text = previous + delta;
   const sentences = text.matchAll(/[^.!?]*[.!?](?=\s|$)/g);
   let end = 0;
   const cues: InspectionCue[] = [];
   for (const match of sentences) {
     end = (match.index ?? 0) + match[0].length;
-    const cue = parseInspectionCue(match[0]);
+    const cue = parseInspectionCue(match[0], local);
     if (cue) cues.push(cue);
   }
   const tail = text.slice(end);

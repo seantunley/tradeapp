@@ -1194,6 +1194,7 @@
       "doc": "docs/modules/inspection-assistance.md",
       "globs": [
         "backend/routes/inspection.py",
+        "backend/services/inspection_languages.py",
         "mobile/src/features/submit/guidedInspection.ts",
         "mobile/src/features/submit/inspectionVoice.ts",
         "mobile/src/features/submit/inspectionModePreference.ts",

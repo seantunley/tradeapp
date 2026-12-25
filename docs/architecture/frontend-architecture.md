@@ -1293,6 +1293,8 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ### Ava on the Condition step (#1450)
 
+The browser requests [local speech cues](../../mobile/src/features/submit/inspectionVoice.ts) with the audio session (#1556, in review). It builds a session-only lookup for complete guide statements, tolerating accent marks and punctuation between a prefix and section. Dealer turns interrupt incomplete cues. Note-Taker receives closing phrases only. The original words remain available for review while English findings populate the form. The section and Finish buttons remain available if a spoken cue is missed.
+
 [GuidedInspection](../../mobile/src/redesign/submit/GuidedInspection.tsx) opens in the dealer’s preferred voice mode. Opening the panel does not start the microphone. The notice before starting explains the private recording. Guided assistance moves through five sections ending in Detailing. Note-Taker lets the dealer dictate freely. A section cue changes progress, and an explicit finish ends the whole conversation. Neither mode opens a camera or waits for a picture.
 
 The browser keeps the conversation in memory and sends it once for extraction when the dealer finishes. [Merge logic](../../mobile/src/features/submit/guidedInspection.ts) rechecks current observations before updating the normal form. A manual price, note or panel photo survives the merge. If a specific accessory has no condition, the dealer can edit a short Other description on its named part or a separate item. An interrupted voice session does not automatically submit the car. The wizard’s ordinary review remains available.
