@@ -32,7 +32,7 @@ import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
 import { Bars, carTitle, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom } from "./Frame";
 import { CarCard } from "./CarCard";
-import { WizardSteps } from "./Progress";
+import { ProgressSteps, useReconVisit } from "./Progress";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
 import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
@@ -92,10 +92,7 @@ function DealerWizard() {
   const [reviewing, setReviewing] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's review to the phone's last step
-  // The furthest step opened, for the progress bar. Going back keeps it; another car starts again.
-  const [furthest, setFurthest] = useState<Step>(1);
-  if (step > furthest) setFurthest(step);
-  const reached = step > furthest ? step : furthest;
+  const [reconVisited, restartProgress] = useReconVisit(step); // another car starts again
   const [sent, setSent] = useState<Sent | null>(null);
   // The server refused a field: open the step that holds it, with the reason under the form (#1536).
   const [refusedShown, setRefusedShown] = useState(vm.refused);
@@ -108,7 +105,7 @@ function DealerWizard() {
     setOpenedDraft(vm.loadedDraftId);
     setVehicleAttempt(0);
     setReviewing(false);
-    if (vm.loadedDraftId) { setStep(draftStep(vm.loadedWizardStep)); setFurthest(draftStep(vm.loadedWizardStep)); }
+    if (vm.loadedDraftId) { setStep(draftStep(vm.loadedWizardStep)); restartProgress(draftStep(vm.loadedWizardStep)); }
   }
   // On the render that schedules the restored step, autosave must already see that step.
   const restoring = vm.loadedDraftId && vm.loadedDraftId !== openedDraft;
@@ -200,10 +197,10 @@ function DealerWizard() {
     if (await vm.saveAsDraft(step)) {
       setLinked(null);
       go(1);
-      setFurthest(1);
+      restartProgress();
     }
   };
-  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); setFurthest(1); });
+  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); restartProgress(); });
 
   const busy = vm.submitting || checking || vm.savingDraft || !!vm.inspectionAudio?.blocked;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
@@ -281,7 +278,7 @@ function DealerWizard() {
       if (nativeApp()) advanceCapture(router, destination);
       else router.replace(destination);
     }}
-      onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); setFurthest(1); }} />;
+      onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); restartProgress(); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const mintInspection = Platform.OS === "web" && !desk && isTouchScreen() && step === 3;
@@ -323,7 +320,7 @@ function DealerWizard() {
               <Btn small label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />
             </View>
           )} />
-        <WizardSteps vm={vm} step={step} reached={editing ? last : reached} go={go} />
+        <ProgressSteps vm={vm} step={step} reconVisited={editing || reconVisited} go={go} />
         <View style={[s.wz, width < 1160 && s.stacked]}>
           <View style={s.form}>
             <View key={step}>{body}</View>

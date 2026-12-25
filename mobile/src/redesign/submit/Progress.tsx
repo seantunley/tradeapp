@@ -1,6 +1,6 @@
 /** Submit's progress on a computer (#1545): the six steps as one bar. Each part fills with what its step still needs, and
  * opens that step. A tick means the step is complete, not only passed. */
-import React from "react";
+import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PHOTO_ORDER } from "@/src/features/submit/options";
@@ -17,8 +17,29 @@ const NEEDED = ["year_registered", "year_of_production", "make", "model", "deriv
 
 export type Progress = { part: number; done: boolean; note?: string };
 
-/** `reached`: the furthest step opened. Recon has nothing it must be given, so it is complete once the dealer has been there. */
-export function stepProgress(vm: SubmitVehicleVM, step: Step, reached: Step): Progress {
+/** A step that can't be passed yet never looks full: some answers are only needed because of others (a colour without a VIN,
+ *  the repair quality of paintwork), and a photo may still be being checked. */
+const NOT_YET = 0.9;
+
+/** Whether the dealer has opened Recon and left it, which its progress needs and the step number can't say: any step can be
+ *  opened from any other. `restart` begins another car at a step. */
+export function useReconVisit(step: Step): [visited: boolean, restart: (at?: Step) => void] {
+  const [at, setAt] = useState(step);
+  const [visited, setVisited] = useState(false);
+  if (at !== step) {
+    if (at === 3) setVisited(true);
+    setAt(step);
+  }
+  return [visited || (at === 3 && step !== 3), (next = 1) => { setAt(next); setVisited(false); }];
+}
+
+/** `reconVisited`: Recon has nothing it must be given, so it is complete once the dealer has been there. */
+export function stepProgress(vm: SubmitVehicleVM, step: Step, reconVisited: boolean): Progress {
+  const { part, done, note } = answered(vm, step, reconVisited);
+  return { part: done ? 1 : Math.min(part, NOT_YET), done, ...(note ? { note } : {}) };
+}
+
+function answered(vm: SubmitVehicleVM, step: Step, reconVisited: boolean): Progress {
   if (step === 6) return { part: 0, done: false };
   if (vm.unseen && step > 2) return { part: 1, done: true, note: "Not needed" };
   const fine = !vm.validateStep(step as FormStep);
@@ -32,21 +53,23 @@ export function stepProgress(vm: SubmitVehicleVM, step: Step, reached: Step): Pr
   }
   if (step === 3) {
     const marked = vm.markedPanels?.length ?? 0;
-    const done = fine && reached > 3;
-    return { part: done ? 1 : marked ? 0.5 : 0, done, note: marked ? `${marked} marked` : undefined };
+    const done = fine && reconVisited;
+    return { part: marked ? 0.5 : 0, done, note: marked ? `${marked} marked` : undefined };
   }
   if (step === 4) return { part: vm.serviceHistory ? 1 : 0, done: fine };
   const answers = [vm.overallCondition, vm.cosmeticRating, vm.interiorRating, vm.mechanicalRating, vm.historyRating];
   return { part: answers.filter(Boolean).length / answers.length, done: fine && !!vm.overallCondition };
 }
 
-export function WizardSteps({ vm, step, reached, go }: { vm: SubmitVehicleVM; step: Step; reached: Step; go: (n: Step) => void }) {
+export function ProgressSteps({ vm, step, reconVisited, go }: { vm: SubmitVehicleVM; step: Step; reconVisited: boolean; go: (n: Step) => void }) {
+  // Panels marked are there because Recon was opened, as in a draft resumed on a later step.
+  const visited = reconVisited || (step !== 3 && !!vm.markedPanels?.length);
   return (
     <View style={s.steps} role="navigation" accessibilityLabel="Valuation steps">
       {stepsFor(true).map((label, index) => {
         const n = (index + 1) as Step;
         const current = n === step;
-        const { part, done, note } = stepProgress(vm, n, reached);
+        const { part, done, note } = stepProgress(vm, n, visited);
         return (
           <Pressable key={label} onPress={() => go(n)} testID={`step-${n}`} role="button"
             accessibilityLabel={[label, note, done ? "complete" : null].filter(Boolean).join(", ")}
@@ -54,7 +77,7 @@ export function WizardSteps({ vm, step, reached, go }: { vm: SubmitVehicleVM; st
             {({ hovered }: { hovered?: boolean }) => (
               <>
                 <View style={[s.track, (current || hovered) && { backgroundColor: C.fog }]}>
-                  <View testID={`step-fill-${n}`} style={[s.fill, { width: `${Math.round((done ? 1 : part) * 100)}%` }]} />
+                  <View testID={`step-fill-${n}`} style={[s.fill, { width: `${Math.round(part * 100)}%` }]} />
                 </View>
                 <View style={s.label}>
                   <Text style={[s.text, (current || hovered) && { color: C.white }, current && body(700)]}>{note && !(vm.unseen && n > 2) ? `${label} · ${note}` : label}</Text>

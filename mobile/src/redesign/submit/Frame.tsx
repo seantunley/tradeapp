@@ -1,5 +1,5 @@
 /**
- * Submit's frame (app.js vSubmit, desktop.css `.wz`): the phone's step bars, the
+ * Submit's frame (app.js vSubmit, desktop.css `.wz`): the step rail, the phone's step bars, the
  * desktop's Review & submit, and "Submitted for cover" (vSubmitted, `.landed`).
  */
 import React, { useState } from "react";
@@ -22,6 +22,25 @@ import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows, Seg } fr
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
+
+export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void }) {
+  return (
+    <View style={s.steps} role="navigation" accessibilityLabel="Valuation steps">
+      {stepsFor(true).map((label, index) => {
+        const next = (index + 1) as Step;
+        const current = next === step;
+        return (
+          <Pressable key={label} onPress={() => go(next)} testID={`step-${next}`} role="button"
+            {...webOnly(current ? { "aria-current": "step" } : {})}
+            style={({ hovered }: { hovered?: boolean }) => [s.stepLink, hovered && s.stepHover, current && s.stepCurrent]}>
+            {next < step ? <NavIcon name="check" size={14} color={C.green} /> : null}
+            <Text style={[s.stepLabel, current && s.stepLabelCurrent]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /** `.steps`: the phone's progress, one 4px bar per step, white up to the current one. Not read out (the title says it). */
 export function Bars({ step, mint = false }: { step: Step; mint?: boolean }) {
@@ -235,6 +254,13 @@ export function Done({ sent, reference, onBack, onAnother }: { sent: Sent; refer
 }
 
 const s = StyleSheet.create({
+  steps: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  stepLink: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 7, paddingHorizontal: 11,
+    borderRadius: CONTROL.radius, borderWidth: 1, borderColor: CONTROL.edge, backgroundColor: CONTROL.surface },
+  stepHover: { borderColor: C.fog },
+  stepCurrent: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
+  stepLabel: { ...body(600), fontSize: 13, lineHeight: 18, color: C.paper },
+  stepLabelCurrent: { color: CONTROL.selectedText },
   bars: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 18 },
   bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: C.mist },
   rvGrid: { flexDirection: "row", flexWrap: "wrap", columnGap: 40, rowGap: 8, marginTop: 12 },

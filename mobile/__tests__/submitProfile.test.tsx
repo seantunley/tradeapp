@@ -2,11 +2,11 @@
  * the car's card. */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 
 import * as photos from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { CarCard } from "@/src/redesign/submit/CarCard";
-import { stepProgress, WizardSteps } from "@/src/redesign/submit/Progress";
+import { ProgressSteps, stepProgress } from "@/src/redesign/submit/Progress";
 import { StepPhotos } from "@/src/redesign/submit/StepPhotos";
 
 jest.mock("@/src/redesign/tokens", () => ({ ...(jest.requireActual("@/src/redesign/tokens") as object), useDesk: () => true }));
@@ -41,24 +41,40 @@ describe("the photo spaces", () => {
 
 describe("the progress bar", () => {
   it("fills each step with what it still needs", () => {
-    expect(stepProgress(vm({ validateStep: () => "Enter the make." }), 1, 1)).toEqual({ part: 0, done: false });
-    expect(stepProgress(vm(FULL), 1, 1)).toEqual({ part: 1, done: true });
-    expect(stepProgress(vm({ photos: { front: PHOTO, rear: PHOTO, interior: PHOTO }, validateStep: () => "Photos missing" }), 2, 2))
+    expect(stepProgress(vm({ validateStep: () => "Enter the make." }), 1, false)).toEqual({ part: 0, done: false });
+    expect(stepProgress(vm(FULL), 1, false)).toEqual({ part: 1, done: true });
+    expect(stepProgress(vm({ photos: { front: PHOTO, rear: PHOTO, interior: PHOTO }, validateStep: () => "Photos missing" }), 2, false))
       .toEqual({ part: 0.5, done: false, note: "3 of 6" });
-    expect(stepProgress(vm({ photos: ALL }), 2, 2)).toEqual({ part: 1, done: true, note: "6 of 6" });
-    expect(stepProgress(vm({ overallCondition: "Good", validateStep: () => "Please rate" }), 5, 5)).toEqual({ part: 0.2, done: false });
-    expect(stepProgress(vm(), 6, 6).done).toBe(false);
+    expect(stepProgress(vm({ photos: ALL }), 2, false)).toEqual({ part: 1, done: true, note: "6 of 6" });
+    expect(stepProgress(vm({ overallCondition: "Good", validateStep: () => "Please rate" }), 5, false)).toEqual({ part: 0.2, done: false });
+    expect(stepProgress(vm(), 6, true).done).toBe(false);
   });
 
   it("completes recon once the dealer has been there, and a photo check still running isn't complete", () => {
-    expect(stepProgress(vm(), 3, 3).done).toBe(false);
-    expect(stepProgress(vm(), 3, 4).done).toBe(true);
-    expect(stepProgress(vm({ photos: ALL, validateStep: () => "Please wait" }), 2, 6).done).toBe(false);
+    expect(stepProgress(vm(), 3, false).done).toBe(false);
+    expect(stepProgress(vm(), 3, true).done).toBe(true);
+    expect(stepProgress(vm({ photos: ALL, validateStep: () => "Please wait" }), 2, true)).toEqual({ part: 0.9, done: false, note: "6 of 6" });
+  });
+
+  it("never looks full while an answer that depends on another is missing", async () => {
+    const rated = { overallCondition: "Good", cosmeticRating: 9, interiorRating: 9, mechanicalRating: 9, historyRating: 9, accidentTypes: [] };
+    // The form's own checks, as Continue runs them.
+    const checked = async (over: object) => {
+      const form = vm({ ...over, reconItems: [], formEpoch: { current: 0 }, setMarkedPanels: jest.fn(), setPhotos: jest.fn() });
+      const { result } = await renderHook(() => photos.usePhotosAndRecon(form));
+      return { ...form, validateStep: result.current.validateStep };
+    };
+    const short = { part: 0.9, done: false }, full = { part: 1, done: true };
+    for (const [step, over, expected] of [
+      [1, { ...FULL, vin: "TBC", colour: "" }, short], [1, FULL, full],
+      [5, { ...rated, paintEvidence: true, paintQuality: null }, short], [5, { ...rated, paintEvidence: true, paintQuality: "Fair" }, full],
+      [5, { ...rated, accidentDamage: true }, short], [5, { ...rated, accidentDamage: true, accidentTypes: ["Front"] }, full],
+    ] as const) expect(stepProgress(await checked(over), step, false)).toEqual(expected);
   });
 
   it("marks an unseen car's skipped steps, and opens the step pressed", async () => {
     const go = jest.fn();
-    await render(<WizardSteps vm={vm({ unseen: true })} step={2} reached={2} go={go} />);
+    await render(<ProgressSteps vm={vm({ unseen: true })} step={2} reconVisited={false} go={go} />);
     expect(screen.getByLabelText("Condition, Not needed, complete")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("step-5"));
     expect(go).toHaveBeenCalledWith(5);
