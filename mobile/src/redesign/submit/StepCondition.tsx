@@ -44,7 +44,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
   const two = cols === 1 ? 1 : 2;
   return (
     <View style={{ gap: 16 }}>
-      <Box label="Overall condition">
+      <Box label="Overall condition *">
         <RatingBlocks label="Overall condition" options={OVERALL.map(([word]) => word)}
           value={vm.overallCondition} onChange={pickOverall} testID="overall" />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
