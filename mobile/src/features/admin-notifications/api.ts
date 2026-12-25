@@ -104,6 +104,7 @@ export const EVENT_NAME: Record<string, string> = {
   cover_declined: "Cover declined",
   cover_won: "Cover accepted",
   cover_cancelled_condition: "Cover cancelled (condition change)",
+  cover_completed: "Condition added to a covered car",
   feed_ending: "Car closing for covers",
   template_test: "Template test",
 };

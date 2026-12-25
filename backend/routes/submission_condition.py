@@ -1,7 +1,7 @@
 """Edits to captured inspection details and reconditioning estimates."""
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -14,7 +14,7 @@ from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import (AREA_WEIGHTS, OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos,
+from models.submission import (AREA_WEIGHTS, Inspection, OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos,
                                clean_panels, condition_score, duplicate_valet, panel_recon_lines)
 
 router = APIRouter()
@@ -83,6 +83,19 @@ class ConditionEdit(BaseModel):
     _extras = field_validator("extras_fitted", mode="before")(clean_extras)
     _extras_other = field_validator("extras_other", mode="before")(clean_extras_other)
     _panels = field_validator("marked_panels", mode="before")(clean_panels)
+
+
+class SeenVehicle(Inspection):
+    """The recon, service history and condition of a car loaded unseen, by Submit's own rules (#1533)."""
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0)
+    unseen: Literal[False] = False
+    overall_condition: OverallCondition
+    mechanical_condition: Rating
+    cosmetic_condition: Rating
+    interior_condition: Rating
+    history_condition: Rating
+    service_history: ServiceHistory
 
 
 async def editable(current, sub, *, write=True):
@@ -172,9 +185,11 @@ def audit_recon(items):
 @router.get("/submissions/{sub_id}/condition")
 async def get_submission_condition(sub_id: str, current: dict = Depends(get_current_user)):
     """Load the current edit snapshot without fetching vehicle media or asking a supplier."""
-    sub = await db.submissions.find_one({"id": sub_id}, PROJECTION)
+    sub = await db.submissions.find_one({"id": sub_id}, {**PROJECTION, **car_fields(*TITLE, "year_registered", "deal.done")})
     await editable(current, sub, write=False)
-    return snapshot(sub)
+    # The rest is for the page that completes a car loaded unseen (#1533).
+    return {**snapshot(sub), "id": sub_id, "reference": sub.get("reference"), "name": condition_covers.car_title(sub),
+            "dealership_id": sub.get("dealership_id"), "can_complete": bool(sub.get("unseen")) and _deal_done(sub)}
 
 
 @router.patch("/submissions/{sub_id}/condition")
@@ -274,3 +289,65 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until({**sub, **update}),
                     "valuation_valid_until": open_until({**sub, **update}), "open_cover_count": 0,
                     "highest_cover_zar": None, "top_cover_zar": None, "top_cover_id": None} if covers else {})}
+
+
+def _deal_done(sub):
+    return (sub.get("deal") or {}).get("done") is True
+
+
+def completable(sub):
+    """A car loaded unseen takes these details once, and only with its deal done: until then it is offered, covered and
+    valued as unseen (#1533)."""
+    if not sub.get("unseen"):
+        raise HTTPException(409, "The condition and recon of this vehicle are already recorded.")
+    if not _deal_done(sub):
+        raise HTTPException(409, "Record the deal as done before adding the condition and recon of a vehicle loaded unseen.")
+
+
+@router.post("/submissions/{sub_id}/condition")
+async def complete_unseen_vehicle(sub_id: str, payload: SeenVehicle, current: dict = Depends(get_current_user)):
+    """The recon, service history and condition of a car loaded "Vehicle unseen", now that its deal is done and the
+    dealership has it (#1533). The same record is completed: no new version and no valuation, and its price, deal and
+    covers stay as they are. Every dealer who can open the car then sees the details in place of "Subject to View", and
+    the dealers whose covers stood until the deal are told."""
+    from routes.submission_edits import cover_state_lock
+    from routes.submissions import _prepared_media
+    from services.submission_builder import inspection_fields, recon_rows
+
+    fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "deal.done"), **dict.fromkeys(inspection_fields(payload), 1)}
+    car = await db.submissions.find_one({"id": sub_id}, fields)
+    await editable(current, car)
+    completable(car)
+    # The photos are checked and processed before the car is locked, as on Submit; `doc` is what they are stored for.
+    doc = {"id": sub_id, "dealership_id": car.get("dealership_id"), RECON: await recon_rows(payload.reconditioning_items, sub_id)}
+    media = await _prepared_media(doc, current, payload.panel_photos, take_on=False)
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL, "notification_deliveries"])
+    total = float(sum((Decimal(str(row["amount_zar"])) for row in doc[RECON]), Decimal(0)))
+    try:
+        async with photo_store.staged(media), write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
+            await docstore.lock(cover_state_lock(sub_id))
+            sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
+            await editable(current, sub)
+            completable(sub)
+            revision = sub.get("condition_revision") or 0
+            if payload.revision != revision:
+                raise HTTPException(409, "These details changed while you were editing. Open the vehicle again to load the latest values.")
+            now = datetime.now(timezone.utc).isoformat()
+            update = {**inspection_fields(payload), "unseen": False, RECON: doc[RECON], "reconditioning_total_zar": total,
+                      "panel_photo_ids": doc.get("panel_photo_ids") or [], "condition_revision": revision + 1,
+                      "cover_revision": revision + 1, "condition_edited_at": now, "body_panels_edited_at": now}
+            await photo_store.put(sub_id, media)
+            async with business_events.change():
+                await db.submissions.update_one({"id": sub_id}, {"$set": update})
+                audited = [key for key in update if key not in (RECON, "cover_revision", "condition_edited_at", "body_panels_edited_at")]
+                await business_events.emit(
+                    "submission.condition_updated", f"Condition and recon added after the deal for {sub.get('reference') or sub_id}",
+                    "submissions", sub_id, dealership_id=sub.get("dealership_id"), revision=revision + 1, loaded_unseen=True,
+                    before={**{key: sub.get(key) for key in audited}, RECON: audit_recon(sub.get(RECON) or [])},
+                    after={**{key: update[key] for key in audited}, RECON: audit_recon(doc[RECON])},
+                )
+                told = await condition_covers.tell_completed(sub, revision + 1)
+    except photo_store.UploadRefused as exc:  # an upload used or expired since it was checked: nothing was saved
+        raise HTTPException(400, str(exc)) from None
+    notify_outbox.kick()
+    return {**snapshot({**sub, **update}), "told": told}

@@ -23,10 +23,10 @@ import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
 
-export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void }) {
+export function WizardSteps({ step, go, labels = stepsFor(true) }: { step: Step; go: (n: Step) => void; labels?: readonly string[] }) {
   return (
     <View style={s.steps} role="navigation" accessibilityLabel="Valuation steps">
-      {stepsFor(true).map((label, index) => {
+      {labels.map((label, index) => {
         const next = (index + 1) as Step;
         const current = next === step;
         return (
@@ -43,10 +43,10 @@ export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void })
 }
 
 /** `.steps`: the phone's progress, one 4px bar per step, white up to the current one. Not read out (the title says it). */
-export function Bars({ step, mint = false }: { step: Step; mint?: boolean }) {
+export function Bars({ step, mint = false, labels = stepsFor(false) }: { step: Step; mint?: boolean; labels?: readonly string[] }) {
   return (
     <View style={s.bars} aria-hidden importantForAccessibility="no-hide-descendants">
-      {stepsFor(false).map((label, i) => <View key={label} style={[s.bar, i < step && { backgroundColor: mint ? "#8BF4BE" : C.white }, mint && { height: 6, borderRadius: 3 }]} />)}
+      {labels.map((label, i) => <View key={label} style={[s.bar, i < step && { backgroundColor: mint ? "#8BF4BE" : C.white }, mint && { height: 6, borderRadius: 3 }]} />)}
     </View>
   );
 }

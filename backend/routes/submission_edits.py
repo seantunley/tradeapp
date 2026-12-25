@@ -333,6 +333,13 @@ async def close_covers_of(user_id: str) -> None:
                                       {"$set": {"account_removed": True}})
 
 
+def settled_covers(sub_id: str) -> dict:
+    """The covers that stood until the car's outcome: the accepted one and those the outcome closed. One closed before
+    closed_reason existed (#455) was only ever closed by an outcome."""
+    return {"submission_id": sub_id, "$or": [{"status": "accepted"},
+                                             {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]}
+
+
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     """Covers follow the outcome. Covers have no timer (#454), so `active` must mean the owner can still act on it:
     - sold to a cover dealer: that cover is accepted and every other open one closed; the winner gets a push
@@ -349,8 +356,7 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     sub_id = sub["id"]
     if deal.get("done") is None:
         if prev.get("done") is not None and deal_open({**sub, "deal": deal}):
-            settled = {"submission_id": sub_id, "$or": [{"status": "accepted"},
-                                                        {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]}
+            settled = settled_covers(sub_id)
             # A dealer whose account was removed meanwhile can't honour a cover: theirs stays closed (#1499).
             await db.cover_offers.update_many({**settled, "account_removed": True},
                                               {"$set": {"status": "closed", "closed_reason": ACCOUNT_REMOVED}})
