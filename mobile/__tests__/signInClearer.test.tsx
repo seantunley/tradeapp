@@ -13,7 +13,7 @@ describe("what a failed sign-in says", () => {
     expect(signInError(failed(401, wrong))).toBe(wrong);
     expect(signInError(failed(429, "Too many sign-in attempts. Try again in 15 minutes, or reset your password.")))
       .toMatch(/15 minutes/);
-    expect(signInError(failed(403, "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.")))
+    expect(signInError(failed(403, "Your account has been suspended. Please contact TradeApp to settle any outstanding balance.")))
       .toMatch(/suspended/);
   });
 

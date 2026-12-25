@@ -401,6 +401,10 @@ called.
 - **The panel.** The [reconditioning sheet](../../backend/pdf_documents/reconditioning.py) names the panel on each panel line, as the Trust Report does.
 - **Invoice details.** The dealer's own [invoice details PDF](../../backend/routes/account.py) prints names, addresses and notes exactly as typed, including `&` and `<`.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The valuation PDF is the "TradeApp Trust Report" in its title, terms, seal and file name (owner, 25 Dec 2026). Only the spelling changed in the terms. Stored versions keep the name they were built with.
+
 ## Revision history
 
 | Date | Version | Change |

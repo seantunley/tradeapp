@@ -200,7 +200,7 @@ def limit_problem(entries, size: int, uploads: int) -> Optional[str]:
     if sum(d.get("size", 0) for d in entries) + size > MAX_TOTAL_BYTES:
         return "These documents are too large together. Remove one or upload smaller copies."
     if uploads >= MAX_UPLOADS:
-        return "This application has reached its upload limit. Contact TradeAPP support to send more documents."
+        return "This application has reached its upload limit. Contact TradeApp support to send more documents."
     return None
 
 

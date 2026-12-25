@@ -34,9 +34,9 @@ export function feedLine(s: Record<string, any> | null | undefined, now = Date.n
 }
 
 export const SUBMISSION_STATUS = {
-  progress: { label: "In Progress", tone: "dim" },
-  done: { label: "Deal Done", tone: "green" },
-  nodeal: { label: "No Deal Done", tone: "line" },
+  progress: { label: "In progress", tone: "dim" },
+  done: { label: "Deal done", tone: "green" },
+  nodeal: { label: "No deal", tone: "line" },
 } as const;
 
 export type SubmissionStatus = keyof typeof SUBMISSION_STATUS;

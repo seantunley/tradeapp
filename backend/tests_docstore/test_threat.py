@@ -8,7 +8,7 @@ import uuid
 import pytest
 from test_api_core import RECENT, URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
-APP_UA = {"User-Agent": "Mozilla/5.0 (iPhone) TradeAPP"}
+APP_UA = {"User-Agent": "Mozilla/5.0 (iPhone) TradeApp"}
 BOT_UA = {"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.2)"}
 CONFIRM = {"reason": "Investigating finding"}
 REAL_APPS = [

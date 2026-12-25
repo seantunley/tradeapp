@@ -10,9 +10,9 @@ import os
 
 import pytest
 
-SELLER = {"legal_name": "SAMPLE TradeAPP (Pty) Ltd", "address": ["1 Sample Road", "Sandton", "2196"],
+SELLER = {"legal_name": "SAMPLE TradeApp (Pty) Ltd", "address": ["1 Sample Road", "Sandton", "2196"],
           "vat_number": "4999999999", "registration_number": "2099/999999/07", "email": "billing@sample.invalid",
-          "bank": {"bank_name": "Sample Bank", "account_holder": "SAMPLE TradeAPP (Pty) Ltd",
+          "bank": {"bank_name": "Sample Bank", "account_holder": "SAMPLE TradeApp (Pty) Ltd",
                    "account_number": "62000000000", "branch_code": "250655", "account_type": "Business current"},
           "payment_note": "Send proof of payment to billing@sample.invalid."}
 CLIENT = {"name": "Sample Motors Group", "address": "5 Dealer Street\nCenturion\n0157", "vat_number": "4888888888",

@@ -65,7 +65,6 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     from reportlab.lib import colors as rl_colors
     from reportlab.platypus import (
         SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-        KeepTogether, PageBreak,
     )
 
     styles = getSampleStyleSheet()
@@ -83,7 +82,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=12 * mm, bottomMargin=15 * mm,
         title=f"{white_label(order.get('report_label')) or 'VIN Report'} · {order.get('vin') or ''}",
-        author="TradeAPP",
+        author="TradeApp",
     )
     story: list = []
 
@@ -374,11 +373,11 @@ def _build_vin_report_pdf(order: dict) -> bytes:
                 shown = True
         for name in unavailable:  # a part that failed is said, never shown as empty
             story.append(Paragraph(f"The {SERVICE_HISTORY_PARTS[name]} couldn't be retrieved for this VIN. Please "
-                                   "contact TradeAPP if you need them.", body))
+                                   "contact TradeApp if you need them.", body))
         if not shown and not unavailable:
             story.append(Paragraph("No service records came back for this VIN.", body))
         if rd.get("shortened"):
-            story.append(Paragraph("Part of this report could not be shown in full. Contact TradeAPP if you need it.",
+            story.append(Paragraph("Part of this report could not be shown in full. Contact TradeApp if you need it.",
                                    small))
     else:
         # OEM datacard style — build meta first, then options table.
@@ -440,7 +439,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     # Footer note
     story.append(Spacer(1, 6 * mm))
     story.append(Paragraph(
-        "<font color='#64748B'>Prepared by TradeAPP · Data provided by third-party vendors.</font>",
+        "<font color='#64748B'>Prepared by TradeApp · Data provided by third-party vendors.</font>",
         small,
     ))
 

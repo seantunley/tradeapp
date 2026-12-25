@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { refusedField, type RefusedStep } from "../refusedField";
 import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { Keyboard } from "react-native";
@@ -81,6 +82,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   const firstTry = useRef<{ key: string; all: Record<string, string> } | null>(null);
   // Editing a car that has active covers (#1117): the server names how many, and the dealer confirms before they are
   // cancelled. Sent again with the server's token, which binds the confirmation to those exact covers.
+  /** The step holding the field the server refused, for the wizard to open. A new object for each refusal. */
+  const [refused, setRefused] = useState<{ step: RefusedStep; message: string } | null>(null);
   const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vinCheckResult: VinCheck | null } | null>(null);
   // `vinCheckResult`: how the VIN check ended (redesign/submit/vinCheck.ts, #1044), never the VIN itself, which is the
   // form's `vin` above; null for screens that don't run the check.
@@ -304,37 +307,11 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // the last step looks the car up again instead of offering the refused one.
       // Not for a car that was already submitted (#1499): that would only look it up, and pay, once more.
       if (e?.status === 409 && tuQuoteId && ask?.code !== "already_submitted") forgetQuotes();
-      // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
-      // array of objects. `apiFetch` passes that to `new Error(detail)`
-      // which stringifies via Array.prototype.toString() -> every item
-      // becomes "[object Object]" so the banner reads
-      //   "[object Object],[object Object],[object Object]"
-      // and the dealer can't tell what's wrong. The structured array is
-      // still available on `e.data.detail`; flatten it to " · "-joined
-      // human-readable strings here. Any shape we don't recognise falls
-      // through to the original `e.message`.
-      const flattenFastApiDetail = (raw: any): string | null => {
-        if (!Array.isArray(raw)) return null;
-        const parts: string[] = [];
-        for (const entry of raw) {
-          if (typeof entry === "string") { parts.push(entry); continue; }
-          if (entry && typeof entry === "object") {
-            const msg = entry.msg || entry.message || entry.detail;
-            const loc = Array.isArray(entry.loc) ? entry.loc.filter((x: any) => typeof x === "string" && x !== "body").join(".") : "";
-            if (msg) {
-              parts.push(loc ? `${loc}: ${msg}` : String(msg));
-            } else {
-              try { parts.push(JSON.stringify(entry)); } catch { /* silent-ok: an entry that can't be shown as text is left out of the message */ }
-            }
-          }
-        }
-        return parts.length ? parts.join(" · ") : null;
-      };
       const detail = e?.data?.detail;
-      const flattened = flattenFastApiDetail(detail)
-        || (typeof detail === "string" ? detail : null)
-        || (detail && typeof detail === "object" && typeof (detail as any).detail === "string" ? (detail as any).detail : null);
-      setError(flattened || e?.message || "Failed to submit");
+      const rejected = refusedField(detail);
+      const said = typeof detail === "string" ? detail : typeof detail?.detail === "string" ? detail.detail : null;
+      setError(rejected?.message || said || e?.message || "Failed to submit");
+      if (rejected?.step) setRefused({ step: rejected.step, message: rejected.message });
       setSubmitting(false);
     } finally {
       submitInFlight.current = false;
@@ -374,6 +351,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     submitInFlight,
     performSubmit,
     handleSubmit,
+    refused,
     coverConfirm,
     setCoverConfirm,
     confirmCoverCancellation,

@@ -44,11 +44,11 @@ export type AdBlurbCardProps = {
   styles: any;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
-  // Feb 2027 — gate the Write-advert affordance behind Deal Done.
+  // Feb 2027 — gate the Write-advert affordance behind Deal done.
   // When `locked` is true the card renders dimmed, the Write-advert
   // button is disabled, and the summary tells the dealer how to
   // unlock it. Any cached blurb is still displayed read-only so a
-  // draft isn't silently lost when the dealer toggles Deal Done off.
+  // draft isn't silently lost when the dealer toggles Deal done off.
   locked?: boolean;
 };
 
@@ -83,7 +83,7 @@ export default function AdBlurbCard({
       disabled={loading || locked}
       accessibilityLabel={
         locked
-          ? "Advert copy is locked until Deal Done is confirmed"
+          ? "Advert copy is locked until Deal done is confirmed"
           : hasData
             ? "Rewrite advert copy"
             : "Write an advert for this vehicle"
@@ -107,7 +107,7 @@ export default function AdBlurbCard({
   );
 
   const summary = locked
-    ? "Available after Deal Done is confirmed."
+    ? "Available after Deal done is confirmed."
     : blurb?.generated_at
       ? `Updated ${sastLocaleString(blurb.generated_at)}`
       : "Ready-to-post advert copy for Facebook, AutoTrader & WhatsApp";
@@ -151,7 +151,7 @@ export default function AdBlurbCard({
           <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
             Advert copy unlocks once this vehicle is marked
-            Deal Done. Toggle Deal Done below to continue.
+            Deal done. Toggle Deal done below to continue.
           </Text>
         </View>
       ) : hasData ? (

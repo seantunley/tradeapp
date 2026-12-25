@@ -2,6 +2,7 @@
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 
+import { placeOf } from "@/src/redesign/regional/place";
 import { RegionalOverview } from "@/src/redesign/regional/RegionalOverview";
 
 let mockDesk = true;
@@ -92,4 +93,34 @@ test("a dealer with regional reporting has no way in to the cars", async () => {
   await settle();
   expect(screen.getByTestId("regional-dealership")).toBeTruthy();
   expect(screen.queryByTestId("regional-view-cars")).toBeNull();
+});
+
+test("a refresh on an older car, past the first page, reads its own period and that car (#1538 review)", async () => {
+  await render(<RegionalOverview place={placeOf("?dealership=North&cars=1&car=C&days=90")} go={jest.fn()} />);
+  await settle();
+  expect(asked("analytics?days=90")).toBe(1);
+  expect(asked("cars?dealership_id=North&days=90&outcome=all")).toBe(1);
+  expect(asked("days=30")).toBe(0);
+  expect(screen.queryByTestId("regional-cars-table-row-C")).toBeNull(); // on the second page
+  expect(asked("/car?id=C")).toBe(1);
+  expect(screen.getByText(/last 90 days/)).toBeTruthy();
+});
+
+test("choosing a period changes the address in place", async () => {
+  const go = jest.fn();
+  await render(<RegionalOverview place={placeOf("")} go={go} />);
+  await settle();
+  await fireEvent.press(screen.getByTestId("regional-days-60"));
+  expect(go).toHaveBeenCalledWith({ days: 60 }, { replace: true });
+});
+
+test("a mixed list names the source of each trade value, and an estimate is never TransUnion's (#1538 review)", async () => {
+  const estimated = { ...car("B"), tu_values_trade: undefined, value_estimate: { trade: 190000 } };
+  mockAnswer = (path) => path.includes("/cars?") ? { cars: [car("A"), estimated], next_offset: null } : answer(path);
+  await open();
+  const [valued, guessed] = ["A", "B"].map((id) => within(screen.getByTestId(`regional-cars-table-row-${id}`)));
+  expect(valued.getByText("TransUnion")).toBeTruthy();
+  expect(guessed.getByText("R 190 000")).toBeTruthy();
+  expect(guessed.getByText("Estimate")).toBeTruthy();
+  expect(within(screen.getByTestId("regional-cars-table")).queryByText("TransUnion trade")).toBeNull();
 });

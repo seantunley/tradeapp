@@ -1,5 +1,5 @@
 /** Editing a car that has active covers (#1117): the same confirmation as a condition change (#873). Nothing is saved until
- *  the dealer agrees; Cancel keeps the covers and the form as it is. */
+ *  the dealer agrees; Go back keeps the covers and the form as it is. */
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -13,10 +13,11 @@ export function ConfirmEditCovers({ count, busy, onCancel, onConfirm }: {
 }) {
   if (!count) return null;
   const covers = count === 1 ? "1 active cover" : `all ${count} active covers`;
+  const save = `Save and cancel ${count === 1 ? "1 cover" : `${count} covers`}`;
   return <Sheet open title="Vehicle details changed" icon="info" accent={C.amber} width={490}
     onClose={() => { if (!busy) onCancel(); }} testID="confirm-edit-covers" actions={<>
-      <Btn kind="graphite" label="Cancel" disabled={busy} onPress={onCancel} testID="edit-keep-covers" />
-      <Btn kind="primary" label={busy ? "Saving…" : "Change and cancel covers"} disabled={busy} onPress={onConfirm}
+      <Btn kind="graphite" label="Go back" disabled={busy} onPress={onCancel} testID="edit-keep-covers" />
+      <Btn kind="primary" label={busy ? "Saving…" : save} disabled={busy} onPress={onConfirm}
         testID="edit-cancel-covers" />
     </>}>
     <View style={{ gap: 12 }}>

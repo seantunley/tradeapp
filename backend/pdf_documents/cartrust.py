@@ -245,8 +245,8 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     # Footer note.
     story.append(Spacer(1, 12))
     story.append(Paragraph(
-        "Compiled by TradeAPP from the ownership records returned for this vehicle. If anything you expected is "
-        "missing, contact TradeAPP.",
+        "Compiled by TradeApp from the ownership records returned for this vehicle. If anything you expected is "
+        "missing, contact TradeApp.",
         small,
     ))
 
@@ -256,7 +256,7 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=15 * mm, bottomMargin=15 * mm,
         title=report_text(f"Ownership report {sub.get('reference') or ''}"),
-        author="TradeAPP", subject="", creator="TradeAPP",
+        author="TradeApp", subject="", creator="TradeApp",
     )
     doc.build(story)
     return buf.getvalue()

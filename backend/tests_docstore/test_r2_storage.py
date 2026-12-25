@@ -139,7 +139,7 @@ def fake(monkeypatch):
     server.server_close()
 
 
-def _pdf(text="TradeAPP") -> bytes:
+def _pdf(text="TradeApp") -> bytes:
     from reportlab.pdfgen import canvas
     out = io.BytesIO()
     c = canvas.Canvas(out)

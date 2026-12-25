@@ -36,6 +36,7 @@ import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { carTitle, CoverAction, vehiclePhotos } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
+import { useSavedCars } from "./useSavedCars";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
@@ -75,23 +76,32 @@ function OpeningProgress({ back, fromList }: { back: () => void; fromList?: bool
   );
 }
 
-/** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure.
+const NONE: string[] = [];
+
+/** The Give cover queue: its car ids for Previous / Next (app.js vCover's bar), and the cars saved for later (#1536).
+ *  Empty until loaded, or on a failure.
  *  Held by the route (app/(app)/cover/[id]), above the page, so it loads once per user and dealership. */
 export function useQueue(scope: string) {
-  const [queue, setQueue] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] });
+  const [queue, setQueue] = useState<{ scope: string; ids: string[]; saved: string[] | null; started: number }>({ scope, ids: [], saved: null, started: 0 });
   useEffect(() => {
     const controller = new AbortController();
+    const started = Date.now();
     apiFetch("/api/cover/submissions?queue_only=1", { signal: controller.signal })
       .then(r => {
         if (controller.signal.aborted) return;
         // An older server ignores queue_only and returns cards.
         const ids = r?.ids ?? r?.submissions?.map((car: { id: string }) => car.id);
-        if (Array.isArray(ids)) setQueue({ scope, ids });
+        if (Array.isArray(ids)) setQueue({ scope, ids, saved: Array.isArray(r?.saved_ids) ? r.saved_ids : null, started });
       })
       .catch(() => {}); // silent-ok: apiFetch reports a failed request; Previous and Next don't show; the car loads on its own
     return () => controller.abort();
   }, [scope]);
-  return queue.scope === scope ? queue.ids : []; // another scope's list never shows while this one loads
+  // Declined here: left out of Previous / Next, as it has left the list.
+  const [declined, setDeclined] = useState<string[]>([]);
+  const own = queue.scope === scope; // another scope's list never shows while this one loads
+  const savedCars = useSavedCars(own ? queue.saved : null, own ? queue.started : null);
+  return { ids: own ? queue.ids : NONE, declined, decline: (id: string) => setDeclined(ids => [...ids, id]),
+    saved: own && queue.saved ? savedCars : null };
 }
 
 /** A report the seller ordered, as a PDF the server builds for this agent (vehicle_reports: the agent's own copy),
@@ -155,13 +165,15 @@ function CoverStatus({ d }: { d: CarDetail }) {
  */
 type Opening = {
   feed?: FeedOpening;
-  id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean; fromDesk?: boolean;
+  id: string; opening: string; queue: string[]; onDecline?: () => void;
+  /** Save for later (#687), on the desktop page: null while the marks are not known. */
+  saved?: { has: (id: string) => boolean; toggle: (id: string) => unknown } | null; openReportsOnLoad?: boolean; fromDesk?: boolean;
 };
 
 export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
   const { prepare, id, opening, feed } = props;
   // A prepared opening has no detail id, write lock, view, history check or report work.
-  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch,
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, feed?.launch,
     !prepare && feed?.price && !props.openReportsOnLoad ? feed.listing : undefined);
   React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
   if (prepare) return <NextPreview listing={prepare} />;
@@ -171,7 +183,7 @@ export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) 
   return <ActiveCar {...props} d={d} />;
 }
 
-function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, feed, d }: Opening & { d: CarDetail }) {
+function ActiveCar({ id, queue, onDecline, saved, openReportsOnLoad = false, fromDesk = false, feed, d }: Opening & { d: CarDetail }) {
   const desk = useDesk();
   const router = useRouter();
   const backToDesk = useDeskBack(fromDesk);
@@ -197,7 +209,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const sub = d.sub ?? d.opening;
   const title = carTitle(sub);
   const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/cover-certificate.pdf`;
-  const trustReportFilename = `TradeAPP_Cover_Certificate_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const trustReportFilename = `TradeApp_Cover_Certificate_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
   const trustReady = d.canDownloadCertificate && !d.historyArriving;
   const certificateRequest = useRef<AbortController | null>(null);
   useEffect(() => () => certificateRequest.current?.abort(), [id]);
@@ -229,12 +241,19 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     d.retry();
     feed?.reload();
   };
-  const declined = (m: string) => { toast.success(m); if (feed) { feed.back(); feed.reload(); } else router.replace("/cover" as never); };
   const navigation = at >= 0 && queue.length > 1 ? {
     previous: () => go(queue[(at - 1 + queue.length) % queue.length]),
     next: () => go(queue[(at + 1) % queue.length]),
     position: `${at + 1} of ${queue.length}`,
   } : null;
+
+  const declined = (m: string) => {
+    toast.success(m);
+    onDecline?.();
+    if (feed) { feed.back(); feed.reload(); }
+    else if (desk && navigation) navigation.next(); // on to the next car, as the queue is worked through
+    else router.replace("/cover" as never);
+  };
 
   const nav = (
     <View style={s.nav}>
@@ -281,7 +300,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
       <>
         <CoverCarDesktop d={d} now={now} market={market} onBack={back} fromDesk={fromDesk}
           onReport={show} onListings={site => setListingSite(site.site)} onTrustReport={downloadCertificate}
-          queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
+          saved={saved ? { on: saved.has(id), toggle: () => { void saved.toggle(id); } } : null} queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>
     );

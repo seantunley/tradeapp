@@ -253,7 +253,7 @@ def _require_fully_valued(sub: dict) -> None:
         offer = 0
     if not sub.get("priced_at") and offer <= 0:
         raise HTTPException(400, "This valuation has not been fully valued yet — enter your own dealer offer or wait "
-                                 "for TradeAPP to price the vehicle before transferring to stock.")
+                                 "for TradeApp to price the vehicle before transferring to stock.")
 
 
 def _norm_stock_number(raw: str) -> str:

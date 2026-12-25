@@ -94,8 +94,8 @@ export const type = {
 };
 
 export const BRAND = {
-  name: "TradeAPP",
-  short: "TradeAPP",
+  name: "TradeApp",
+  short: "TradeApp",
   tagline: "Quality Used Cars at Wholesale Prices",
   // Feb 2027 rebrand — single AI-generated wordmark used for both
   // dark and light themes. The badge design is a self-contained

@@ -93,7 +93,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
         leftMargin=12 * mm, rightMargin=12 * mm,
         topMargin=14 * mm, bottomMargin=14 * mm,
         title=f"Reconditioning {ref}",
-        author="TradeAPP",
+        author="TradeApp",
     )
     styles = getSampleStyleSheet()
     body = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",

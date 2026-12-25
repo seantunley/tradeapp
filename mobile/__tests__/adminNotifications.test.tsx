@@ -17,11 +17,11 @@ const SETTINGS = () => ({
   providers: {
     postmark: { channel: "email", source: "cockpit", state: "ok", secret_set: true, installed_at: "2026-12-15T07:00:00Z",
       environment_available: false, health: { state: "unknown" }, from_address: "notifications@tradeapp.example",
-      from_name: "TradeAPP", reply_to: null, message_stream: "outbound" },
+      from_name: "TradeApp", reply_to: null, message_stream: "outbound" },
     smtp: { channel: "email", source: "cockpit", state: "ok", secret_set: true, installed_at: "2026-12-14T07:00:00Z",
       checked_at: "2026-12-14T07:12:00Z", environment_available: false, health: { state: "ok", at: "2026-12-14T05:12:00Z" },
       host: "mail.tradeapp.example", port: 587, security: "starttls", username: "notifications@tradeapp.example",
-      from_address: "notifications@tradeapp.example", from_name: "TradeAPP", reply_to: null, bounce_address: null },
+      from_address: "notifications@tradeapp.example", from_name: "TradeApp", reply_to: null, bounce_address: null },
     bulksms: { channel: "sms", source: "none", state: "not_configured", secret_set: false, environment_available: false,
       health: { state: "unknown" } },
   },
@@ -132,10 +132,10 @@ async function open() {
 
 describe("notification helpers", () => {
   test("the from field takes a name and address, or an address alone", () => {
-    expect(parseFrom("TradeAPP <n@tradeapp.example>")).toEqual({ name: "TradeAPP", address: "n@tradeapp.example" });
+    expect(parseFrom("TradeApp <n@tradeapp.example>")).toEqual({ name: "TradeApp", address: "n@tradeapp.example" });
     expect(parseFrom('"Trade APP" <n@x.example>')).toEqual({ name: "Trade APP", address: "n@x.example" });
     expect(parseFrom("n@x.example")).toEqual({ name: "", address: "n@x.example" });
-    expect(parseFrom("TradeAPP")).toBeNull();
+    expect(parseFrom("TradeApp")).toBeNull();
   });
 
   test("refusals read as words, never as an object", () => {
@@ -335,7 +335,7 @@ describe("channels and providers", () => {
     await waitFor(() => expect(screen.getByTestId("notifications-confirm-error").props.children).toMatch(/Load the current settings/));
     expect(calls("PATCH", "/settings")).toHaveLength(1);
     // The mail server panel can't save or remove from the old copy either.
-    await fireEvent.press(screen.getByText("Back"));
+    await fireEvent.press(screen.getByText("Cancel"));
     await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
     expect(await screen.findByTestId("notifications-sheet-reload")).toBeTruthy();
     expect(screen.getByTestId("notifications-sheet-remove").props.accessibilityState?.disabled

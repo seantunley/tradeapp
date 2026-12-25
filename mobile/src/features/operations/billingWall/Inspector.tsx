@@ -130,7 +130,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
     {block("Paid invoices · " + monthLabel(d.cycle), [["Confirmed locally", inv.paid, "list/paid"],
       ["Payment sent to Lago", d.marks.done], ["Confirmed through Lago", d.marks.external],
       ["Awaiting sync", pendingMarks(d), "list/settling"], ["Refused", d.marks.refused, "list/refused"], ["Part paid", inv.partial, "list/partial"]])}
-    {note("Only full payments are sent to Lago. Part payments reduce the balance in TradeAPP.")}</>;
+    {note("Only full payments are sent to Lago. Part payments reduce the balance in TradeApp.")}</>;
   if (page === "pdf") return <>
     {block("Invoice files", [["Seller details", j.seller_ready ? "Present" : "Missing"],
       ["Sealed", d.pdf.sealed], ["Waiting", d.pdf.waiting, "list/waiting"], ["Blocked", d.pdf.blocked, "list/blocked"],

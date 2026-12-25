@@ -130,7 +130,7 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
         # Built now, from today's reach. Own figures are personal. A manager's dealership or group totals name whose
         # they are, and opening the push later checks that the reader still has that view (routes/account.push_event).
         whose = {"personal": True} if kind == "own" else {"audience": {"kind": kind, "ids": ids}}
-        result = await push_direct.send(db, [user["id"]], {"title": "Your week on TradeAPP", "message": " · ".join(items),
+        result = await push_direct.send(db, [user["id"]], {"title": "Your week on TradeApp", "message": " · ".join(items),
                                                            "action_url": "/history", **whose},
                                          tokens=payload.get("tokens"))
         if result and result.get("retry"):
@@ -154,10 +154,10 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
     span = f"{start.day} {start:%b} – {sun.day} {sun:%b %Y}"
     first = ((user.get("dealer_info") or {}).get("first_name") or "").strip()
     return await send_email(
-        to=user["email"], subject=f"Your week on TradeAPP · {span}",
+        to=user["email"], subject=f"Your week on TradeApp · {span}",
         html=(f"<p>Hi {html.escape(first) or 'there'},</p><p>Here is last week ({span}) {whose}:</p>"
               "<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>"
-              "<p>You get this every Monday. Switch it off in TradeAPP under Profile → Notifications.</p>"),
+              "<p>You get this every Monday. Switch it off in TradeApp under Profile → Notifications.</p>"),
         queued=True)
 
 

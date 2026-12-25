@@ -12,7 +12,8 @@ import { reportCaught } from "@/src/utils/reportError";
 const KEY = "noc_alerts"; // backend routes/account.NOTIFICATION_PREF_KEYS
 
 /** Who gets told what: this device, the two switches, and a test to the signed-in administrator only. */
-export function AlertSettings() {
+/** `bare`: inside a pop-up that already has the title. */
+export function AlertSettings({ bare }: { bare?: boolean }) {
   const c = useCockpitColors();
   const { state, busy, turnOn } = useDevicePush();
   const prefs = usePrefs();
@@ -57,7 +58,7 @@ export function AlertSettings() {
   return (
     <View testID="noc-alerts" style={{ gap: 12 }}>
       <View style={{ gap: 4 }}>
-        <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, lineHeight: 24, fontWeight: "700" }}>Alerts</Text>
+        {bare ? null : <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, lineHeight: 24, fontWeight: "700" }}>Alerts</Text>}
         <Text style={muted}>You get a message when a panel turns red, and another when it clears.</Text>
       </View>
       {prefs.loadError ? (

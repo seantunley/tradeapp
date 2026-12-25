@@ -1,6 +1,6 @@
 /**
- * #1520 review: a live update never swaps the car a dealer is reading or pricing. The whole Give cover screen, phone and
- * desktop, against a small server that pages, reorders and looks one car up by its id (`car`). Pages hold three cars.
+ * #1520 review: a live update never swaps the car a dealer is reading or pricing. The phone's Give cover screen
+ * (the desktop opens a car on its own page, #1536), against a small server that pages, reorders and looks one car up by its id (`car`). Pages hold three cars.
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -144,45 +144,5 @@ describe("the phone's feed", () => {
     await waitFor(() => expect(covers()).toHaveLength(1));
     expect(covers()[0].path).toBe("/api/submissions/f/covers");
     expect(covers()[0].body.price_zar).toBe(231000);
-  });
-});
-
-describe("the desktop's list", () => {
-  /** Six of seven cars read, the sixth open under its row with a price typed. */
-  async function pricingF() {
-    mockWidth = 1440;
-    await render(<GiveRedesign />);
-    await waitFor(() => expect(screen.getByTestId("give-table-row-a")).toBeTruthy());
-    await fireEvent.press(screen.getByTestId("give-more"));
-    await waitFor(() => expect(screen.getByTestId("give-table-row-f")).toBeTruthy());
-    await fireEvent.press(screen.getByTestId("give-table-row-f"));
-    await waitFor(() => expect(screen.getByTestId("cover-value")).toBeTruthy());
-    await fireEvent.changeText(screen.getByTestId("cover-value"), "231000");
-  }
-
-  it("keeps the open row and its typed price when one car came in and another left", async () => {
-    await pricingF();
-    hold();
-    await change(["new", "a", "b", "c", "d", "e", "f"], "aa.02");
-    await waitFor(() => expect(lookups()).toEqual(["f"]));
-    expect(screen.getByTestId("cover-value").props.value).toBe("231 000");
-    await act(async () => release());
-    await waitFor(() => expect(screen.getByTestId("give-table-row-new")).toBeTruthy());
-    expect(screen.getByTestId("give-table-row-f")).toBeTruthy();
-    expect(screen.getByTestId("cover-value").props.value).toBe("231 000");
-    await fireEvent.press(screen.getByTestId("cover-give"));
-    await fireEvent.press(screen.getByTestId("confirm-cover"));
-    await waitFor(() => expect(covers()).toHaveLength(1));
-    expect(covers()[0].path).toBe("/api/submissions/f/covers");
-    expect(covers()[0].body.price_zar).toBe(231000);
-  });
-
-  it("shuts the row when its car really left, and opens no other car with that price", async () => {
-    await pricingF();
-    await change(["new", "a", "b", "c", "d", "e", "g"], "aa.02");
-    await waitFor(() => expect(screen.getByTestId("give-table-row-new")).toBeTruthy());
-    expect(lookups()).toEqual(["f"]);
-    expect(screen.queryByTestId("give-table-row-f")).toBeNull();
-    expect(screen.queryByTestId("cover-value")).toBeNull();
   });
 });

@@ -134,7 +134,7 @@ async def request_access(body: AccessRequestIn, request: Request):
         ref = reference(doc["id"])
         await notify_outbox.enqueue(doc["email_outbox_id"], "email", SUPPORT_EMAIL, {
             "subject": f"Dealer access request: {body.dealership}",
-            "html": f"<p>A dealership asked for access to TradeAPP.</p><table>{table}</table>"
+            "html": f"<p>A dealership asked for access to TradeApp.</p><table>{table}</table>"
                     + (f"<p>Full application reference: {ref}. Review it in the admin cockpit under Accounts, Applications.</p>" if draft else "")
                     + "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
         if receipt:  # one receipt per request: its key is the request's, so a repeat never queues a second

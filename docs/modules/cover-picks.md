@@ -213,6 +213,10 @@ Give cover's Cover deadlines sheet reads `POST /api/cover/deadlines`, one page o
 
 Two rules changed before ranking starts; the ranking itself didn't. A car whose dealership is switched off is no candidate. A car that the dealer covered after swiping it away is one again once that cover is declined or cancelled, and it stands with the cars that need another price unless the dealer swipes it away again.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The queue read on the cover page (`GET /api/cover/submissions?queue_only=1`) also returns the cars this agent saved for later. The desktop page can then show and change that mark, at the cost of one more small read per opening. My picks and its ranking are unchanged.
+
 ## Revision history
 
 | Date | Change |

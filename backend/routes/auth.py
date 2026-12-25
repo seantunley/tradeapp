@@ -92,8 +92,8 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
     raise HTTPException(
         status_code=403,
         detail=(
-            "Dealer accounts are created by TradeAPP administrators. "
-            "Please contact your TradeAPP admin to be added to your dealership."
+            "Dealer accounts are created by TradeApp administrators. "
+            "Please contact your TradeApp admin to be added to your dealership."
         ),
     )
 
@@ -192,7 +192,7 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False, initial_ho
         if user.get("archived_at"):
             raise HTTPException(
                 403,
-                "This dealer account has been archived. Please contact TradeAPP.",
+                "This dealer account has been archived. Please contact TradeApp.",
             )
         dship = initial_home
         if dship is None or for_session:
@@ -202,7 +202,7 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False, initial_ho
         if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
-                "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
+                "Your account has been suspended. Please contact TradeApp to settle any outstanding balance.",
             )
         return dship
     return None
@@ -363,7 +363,7 @@ async def _send_password_reset_email(
             "<p>If you didn’t ask for a reset, ignore this email. Your current password will keep working.</p>"
             f'<p>If the button doesn’t work, copy this link into your browser.<br>'
             f'<span style="word-break:break-all;">{reset_link}</span></p>')
-    if not await send_email(to=to_email, subject="Reset your TradeAPP password", html=html):
+    if not await send_email(to=to_email, subject="Reset your TradeApp password", html=html):
         logger.error("Password-reset email was not sent")
 
 
@@ -850,7 +850,7 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
                 info = referrer.get("dealer_info") or {}
                 first = (info.get("first_name") or "").strip()
                 last = (info.get("last_name") or "").strip()
-                name = (first + " " + last).strip() or "a TradeAPP dealer"
+                name = (first + " " + last).strip() or "a TradeApp dealer"
                 rb_dship_name = None
                 if referrer.get("dealership_id"):
                     rdship = await db.dealerships.find_one(
@@ -901,8 +901,8 @@ async def update_me(
     raise HTTPException(
         status_code=403,
         detail=(
-            "Profile edits are managed by TradeAPP administrators. "
-            "Please contact your TradeAPP admin to update your details."
+            "Profile edits are managed by TradeApp administrators. "
+            "Please contact your TradeApp admin to update your details."
         ),
     )
 
@@ -948,7 +948,7 @@ async def delete_my_account(
     if fresh.get("role") == "admin":
         raise HTTPException(
             403,
-            "Admin accounts cannot self-delete from the app. Please contact TradeAPP support.",
+            "Admin accounts cannot self-delete from the app. Please contact TradeApp support.",
         )
     # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
     # tokens) and TradeAPP can restore it from Data Governance → Trash.
@@ -979,7 +979,7 @@ async def delete_my_account(
                 raise HTTPException(
                     409,
                     "You are the last remaining user on this dealership. "
-                    "Please contact TradeAPP support to close the dealership account.",
+                    "Please contact TradeApp support to close the dealership account.",
                 )
         await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
                                   reason="Deleted by the user" + (f": {reason}" if reason else ""))
@@ -992,7 +992,7 @@ async def delete_my_account(
         "purge_after": None,
         "message": (
             "Your account has been deactivated. "
-            "TradeAPP retains your dealership records for legal and auditing purposes."
+            "TradeApp retains your dealership records for legal and auditing purposes."
         ),
     }
 

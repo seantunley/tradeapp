@@ -21,7 +21,7 @@ def test_every_template_obeys_the_wording_rules():
 def test_welcome_email_is_branded_and_escapes_data():
     out = catalogue.render("dealer_welcome", "email", {
         "name": "<b>Ann</b>", "dealership": "A & B Motors", "link": 'https://app.example/reset-password?token=x"y'})
-    assert out["subject"] == "Welcome to TradeAPP"
+    assert out["subject"] == "Welcome to TradeApp"
     page = out["html"]
     assert page.startswith("<!DOCTYPE html>") and 'alt="TradeApp"' in page and "Welcome to TradeApp</h1>" in page
     assert "&lt;b&gt;Ann&lt;/b&gt;" in page and "<b>Ann</b>" not in page and "A &amp; B Motors" in page
@@ -41,7 +41,7 @@ def test_no_link_means_no_button():
 
 def test_test_email_uses_the_layout_too():
     out = catalogue.render("admin_test", "email", {"name": "Sean"})
-    assert "Test email</h1>" in out["html"] and "Hello Sean," in out["html"] and out["subject"] == "TradeAPP test email"
+    assert "Test email</h1>" in out["html"] and "Hello Sean," in out["html"] and out["subject"] == "TradeApp test email"
 
 
 @pytest.mark.parametrize("event", [k for k, v in catalogue.EVENTS.items() if "email" in v])
@@ -159,7 +159,7 @@ def test_accepting_emails_a_set_password_link_instead_of_a_password(monkeypatch)
     assert mail.sent == ["jacques@platwheels.co.za"] and delivery["status"] == "accepted"
     assert "token=" not in str(outbox) and "reset-password" not in str(outbox)  # no live link in the queue
     msg = cap.messages[0]
-    assert msg.subject == "Welcome to TradeAPP" and "Platinum Wheels" in msg.text
+    assert msg.subject == "Welcome to TradeApp" and "Platinum Wheels" in msg.text
     assert "https://app.tradeapp.example/reset-password?token=" in msg.html
     assert len(grants) == 1 and grants[0]["purpose"] == "dealer_setup" and grants[0]["consumed_at"] is None
     lasts = datetime.fromisoformat(grants[0]["expires_at"]) - datetime.fromisoformat(grants[0]["created_at"])
@@ -315,7 +315,7 @@ def test_declining_sends_a_short_note_without_the_reason(monkeypatch):
     assert body == {"status": "declined", "applicant_emailed": True}
     assert mail.sent == ["jacques@platwheels.co.za"] and delivery["recipient_ref"] == f"application:{ref}"
     msg = cap.messages[0]
-    assert msg.subject == "Your TradeAPP application" and "Platinum Wheels" in msg.text
+    assert msg.subject == "Your TradeApp application" and "Platinum Wheels" in msg.text
     assert "VAT" not in msg.text and "VAT" not in msg.html
 
 

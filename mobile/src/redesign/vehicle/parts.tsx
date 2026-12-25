@@ -172,7 +172,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
       <View style={{ flex: 1, minWidth: 0 }}>
         <Rows>
           <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}><Text style={{ color: C.green }}>■ </Text>{est ? "Close to the estimated trade value" : "Close to the trade value"}</Text><Text style={s.fig}>{`${rand(g.lo)}–${rand(g.hi)}`}</Text></View></Row>
-          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}>{est ? "Estimated retail" : "Retail value"}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View></Row>
+          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}>{est ? "Estimated retail" : "TransUnion retail"}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View></Row>
         </Rows>
       </View>
     </View>

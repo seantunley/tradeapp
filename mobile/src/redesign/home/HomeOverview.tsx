@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
-import { parseTime, sastStartOfDay } from "@/src/utils/sast";
+import { parseTime, sastMonth, sastStartOfDay } from "@/src/utils/sast";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
@@ -14,6 +14,7 @@ import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { Btn, Panel, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
+import { useHomeAnalytics } from "./dashboardAnalytics";
 import { activity, inFilter, month, when } from "./model";
 import { COVER_READS, type Home } from "./useHome";
 
@@ -25,9 +26,13 @@ const received = (h: Home) => Object.values(h.data?.covers ?? {}).flat();
 const coverSample = `On up to ${COVER_READS} cars with covers to review`;
 
 export function HomeStats({ h }: { h: Home }) {
+  // Home counts archived outcomes too: the same read here, so both pages show one figure (#1536).
+  const { snapshot, error } = useHomeAnalytics(h.now, sastMonth(new Date(h.now)), 0, h.scope);
   if (!h.data) return null;
   const { mine, given, mineCut, queueCut, givenCut } = h.data;
   const totals = month(mine, given, new Date(h.now));
+  const deals = snapshot && !snapshot.partial ? String(snapshot.current.deals.length)
+    : snapshot || error ? marked(totals.done, true) : "…";
   const progress = mine.filter(row => submissionStatusOf(row) === "progress").length;
   const today = sastStartOfDay(new Date(h.now)).getTime();
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
@@ -37,7 +42,7 @@ export function HomeStats({ h }: { h: Home }) {
     ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const }] : []),
     { label: "New covers today", value: h.data.detailsPending ? "…" : marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
     ...(h.agent ? [{ label: "Covers given this month", value: totals.given === null ? (h.data.detailsPending ? "…" : "Unavailable") : marked(totals.given, givenCut), icon: "clock" as const }] : []),
-    { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history" },
+    { label: "Deals done this month", value: deals, icon: "history" },
   ];
   return (
     <View style={s.stats} testID="home-stats">
@@ -63,8 +68,8 @@ function PanelTitle({ title, children }: { title: string; children?: React.React
   );
 }
 
-function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
-  h: Home; now: number; embedded: boolean; onInsights?: () => void; onNavigate?: () => void;
+function RecentActivity({ h, now, embedded, onNavigate }: {
+  h: Home; now: number; embedded: boolean; onNavigate?: () => void;
 }) {
   const router = useRouter();
   const data = h.data;
@@ -73,7 +78,6 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
   return (
     <Panel style={[s.panel, embedded ? s.embeddedActivity : s.activityPanel]} testID="home-recent-activity">
       <PanelTitle title="Recent activity">
-        {onInsights ? <TextLink label="Insights" onPress={onInsights} size={13} style={s.link} /> : null}
         <TextLink label="View all activity" onPress={() => { onNavigate?.(); router.push("/since"); }} size={13} style={s.link} />
       </PanelTitle>
       <ScrollRegion style={s.activityPanel} testID="home-activity-scroll" accessibilityLabel="Recent activity feed">
@@ -193,14 +197,9 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
   );
 }
 
-export function HomeInsights({ h, now }: { h: Home; now: number }) {
-  if (!h.data) return null;
-  return <><Pipeline h={h} now={now} /><CoverActivity h={h} now={now} /></>;
-}
-
-export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = false, onInsights, onNavigate, showPipeline }: {
+export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = false, onNavigate }: {
   h: Home; now: number; onReady: () => void; onExpiring: () => void; onCheck: () => void;
-  embedded?: boolean; onInsights?: () => void; onNavigate?: () => void; showPipeline?: boolean;
+  embedded?: boolean; onNavigate?: () => void;
 }) {
   const router = useRouter();
   if (!h.data) return null;
@@ -209,7 +208,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   const since = h.since;
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;
   const priorities: { label: string; hint: string; count: number; icon: IconName; color: string; background: string; action: () => void }[] = [];
-  if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles closing for covers within 24h", count: expiring,
+  if (expiring) priorities.push({ label: "Closing soon", hint: "Vehicles closing for covers within 24h", count: expiring,
     icon: "clock", color: PRIORITY_YELLOW, background: "rgba(244,206,101,0.14)", action: onExpiring });
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
     hint: fresh ? "See the offers received since your last visit" : "Review offers on your vehicles",
@@ -218,8 +217,9 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
     icon: "submissions", color: C.paper, background: C.slate, action: onCheck });
   return (
     <>
-      <RecentActivity h={h} now={now} embedded={embedded} onInsights={onInsights} onNavigate={onNavigate} />
-      {onInsights ? (showPipeline ? <Pipeline h={h} now={now} /> : null) : <HomeInsights h={h} now={now} />}
+      <RecentActivity h={h} now={now} embedded={embedded} onNavigate={onNavigate} />
+      <Pipeline h={h} now={now} />
+      <CoverActivity h={h} now={now} />
       <Panel style={[s.panel, s.priorities]} testID="home-priorities">
         <View style={s.priorityHead}>
           <TriangleAlert size={18} color={PRIORITY_YELLOW} aria-hidden />

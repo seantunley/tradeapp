@@ -1,5 +1,5 @@
 /**
- * The side panel where an admin installs a provider's settings (#866): Postmark (#1127), the outgoing mail server
+ * The pop-up where an admin installs a provider's settings (#866): Postmark (#1127), the outgoing mail server
  * (SMTP) or BulkSMS. "Check connection and save" signs in to the provider without sending anything; only settings that pass are saved,
  * so a mistake leaves the working settings in place. The password or token secret is sealed on the server and never
  * comes back: left blank, the installed one is kept, but only for the same server and account.
@@ -8,8 +8,8 @@
  * prompt where "Confirm your identity" stands, then saves again.
  */
 import React, { useRef, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
-import { PopupModal } from "@/src/components/PopupModal";
+import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
+import { AdminDialog, FormGrid } from "@/src/features/admin-shell/AdminDialog";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
@@ -38,7 +38,7 @@ type Factors = { totp: boolean; passkeys: number };
 function Input({ label, hint, mono, testID, ...input }: TextInputProps & { label: string; hint?: string; mono?: boolean }) {
   const { c } = useAdminUi();
   return (
-    <View style={{ gap: 5, marginBottom: 12 }}>
+    <View style={{ gap: 5 }}>
       <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>{label}</Text>
       <TextInput testID={testID} accessibilityLabel={label} placeholderTextColor={c.textDisabled} autoCapitalize="none"
         autoCorrect={false} {...input}
@@ -106,7 +106,6 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
   const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
-  const { width } = useWindowDimensions();
   const p = settings.providers[provider];
   const installed = p.source === "cockpit";
 
@@ -149,7 +148,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
       }
       body = {
         revision: settings.revision, host: host.trim(), port: security === "tls" ? 465 : 587, security,
-        username: username.trim(), password: password || null, from_address: f.address, from_name: f.name || "TradeAPP",
+        username: username.trim(), password: password || null, from_address: f.address, from_name: f.name || "TradeApp",
         reply_to: installed ? p.reply_to || null : null, bounce_address: bounce.trim() || null,
       };
     } else if (postmark) {
@@ -160,7 +159,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
       }
       body = {
         revision: settings.revision, server_token: password.trim() || null, from_address: f.address,
-        from_name: f.name || "TradeAPP", reply_to: replyTo.trim() || null, message_stream: stream.trim() || "outbound",
+        from_name: f.name || "TradeApp", reply_to: replyTo.trim() || null, message_stream: stream.trim() || "outbound",
       };
     } else {
       body = { revision: settings.revision, token_id: tokenId.trim(), token_secret: password || null };
@@ -194,114 +193,110 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
     }
   };
 
-  const narrow = width < 700;
+  const footer = <>
+    <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy || outdated}
+      onPress={() => onRemove(provider)} />
+    <Button testID="notifications-sheet-cancel" label="Cancel" disabled={sending} onPress={dismiss} />
+    {outdated ? (
+      <Button testID="notifications-sheet-reload" variant="primary" label="Load current settings" loading={busy}
+        onPress={() => { setBusy(true); void onStale().then((ok) => { if (!ok) setBusy(false); }); }} />
+    ) : (
+      <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
+    )}
+  </>;
   return (
-    <PopupModal visible transparent onRequestClose={dismiss}>
-      <Pressable onPress={dismiss} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
-        flexDirection: "row", justifyContent: "flex-end" }}>
-        <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
-          accessibilityLabel={title}
-          style={{ width: narrow ? "100%" : 480, height: "100%", backgroundColor: c.card, borderLeftWidth: 1, borderLeftColor: c.border }}>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: narrow ? 18 : 24, paddingVertical: 22 }} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>
-              {title}
-            </Text>
-            <Text style={{ color: c.textSecondary, fontSize: 14 }}>{subtitle}</Text>
-            <Note style={{ marginVertical: 12 }}>
-              {email
-                ? "Mail keeps going through the current settings until the new ones pass \"Check connection\". The password is encrypted and can't be shown again."
-                : postmark
-                  ? "Mail keeps going through the current settings until the new token passes \"Check connection\", which reads your Postmark server without sending anything. The token is encrypted and can't be shown again."
-                  : "Texts keep going through the current settings until the new ones pass \"Check connection\". The token secret is encrypted and can't be shown again."}
-            </Note>
-            {postmark ? (
-              <>
-                <Input editable={!outdated} testID="notifications-postmark-token" label="Server API token" mono value={password}
-                  onChangeText={setPassword} secureTextEntry
-                  placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "From your Postmark server's API Tokens tab"}
-                  hint={keep ? "Leave blank to keep the installed token." : "Use the server token, not the account token."} />
-                <Input editable={!outdated} testID="notifications-postmark-from" label="From name and address" value={from} onChangeText={setFrom}
-                  placeholder="TradeAPP <notifications@example.co.za>" />
-                <Input editable={!outdated} testID="notifications-postmark-reply-to" label="Reply-to (optional)" mono value={replyTo}
-                  onChangeText={setReplyTo} placeholder="support@example.co.za" />
-                <Input editable={!outdated} testID="notifications-postmark-stream" label="Message stream" mono value={stream}
-                  onChangeText={setStream} placeholder="outbound"
-                  hint="Postmark's transactional stream is called outbound. Change it only if you made another one." />
-                <Note style={{ marginBottom: 12 }}>
-                  {`Verify ${domain} in Postmark (its DKIM and Return-Path records) before switching email on. The connection check proves the token; only the test email proves the from address.`}
-                </Note>
-              </>
-            ) : email ? (
-              <>
-                <Input editable={!outdated} testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
-                  placeholder="mail.example.co.za" />
-                <View style={{ gap: 5, marginBottom: 12 }}>
-                  <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Port and security</Text>
-                  <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    <Choice testID="notifications-smtp-587" label="587 · STARTTLS" selected={security === "starttls"} onPress={() => !outdated && setSecurity("starttls")} />
-                    <Choice testID="notifications-smtp-465" label="465 · TLS" selected={security === "tls"} onPress={() => !outdated && setSecurity("tls")} />
-                  </View>
-                </View>
-                <Input editable={!outdated} testID="notifications-smtp-username" label="Username" mono value={username} onChangeText={setUsername}
-                  placeholder="notifications@example.co.za" />
-                <Input editable={!outdated} testID="notifications-smtp-password" label="Password" mono value={password} onChangeText={setPassword}
-                  secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Password"}
-                  hint={keep ? "Kept only while the server, port and username stay the same." : undefined} />
-                <Input editable={!outdated} testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
-                  placeholder="TradeAPP <notifications@example.co.za>" />
-                <Input editable={!outdated} testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
-                  placeholder="bounces@example.co.za"
-                  hint="Must be on the from address domain and allowed by your mail server. Only the test email proves it." />
-                <Note style={{ marginBottom: 12 }}>
-                  {`Publish SPF, DKIM and DMARC for ${domain}, or mail may land in spam. Railway must be on the Pro plan for the server to be reachable.`}
-                </Note>
-              </>
-            ) : (
-              <>
-                <Input editable={!outdated} testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
-                  placeholder={installed && p.token_id ? `${p.token_id} (enter the full token ID to save)` : "Token ID"} />
-                <Input editable={!outdated} testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
-                  secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Token secret"}
-                  hint={keep ? "Kept only while the token ID stays the same." : undefined} />
-              </>
-            )}
-            <View style={{ gap: 5, marginBottom: 12 }}>
-              <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Confirm your identity</Text>
-              {stepUp ? (
-                <View testID="notifications-sheet-step-up" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 12 }}>
-                  <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
-                    onCancel={() => setStepUp(null)} onDone={() => { setStepUp(null); void save(); }} />
-                </View>
-              ) : (
-                <View style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
-                  paddingVertical: 8, minHeight: 36, justifyContent: "center" }}>
-                  <Text style={{ color: c.text, fontSize: 14 }}>Use a passkey or authenticator</Text>
-                </View>
-              )}
+    <AdminDialog size="form" testID="notifications-sheet" title={title} description={subtitle} onClose={dismiss} closeDisabled={sending} footer={footer}>
+      <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>
+        {title}
+      </Text>
+      <Text style={{ color: c.textSecondary, fontSize: 14 }}>{subtitle}</Text>
+      <Note>
+        {email
+          ? "Mail keeps going through the current settings until the new ones pass \"Check connection\". The password is encrypted and can't be shown again."
+          : postmark
+            ? "Mail keeps going through the current settings until the new token passes \"Check connection\", which reads your Postmark server without sending anything. The token is encrypted and can't be shown again."
+            : "Texts keep going through the current settings until the new ones pass \"Check connection\". The token secret is encrypted and can't be shown again."}
+      </Note>
+      {postmark ? (
+        <>
+        <FormGrid>
+          <Input editable={!outdated} testID="notifications-postmark-token" label="Server API token" mono value={password}
+            onChangeText={setPassword} secureTextEntry
+            placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "From your Postmark server's API Tokens tab"}
+            hint={keep ? "Leave blank to keep the installed token." : "Use the server token, not the account token."} />
+          <Input editable={!outdated} testID="notifications-postmark-from" label="From name and address" value={from} onChangeText={setFrom}
+            placeholder="TradeApp <notifications@example.co.za>" />
+          <Input editable={!outdated} testID="notifications-postmark-reply-to" label="Reply-to (optional)" mono value={replyTo}
+            onChangeText={setReplyTo} placeholder="support@example.co.za" />
+          <Input editable={!outdated} testID="notifications-postmark-stream" label="Message stream" mono value={stream}
+            onChangeText={setStream} placeholder="outbound"
+            hint="Postmark's transactional stream is called outbound. Change it only if you made another one." />
+        </FormGrid>
+          <Note>
+            {`Verify ${domain} in Postmark (its DKIM and Return-Path records) before switching email on. The connection check proves the token; only the test email proves the from address.`}
+          </Note>
+        </>
+      ) : email ? (
+        <>
+        <FormGrid>
+          <Input editable={!outdated} testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
+            placeholder="mail.example.co.za" />
+          <View style={{ gap: 5 }}>
+            <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Port and security</Text>
+            <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Choice testID="notifications-smtp-587" label="587 · STARTTLS" selected={security === "starttls"} onPress={() => !outdated && setSecurity("starttls")} />
+              <Choice testID="notifications-smtp-465" label="465 · TLS" selected={security === "tls"} onPress={() => !outdated && setSecurity("tls")} />
             </View>
-            <Note tone="warn" style={{ marginBottom: 14 }}>
-              {email || postmark
-                ? "Removing these settings pauses email if they are the ones sending it. Switching provider, or to the Railway settings, is a separate, confirmed step."
-                : "Removing these settings pauses SMS. Switching to the Railway settings is a separate, confirmed step."}
-            </Note>
-            {error ? (
-              <Text testID="notifications-sheet-error" accessibilityRole="alert"
-                style={{ color: c.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              {outdated ? (
-                <Button testID="notifications-sheet-reload" variant="primary" label="Load current settings" loading={busy}
-                  onPress={() => { setBusy(true); void onStale().then((ok) => { if (!ok) setBusy(false); }); }} />
-              ) : (
-                <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
-              )}
-              <Button testID="notifications-sheet-cancel" label="Cancel" disabled={sending} onPress={dismiss} />
-              <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy || outdated}
-                onPress={() => onRemove(provider)} />
-            </View>
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </PopupModal>
+          </View>
+          <Input editable={!outdated} testID="notifications-smtp-username" label="Username" mono value={username} onChangeText={setUsername}
+            placeholder="notifications@example.co.za" />
+          <Input editable={!outdated} testID="notifications-smtp-password" label="Password" mono value={password} onChangeText={setPassword}
+            secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Password"}
+            hint={keep ? "Kept only while the server, port and username stay the same." : undefined} />
+          <Input editable={!outdated} testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
+            placeholder="TradeApp <notifications@example.co.za>" />
+          <Input editable={!outdated} testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
+            placeholder="bounces@example.co.za"
+            hint="Must be on the from address domain and allowed by your mail server. Only the test email proves it." />
+        </FormGrid>
+          <Note>
+            {`Publish SPF, DKIM and DMARC for ${domain}, or mail may land in spam. Railway must be on the Pro plan for the server to be reachable.`}
+          </Note>
+        </>
+      ) : (
+        <>
+        <FormGrid>
+          <Input editable={!outdated} testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
+            placeholder={installed && p.token_id ? `${p.token_id} (enter the full token ID to save)` : "Token ID"} />
+          <Input editable={!outdated} testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
+            secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Token secret"}
+            hint={keep ? "Kept only while the token ID stays the same." : undefined} />
+        </FormGrid>
+        </>
+      )}
+      <View style={{ gap: 5 }}>
+        <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Confirm your identity</Text>
+        {stepUp ? (
+          <View testID="notifications-sheet-step-up" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 12 }}>
+            <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
+              onCancel={() => setStepUp(null)} onDone={() => { setStepUp(null); void save(); }} />
+          </View>
+        ) : (
+          <View style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
+            paddingVertical: 8, minHeight: 36, justifyContent: "center" }}>
+            <Text style={{ color: c.text, fontSize: 14 }}>Use a passkey or authenticator</Text>
+          </View>
+        )}
+      </View>
+      <Note tone="warn">
+        {email || postmark
+          ? "Removing these settings pauses email if they are the ones sending it. Switching provider, or to the Railway settings, is a separate, confirmed step."
+          : "Removing these settings pauses SMS. Switching to the Railway settings is a separate, confirmed step."}
+      </Note>
+      {error ? (
+        <Text testID="notifications-sheet-error" accessibilityRole="alert"
+          style={{ color: c.danger, fontSize: 13 }}>{error}</Text>
+      ) : null}
+    </AdminDialog>
   );
 }

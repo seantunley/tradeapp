@@ -131,6 +131,10 @@ The three reward pushes mark themselves `personal: true`: the admins' new vouche
 
 `GET /api/admin/rewards/users` lists every dealer account; it used to stop at 1,000. PostgreSQL adds up the ledger for the people listed ([rewards](../../backend/routes/rewards.py)), so the ledger itself is not sent to the API. The sum covers a person's whole ledger, as before. The list reads only the account fields it shows. An entry whose points are not stored as a number counts as nothing.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Rewards messages spell the brand "TradeApp". Points, vouchers and the switch are unchanged. Granting points and answering a voucher use the cockpit's one pop-up.
+
 ## Revision history
 
 | Date | Version | Change |

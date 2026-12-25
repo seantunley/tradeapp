@@ -1,6 +1,7 @@
 /** Billing amounts are whole cents, excluding VAT, as the billing API sends them (#862). */
 import { parseRand } from "@/src/utils/format";
-import { sastDate, sastDay, sastLocaleString } from "@/src/utils/sast";
+import { sastDate } from "@/src/utils/sast";
+import { adminDay, adminTime } from "@/src/features/admin-shell/dates";
 
 export const MAX_CENTS = 100_000_000; // R1,000,000: the server's limit on a price or payment
 
@@ -33,12 +34,12 @@ export const centsToInput = (cents: number) => (cents / 100).toFixed(2);
 /** Today's SAST date, "2026-12-11". */
 export const todaySast = () => sastDate(new Date());
 
-/** A stored date or time as its SAST day, "2026-12-11"; "—" when there is none. */
-export const day = (v?: string | null) => (v ? sastDay(v) || "—" : "—");
+/** A stored date or time as its SAST day, "11 Dec 2026"; "—" when there is none. */
+export const day = (v?: string | null) => adminDay(v) || "—";
 
 /** A stored time in SAST, "11 Dec 2026, 14:05"; "—" when there is none. */
 export const when = (v?: string | null) =>
-  (v && sastLocaleString(v, "en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })) || "—";
+  adminTime(v) || "—";
 
 /** The problem with a manual payment, or null when the server should take it. `dueCents`: what is still owed. */
 export function paymentProblem(amount: string, paidOn: string, reference: string, dueCents: number): string | null {

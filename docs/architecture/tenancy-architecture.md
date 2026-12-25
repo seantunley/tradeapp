@@ -363,6 +363,10 @@ Switching a dealership off also switches off its users, each marked `disabled_by
 
 A cover is stored with the dealership it was given for (`agent_dealership_id`). The owner is shown that dealership, not the home dealership of a group manager. Covers saved before that field existed show the dealer's own dealership.
 
+## After the UX check of 25 December 2026 (#1536)
+
+`GET /api/admin/people` takes `person_id` to read one person for a page opened from its own address. It is for admins only, like the rest of that route. A regional manager's address can name a dealership and car, but the reads behind it still answer 404 outside the assigned dealerships.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -150,7 +150,7 @@ describe.each([
 
   test("a set-up link that can't open is reported without the key or the link (#323 review)", async () => {
     const marker = "MARKERSECRET2345";
-    const uri = `otpauth://totp/TradeAPP:a%40b.co?secret=${marker}&issuer=TradeAPP`;
+    const uri = `otpauth://totp/TradeApp:a%40b.co?secret=${marker}&issuer=TradeApp`;
     const sent: any[] = [];
     reportError.resetErrorReports();
     reportError.configureErrorReports(async (body: any) => { sent.push(body); }, "ios");

@@ -329,6 +329,10 @@ On an iPhone the app must first be added to the Home Screen, as for every other 
 
 An address typed without https goes to https with a 308 from the gateway, path and query kept. The installed app and its service worker already ran on https only.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The web app's name, install banner and push fallback spell the brand "TradeApp". The manifest's id, scope and icons are unchanged, so an installed app stays the same app. The root layout reads a regional manager's address before the router tidies it.
+
 ## Revision history
 
 | Date | Version | Change |

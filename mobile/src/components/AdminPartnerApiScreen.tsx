@@ -22,9 +22,10 @@ import { parseTime, sastDate, sastDay, sastLocaleDateString, sastParts } from "@
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, Modal, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, TextInput, Platform, Linking } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { PopupModal } from "@/src/components/PopupModal";
+import { AdminDialog, FormGrid, FullRow } from "@/src/features/admin-shell/AdminDialog";
+import { Field } from "@/src/features/admin-users/Field";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useStepUp } from "@/src/features/admin-shell/useStepUp";
@@ -33,9 +34,11 @@ import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
 import { useCockpitColors } from "@/src/theme/cockpit";
+import Check from "lucide-react-native/icons/check";
+import Copy from "lucide-react-native/icons/copy";
 import Plus from "lucide-react-native/icons/plus";
 import { AdminPage, Button, Card, PageHeader } from "@/src/features/admin-shell/ui";
 
@@ -214,7 +217,7 @@ export default function AdminPartnerApiScreen() {
     <AdminPage scroll testID="admin-partner-api">
       <PageHeader
         title="Partner API"
-        description="API keys, IP allowlists and monthly billing for partners who query the TradeAPP VIN data API."
+        description="API keys, IP allowlists and monthly billing for partners who query the TradeApp VIN data API."
         actions={<Button testID="partner-api-new" icon={Plus} label="Add partner" variant="primary" onPress={() => setCreateOpen(true)} />}
       />
 
@@ -396,141 +399,87 @@ export default function AdminPartnerApiScreen() {
 
       {/* ----- New-key overlay (one-time display) ----- */}
       {newKeyOverlay ? (
-        <PopupModal transparent visible>
-          <View style={styles.backdrop}>
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.paper },
-                // C4a modal elevation (recon § 3): on web, promote to
-                // colors.cardElev so the overlay lifts above the
-                // same-tone cockpit backdrop. Native keeps paper.
-                Platform.OS === "web" && { backgroundColor: colors.cardElev },
-              ]}
-            >
-              <Text style={styles.cardTitle}>{newKeyOverlay.name} — new API key</Text>
-              <Text style={{ color: colors.warning, fontSize: 12, marginBottom: 10 }}>
-                ⚠ Save this key now. It will NOT be shown again.
-              </Text>
-              <View style={styles.keyBox}>
-                <Text style={styles.keyText} selectable>{newKeyOverlay.key}</Text>
-              </View>
-              {copied === "failed" ? (
-                <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12, marginTop: 8 }}>
-                  Couldn&apos;t copy the key. Select it above and copy it yourself before you press Done.
-                </Text>
-              ) : null}
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-                <TouchableOpacity
-                  style={[styles.actionBtnGhost, { borderColor: colors.primary, flex: 1 }]}
-                  onPress={() => copyKey(newKeyOverlay.key)}
-                >
-                  <Ionicons name={copied === "yes" ? "checkmark" : "copy-outline"} size={14} color={colors.primary} />
-                  <Text style={[styles.actionBtnTxt, { color: colors.primary }]}>{copied === "yes" ? "Copied" : "Copy"}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]}
-                  onPress={() => setNewKeyOverlay(null)}
-                >
-                  <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Done</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+        <AdminDialog title={`${newKeyOverlay.name}: new API key`} description="Save this key now. It will not be shown again."
+          footer={<>
+            <Button label={copied === "yes" ? "Copied" : "Copy"} icon={copied === "yes" ? Check : Copy} onPress={() => copyKey(newKeyOverlay.key)} />
+            <Button label="Done" variant="primary" onPress={() => setNewKeyOverlay(null)} />
+          </>}>
+          <View style={styles.keyBox}>
+            <Text style={styles.keyText} selectable>{newKeyOverlay.key}</Text>
           </View>
-        </PopupModal>
+          {copied === "failed" ? (
+            <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12 }}>
+              Couldn&apos;t copy the key. Select it above and copy it yourself before you press Done.
+            </Text>
+          ) : null}
+        </AdminDialog>
       ) : null}
 
       {/* ----- Usage modal ----- */}
       {usageOpen ? (
-        <PopupModal transparent visible onRequestClose={closeUsage}>
-          <View style={styles.backdrop}>
-            <View
-              style={[
-                styles.usageSheet,
-                { backgroundColor: colors.paper },
-                Platform.OS === "web" && { backgroundColor: colors.cardElev },
-              ]}
-            >
-              <View style={styles.usageHead}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{usageOpen.name} — Usage & Billing</Text>
-                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
-                    Rate: R{usageOpen.cost_zar_per_lookup} per successful lookup
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={closeUsage} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
-                  <Ionicons name="close" size={20} color={colors.text} />
-                </TouchableOpacity>
-              </View>
-
+        <AdminDialog size="wide" title={`${usageOpen.name}: usage and billing`} onClose={closeUsage}
+          description={`Rate: R${usageOpen.cost_zar_per_lookup} per successful lookup`}>
               {/* Month picker */}
-              <View style={styles.monthRow}>
-                <Text style={styles.kvLabel}>Month</Text>
-                <TextInput
-                  style={styles.monthInput}
-                  value={month}
-                  onChangeText={setMonth}
-                  placeholder="YYYY-MM"
-                  placeholderTextColor={colors.textDisabled}
-                />
-                <TouchableOpacity
-                  style={[styles.actionBtn, { backgroundColor: colors.primary }]}
-                  onPress={() => openUsage(usageOpen, month)}
-                >
-                  <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Reload</Text>
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.md }}>
-                {usageLoading ? (
-                  <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
-                ) : usage ? (
-                  <>
-                    <Text style={[styles.h3, { marginBottom: spacing.sm }]}>{monthName(usage.month)}</Text>
-                    <View style={styles.statGrid}>
-                      <StatTile label="Successful" value={String(usage.stats.successful_lookups)} tint={colors.success} />
-                      <StatTile label="Failed" value={String(usage.stats.failed_lookups)} tint={colors.danger} />
-                      <StatTile label="From cache" value={String(usage.stats.served_from_cache)} tint={colors.primary} />
-                      <StatTile label="Outvin credits" value={String(usage.stats.outvin_credits_burned)} tint={colors.warning} />
-                      <StatTile
-                        label="Amount billable"
-                        value={`R${usage.stats.amount_zar.toLocaleString()}`}
-                        tint={colors.success}
-                        big
-                      />
-                    </View>
-
-                    <Text style={[styles.h3, { marginTop: spacing.md }]}>Recent calls</Text>
-                    {usage.recent_calls.length === 0 ? (
-                      <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 6 }}>No calls this period.</Text>
-                    ) : (
-                      <View style={styles.tbl}>
-                        <View style={[styles.tblRow, styles.tblHead]}>
-                          <Text style={[styles.tblCell, styles.tblCellHead, { flex: 1.8 }]}>VIN</Text>
-                          <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.8 }]}>Status</Text>
-                          <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.9 }]}>Cache</Text>
-                          <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.9 }]}>Billed</Text>
-                          <Text style={[styles.tblCell, styles.tblCellHead, { flex: 1.6 }]}>When</Text>
-                        </View>
-                        {usage.recent_calls.map((r, i) => (
-                          <View key={i} style={styles.tblRow}>
-                            <Text style={[styles.tblCell, { flex: 1.8 }]} numberOfLines={1}>{r.vin}</Text>
-                            <Text style={[styles.tblCell, { flex: 0.8, color: r.status_code === 200 ? colors.success : colors.danger }]}>{r.status_code}</Text>
-                            <Text style={[styles.tblCell, { flex: 0.9 }]}>{r.served_from_cache ? "cached" : (r.outvin_hit ? "Outvin" : "—")}</Text>
-                            <Text style={[styles.tblCell, { flex: 0.9 }]}>R{r.cost_billed_zar}</Text>
-                            <Text style={[styles.tblCell, { flex: 1.6 }]} numberOfLines={1}>{parseTime(r.started_at) ? `${sastDay(r.started_at)} ${String(sastParts(parseTime(r.started_at)!).hours).padStart(2, "0")}:${String(sastParts(parseTime(r.started_at)!).minutes).padStart(2, "0")}` : String(r.started_at ?? "")}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-                  </>
-                ) : (
-                  <Text style={{ color: colors.textSecondary, textAlign: "center", marginTop: spacing.md }}>No data.</Text>
-                )}
-              </ScrollView>
-            </View>
+          <View style={styles.monthRow}>
+            <Text style={styles.kvLabel}>Month</Text>
+            <TextInput
+              style={styles.monthInput}
+              value={month}
+              onChangeText={setMonth}
+              placeholder="YYYY-MM"
+              placeholderTextColor={colors.textDisabled}
+            />
+            <Button label="Reload" onPress={() => openUsage(usageOpen, month)} />
           </View>
-        </PopupModal>
+
+          <View>
+            {usageLoading ? (
+              <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
+            ) : usage ? (
+              <>
+                <Text style={[styles.h3, { marginBottom: spacing.sm }]}>{monthName(usage.month)}</Text>
+                <View style={styles.statGrid}>
+                  <StatTile label="Successful" value={String(usage.stats.successful_lookups)} tint={colors.success} />
+                  <StatTile label="Failed" value={String(usage.stats.failed_lookups)} tint={colors.danger} />
+                  <StatTile label="From cache" value={String(usage.stats.served_from_cache)} tint={colors.primary} />
+                  <StatTile label="Outvin credits" value={String(usage.stats.outvin_credits_burned)} tint={colors.warning} />
+                  <StatTile
+                    label="Amount billable"
+                    value={`R${usage.stats.amount_zar.toLocaleString()}`}
+                    tint={colors.success}
+                    big
+                  />
+                </View>
+
+                <Text style={[styles.h3, { marginTop: spacing.md }]}>Recent calls</Text>
+                {usage.recent_calls.length === 0 ? (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 6 }}>No calls this period.</Text>
+                ) : (
+                  <View style={styles.tbl}>
+                    <View style={[styles.tblRow, styles.tblHead]}>
+                      <Text style={[styles.tblCell, styles.tblCellHead, { flex: 1.8 }]}>VIN</Text>
+                      <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.8 }]}>Status</Text>
+                      <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.9 }]}>Cache</Text>
+                      <Text style={[styles.tblCell, styles.tblCellHead, { flex: 0.9 }]}>Billed</Text>
+                      <Text style={[styles.tblCell, styles.tblCellHead, { flex: 1.6 }]}>When</Text>
+                    </View>
+                    {usage.recent_calls.map((r, i) => (
+                      <View key={i} style={styles.tblRow}>
+                        <Text style={[styles.tblCell, { flex: 1.8 }]} numberOfLines={1}>{r.vin}</Text>
+                        <Text style={[styles.tblCell, { flex: 0.8, color: r.status_code === 200 ? colors.success : colors.danger }]}>{r.status_code}</Text>
+                        <Text style={[styles.tblCell, { flex: 0.9 }]}>{r.served_from_cache ? "cached" : (r.outvin_hit ? "Outvin" : "—")}</Text>
+                        <Text style={[styles.tblCell, { flex: 0.9 }]}>R{r.cost_billed_zar}</Text>
+                        <Text style={[styles.tblCell, { flex: 1.6 }]} numberOfLines={1}>{parseTime(r.started_at) ? `${sastDay(r.started_at)} ${String(sastParts(parseTime(r.started_at)!).hours).padStart(2, "0")}:${String(sastParts(parseTime(r.started_at)!).minutes).padStart(2, "0")}` : String(r.started_at ?? "")}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </>
+            ) : (
+              <Text style={{ color: colors.textSecondary, textAlign: "center", marginTop: spacing.md }}>No data.</Text>
+            )}
+          </View>
+        </AdminDialog>
       ) : null}
       {stepUpPrompt}
     </AdminPage>
@@ -555,9 +504,6 @@ function PartnerModal({
   onCreated?: (key: string, name: string) => void;
   onSaved?: () => void;
 }) {
-  const _themeColors = useCockpitColors();
-  const colors = _themeColors;
-  const styles = useMemo(() => makeStyles(colors), [colors]);
   const saved = { rate: String(client?.cost_zar_per_lookup ?? 10), limit: String(client?.rate_limit_per_min ?? 30),
     contact: client?.contact_email ?? "", ips: (client?.ip_allowlist ?? []).join(", "), notes: client?.notes ?? "" };
   const [name, setName] = useState(client?.name ?? "");
@@ -629,43 +575,21 @@ function PartnerModal({
   };
 
   return (<>
-    <PopupModal transparent visible={visible} onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.paper },
-            Platform.OS === "web" && { backgroundColor: colors.cardElev },
-          ]}
-        >
-          <Text style={styles.cardTitle}>{client ? `Edit ${client.name}` : "Add partner"}</Text>
-          {client ? null : (<>
-            <Text style={styles.formLbl}>Name *</Text>
-            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Kredo" placeholderTextColor={colors.textDisabled} />
-          </>)}
-          <Text style={styles.formLbl}>{client ? "Rate (R per lookup) *, for lookups from now on" : "Rate (R per lookup) *"}</Text>
-          <TextInput testID="partner-rate" style={styles.input} value={rate} onChangeText={setRate} keyboardType="number-pad" />
-          <Text style={styles.formLbl}>Rate limit (requests / minute — 0 = unlimited)</Text>
-          <TextInput testID="partner-rate-limit" style={styles.input} value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" placeholderTextColor={colors.textDisabled} />
-          <Text style={styles.formLbl}>Contact email</Text>
-          <TextInput style={styles.input} value={contact} onChangeText={setContact} placeholder="integrations@partner.com" placeholderTextColor={colors.textDisabled} autoCapitalize="none" />
-          <Text style={styles.formLbl}>IP allowlist (comma-separated, optional)</Text>
-          <TextInput style={styles.input} value={ips} onChangeText={setIps} placeholder="203.0.113.10, 203.0.113.11" placeholderTextColor={colors.textDisabled} autoCapitalize="none" />
-          <Text style={styles.formLbl}>Notes</Text>
-          <TextInput style={[styles.input, { minHeight: 60 }]} value={notes} onChangeText={setNotes} multiline placeholder="Internal notes" placeholderTextColor={colors.textDisabled} />
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-            <TouchableOpacity style={[styles.actionBtnGhost, { borderColor: colors.border, flex: 1 }]} onPress={() => { reset(); onClose(); }}>
-              <Text style={[styles.actionBtnTxt, { color: colors.text }]}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]} onPress={submit} disabled={busy}>
-              {busy ? <TradeAppLoading color={colors.onPrimary} /> : (
-                <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>{client ? "Save" : "Create & Generate Key"}</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </PopupModal>
+    <AdminDialog visible={visible} size="form" title={client ? `Edit ${client.name}` : "Add partner"} closeDisabled={busy}
+      onClose={() => { reset(); onClose(); }}
+      footer={<>
+        <Button label="Cancel" disabled={busy} onPress={() => { reset(); onClose(); }} />
+        <Button label={client ? "Save" : "Create and show key"} variant="primary" loading={busy} onPress={submit} />
+      </>}>
+      <FormGrid>
+        {client ? null : <FullRow><Field label="Name" value={name} onChangeText={setName} placeholder="Kredo" /></FullRow>}
+        <Field label={client ? "Rate, rands per lookup from now on" : "Rate, rands per lookup"} testID="partner-rate" value={rate} onChangeText={setRate} keyboardType="number-pad" />
+        <Field label="Requests a minute (0 for no limit)" testID="partner-rate-limit" value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" />
+        <Field label="Contact email" value={contact} onChangeText={setContact} placeholder="integrations@partner.com" autoCapitalize="none" />
+        <Field label="Allowed IP addresses (optional)" value={ips} onChangeText={setIps} placeholder="203.0.113.10, 203.0.113.11" autoCapitalize="none" hint="Separate them with commas." />
+        <FullRow><Field label="Notes" value={notes} onChangeText={setNotes} multiline placeholder="Internal notes" /></FullRow>
+      </FormGrid>
+    </AdminDialog>
     {stepUp.prompt}
   </>);
 }
@@ -693,11 +617,6 @@ function StatTile({ label, value, tint, big }: { label: string; value: string; t
 // Styles
 // ---------------------------------------------------------------------------
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: spacing.md },
-  title: { color: colors.text, fontSize: 22, fontWeight: "800", letterSpacing: -0.3 },
-  subtitle: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 2 },
-  newBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.primary, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 10 },
-  newBtnTxt: { color: colors.onPrimary, fontSize: 14, fontWeight: "800" },
   docsRow: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 12, marginBottom: spacing.md },
   docsBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: colors.primary + "77" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
@@ -717,16 +636,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   emptyBox: { borderStyle: "dashed" as const, borderWidth: 1, borderRadius: radius.md, padding: spacing.lg, alignItems: "center", gap: 4, marginTop: spacing.md },
 
   // ----- overlays -----
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: spacing.md },
-  card: { width: "100%" as const, maxWidth: 500 as any, borderRadius: radius.lg, padding: spacing.md },
-  cardTitle: { color: colors.text, fontSize: 17, fontWeight: "800", marginBottom: 6 },
-  formLbl: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 as const, marginTop: 10, marginBottom: 4 },
-  input: { backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8, color: colors.text, fontSize: 13 },
   keyBox: { backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 10 },
   keyText: { color: colors.primary, fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }) as any, fontSize: 12 },
-  usageSheet: { width: "100%" as const, maxWidth: 900 as any, maxHeight: "92%" as any, borderRadius: radius.lg, overflow: "hidden" as const },
-  usageHead: { flexDirection: "row", alignItems: "center", padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 8 },
-  closeBtn: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: colors.card },
   monthRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   monthInput: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10, paddingVertical: 6, color: colors.text, fontSize: 13 },
   statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

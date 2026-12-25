@@ -189,6 +189,7 @@ export default function AppLayout() {
         <Tabs.Screen name="vin-reports/new" options={{ href: null }} />
         <Tabs.Screen name="partner-api" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
+        <Tabs.Screen name="my-covers" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
         <Tabs.Screen name="trading-desk" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />

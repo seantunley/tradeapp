@@ -7,7 +7,7 @@ import { ambiguous, refusal } from "@/src/redesign/vin/model";
 import { useVinReports } from "@/src/redesign/vin/useVinReports";
 
 const NO_RECORDS = "No Service History records were found for this VIN. Nothing was charged.";
-const UNAVAILABLE = "Service History couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; if it keeps failing, contact TradeAPP.";
+const UNAVAILABLE = "Service History couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; if it keeps failing, contact TradeApp.";
 
 let mockOrder: () => Promise<unknown> = () => Promise.resolve({});
 let mockLookup: () => Promise<unknown> = () => Promise.reject({ status: 404 });
@@ -44,7 +44,7 @@ async function ready() {
 
 beforeEach(() => { mockToastError.mockClear(); mockToastSuccess.mockClear(); mockApiFetch.mockClear(); });
 
-describe("a refused or failed order says why, in TradeAPP's words", () => {
+describe("a refused or failed order says why, in TradeApp's words", () => {
   it("shows the server's no-records message on a 404, not a generic provider line", async () => {
     mockOrder = () => Promise.reject({ status: 404, message: NO_RECORDS });
     const h = await ready();

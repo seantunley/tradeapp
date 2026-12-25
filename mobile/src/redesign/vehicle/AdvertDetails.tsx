@@ -121,7 +121,7 @@ export function AdvertSheet({ open, onClose, onOpenAdvert, site, title, line, de
             ))}
           </View>
         ) : <Text style={s.words} selectable>{details?.note}</Text>}
-        <Text style={s.small}>{condition ? `From ${name}’ own inspection. TradeAPP hasn’t checked it.` : `Written by the seller on ${name}. TradeAPP hasn’t checked it.`}</Text>
+        <Text style={s.small}>{condition ? `From ${name}’ own inspection. TradeApp hasn’t checked it.` : `Written by the seller on ${name}. TradeApp hasn’t checked it.`}</Text>
       </View>
     </Sheet>
   );

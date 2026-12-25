@@ -118,7 +118,7 @@ function RequestAccess() {
       <View style={{ width: "100%" }}>
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Request dealer access</Text>
         <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6, maxWidth: 520 }]}>
-          TradeAPP is for verified South African dealerships. We check every request before switching on access.
+          TradeApp is for verified South African dealerships. We check every request before switching on access.
         </Text>
         {!wide ? <View style={s.steps}>
           {STEPS.map(([title, line]) => (

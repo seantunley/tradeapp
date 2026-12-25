@@ -148,6 +148,10 @@ Check the encoded length before requesting a decoder slot. Decode the data URI a
 
 Licence-disc decoding shares the bounded image executor with other image transformations. A burst can produce a temporary busy response before decoding. Check the image queue and rejection counts alongside scan outcomes. Preserve the existing input checks and avoid duplicate paid requests on retry.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The texted scan link now reads "TradeApp: scan the licence disc here". The link, its 30 minutes and the sign-in check are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

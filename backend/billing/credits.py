@@ -38,7 +38,7 @@ from billing import clients, items
 BALANCES, LEDGER, REQUESTS = "billing_credits", "billing_credit_ledger", "billing_credit_requests"
 TABLES = (BALANCES, LEDGER, REQUESTS)
 BUNDLES = "credit_bundles"  # the billing_settings row holding the admin's bundles
-ADDON, ADDON_NAME = "tradeapp_credits", "TradeAPP credits"  # the Lago add-on every credit invoice's one fee is on
+ADDON, ADDON_NAME = "tradeapp_credits", "TradeApp credits"  # the Lago add-on every credit invoice's one fee is on
 MAX_BUNDLES = 20
 MAX_OPEN = 3  # credit invoices a payer may have waiting (asked for, or issued and unpaid) at once
 WAITING = ("requested", "issuing")  # a request not yet invoiced

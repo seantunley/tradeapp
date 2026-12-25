@@ -11,6 +11,8 @@ import { sastLocaleDateString } from "@/src/utils/sast";
 import { NAV_GROUPS, type AdminDestination } from "./nav";
 import { Button, useNow } from "./ui";
 
+export const BAR_HEIGHT = 62;
+
 export function AdminBar({ active }: { active: AdminDestination }) {
   const { mode, toggle } = useTheme();
   const c = useCockpitColors();
@@ -20,7 +22,7 @@ export function AdminBar({ active }: { active: AdminDestination }) {
   useAdminFace(c.info, c.borderLight);
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 32, minHeight: 62,
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 32, height: BAR_HEIGHT,
       backgroundColor: c.paper, borderBottomWidth: 1, borderColor: c.border }}>
       <Text style={{ color: c.textSecondary, fontSize: 13 }}>Administration</Text>
       <ChevronRight size={14} color={c.textDisabled} />

@@ -74,7 +74,7 @@ describe("WebTooltips", () => {
     Object.defineProperties(strip, { scrollWidth: { value: 900 }, clientWidth: { value: 356 } });
     strip.getBoundingClientRect = at(16, 372);
     const chip = (left: number, right: number) => {
-      const el = strip.appendChild(button("No Deal Done"));
+      const el = strip.appendChild(button("No deal"));
       el.getBoundingClientRect = at(left, right);
       return el;
     };

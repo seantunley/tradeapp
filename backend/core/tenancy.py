@@ -258,13 +258,13 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     if is_regional(me):
         raise HTTPException(403, "Regional Manager access is read-only.")
     if not dealership_id:
-        raise HTTPException(400, "Your account has no dealership. Please contact TradeAPP.")
+        raise HTTPException(400, "Your account has no dealership. Please contact TradeApp.")
     if (me.get("dealer_group_id") or user.get("dealership_ids")) and dealership_id != user.get("dealership_id"):
         raise HTTPException(403, "You can only act for the dealership you have chosen.")
     if not live(rows.get(dealership_id)):
         raise HTTPException(403, "That dealership is suspended or no longer exists.")
     if home and not live(rows.get(home)):
-        raise HTTPException(403, "Your dealership is suspended. Please contact TradeAPP.")
+        raise HTTPException(403, "Your dealership is suspended. Please contact TradeApp.")
     if dealership_id == home:
         return
     gid = me.get("dealer_group_id")

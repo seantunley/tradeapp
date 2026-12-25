@@ -146,7 +146,7 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
       {note(d.note)}
       {note("Prepare for verification · no upload required now")}
     </View>)}
-    {note("You can continue without uploading documents. Do not email identity documents, banking information or tax certificates unless TradeAPP provides a verified secure channel.")}
+    {note("You can continue without uploading documents. Do not email identity documents, banking information or tax certificates unless TradeApp provides a verified secure channel.")}
   </>;
 
   async function send(kind: DocumentKind, file: () => Promise<Blob | null>) {
@@ -199,7 +199,7 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
       choose={() => { void choose(d.kind); }} photograph={() => { void photograph(d.kind); }}
       dropped={(files) => dropped(d.kind, files)} remove={(doc) => { void remove(doc); }} />)}
     {!available && note("Adding files is unavailable right now. The files above will be sent with your application: remove any you don't want to send, or come back later to add more.")}
-    {available && note(`Optional. PDF, JPEG or PNG, up to ${MAX_DOCUMENT_MB} MB each and ${MAX_DOCUMENTS} in all. Files are stored encrypted and seen only by the TradeAPP team reviewing your application. Do not upload bank statements or identity documents unless we ask for them.`)}
+    {available && note(`Optional. PDF, JPEG or PNG, up to ${MAX_DOCUMENT_MB} MB each and ${MAX_DOCUMENTS} in all. Files are stored encrypted and seen only by the TradeApp team reviewing your application. Do not upload bank statements or identity documents unless we ask for them.`)}
     {available && full && note("You've reached the limit. Remove a file to add another.")}
   </>;
 }

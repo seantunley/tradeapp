@@ -277,7 +277,7 @@ function VinReportsNewScreen() {
     // Confirm before ordering (APP-3: one tap used to order immediately). The guard is taken before the dialog, so two
     // confirms can't each send an order (#510 review).
     orderingRef.current = true;
-    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report").catch(() => false);  // silent-ok: a confirm dialog that fails to open means no order, the same as Cancel
+    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeApp asks the provider for this report now.", "Order report").catch(() => false);  // silent-ok: a confirm dialog that fails to open means no order, the same as Cancel
     if (!ok) { orderingRef.current = false; return; }
     // One attempt per press: its own key and a payload that never changes, so Try again can't order twice (#244).
     await runAttempt({
@@ -678,7 +678,7 @@ function ResultBody({ data, reportType, colors }: { data: any; reportType?: stri
       <View style={{ gap: 12 }} testID="service-history-result">
         {unavailable.map((p) => (
           <Text key={p} style={{ color: colors.textSecondary, fontSize: 12 }}>
-            {`The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeAPP if you need them.`}
+            {`The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeApp if you need them.`}
           </Text>
         ))}
         {sections.length === 0 && unavailable.length === 0 ? (
@@ -696,7 +696,7 @@ function ResultBody({ data, reportType, colors }: { data: any; reportType?: stri
           </View>
         ))}
         {data.shortened ? (
-          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Part of this report could not be shown in full. Contact TradeAPP if you need it.</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Part of this report could not be shown in full. Contact TradeApp if you need it.</Text>
         ) : null}
       </View>
     );

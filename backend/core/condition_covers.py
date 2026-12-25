@@ -76,5 +76,5 @@ async def cancel_covers(sub, covers, revision, now, what="condition", link_id=No
         elif user.get("email"):  # the layer is off: the old email, unchanged
             link = f'<p><a href="{escape(base + path)}">Review vehicle in Give cover</a></p>' if base else ""
             await notify_outbox.enqueue(key + ":email", "email", user["email"], {
-                "subject": f"TradeAPP vehicle {what} changed", "html": f"<p>{escape(message)}</p>{link}",
+                "subject": f"TradeApp vehicle {what} changed", "html": f"<p>{escape(message)}</p>{link}",
             })

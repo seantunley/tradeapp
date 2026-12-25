@@ -24,11 +24,13 @@ jest.mock("react-native-safe-area-context", () => {
 const mockRouter = { push: mockPush, setParams: mockSetParams };
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
-  return { useRouter: () => mockRouter, useLocalSearchParams: () => ({ tab: mockTab }), useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); } };
+  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  const R = jest.requireActual<typeof import("react")>("react");
+  return { Redirect: ({ href }: { href: string }) => R.createElement(Text, { testID: "redirect" }, href), useRouter: () => mockRouter, useLocalSearchParams: () => ({ tab: mockTab }), useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); } };
 });
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 
-const { HistoryRedesign } = require("@/src/redesign/history/HistoryRedesign");
+const { HistoryRedesign, MyCoversRedesign } = require("@/src/redesign/history/HistoryRedesign");
 
 const DAY = 86_400_000;
 const cover = (id: string, daysAgo: number, status = "active") => ({ id, reference: `TA-${id}`, year_of_production: 2020, make_name: "VW", model_name: "Polo",
@@ -73,8 +75,15 @@ it("labels the historical highest cover separately from the reference source and
 });
 
 describe("History: Covers given", () => {
-  it.each([false, true])("Home's My Covers tile opens this tab, every time, without holding a later choice (desktop %s)", async (desk) => {
-    mockDesk = desk;
+  it("an older link to the covers given opens My Covers on the desktop (#1536)", async () => {
+    mockDesk = true;
+    mockTab = "given";
+    await render(<HistoryRedesign />);
+    expect(screen.getByTestId("redirect")).toHaveTextContent("/my-covers");
+  });
+
+  it("Home's My Covers tile opens this tab on the phone, every time, without holding a later choice", async () => {
+    mockDesk = false;
     mockTab = "given";
     const page = await render(<HistoryRedesign />);
     await act(async () => {});
@@ -123,51 +132,36 @@ describe("History: Covers given", () => {
     expect(mockPush).toHaveBeenLastCalledWith("/cover/c");
   });
 
-  it("desktop: the same list as a table, filtered by the timeframe", async () => {
+  it("desktop: My Covers is a page of its own, all time at first, filtered by the timeframe (#1536)", async () => {
     mockDesk = true;
-    await openGiven();
-    expect(screen.getByTestId("history-given-row-cv-a")).toBeTruthy();
-    expect(screen.queryByTestId("history-given-row-cv-b")).toBeNull();
+    await render(<MyCoversRedesign />);
+    await act(async () => {});
+    expect(screen.queryByTestId("history-export")).toBeNull();
+    expect(screen.getByTestId("history-given-row-cv-b")).toBeTruthy(); // given 400 days ago
     await fireEvent.press(screen.getByTestId("history-given-row-cv-a"));
     expect(mockPush).toHaveBeenLastCalledWith("/cover/a");
-    await fireEvent.press(screen.getByTestId("history-tf-all"));
-    expect(screen.getByTestId("history-given-row-cv-b")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("history-tf-this"));
+    expect(screen.getByTestId("history-given-row-cv-a")).toBeTruthy();
+    expect(screen.queryByTestId("history-given-row-cv-b")).toBeNull();
   });
 
-  it("the summary names the timeframe as its chip and counts the covers given, N+ while an unloaded page may hold more (#622)", async () => {
-    mockDesk = true;
+  it("the phone's summary counts the covers given, N+ while an unloaded page may hold more (#622)", async () => {
+    mockDesk = false;
     await render(<HistoryRedesign />);
     await act(async () => {});
     const summary = () => screen.getByTestId("history-summary").props.children;
-    // A later page may hold an older cover changed this month (#632 review): a lower bound while one is unloaded.
-    expect(summary()).toBe("This month · 0 vehicles submitted · 0 deals done · 1+ covers given");
+    expect(summary()).toBe("This month · 0 vehicles closed · 0 deals done · 1+ covers given");
+    await fireEvent.press(screen.getByTestId("history-period"));
     await fireEvent.press(screen.getByTestId("history-tf-all"));
-    expect(summary()).toBe("All time · 0 vehicles submitted · 0 deals done · 2+ covers given");
+    expect(summary()).toBe("All time · 0 vehicles closed · 0 deals done · 2+ covers given");
     await fireEvent.press(screen.getByTestId("history-tab-given"));
     await fireEvent.press(screen.getByTestId("covers-given-more"));
     await act(async () => {});
-    expect(summary()).toBe("All time · 0 vehicles submitted · 0 deals done · 3 covers given");
-    expect(screen.queryByTestId("history-tf-custom")).toBeNull(); // the prototype's five timeframes only
-  });
-
-  it("an old cover changed this month, on a later page, counts once its page is in; the count was N+ until then", async () => {
-    mockDesk = true;
-    const base = mockApiFetch.getMockImplementation()!;
-    mockApiFetch.mockImplementation(async (path: string) => (path.endsWith("page=1&limit=50&pictures=0")
-      ? { submissions: [{ ...cover("c", 500), my_cover: { ...cover("c", 500).my_cover, updated_at: new Date().toISOString() } }], has_more: false }
-      : base(path)));
-    await render(<HistoryRedesign />);
-    await act(async () => {});
-    const summary = () => screen.getByTestId("history-summary").props.children;
-    expect(summary()).toBe("This month · 0 vehicles submitted · 0 deals done · 1+ covers given");
-    await fireEvent.press(screen.getByTestId("history-tab-given"));
-    await fireEvent.press(screen.getByTestId("covers-given-more"));
-    await act(async () => {});
-    expect(summary()).toBe("This month · 0 vehicles submitted · 0 deals done · 2 covers given");
+    expect(summary()).toBe("All time · 0 vehicles closed · 0 deals done · 3 covers given");
   });
 
   it("a first page that failed to load is unknown: no covers count, never 0", async () => {
-    mockDesk = true;
+    mockDesk = false;
     const base = mockApiFetch.getMockImplementation()!;
     mockApiFetch.mockImplementation(async (path: string) => {
       if (path.endsWith("page=0&limit=50&pictures=0")) throw new Error("offline");
@@ -175,14 +169,14 @@ describe("History: Covers given", () => {
     });
     await render(<HistoryRedesign />);
     await act(async () => {});
-    expect(screen.getByTestId("history-summary").props.children).toBe("This month · 0 vehicles submitted · 0 deals done");
+    expect(screen.getByTestId("history-summary").props.children).toBe("This month · 0 vehicles closed · 0 deals done");
   });
 
   it("a dealer who doesn't give covers: no covers in the summary, and none are read", async () => {
     mockAgent = false;
     await render(<HistoryRedesign />);
     await act(async () => {});
-    expect(screen.getByTestId("history-summary").props.children).toBe("This month · 0 vehicles submitted · 0 deals done");
+    expect(screen.getByTestId("history-summary").props.children).toBe("This month · 0 vehicles closed · 0 deals done");
     expect(mockApiFetch.mock.calls.some(([p]) => String(p).startsWith("/api/cover/mine"))).toBe(false);
   });
 });

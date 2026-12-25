@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { manualMonitoring } from "../operations/economy";
+import { useFrame, useWallDisplay } from "@/src/features/admin-shell/CockpitFrame";
 import { useInsight } from "../operations/noc/useInsight";
 import { filterQuery, withChecks, type Checks, type Summary, type Command, type Filters } from "./model";
 import type { Probe } from "./response";
@@ -16,6 +17,9 @@ const send = async (path: string, body: Command | Filters, generation = authGene
 export default function BackupHost({ exit }: { exit: () => void }) {
   const pulse = useInsight<Pulse>("/api/backups/pulse", 30000);
   const overview = useInsight<Summary | { enabled: false }>(pulse.data?.enabled ? "/api/backups/overview" : null, null);
+  const { framed } = useFrame();
+  const [wall, setWall] = useState(false);
+  useWallDisplay(wall);
   const last = useRef<string | undefined>(undefined);
   const { reload } = overview;
   const { prompt, ready, send: checked } = useStepUp();
@@ -46,10 +50,12 @@ export default function BackupHost({ exit }: { exit: () => void }) {
           failing: pulse.failing || overview.failing,
           manual: manualMonitoring(),
           web: Platform.OS === "web",
+          framed,
           beat: pulse.data?.at,
           asking: !!prompt,
         }}
         onExit={async () => exit()}
+        onWall={async (on) => setWall(on)}
         onRefresh={async () => {
           pulse.reload();
           reload();

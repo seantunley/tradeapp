@@ -36,7 +36,7 @@ export function DeleteAccountModal({
         method: "DELETE",
         body: JSON.stringify({ password, reason: reason.trim() || undefined }),
       });
-      toast.success("Account deactivated", "Your account has been deactivated. TradeAPP retains your dealership records for legal and auditing purposes.");
+      toast.success("Account deactivated", "Your account has been deactivated. TradeApp retains your dealership records for legal and auditing purposes.");
       onDeleted();
     } catch (e: any) {
       toast.error("Couldn't delete account", e, "Please try again.");
@@ -50,7 +50,7 @@ export function DeleteAccountModal({
         <Pressable style={styles.deleteModalCard} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <Text style={styles.deleteModalTitle}>Delete Your Account</Text>
           <Text style={styles.deleteModalBody}>
-            Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.
+            Your account is deactivated immediately. TradeApp retains your dealership records for legal and auditing purposes.
             {"\n\n"}
             The dealership itself is not deleted (only your user account).
             {"\n\n"}

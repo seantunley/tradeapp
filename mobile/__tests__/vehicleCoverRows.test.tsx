@@ -23,7 +23,7 @@ const deals: [string, any, Record<string, string>][] = [
   ["kept for stock", { done: true, buyer: { kind: "stock", cover_id: null } },
     { a: "Closed: kept for stock", b: "Closed: kept for stock", c: "Closed: kept for stock" }],
   ["sold outside", { done: true, sold: true, buyer: { kind: "outside", cover_id: null } },
-    { a: "Closed: sold outside TradeAPP", b: "Closed: sold outside TradeAPP", c: "Closed: sold outside TradeAPP" }],
+    { a: "Closed: sold outside TradeApp", b: "Closed: sold outside TradeApp", c: "Closed: sold outside TradeApp" }],
   ["no deal", { done: false, no_deal_reason: "Covers too low" },
     { a: "Closed, no deal", b: "Closed, no deal", c: "Closed, no deal" }],
 ];

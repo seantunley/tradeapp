@@ -28,7 +28,7 @@ describe("Covers I gave", () => {
   it("names each outcome", () => {
     expect(givenOutcome("cancelled")).toBe("Cancelled · vehicle changed");
     expect(["accepted", "closed", "expired", "declined", "active", undefined].map(givenOutcome))
-      .toEqual(["Accepted", "Closed", "Expired", "Declined by the dealer", "Open", "Open"]);
+      .toEqual(["Accepted", "Closed", "Expired", "Declined by the dealer", "Active", "Active"]);
   });
 
   it("replaces a standing price when another device cancels the cover", async () => {

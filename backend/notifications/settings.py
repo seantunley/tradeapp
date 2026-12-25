@@ -84,11 +84,11 @@ def _build(provider: str, values: dict, secret: str) -> Settings:
     if provider == "smtp":
         return SmtpSettings(host=values["host"], port=int(values["port"]), security=values["security"],
                             username=values["username"], password=secret, from_address=values["from_address"],
-                            from_name=values.get("from_name") or "TradeAPP", reply_to=values.get("reply_to") or None,
+                            from_name=values.get("from_name") or "TradeApp", reply_to=values.get("reply_to") or None,
                             bounce_address=values.get("bounce_address") or None)
     if provider == "postmark":
         return PostmarkSettings(server_token=secret, from_address=values["from_address"],
-                                from_name=values.get("from_name") or "TradeAPP", reply_to=values.get("reply_to") or None,
+                                from_name=values.get("from_name") or "TradeApp", reply_to=values.get("reply_to") or None,
                                 message_stream=values.get("message_stream") or "outbound")
     return BulkSmsSettings(token_id=values["token_id"], token_secret=secret)
 

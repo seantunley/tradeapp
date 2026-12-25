@@ -277,6 +277,10 @@ who sent the car again from there could load it twice. `submission_builder.keep_
 - **Cost.** One read of the ids to change, 200 at a time, then one short transaction per car. It asks no supplier. Measured on 10,000 cars from 300 dealerships: 0.8 s when no car needs it and 6 s for 300 cars. The extra look for a new car takes about
   70 ms for the busiest dealer (486 cars). A new car from a draft pays it once, and only until the row is there.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Messages these jobs send (undelivered notices, saved-search alerts, the weekly summary and push titles) spell the brand "TradeApp". Schedules, keys and retries are unchanged, so a job queued before the change still sends once.
+
 ## Revision history
 
 | Date | Version | Change |

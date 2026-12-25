@@ -238,7 +238,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     // A retake leaves the previous photo in the slot until the new one is accepted.
     if (step === 2) {
       if (standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
-      for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
+      const missing = PHOTO_ORDER.filter((p) => !photos[p.key]).map((p) => p.label);
+      if (missing.length) return `${missing.length === 1 ? "Photo" : "Photos"} missing: ${missing.join(", ")}`;
       return null;
     }
     // Inspection-derived fields — skipped entirely when the dealer
