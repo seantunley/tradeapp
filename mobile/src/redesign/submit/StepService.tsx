@@ -46,7 +46,7 @@ function ServicesDue({ vm, interval }: { vm: SubmitVehicleVM; interval: number |
         <PillRow label={label}>
           {due.map((km) => {
             const on = done.includes(km);
-            return <Chip key={km} label={`${grouped(String(km))} km`} icon={on ? "check" : undefined} on={on} style={{ minWidth: 112 }}
+            return <Chip key={km} label={`${grouped(String(km))} km`} icon={on ? "check" : undefined} on={on} style={{ minWidth: 112, paddingHorizontal: 8 }}
               onPress={() => set(on ? done.filter((k) => k !== km) : [...done, km].sort((a, b) => a - b))} testID={`service-${km}`} />;
           })}
         </PillRow>

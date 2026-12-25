@@ -86,6 +86,12 @@ test("a car serviced every 15 000 km shows three services at 47 300 km, and the 
   expect(form.serviceRecord.done).toEqual([15000, 30000, 45000]);
 });
 
+test.each(["Partial", "Full, with agents", "Full, agents and non-agents"])("the services show when the history is %s", async (answer) => {
+  await render(<Step interval={15000} />);
+  await tap(`svc-${answer}`);
+  expect([15000, 30000, 45000].map((km) => !!screen.getByTestId(`service-${km}`))).toEqual([true, true, true]);
+});
+
 test("skipping records nothing, and so does unticking the last one", async () => {
   await render(<Step interval={15000} />);
   await tap("services-all");
