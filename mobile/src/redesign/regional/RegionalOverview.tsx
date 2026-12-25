@@ -157,18 +157,19 @@ const COLUMNS = (top: number, ready: boolean): Col<Site>[] => {
   ];
 };
 
-/** `place` and `go`: a regional manager's address holds the chosen dealership and its cars (#1536). A dealer with regional
+/** `place` and `go`: a regional manager's address holds the period, the chosen dealership and its cars (#1536). A dealer with regional
  *  reporting has one page, so its choice stays on it. */
 export function RegionalOverview({ dealer, place, go }: { dealer?: boolean; place?: Place; go?: Go }) {
   const desk = useDesk();
   const { width, height } = useWindowDimensions();
-  const [days, setDays] = useState<Days>(30);
   const [term, setTerm] = useState("");
   const [province, setProvince] = useState<string | null>(null);
-  const [own, setOwn] = useState<Pick<Place, "dealership" | "cars" | "car">>({ dealership: null, cars: false, car: null });
+  const [own, setOwn] = useState<Pick<Place, "dealership" | "cars" | "car" | "days">>({ dealership: null, cars: false, car: null, days: 30 });
   const at = place ?? own;
   const move: Go = go ?? ((next) => setOwn(now => ({ ...now, ...next })));
   const picked = at.dealership;
+  const days: Days = at.days;
+  const setDays = (n: Days) => move({ days: n }, { replace: true });
   // On the desktop a choice only changes the panel beside the list, so it replaces the address. On the phone it opens over it.
   const pick = (id: string | null) => move({ dealership: id, cars: false, car: null }, { replace: desk || !id });
   const openCars = (id: string) => move({ dealership: id, cars: true, car: null });

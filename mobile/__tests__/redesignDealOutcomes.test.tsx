@@ -129,7 +129,8 @@ describe("Deal outcomes", () => {
     expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
     expect(screen.getByText("66.7%")).toBeTruthy();
     expect(screen.getByText("33.3%")).toBeTruthy();
-    expect(screen.getByText("TransUnion trade")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy(); // an earlier offer is not TransUnion's (#1538 review)
+    expect(screen.queryByText(/TransUnion/)).toBeNull();
     expect(screen.getByTestId("bucket-pill-pending").props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("Auto-expired")).toBeTruthy();
     expect(screen.getByTestId("outcomes-expired-note")).toBeTruthy();
@@ -158,7 +159,8 @@ describe("Deal outcomes", () => {
     mockParams = { bucket: "deal_done" };
     await open();
     expect(screen.getByTestId("outcomes-table")).toBeTruthy();
-    expect(screen.getByText("TransUnion trade")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
+    expect(screen.queryByText(/TransUnion/)).toBeNull();
     expect(screen.queryByText("Profit")).toBeNull();
     await fireEvent.press(screen.getByTestId("outcomes-table-row-d2"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/d2");

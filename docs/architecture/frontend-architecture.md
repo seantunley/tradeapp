@@ -634,7 +634,7 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | Person | Frame | Address |
 | --- | --- | --- |
 | A dealer with regional reporting | The dealer menu stays beside it (under More on the phone) | `/regional`, opened from Profile |
-| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), a menu with Overview, Profile, Help & support and Sign out. The dealership and car open in it are in the address (`/?dealership=<id>&cars=1&car=<id>`, #1536) | Any app address |
+| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), a menu with Overview, Profile, Help & support and Sign out. The dealership and car open in it are in the address (`/?dealership=<id>&cars=1&car=<id>`, #1536), with `days=60` or `days=90` when the period isn't the usual 30, so a refresh lists the same cars | Any app address |
 
 Anyone else who opens `/regional` is sent to Home. The period, search, province, order and chosen dealership live in the page, which stays mounted behind a dealership and behind Security, so they are kept.
 

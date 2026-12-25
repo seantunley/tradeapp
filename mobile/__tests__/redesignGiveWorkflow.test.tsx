@@ -127,13 +127,28 @@ describe("Give cover on the desktop: the table and the blocks (#615)", () => {
   it("shows the compact list, personal status and source for the two reference values", async () => {
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
     await render(<GiveRedesign />);
-    for (const h of ["Vehicle", "Your status", "TransUnion trade", "TransUnion retail", "Open for covers"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Vehicle", "Your status", "Trade value", "Retail value", "Open for covers"]) expect(screen.getByText(h)).toBeTruthy();
     expect(screen.queryByText("Transmission")).toBeNull();
     expect(screen.getByText("R 250 000")).toBeTruthy();
     expect(screen.getByText("R 290 000")).toBeTruthy();
     expect(screen.getByText("Your cover R 245 000")).toBeTruthy();
     expect(screen.getByText("TransUnion")).toBeTruthy();
     expect(screen.getByText("Cover needed")).toBeTruthy();
+  });
+
+  it("a mixed list names TransUnion only on the car it valued, in the table and in the blocks (#1538 review)", async () => {
+    mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000 }), car("b", { value_estimate: { trade: 190000, retail: 220000 } })];
+    await render(<GiveRedesign />);
+    expect(within(screen.getByTestId("give-table-row-a")).getByTestId("give-source")).toHaveTextContent("TransUnion");
+    expect(within(screen.getByTestId("give-table-row-b")).getByTestId("give-source")).toHaveTextContent("Estimate");
+    expect(screen.queryByText("TransUnion trade")).toBeNull();
+    await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
+    const [valued, estimated] = ["a", "b"].map(id => within(screen.getByTestId(`give-block-${id}`)));
+    for (const label of ["TransUnion trade", "TransUnion retail"]) {
+      expect(valued.getByText(label)).toBeTruthy();
+      expect(estimated.queryByText(label)).toBeNull();
+    }
+    for (const label of ["Estimated trade", "Estimated retail"]) expect(estimated.getByText(label)).toBeTruthy();
   });
 
   it("keeps opened cars in Waiting and labels estimate-only prices", async () => {
@@ -244,6 +259,6 @@ describe("Give cover at every desktop width (review #618)", () => {
     expect(screen.queryByText("Province")).toBeNull();
     expect(screen.getAllByText("TA-a")).toHaveLength(1);
     expect(screen.getByText("Gauteng")).toBeTruthy();
-    for (const h of ["TransUnion trade", "TransUnion retail", "Your status", "Open for covers"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Trade value", "Retail value", "Your status", "Open for covers"]) expect(screen.getByText(h)).toBeTruthy();
   });
 });

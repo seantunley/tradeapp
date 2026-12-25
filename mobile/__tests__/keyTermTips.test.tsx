@@ -121,7 +121,7 @@ describe("table headings (Give cover, Valuation History, Deal outcomes, My valua
         { key: "r", label: "Retail", tip: RETAIL_TIP, align: "right", sortValue: (r: any) => r.r, render: (r: any) => String(r.r) },
         { key: "c", label: "Covers", tip: COVERS_TIP, render: () => "0" },
         { key: "f", label: "Cover deadline", tip: FEED_TIP, render: () => "1d" },
-        { key: "v", label: "TransUnion trade", tip: VALUATION_TIP, render: () => "R 1" },
+        { key: "v", label: "Recorded value", tip: VALUATION_TIP, render: () => "R 1" },
       ]} />);
     for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP, FEED_TIP, VALUATION_TIP]) await opensOnPress(tip);
     expect(screen.getAllByTestId("tip-trade")).toHaveLength(1);
@@ -135,6 +135,16 @@ describe("Valuation History and Deal outcomes: the Recorded value column", () =>
     await render(<HistoryRedesign />);
     await act(async () => {});
     await opensOnPress(VALUATION_TIP);
+  });
+
+  it("History doesn't call an earlier offer TransUnion's (#1538 review)", async () => {
+    mockApi.mockResolvedValue({ submissions: [{ id: "s1", created_at: new Date().toISOString(), status: "priced", price: 170000, tu_values_trade: 180000,
+      make_name: "Toyota", model_name: "Hilux", reference: "TA-1" }] });
+    await render(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.getByText("R 170 000")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
+    expect(screen.queryByText("TransUnion trade")).toBeNull();
   });
 
   it("Deal outcomes (desktop) explains the recorded value in every bucket, done deals included (no profit, #833)", async () => {

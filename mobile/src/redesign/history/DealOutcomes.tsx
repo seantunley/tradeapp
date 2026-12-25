@@ -87,7 +87,7 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
       <CoverVehicle target="history" photo={listPicture(row)} car={row} plate={row.license_number} compact={compact} />
     ) },
     { key: "priced", label: "Recorded", width: 112, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
-    { key: "fig", label: "TransUnion trade", tip: VALUATION_TIP, width: 152, align: "right", sortValue: row => row.price,
+    { key: "fig", label: "Recorded value", tip: VALUATION_TIP, width: 152, align: "right", sortValue: row => row.price,
       render: row => <Text style={coverList.amount}>{outcomeFigure(row)}</Text> },
     { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => (
       <View style={s.outcomeStatus}>
@@ -114,7 +114,7 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
           <VehicleBlock photo={listPicture(row)} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
-              { label: "TransUnion trade", value: outcomeFigure(row) },
+              { label: "Recorded value", value: outcomeFigure(row) },
               { label: "Mileage", value: km(row.mileage) },
               { label: "Recorded", value: dayMonthYear(row.priced_at) },
             ]} />
@@ -250,7 +250,7 @@ function Screen() {
             <View style={[p.row, { borderTopColor: HOME.divider, borderTopWidth: 1, paddingTop: 9, flexWrap: "wrap", justifyContent: "space-between" }]}>
               <OutcomeTag row={x} bucket={bucket} />
               <View style={{ alignItems: "flex-end" }}>
-                <Text style={p.meta}>TransUnion trade</Text>
+                <Text style={p.meta}>Recorded value</Text>
                 <Text style={p.sub}>{outcomeFigure(x)}</Text>
               </View>
             </View>

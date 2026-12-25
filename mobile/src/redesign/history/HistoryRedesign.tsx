@@ -187,7 +187,7 @@ function Desktop({ h }: { h: History }) {
     ) },
     { key: "submitted", label: "Submitted", minWidth: 94, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
     { key: "closed", label: "Closed", minWidth: 94, sortValue: ({ raw }) => sortDate(closedAt(raw)), render: ({ raw }) => dayMonthYear(closedAt(raw)) },
-    { key: "val", label: "TransUnion trade", tip: VALUATION_TIP, minWidth: 134, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
+    { key: "val", label: "Recorded value", tip: VALUATION_TIP, minWidth: 134, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
     { key: "top", label: "Highest cover", minWidth: 96, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => <Text style={row.amount}>{rand(raw.highest_cover_zar || null)}</Text> },
     { key: "status", label: "Status", minWidth: 104, align: "center", sortValue: ({ status }) => status, render: ({ status }) => <CoverStatus label={status} tone={TONE[status]} /> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
@@ -208,7 +208,7 @@ function Desktop({ h }: { h: History }) {
             titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
             <VehicleBlockStats items={[
               { label: "Highest cover", value: rand(r.raw.highest_cover_zar || null) },
-              { label: "TransUnion trade", value: rand(valuation(r)) },
+              { label: "Recorded value", value: rand(valuation(r)) },
               { label: "Closed", value: dayMonthYear(closedAt(r.raw)) },
             ]} />
             {r.needsCheck ? <SubmissionAttention /> : null}

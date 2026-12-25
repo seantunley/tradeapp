@@ -217,6 +217,49 @@ describe("cockpit Accounts", () => {
     expect(saves[1].body).toMatchObject({ group_id: "group", mode: "group", dealership_ids: [], provinces: [] });
   });
 
+  test("with an address, a newly invited manager stays open through the first access save, and Back reads the lists again (#1538 review)", async () => {
+    const React = require("react");
+    const Screen = require("@/src/features/admin-users/AdminUsersScreen").default;
+    const addresses: (string | null)[] = [];
+    const { Text } = require("react-native");
+    function Cockpit() {
+      const [person, setPerson] = React.useState(null);
+      // Like the router: the address follows a moment later, not in the same render.
+      const open = (id: string | null) => { addresses.push(id); setTimeout(() => setPerson(id), 0); };
+      return <><Text onPress={() => setPerson(null)}>Browser back</Text><Screen address={{ person, open }} /></>;
+    }
+    const later = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    await render(<Cockpit />);
+    await screen.findByText("Dealer User");
+    await fireEvent.press(screen.getByTestId("accounts-add-person"));
+    await fireEvent.press(screen.getByTestId("invite-regional"));
+    for (const [field, value] of [["first_name", "Regional"], ["last_name", "User"], ["email", "r@example.com"]])
+      await fireEvent.changeText(screen.getByTestId("invite-" + field), value);
+    await fireEvent.press(screen.getByText("Send invitation"));
+    await fireEvent.press(await screen.findByTestId("regional-confirm-confirm"));
+    await later();
+    expect(screen.getByText(/Invitation sent/)).toBeTruthy();
+    expect(addresses).toEqual(["r1"]);
+    await fireEvent.press(screen.getByText("Entire group"));
+    await fireEvent.press(screen.getByText("Review changes"));
+    await fireEvent.press(await screen.findByTestId("regional-confirm-confirm"));
+    await later();
+    expect(screen.getByText(/Access saved/)).toBeTruthy();
+    expect(addresses).toEqual(["r1"]);
+    const reads = () => mockCalls.filter((c) => c.path.startsWith("/api/admin/people?group_id")).length;
+    const before = reads();
+    await fireEvent.press(screen.getByText("Browser back"));
+    expect(await screen.findByTestId("accounts-add-person")).toBeTruthy();
+    expect(screen.queryByTestId("regional-editor")).toBeNull();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await fireEvent.press(await screen.findByTestId("access-d1")); // and the next person opens and closes as before
+    await later();
+    expect(await screen.findByTestId("person-page")).toBeTruthy();
+    await fireEvent.press(screen.getByText(/Back to/));
+    await later();
+    expect(screen.queryByTestId("person-page")).toBeNull();
+  });
+
   test("province access is previewed in the selected dealer group without changing home permissions", async () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));

@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
@@ -31,7 +31,7 @@ import { Recommendation } from "./Recommendation";
 import { autoName, type Saved } from "./useSaved";
 
 const sorts: Record<GiveSortKey, string> = {
-  left: "Open for covers", car: "Vehicle", status: "Your status", trade: "TransUnion trade", retail: "TransUnion retail", ref: "TA number",
+  left: "Open for covers", car: "Vehicle", status: "Your status", trade: "Trade value", retail: "Retail value", ref: "TA number",
   plate: "Registration", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
 };
 
@@ -78,7 +78,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
         {c.has_trust_report ? <Text style={[row.secondary, { color: C.green }]}>Trust Report</Text> : null}
       </View>;
     } },
-    { key: "trade", label: "TransUnion trade", tip: TRADE_TIP, minWidth: 140, align: "right", render: c => {
+    { key: "trade", label: "Trade value", tip: TRADE_TIP, minWidth: 140, align: "right", render: c => {
       const values = carValues(c);
       const source = valueSource(values);
       return <View style={[row.stack, { alignItems: "flex-end" }]}>
@@ -86,7 +86,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
         {source ? <Text style={row.secondary} testID="give-source">{source}</Text> : null}
       </View>;
     } },
-    { key: "retail", label: "TransUnion retail", tip: RETAIL_TIP, minWidth: 144, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
+    { key: "retail", label: "Retail value", tip: RETAIL_TIP, minWidth: 144, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
     { key: "open", label: "", width: 62, render: () => <OpenLabel /> },
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
@@ -185,8 +185,8 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
                       </View>
                     ) : null}
                     <VehicleBlockStats items={[
-                      { label: "TransUnion trade", value: <Money v={values} what="trade" /> },
-                      { label: "TransUnion retail", value: <Money v={values} what="retail" /> },
+                      { label: valueLabel("trade", values.estimate), value: <Money v={values} what="trade" /> },
+                      { label: valueLabel("retail", values.estimate), value: <Money v={values} what="retail" /> },
                       { label: "Covers", value: c.open_cover_count ?? "—" },
                     ]} />
                   </VehicleBlock>}</CoverPicture>

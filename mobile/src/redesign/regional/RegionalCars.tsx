@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from "react";
 import { BackHandler, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
 import { dayMonth, dayMonthYear, km, rand } from "../format";
 import { conditionRows } from "../give/DetailSections";
@@ -47,7 +47,10 @@ function Photo({ car }: { car: Car }) {
 const COLUMNS: Col<Car>[] = [
   { key: "car", label: "Car", flex: 1, render: (c) => <View style={s.row}><Photo car={c} /><View style={s.fill}><VehicleListName small badge={false} vehicle={c} /></View></View> },
   { key: "loaded", label: "Loaded", width: 52, render: (c) => dayMonth(c.created_at) },
-  { key: "trade", label: "TransUnion trade", width: 112, align: "right", render: (c) => rand(carValues(c).trade) },
+  { key: "trade", label: "Trade value", width: 112, align: "right", render: (c) => {
+    const v = carValues(c), source = valueSource(v);
+    return <View style={{ alignItems: "flex-end" }}><Text style={s.label}>{rand(v.trade)}</Text>{source ? <Text style={s.note}>{source}</Text> : null}</View>;
+  } },
   { key: "covers", label: "Highest cover", width: 92, align: "right",
     render: (c) => <View style={{ alignItems: "flex-end" }}><Text style={s.label}>{highest(c)}</Text>{c.covers ? <Text style={s.note}>{count(c.covers, "cover")}</Text> : null}</View> },
   { key: "outcome", label: "Outcome", width: 118, render: (c) => outcomeTag(c.outcome) },
@@ -171,7 +174,7 @@ export function RegionalCars({ site, days, picked, pick, onBack }: {
             <Photo car={c} />
             <View style={[s.fill, { gap: 5 }]}>
               <VehicleListName small vehicle={c} />
-              <Text style={s.note}>{[`${rand(carValues(c).trade)} trade`, count(c.covers, "cover"), dayMonth(c.created_at)].join(" · ")}</Text>
+              <Text style={s.note}>{[`${valueLabel("trade", carValues(c).estimate)} ${rand(carValues(c).trade)}`, count(c.covers, "cover"), dayMonth(c.created_at)].join(" · ")}</Text>
               {outcomeTag(c.outcome)}
             </View>
           </Pressable>))}

@@ -133,9 +133,11 @@ export default function AdminUsersScreen({ onExit, address }: {
   const [desc, setDesc] = useState(false);
   const [kept, setPage] = useState<Page>();
   // With an address, it decides who is open: a kept page about someone else, or about nobody any more, isn't shown.
+  // `arrived`: the person the address has named. Until it does, a page just opened (or a manager just invited) stays.
+  const [arrived, setArrived] = useState<string | null>(null);
   const about = kept && "person" in kept && kept.person !== "new" ? kept.person.id : null;
   const wanted = address?.person ?? null;
-  const page = address && about && about !== wanted ? undefined : kept;
+  const page = address && about && about !== wanted && (wanted || arrived === about) ? undefined : kept;
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [editingSite, setEditingSite] = useState<Site>();
   const [switching, setSwitching] = useState(false);
@@ -166,8 +168,11 @@ export default function AdminUsersScreen({ onExit, address }: {
   const title = { color: c.text, fontWeight: "600", fontSize: 14 } as const;
   const border = { borderColor: c.border, borderTopWidth: 1 };
   const panel = { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: "hidden" } as const;
+  if (wanted && wanted === about && arrived !== wanted) setArrived(wanted);
+  if (!wanted && arrived) { setArrived(null); setPage(undefined); changed(); } // closed, on the page or by the browser's Back: the lists are read again
   const close = () => {
-    if (address && about) address.open(null); else setPage(undefined);
+    if (address && arrived) { address.open(null); return; }
+    setPage(undefined);
     changed();
   };
   const choose = (o: Organisation, site?: Site) => {
@@ -222,7 +227,7 @@ export default function AdminUsersScreen({ onExit, address }: {
   // The saved account replaces the one this page opened with, so the person page and a second Change show what was
   // saved, with its new scope version (#1084 review).
   if (page?.kind === "reporting" && org) return <RegionalManagersPanel org={org} sites={sites} initial={page.person}
-    onSaved={(saved) => setPage({ kind: "reporting", person: saved })}
+    onSaved={(saved) => { setPage({ kind: "reporting", person: saved }); if (wanted !== saved.id) address?.open(saved.id); }}
     onClose={() => page.person !== "new" && !page.person.office ? setPage({ kind: "person", person: page.person }) : close()} />;
   if (page?.kind === "add" && org) return <>{modals}<AdminPage scroll><PageHeader title="Add a person" description={"Where will this person work in " + org.name + "?"}
     actions={<Button label="Cancel" onPress={close} />} />
