@@ -20,12 +20,15 @@ export const AUTO_ADVERTS = 10;
 /** `key`: the search on screen; another search drops these answers and stops their reads. `auto`: load by themselves. */
 export function useAdvertDetails(key: string | null, auto: string[]) {
   const [held, setHeld] = useState<{ key: string | null; by: Record<string, HeldDetails> }>({ key, by: {} });
-  const reads = useRef<{ controller: AbortController; asked: Set<string> } | null>(null);
+  const reads = useRef<{ running: Set<AbortController>; asked: Set<string> } | null>(null);
 
   useEffect(() => {
-    const mine = { controller: new AbortController(), asked: new Set<string>() };
+    const mine = { running: new Set<AbortController>(), asked: new Set<string>() };
     reads.current = mine;
-    return () => { mine.controller.abort(); };
+    return () => {
+      reads.current = null;
+      mine.running.forEach((c) => c.abort());
+    };
   }, [key]);
 
   const load = useCallback((urls: string[]) => {
@@ -33,15 +36,18 @@ export function useAdvertDetails(key: string | null, auto: string[]) {
     const wanted = urls.filter((u) => !mine?.asked.has(u)).slice(0, AUTO_ADVERTS);
     if (!mine || !wanted.length) return;
     const keep = (answer: (url: string) => HeldDetails) => {
-      if (reads.current !== mine || mine.controller.signal.aborted) return;
+      if (reads.current !== mine) return; // another search, or the screen closed
       setHeld((h) => ({ key, by: { ...(h.key === key ? h.by : {}), ...Object.fromEntries(wanted.map((u) => [u, answer(u)])) } }));
     };
     wanted.forEach((u) => mine.asked.add(u));
     keep(() => "loading");
     const query = wanted.map((u) => `advert=${encodeURIComponent(u)}`).join("&");
-    readLiveListings<{ adverts?: Record<string, AdvertDetails | null> }>(`/api/live-listings/details?${query}`, mine.controller, authGeneration())
+    const controller = new AbortController(); // its own: a read that runs out of time aborts it, and only itself
+    mine.running.add(controller);
+    readLiveListings<{ adverts?: Record<string, AdvertDetails | null> }>(`/api/live-listings/details?${query}`, controller, authGeneration())
       .then((r) => r?.adverts ?? {}, () => ({} as Record<string, AdvertDetails | null>)) // the card says it couldn't load
       .then((adverts) => {
+        mine.running.delete(controller);
         wanted.forEach((u) => { if (!adverts[u]) mine.asked.delete(u); }); // so "Try again" can ask again
         keep((u) => adverts[u] ?? null);
       });
