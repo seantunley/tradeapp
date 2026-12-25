@@ -130,7 +130,7 @@ The [daily verification job](audit-and-logging.md#daily-fingerprints-in-developm
 | Economy idle and new work | Work wake correctly; no unnecessary periodic DB reads |
 | Shutdown with pending jobs | Persistent work survives; transient work identified separately |
 
-Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. `governance.flush` at shutdown also waits for log lines that are still on their way to the queue (#1499). Lines logged after it reach only the console. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
+Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. `governance.flush` at shutdown also waits for log lines that are still on their way to the queue (#1499). Lines logged after it reach only the console. The server, the notification worker and the market worker stop their loops through `stop` in [job_loop.py](../../backend/core/job_loop.py) (#1539). In Python 3.11 `asyncio.wait_for` can drop a cancel that arrives together with its result, and the loop around it then carries on, so a shutdown that asked once could wait for ever. `stop` asks again every 5 seconds and logs the names of the tasks still running. A task whose clean-up takes longer than that is interrupted. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
 
 ## Dedicated module contracts
 

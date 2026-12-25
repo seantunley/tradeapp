@@ -178,7 +178,7 @@ Restore the matching server, the map JSON and all three WebP illustrations. Rest
 
 Every request checks the sign-in's row in `session_families`. After a restore to an earlier point, anyone who signed in
 after that point has no row and must sign in again. A sign-out made after that point is lost too, so its token could work
-until that row's own end, at most one idle window after the recovery point. If the restore follows a stolen account or
+until that row's own end, at most one idle window after the recovery point (up to 12 hours for a phone, #1553). If the restore follows a stolen account or
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
@@ -282,7 +282,7 @@ A dump holds the definition of `submissions.light`, not its values. PostgreSQL w
 
 ## API handover during recovery (#1255)
 
-An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. After a clean shutdown the only server still reporting may close the incident on its own good readings, from five minutes after the hand-over (#1499). After a crash it stays open for an operator. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
+An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. After a clean shutdown the only server still reporting may close the incident on its own good readings, from five minutes after the hand-over (#1499). After a crash it stays open for an operator. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore. When a server takes long to stop, look for "Still running, asked to stop again" in its console log: it names the background tasks it is waiting for (#1539).
 
 ## Containment from the Operations console (#96)
 

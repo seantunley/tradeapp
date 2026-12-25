@@ -9,13 +9,13 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 
-import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { body } from "../fonts";
 import { rand } from "../format";
 import { InfoTip, PageScale } from "../InfoTip";
 import type { TermTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
+import { SIDEBAR_WIDTH, useSidebarWidth } from "../sidebarWidth";
 import { C } from "../tokens";
 import { TransUnionMark } from "../TransUnionLogo";
 import { FOCUS_ROOM } from "../ui";
@@ -24,14 +24,14 @@ import { LOGOS } from "./Tabs";
 import { countText, type SiteSummary } from "./useMarket";
 
 /** The page's own width in a 1280 window, beside the dealer menu, which keeps its size. */
-const BASE = 1280 - DEALER_SIDEBAR_WIDTH;
-/** 1 in a 1280 window. Text stays readable in a small window and stops growing past a 1920 one. */
-export const detailScale = (windowWidth: number) => Math.min(1.6, Math.max(0.85, (windowWidth - DEALER_SIDEBAR_WIDTH) / BASE));
+const BASE = 1280 - SIDEBAR_WIDTH;
+/** 1 in a 1280 window with the menu open; the page grows into the room a collapsed menu leaves. Text stays readable in a small window and stops growing past a 1920 one. */
+export const detailScale = (windowWidth: number, menu = SIDEBAR_WIDTH) => Math.min(1.6, Math.max(0.85, (windowWidth - menu) / BASE));
 
 export function DetailFrame({ testID, scrollID, header, children }: {
   testID: string; scrollID: string; header: React.ReactNode; children: React.ReactNode;
 }) {
-  const scale = detailScale(useWindowDimensions().width);
+  const scale = detailScale(useWindowDimensions().width, useSidebarWidth());
   return <PageScale.Provider value={scale}>
     {/* CSS zoom lays the page out again at the new size, so text and lines stay sharp. A browser without it shows the base size. */}
     <View style={[d.frame, { zoom: scale } as ViewStyle]} testID={testID}>

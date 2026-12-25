@@ -24,6 +24,7 @@ import { useNow } from "../useNow";
 import { VehicleListName } from "../VehicleListName";
 import { offerAge } from "../vehicle/coverActivity";
 import { detailTime } from "../vehicle/desktopModel";
+import { useSidebarWidth } from "../sidebarWidth";
 import { BOARD_PHOTO, BoardHead, boardRow, boardScale, GivingCells, ReceivingCells } from "./BoardRow";
 import { deadlineGroup, deskMark, deskDestination, deskPanes, deskTitle, givingValues, holdOrder, paneLabel, type DeskCar, type DeskEvent, type Pane, type Sort } from "./model";
 import { useDeskFeed, type DeskFeed } from "./useDeskFeed";
@@ -129,7 +130,8 @@ function FeedPane({ pane, feed, now, board, visible, restoreFocus, onOpen }: {
   pane: Pane; feed: DeskFeed; now: number; board: boolean; visible: boolean; restoreFocus: boolean; onOpen: () => void;
 }) {
   const windowWidth = useWindowDimensions().width;
-  const scale = board ? boardScale(windowWidth) : 1;
+  const menu = useSidebarWidth();
+  const scale = board ? boardScale(windowWidth, menu) : 1;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("priority");
   const [order, setOrder] = useState<string[] | null>(null);

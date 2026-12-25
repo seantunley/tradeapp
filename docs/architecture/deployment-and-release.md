@@ -24,7 +24,7 @@ flowchart LR
   T -->|Failure| X[Controlled rollback]
 ```
 
-Repository workflow files: [ci.yml](../../.github/workflows/ci.yml), [container.yml](../../.github/workflows/container.yml), [release-please.yml](../../.github/workflows/release-please.yml), [uptime.yml](../../.github/workflows/uptime.yml). Existing [deployment foundation](../deployment/development-foundation.md) and [hosted architecture](hosted-development-2026-12-04.md) contain environment details. Do not infer current branch protections or provider deployment triggers from names alone.
+Repository workflow files: [ci.yml](../../.github/workflows/ci.yml), [web-release.yml](../../.github/workflows/web-release.yml), [container.yml](../../.github/workflows/container.yml), [release-please.yml](../../.github/workflows/release-please.yml), [uptime.yml](../../.github/workflows/uptime.yml). Existing [deployment foundation](../deployment/development-foundation.md) and [hosted architecture](hosted-development-2026-12-04.md) contain environment details. Do not infer current branch protections or provider deployment triggers from names alone.
 
 Release checklist: record reviewed commit and check results; identify migration ordering and rollback compatibility; confirm provider environment variable names without values; deploy in approved environment; inspect readiness, TLS, auth, one synthetic submission and media/report path; monitor error rates and latency; document deployment IDs and rollback decision. Frontend and backend compatibility must survive staggered release. Never run a destructive migration solely to roll back app code. Actual CI runs and live release configuration not checked for this reference.
 
@@ -162,7 +162,7 @@ The web build moves from the `mobile` job to the publish and archive jobs throug
 
 These jobs run only on `main`, so a pull request can't test them. After merging a change to these actions:
 
-1. Check that `cloudflare-web-dev` and `archive-web-dev` both passed on the merge commit. The archive job can fail without blocking the deployment, so read its own result.
+1. Check that `cloudflare-web-dev` and `archive-web-dev` both passed on the merge commit, in the run called "Web release" (#1542). The archive job can fail without blocking the deployment, so read its own result.
 2. Run [Development frontend recovery](../../.github/workflows/web-recovery.yml) on `main` in `verify` mode.
 
 To roll back, restore the previous commit pins together.
@@ -476,7 +476,24 @@ The [owner decision on 16 December 2026](https://github.com/seantunley/tradeapp/
 
 [CI](../../.github/workflows/ci.yml) uses the web export already produced in the mobile job. It validates the [dist directory](../../infrastructure/cloudflare/web/validate.mjs) and checks the public API address and Turnstile site key in the actual JS before retaining a deployable build. The development URL defaults to `https://tradeapp-test.infrastructure-040.workers.dev`. Only trusted main pushes or manual main runs with `CLOUDFLARE_WEB_DEV_ENABLED=true` upload `tradeapp-web-${{ github.sha }}`. It contains the public contents of `mobile/dist` for **one day**, with no source checkout, server environment or deployment token. Never promote this development bundle to production. PR builds receive no deployment credentials and publish nothing.
 
-The dependent job uses the same run's artifact and the [direct upload client](../../infrastructure/cloudflare/web/publish.mjs) after mobile, backend, secret scan and both audits pass. The [configuration register](configuration-register.md#development-web-deployment-1174) covers the protected environment and required variables. A fingerprint of the mobile tree, web publisher, workflow and public settings avoids a release for unchanged inputs. Manual dispatch on main forces a release. A failed comparison must never authorize a stale release. The publisher checks the current main SHA immediately before attaching a completed asset session. The repository is private (owner, 17 Dec 2026, #1279), so it reads that SHA with the job's own `GITHUB_TOKEN` (the job has `contents: read`), passed to git through its environment config and never on a command line. An anonymous read fails, and a failed publish makes Railway skip the deploy. Uploads use SHA-256-derived file IDs and send only the buckets requested by Cloudflare. A failure before the script PUT leaves the current version intact. Check Cloudflare deployment history before retrying an ambiguous PUT timeout.
+[web-release.yml](../../.github/workflows/web-release.yml) takes the artifact from the commit's green CI run and publishes it with the [direct upload client](../../infrastructure/cloudflare/web/publish.mjs), once the API of the same commit is live ([The order of a release](#the-order-of-a-release-1542)). The [configuration register](configuration-register.md#development-web-deployment-1174) covers the protected environment and required variables. A fingerprint of the mobile tree, web publisher, workflow and public settings avoids a release for unchanged inputs. Running [web-release.yml](../../.github/workflows/web-release.yml) by hand on main forces a release. It needs a green CI run for that commit less than a day old; otherwise dispatch `ci.yml` on main first. A failed comparison must never authorize a stale release. The publisher checks the current main SHA immediately before attaching a completed asset session. The repository is private (owner, 17 Dec 2026, #1279), so it reads that SHA with the job's own `GITHUB_TOKEN` (the job has `contents: read`), passed to git through its environment config and never on a command line. An anonymous read fails. A failed publish leaves the earlier web app in place and no longer stops the API release. Uploads use SHA-256-derived file IDs and send only the buckets requested by Cloudflare. A failure before the script PUT leaves the current version intact. Check Cloudflare deployment history before retrying an ambiguous PUT timeout.
+
+### The order of a release (#1542)
+
+The API goes first and the web app follows, so a new screen never asks for an endpoint that isn't there yet. Until 25 December 2026 the web app went first: CI published it, and Railway starts the API only after CI has finished. On that day a phone got 404 from a new endpoint for about two minutes.
+
+1. CI passes on `main`. Its web export is kept as an artifact and nothing is published.
+2. Railway releases the API and marks the commit `success` under `tradeapp-dev - tradeapp-api`. It gives the same mark when the commit changes nothing the API uses ("No deployment needed").
+3. The mark starts [web-release.yml](../../.github/workflows/web-release.yml), which publishes the web app and archives it.
+
+The publishing can't wait inside a workflow run. Railway holds the API until every workflow run on the commit has finished, so each would wait for the other.
+
+- **The API release fails or never finishes:** there is no `success` mark, so the web app stays on the version that matches the running API. The failed mark shows on the commit. Fix the release, or run the workflow by hand to publish anyway.
+- **A newer commit reached `main`:** the older commit's mark is ignored and the newer one brings its own.
+- **The API restarts later for a changed setting:** Railway marks the commit again. The same web app is not published twice, and after a day, when the artifact is gone, the run says there is nothing to publish.
+- **The Railway project or service is renamed:** the mark's name changes with it. Update the condition in the workflow, or the web app is no longer published.
+
+The workflow is called `CI`, like `ci.yml`, because the AWS sign-in of the archive trusts only that name ([identity.yaml](../../infrastructure/web-recovery/identity.yaml)). Its runs are titled "Web release". Railway's other marks start runs too; those are skipped and cost no minutes.
 
 ### Activate and verify
 
@@ -510,7 +527,7 @@ The export runs once in the GitHub mobile job. Uploading the result uses no Work
 
 ## Development frontend recovery (#1176)
 
-The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. The active main run finishes, but a new push may replace a pending run. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning without blocking the Railway deploy. Retry only the current tip or dispatch CI on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+The development publisher sets its output only after Cloudflare accepts a release. The archive job in [web-release.yml](../../.github/workflows/web-release.yml) then downloads that exact candidate and verifies the S3 copy before rotation. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning; the API is already live by then. Retry only the current tip, or run [web-release.yml](../../.github/workflows/web-release.yml) by hand on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
 
 For split web releases (#1401), check the archive receipt against the published commit and run the independent verification on that digest. During a recovery drill, confirm that the shared startup scripts pass their byte checks and open a vehicle detail route to exercise the renamed dynamic chunk. The recovery copy uses portable route filenames. The primary export stays unchanged.
 
@@ -530,7 +547,7 @@ Apply the standalone owner migration to the independent store and verify restric
 
 Apply the web archive and identity stacks, attach WebReportsPolicy only to the dedicated reader and configure `BACKUP_WEB_BUCKET`. Deploy the collector after the Backup NOC dependencies. Verify the matching release and test digest under Frontend recovery. Remove the optional bucket mapping and grant to stop these reads without deleting evidence.
 
-Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
+Archive failures don't block CI, which no longer holds the archive job. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
 
 ## Development billing backup rollout (#1227)
 

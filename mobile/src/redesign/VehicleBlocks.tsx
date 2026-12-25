@@ -4,13 +4,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import LayoutGrid from "lucide-react-native/icons/layout-grid";
 import List from "lucide-react-native/icons/list";
 
-import { DEALER_SIDEBAR_WIDTH } from "./DealerSidebar";
 import { body, TYPE } from "./fonts";
 import { SelectBox } from "./give/SelectBox";
 import { Hatch } from "./Hatch";
 import { ListPhoto, type ListPicture } from "./ListPhoto";
 import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
+import { useSidebarWidth } from "./sidebarWidth";
 import { nextTableSort, type Col, type TableSort } from "./Table";
 import { C, LAYOUT, radius } from "./tokens";
 import { Btn, Plate } from "./ui";
@@ -91,8 +91,9 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, test
   testID: string;
 }) {
   const { width: viewport } = useWindowDimensions();
+  const menu = useSidebarWidth();
   const [measured, setMeasured] = useState(0);
-  const available = Math.max(1, measured || viewport - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk);
+  const available = Math.max(1, measured || viewport - menu - 2 * LAYOUT.gutterDesk);
   const columns = Math.max(1, Math.min(4, Math.floor((available + GAP) / (MIN_WIDTH + GAP))));
   const width = Math.floor((available - GAP * (columns - 1)) / columns);
 

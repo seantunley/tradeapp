@@ -99,7 +99,7 @@ sequenceDiagram
  A-->>C: Result
  end
 ```
-recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
+recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, PHONE_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
 
 An admin who grants or removes Manager or Give Cover access sees which access changed, after the server confirmed it (#725). The message changes no permission: the server decides on each request.
 
@@ -308,6 +308,15 @@ The offer adds no access and changes no dealership scope. A passkey belongs to t
 ## Acting dealerships and sign-in reads (#1302)
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
+
+## Who stays signed in longer on a phone (#1553)
+
+The reach of an account decides it, not only whether it needs a second factor. An account with the `dealer` role has 12
+hours on a phone: ordinary dealers, dealership managers, dealer group managers and dealers with group reporting. Every
+other role (admin, helpdesk and regional manager) keeps 30 minutes there, because it can see dealerships that are not its
+own. The longer limit changes nothing about what the account may do: every request still checks the account, its
+dealership and the sign-in, so a suspension ends a phone's session at its next request. See
+[Security](security-architecture.md).
 
 ## Leaving a dealership
 

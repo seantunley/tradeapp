@@ -128,7 +128,10 @@ def clean_extras_other(value) -> Optional[str]:
     return value.strip().replace("<", "‹").replace(">", "›") or None
 
 
-def clean_panels(value, *, draft=False) -> list[dict]:
+_DESCRIPTION_REMINDER = re.compile(r"\bcheck\s+description\s+[0-9]+\b", re.I)
+
+
+def clean_panels(value, *, draft=False, inspection_preview=False) -> list[dict]:
     """Normalise old and new clients into one ordered record per panel. Readings remain separate from rand."""
     if value is None:
         return []
@@ -166,6 +169,8 @@ def clean_panels(value, *, draft=False) -> list[dict]:
         if other is not None and (not isinstance(other, str) or len(other) > OTHER_MAX or not other.isprintable()):
             raise ValueError(f"Describe other damage in one line of up to {OTHER_MAX} characters")
         other = (other or "").strip().replace("<", "‹").replace(">", "›")
+        if not (draft or inspection_preview) and any(_DESCRIPTION_REMINDER.search(s) for s in (other, note or "")):
+            raise ValueError(f"Describe the item on {panel_name(p['panel'])} in English.")
         if "Other" in choices and not other and not draft:
             raise ValueError(f"{panel_name(p['panel'])} needs a description for Other")
         if other and "Other" not in choices:

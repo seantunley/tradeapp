@@ -535,7 +535,7 @@ The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facet
 
 A change to a car tells covering dealers only when a field they can see changed (#1444). My Offer, private notes and bookkeeping tell the car's own dealership and nobody else. News about the caller's own dealership or covers goes out at once. News that concerns everyone online waits a random time, up to 0.1 seconds for each open stream and 20 seconds at most, so hundreds of screens don't reload in the same second. Changes that follow meanwhile are told once. A stream is never silent for more than 30 seconds, and the app gives up on one after 35.
 
-GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
+GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs (asking again any still running after 5 s, #1539), closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
 
 ### Dealer request measurements (#990)
 
@@ -624,7 +624,9 @@ Other dealers' entries use synthetic identifiers, anonymous labels and hourly ti
 have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
 `server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
 The process shares one projected read per SAST day and signal for up to a minute on demand.
-Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+Each request applies its own visibility rules after the read. Every entry has a `derivative`, empty when the car has
+none, for other dealers' cars and public enquiries too (owner, 25 December 2026, #1552). It was withheld before,
+because it makes a car easier to recognise. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
 
 ### Dealer Home analytics (#941)
 
@@ -1401,6 +1403,10 @@ GET and POST on /api/submissions/{sub_id}/external-covers list and add the outsi
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 ## Dealer inspection API (#1450)
+
+In a conditions response, numbered English reminders can replace individual descriptions without losing valid measurements or prices (#1556, in review). The server counts distinct unresolved items before replacing uncertain text. If more than 24 need attention, `unresolved_count` carries the total and `unresolved` holds the first 24 labels. Clients otherwise use the array length.
+
+With `local_cues: true`, the voice response also carries a server-defined `cues` map (#1556, in review). Each language row starts with its closing phrase. Guided rows add the next, reviewed and skip prefixes followed by five local section names in form order. English keeps its original parser. Clients that omit the flag retain the original response and English closing cue. Client-supplied phrases never become instructions. The [language rules](../../backend/services/inspection_languages.py) keep the conditions response in English and route unrecognised descriptions to manual review.
 
 The development [inspection endpoints](../../backend/routes/inspection.py) require an active dealer in a specific dealership and the server’s inspection credential. `POST /api/inspection/voice` accepts a guided or notes mode, audio-only SDP and optional bounded history. It returns a connection answer, duration cap and opaque ticket. `POST /api/inspection/voice/ready` confirms startup for the same identity. A bad or expired ticket returns 409. The assistant no longer sequences photos. The ordinary camera still uses `POST /api/inspection/photo/{slot}` with a small JPEG.
 

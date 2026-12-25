@@ -17,6 +17,7 @@ import { warmDealerRoute } from "../nav";
 import { NavIcon } from "../NavIcon";
 import { DESK_TITLE, Page } from "../Page";
 import { Sheet } from "../Sheet";
+import { useSidebarWidth } from "../sidebarWidth";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TransUnionLogo, TransUnionMark } from "../TransUnionLogo";
 import { FOCUS_ROOM, TextLink } from "../ui";
@@ -168,6 +169,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const router = useRouter();
   const desk = useDesk();
   const { width: w, height } = useWindowDimensions();
+  const menu = useSidebarWidth();
   const now = useNow();
   const [localFilter, setLocalFilter] = useState<Filter | null>(null);
   // A newer selection wins even before the router finishes clearing the shortcut.
@@ -243,7 +245,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const gap = wide ? clamp(6, 10 + (height - 1000) / 30, 18) : desk && !short ? 12 : 10;
   // The same edges as every other page (#1536).
   const pad = desk ? LAYOUT.gutterDesk : 12;
-    const side = desk ? clamp(290, (w - 200) * .29, 480) : undefined;
+  const side = desk ? clamp(290, (w - menu) * .29, 480) : undefined;
   const dialLimit = snug && short ? (height < 900 ? 92 : 112) : 128;
   const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);

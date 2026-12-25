@@ -35,14 +35,13 @@ def _with_trail(scenario):
     async def wrapped(api, tokens, db):
         import docstore
         import governance
+        from core import job_loop
         governance._handler.early.clear()
         tasks = await governance.start(db)
         try:
             return await scenario(api, tokens, db)
         finally:
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await job_loop.stop(tasks)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             governance._pending.clear()

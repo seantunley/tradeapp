@@ -392,6 +392,7 @@
         ".github/workflows/release-please.yml",
         ".github/workflows/schema-migration.yml",
         ".github/workflows/uptime.yml",
+        ".github/workflows/web-release.yml",
         ".gitignore",
         ".gitleaksignore",
         ".release-please-manifest.json",
@@ -687,6 +688,7 @@
         "mobile/src/redesign/history/**",
         "mobile/src/redesign/home/**",
         "mobile/src/redesign/nav.ts",
+        "mobile/src/redesign/sidebarWidth.ts",
         "mobile/src/redesign/profile/**",
         "mobile/src/redesign/regional/**",
         "mobile/src/redesign/reloadGate.ts",
@@ -1180,7 +1182,8 @@
       "doc": "docs/modules/web-recovery.md",
       "globs": [
         "infrastructure/web-recovery/**",
-        ".github/workflows/web-recovery.yml"
+        ".github/workflows/web-recovery.yml",
+        ".github/workflows/web-release.yml"
       ]
     },
     {
@@ -1198,6 +1201,11 @@
       "doc": "docs/modules/inspection-assistance.md",
       "globs": [
         "backend/routes/inspection.py",
+        "backend/services/inspection_languages.py",
+        "backend/services/inspection_words.gz",
+        "backend/services/inspection_words.LICENSE",
+        "backend/scripts/build_inspection_words.py",
+        "mobile/src/features/submit/options.ts",
         "mobile/src/features/submit/guidedInspection.ts",
         "mobile/src/features/submit/inspectionVoice.ts",
         "mobile/src/features/submit/inspectionModePreference.ts",

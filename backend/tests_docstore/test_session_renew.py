@@ -49,6 +49,36 @@ def test_the_idle_window_is_shorter_for_admin_and_manager_roles():
     assert SESSION_WARN_SECONDS == 300 <= min(SESSION_IDLE_SECONDS, ADMIN_SESSION_SECONDS) // 2
 
 
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
+COMPUTER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+TWELVE_HOURS = 43_200
+OKHTTP, CFNETWORK = "okhttp/4.12.0", "TradeAPP/1 CFNetwork/3826.500.131 Darwin/24.5.0"  # the same on a phone and a tablet
+
+
+@pytest.mark.parametrize("agent, phone", [
+    (IPHONE, True), (ANDROID, True), (OKHTTP, False), (CFNETWORK, False),  # the phone apps, when they don't say which device
+    (COMPUTER, False),
+    ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15", False),  # an iPad too
+    ("Mozilla/5.0 (iPad; CPU OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1", False),
+    ("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", False),  # an Android tablet
+    ("", False), (None, False),
+])
+def test_only_dealers_and_their_managers_have_longer_and_only_on_a_phone(agent, phone):
+    """#1553 (owner, 25 Dec 2026): 12 hours on a phone; TradeAPP's own staff keep 30 minutes there."""
+    import governance
+    from core import mfa
+    asked = governance._request.set({"user_agent": agent})
+    try:
+        assert mfa.session_seconds({"role": "dealer"}) == (TWELVE_HOURS if phone else 3600)
+        for manager in ({"is_manager": True}, {"dealer_group_id": "G1"}, {"reporting_group_id": "G1", "reporting_mode": "group"}):
+            assert mfa.session_seconds({"role": "dealer", **manager}) == (TWELVE_HOURS if phone else 1800), manager
+        for staff in ("admin", "regional_manager", "helpdesk_agent", "helpdesk_manager"):
+            assert mfa.session_seconds({"role": staff}) == 1800, staff
+    finally:
+        governance._request.reset(asked)
+
+
 def test_session_lengths_from_the_environment_are_positive_whole_seconds():
     from core import config
     for bad in ("0", "-5", "abc", "30", ""):
@@ -191,6 +221,60 @@ def test_a_family_past_its_own_idle_deadline_cannot_renew(monkeypatch):
         return (await renew(api, t0)).status_code
 
     assert run(monkeypatch, scenario) == 401
+
+
+def test_a_phone_left_alone_for_a_working_day_is_still_signed_in_and_no_longer_than_that(monkeypatch):
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        api.headers["User-Agent"] = IPHONE
+        signed_in = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).json()
+        t0 = signed_in["token"]
+        admin = (await api.get("/api/auth/me", headers=auth(tokens["admin"]))).json()["user"]["session_window"]
+        clock.advance(TWELVE_HOURS - 60)
+        used = (await api.get("/api/auth/me", headers=auth(t0))).status_code
+        renewed = (await renew(api, t0)).json()                          # working again: another 12 hours from here
+        clock.advance(TWELVE_HOURS + 1)
+        ended = (await renew(api, renewed["token"])).status_code
+        return signed_in["user"]["session_window"], claims(t0), admin, used, renewed, ended
+
+    window, first, admin, used, renewed, ended = run(monkeypatch, scenario)
+    assert window == {"idle_seconds": TWELVE_HOURS, "warn_seconds": 300}  # what the open screen counts by
+    assert abs(first["exp"] - first["iat"] - TWELVE_HOURS) <= 1           # and the server's own limit
+    assert admin == {"idle_seconds": 1800, "warn_seconds": 300}
+    assert (used, renewed["idle_seconds"], ended) == (200, TWELVE_HOURS, 401)
+
+
+@pytest.mark.parametrize("library", [OKHTTP, CFNETWORK])
+@pytest.mark.parametrize("device, seconds", [("phone", TWELVE_HOURS), ("tablet", 3600), (None, 3600), ("watch", 3600)])
+def test_the_phone_app_has_longer_only_where_it_says_it_is_on_a_phone(monkeypatch, library, device, seconds):
+    """The review of #1549: the iPad and Android tablet apps send the same agent as the phone's."""
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        api.headers.update({"User-Agent": library, **({"X-TradeApp-Device": device} if device else {})})
+        t0 = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).json()["token"]
+        window = (await api.get("/api/auth/me", headers=auth(t0))).json()["user"]["session_window"]["idle_seconds"]
+        clock.advance(3)
+        renewed = (await renew(api, t0)).json()
+        return claims(t0), window, renewed["idle_seconds"], claims(renewed["token"])
+
+    first, window, renewed, second = run(monkeypatch, scenario)
+    assert (window, renewed) == (seconds, seconds)
+    assert all(abs(c["exp"] - c["iat"] - seconds) <= 1 for c in (first, second))
+
+
+def test_a_sign_in_from_a_phone_renewed_on_a_computer_is_back_to_an_hour(monkeypatch):
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        api.headers["User-Agent"] = ANDROID
+        t0 = await sign_in(api, db)
+        clock.advance(3)
+        api.headers["User-Agent"] = COMPUTER
+        t1 = (await renew(api, t0)).json()["token"]
+        clock.advance(3601)
+        return claims(t1), (await api.get("/api/auth/me", headers=auth(t1))).status_code
+
+    on_computer, after_an_hour = run(monkeypatch, scenario)
+    assert abs(on_computer["exp"] - on_computer["iat"] - 3600) <= 1 and after_an_hour == 401
 
 
 def test_a_session_that_ran_out_or_was_ended_everywhere_cannot_be_renewed(monkeypatch):

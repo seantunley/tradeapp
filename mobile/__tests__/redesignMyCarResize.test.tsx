@@ -445,6 +445,7 @@ it("the desktop pages are one picture, sized to the window (#1530)", () => {
   expect(detailScale(1920)).toBeCloseTo(1.593, 3);
   expect(detailScale(900)).toBe(0.85); // small windows stay readable
   expect(detailScale(3840)).toBe(1.6); // and very wide ones stop growing
+  expect(detailScale(1280, 56)).toBeCloseTo(1.133, 3); // a collapsed menu leaves the page more room (#1551)
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
