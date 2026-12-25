@@ -372,6 +372,20 @@ A report that matches no order is stored in `cartrust_unmatched_callbacks` with 
 
 A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
 
+## Advert details in the market listings (#1529)
+
+**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts and the warning labels leave the module; phone numbers, sales people and everything else on the page are dropped.
+
+- One read serves every dealer for 24 hours. A failed read is remembered for 2 minutes. Details are kept in memory, or in Redis with the shared worker, and never in the vehicle market database.
+- Searches come first. A single process reads one advert at a time, which leaves the site's other slot free. With `MARKET_QUEUE_ENABLED=1` adverts wait in their own list (`adverts-ready`), which the worker opens only when no search is waiting. A worker on an older build never sees that list. No advert is read once half of the hour's 600 requests are used.
+- The allowances per person and per dealership are separate from the search budgets, so details never cost a dealer a search.
+- A 403, 429 or 503 on an advert page rests the whole site, searches included, as any refusal does.
+- `LIVE_LISTINGS_ENABLED` and the live listings kill switch stop these reads and the answers already held.
+
+**Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. When in doubt there is no label, so a missing label is not proof of a clean history.
+
+**WeBuyCars.** `webuycars_condition` in [live_listings](../../backend/services/live_listings.py) takes the condition grade (1 to 5), the category (Certified, Ready or Note), the service history and the roadworthy issues from the search answer already read, so they cost no request. The site's interactive condition report is closed to automated readers in its robots.txt, and TradeAPP doesn't request it. The search answer says nothing about stolen, recovered or salvage cars: none of its fields did for 121 adverts on 25 December 2026.
+
 ## Fewer ways to reach a supplier (#1510)
 
 - The market guide's catalogue and value lookups are no longer endpoints. [kredo.py](../../backend/routes/kredo.py) keeps only the background work that finds a car in the guide and stores its values.

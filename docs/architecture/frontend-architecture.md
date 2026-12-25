@@ -1072,6 +1072,12 @@ Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, 
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
 
+## Advert details on listing cards (#1529)
+
+[AdvertDetails](../../mobile/src/redesign/vehicle/AdvertDetails.tsx) adds a row under each listing card and one popup for the list. On AutoTrader, [useAdvertDetails](../../mobile/src/features/vehicle/advertDetails.ts) asks for the first 10 exact matches in one request after the results are on screen. Every other advert has **Show details**. **Seller's note** opens the note and appears only when there is one. An amber label at the start of the card's facts repeats what the note says about the car: stolen and recovered, rebuilt or accident damaged. The advert's price still counts in the figures. On WeBuyCars the row shows the condition grade, service history and roadworthy issues, and **Condition details** opens the full list. The buttons sit beside the card's link to the advert, not inside it. Another car or site drops the answers and stops their reads.
+
+Test: `advertDetails`.
+
 ## Fewer database round trips (#1444)
 
 The app needs no change. The [trading desk](../../backend/routes/trading_desk.py), the [Deal Log](../../backend/core/deal_log.py) and [Home's figures](../../backend/services/home_analytics.py) answer the same fields in the same order, read in fewer statements. The covers a dealer gave are ordered from the few fields that decide the order, and only the cars on the page are then read in full.
