@@ -555,7 +555,7 @@ No new setting. `LIVE_LISTINGS_ENABLED`, `MARKET_QUEUE_ENABLED` and the live lis
 | --- | --- | --- |
 | `ADVERT_PER_HOUR` | 300 of the 600 requests an hour: past it, no advert page is read | [live_listings_net.py](../../backend/services/live_listings_net.py) |
 | `USER_ADVERTS`, `DEALERSHIP_ADVERTS` | 100 and 200 fresh advert pages per 10 minutes | the same file |
-| `MAX_ADVERTS`, `KEEP_S`, `MAX_IN_FLIGHT` | 10 adverts in one request, kept 24 hours, at most 100 being read | [advert_details.py](../../backend/services/advert_details.py) |
+| `MAX_ADVERTS`, `KEEP_S`, `MAX_IN_FLIGHT`, `WAIT_S` | 10 adverts in one request, kept 24 hours, at most 100 being read; a request waits up to 2 seconds for its first advert | [advert_details.py](../../backend/services/advert_details.py) |
 
 ### Transport rules in the workers (#1503)
 

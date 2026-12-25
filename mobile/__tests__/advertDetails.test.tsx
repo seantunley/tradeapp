@@ -102,16 +102,16 @@ test("a few adverts load ahead of the scroll, and the rest wait for it", async (
     const scrollTo = async (n: number) => { await act(async () => seen[n - 1](true)); await pass(300); };
     const cards = (p: string) => asked(p).map((u) => Number(u.split("/").pop()));
     await pass(1000);
-    expect(detailCalls().map(cards)).toEqual([[1, 2, 3, 4, 5, 6]]);
-    await scrollTo(4); // the next two are in hand
+    expect(detailCalls().map(cards)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8]]);
+    await scrollTo(5); // the next three are in hand
     expect(detailCalls()).toHaveLength(1);
     await act(async () => seen[12](true)); // flicked past
     await pass(100);
     await act(async () => seen[12](false));
     await pass(1000);
     expect(detailCalls()).toHaveLength(1);
-    await scrollTo(7);
-    expect(detailCalls().slice(1).map(cards)).toEqual([[7, 8, 9, 10, 11, 12]]);
+    await scrollTo(6);
+    expect(detailCalls().slice(1).map(cards)).toEqual([[9, 10, 11, 12, 13]]);
   } finally {
     jest.useRealTimers();
   }
@@ -134,21 +134,21 @@ test("a request that runs out of time stops only itself: its adverts can be trie
   try {
     const waiting: { path: string; release: (v: unknown) => void }[] = [];
     answer = (path) => new Promise((release) => { waiting.push({ path, release }); });
-    serve(Array.from({ length: 8 }, (_, i) => row(i + 1)));
+    serve(Array.from({ length: 10 }, (_, i) => row(i + 1)));
     const view = await render(<LiveListingsResults site="autotrader" {...props} />);
     const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
     const signal = (i: number) => mockApiFetch.mock.calls.filter(([p]) => p.startsWith("/api/live-listings/details?"))[i][1].signal;
-    await pass(1000); // the first six with the results, the last two once their cards are on screen
-    expect(waiting.map((w) => asked(w.path).length)).toEqual([6, 2]);
+    await pass(1000); // the first eight with the results, the last two once their cards are on screen
+    expect(waiting.map((w) => asked(w.path).length)).toEqual([8, 2]);
     await pass(99_100); // the first has had its 100 seconds, the second not quite
     expect([signal(0).aborted, signal(1).aborted]).toEqual([true, false]);
-    expect(screen.getAllByTestId("advert-details-retry")).toHaveLength(6);
+    expect(screen.getAllByTestId("advert-details-retry")).toHaveLength(8);
 
     await act(async () => waiting[1].release(all(waiting[1].path)));
     expect(screen.getAllByText("Full franchise")).toHaveLength(2);
     await fireEvent.press(screen.getAllByTestId("advert-details-retry")[0]);
     await pass(100);
-    expect(asked(waiting[2].path)).toEqual([1, 2, 3, 4, 5, 6].map(link));
+    expect(asked(waiting[2].path)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(link));
     await view.unmount(); // whatever still runs stops with the screen
     expect(signal(2).aborted).toBe(true);
   } finally {

@@ -17,8 +17,8 @@ type Answers = Record<string, AdvertDetails | null>;
 
 const BATCH = 10; // as many as the server reads in one request (advert_details.MAX_ADVERTS)
 const GATHER_MS = 50; // cards that come on screen together ask together
-const AHEAD = 6; // adverts asked for at a time, from the card on screen down the list
-const NEAR = 3; // ... once one of this many is still to be asked for
+const AHEAD = 8; // adverts asked for at a time, from the card on screen down the list
+const NEAR = 4; // ... once one of this many is still to be asked for
 
 const pathOf = (urls: string[]) => `/api/live-listings/details?${urls.map((u) => `advert=${encodeURIComponent(u)}`).join("&")}`;
 

@@ -87,7 +87,7 @@ export function AdvertMore({ details, condition, title, onRetry, onRead, wide }:
   return (
     <>
       {others.length ? <View style={s.under}><Facts facts={others} desk={false} /></View> : null}
-      {read ? <Btn small block={!wide} icon={condition ? "eye" : "chat"} label={read} onPress={onRead} accessibilityLabel={`${read}: ${title}`}
+      {read ? <Btn small block={!wide} icon={!condition ? "chat" : wide ? "eye" : undefined} label={read} onPress={onRead} accessibilityLabel={`${read}: ${title}`}
         testID={condition ? "advert-issues-open" : "advert-note-open"} /> : null}
     </>
   );

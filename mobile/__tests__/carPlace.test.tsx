@@ -79,7 +79,7 @@ test("the car's row sits between the adverts, says it is no price, and the list 
     expect(within(part).queryByText(/R\s?\d/)).toBeNull();
   }
   await waitFor(() => expect(mockApiFetch.mock.calls.length).toBeGreaterThan(1));
-  expect(new URLSearchParams(mockApiFetch.mock.calls[1][0].split("?")[1]).getAll("advert")).toEqual([0, 1, 2, 3, 4, 5].map(link));
+  expect(new URLSearchParams(mockApiFetch.mock.calls[1][0].split("?")[1]).getAll("advert")).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map(link));
 
   await fireEvent.press(screen.getByTestId("live-listings-match-all")); // other cars in the list: the place no longer holds
   expect(screen.queryByTestId("car-place-row")).toBeNull();
