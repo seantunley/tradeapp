@@ -30,6 +30,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/src/features/scan/discScan", () => ({ takeScan: async () => { const s = mockScan; mockScan = null; return s; } }));
 
 /* eslint-disable import/first */
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { holdUnfinished } from "@/src/features/session/unfinished";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
@@ -124,7 +125,9 @@ describe("the form after a car is sent, Reset or saved (S1)", () => {
 
 describe("a submit whose answer was lost (S3)", () => {
   const sent = () => posted("/api/submissions").map(([, i]) => ({ key: i.headers["Idempotency-Key"], body: JSON.parse(i.body) }));
-  /** The server's rule (test_submit_repeat.py): it keeps the car, but its first `lose` answers never arrive. */
+  /** The server's rules (test_submit_repeat.py): it keeps the car, but its first `lose` answers never arrive. A create
+   *  key and the key of the draft it made are one. */
+  const kept = (key: string) => (key.startsWith("draft-") ? key : `draft-of-${key}`);
   function server(lose: number) {
     const cars = new Map<string, any>();
     const other = mockApi.getMockImplementation()!;
@@ -134,9 +137,9 @@ describe("a submit whose answer was lost (S3)", () => {
         return { draft: { id: id ?? `of-${create_key}`, updated_at: "r1" } };
       }
       if (url !== "/api/submissions") return other(url, init);
-      const key = init.headers["Idempotency-Key"], body = JSON.parse(init.body), prior = cars.get(key);
+      const key = kept(init.headers["Idempotency-Key"]), body = JSON.parse(init.body), prior = cars.get(key);
       if (!prior) cars.set(key, { ...body, reference: `TA-${cars.size + 1}` });
-      if (lose-- > 0) throw new Error("Network request failed");
+      if (!prior && lose-- > 0) throw new Error("Network request failed");
       const { reference } = cars.get(key);
       if (!prior || prior.mileage === body.mileage && prior.vin === body.vin) return { submission: { id: reference, reference }, id: reference, duplicate: !!prior };
       throw Object.assign(new Error("[object Object]"), { status: 409, data: { detail: { code: "already_submitted", reference,
@@ -230,6 +233,77 @@ describe("a submit whose answer was lost (S3)", () => {
     await submit(result);
     expect(sent()[1].key).toBe(key);
     expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-1" });
+  });
+
+  /** The app closes; the draft it saved is opened in a new form, holding `data`. */
+  async function reopened(first: Awaited<ReturnType<typeof open>>, data: unknown) {
+    const id = first.result.current.writer.snapshot()!.id;
+    await first.unmount();
+    const other = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (url, init) => (url === `/api/drafts/${id}` ? { draft: { id, updated_at: "r1", data } } : other(url, init)));
+    const view = await open();
+    await openDraft(view, id);
+    return view.result;
+  }
+
+  test("a car sent before it had a draft is not loaded twice from the draft saved after it", async () => {
+    const cars = server(1);
+    const first = await open();
+    await act(async () => { first.result.current.applyDraft(FULL); });
+    await submit(first.result); // at once: no draft was ever saved
+    expect(saves()).toEqual([]);
+    await wait(1700);
+    expect(saves()).toHaveLength(1);
+    const result = await reopened(first, FULL);
+    await submit(result);
+    expect(sent()[1].key).not.toBe(sent()[0].key); // the draft's own: the server knows them as one
+    expect(cars.size).toBe(1);
+    expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-1" });
+  });
+
+  test("nor is the second car of a form that lost both answers", async () => {
+    const cars = server(2);
+    const first = await open();
+    await act(async () => { first.result.current.applyDraft(FULL); });
+    await submit(first.result);
+    await act(async () => { first.result.current.applyDraft(CAR_B); });
+    await submit(first.result); // refused under the first car's key, then sent under the next: saved, and lost again
+    expect([...cars.values()].map((c) => c.vin)).toEqual([VIN_A, VIN_B]);
+    await wait(1700);
+    const result = await reopened(first, CAR_B);
+    await submit(result);
+    expect(cars.size).toBe(2);
+    expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-2" });
+  });
+
+  test.each([["the car", [FULL]], ["the second car of the form", [FULL, CAR_B]]])(
+    "signed out before the first save, %s is not loaded twice from the draft saved after signing in again", async (_name, list) => {
+      const cars = server(list.length);
+      const first = await open();
+      for (const car of list) {
+        await act(async () => { first.result.current.applyDraft(car); });
+        await submit(first.result);
+      }
+      expect(holdUnfinished()).toBe(true); // the app signs the dealer out: nothing was saved yet
+      bumpAuthGeneration();
+      await act(async () => { await first.unmount(); });
+      expect(saves()).toEqual([]);
+      const again = await open();
+      expect(mockInfo).toHaveBeenCalledWith("Your unfinished valuation is back", expect.anything());
+      await wait(1700);
+      expect(saves()).toHaveLength(1);
+      const result = await reopened(again, list.at(-1));
+      await submit(result);
+      expect(cars.size).toBe(list.length);
+      expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: `TA-${list.length}` });
+    });
+
+  test("an empty answer sends nothing twice", async () => {
+    mockApi.mockImplementation(async () => null);
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await submit(result);
+    expect(sent()).toHaveLength(1);
   });
 });
 

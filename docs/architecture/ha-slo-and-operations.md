@@ -247,6 +247,8 @@ A closure moves waiting submissions into the scheduled count. During an open win
 
 Two findings ask for a person (#1499, in review). `ownership_order_unknown` means that an ownership order was sent and never answered, so a dealer is waiting and can't order it again. `ownership_report_unmatched` means that a paid report arrived for no known order. Each is raised once, with one email to support, and is settled under [Ownership History](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review). Several unknown orders within minutes point to a supplier or network fault, not to single orders.
 
+**Automatic closing of cars** is a daily job (#1499). When it fails, the cars it couldn't close stay open for covers past their time. The system log names each one. The next pass, or opening the outcomes list, tries them again.
+
 ## Support queue signals (#1472, in review)
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).

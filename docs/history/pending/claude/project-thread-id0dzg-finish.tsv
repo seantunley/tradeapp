@@ -1,0 +1,20 @@
+docs/architecture/ai-processing-architecture.md	| 2026-12-25 | {version} | Results stay current when a car's ownership report is sealed with a new key (#1499). Only that paragraph was checked. |
+docs/architecture/api-architecture.md	| 2026-12-24 | {version} | The key a submission is kept under, and why a car sent before its first draft is known again (#1499). Only that row was checked. |
+docs/architecture/audit-and-logging.md	| 2026-12-24 | {version} | The automatic close also runs as a daily job (#1499). Only that line was checked. |
+docs/architecture/background-processing.md	| 2026-12-24 | {version} | The daily close of cars without an outcome, with its cost at 10,000 cars, and the one-time change of cars to their draft's key (#1499). Those two sections and the table row only were checked. |
+docs/architecture/configuration-register.md	| 2026-12-24 | {version} | Retiring an earlier FIELD_ENCRYPTION_KEY moves records and files first; the daily close has no setting (#1499). Those lines only were checked. |
+docs/architecture/data-governance.md	| 2026-12-24 | {version} | The automatic close by the daily job is the system's work too (#1499). Only that line was checked. |
+docs/architecture/database-architecture.md	| 2026-12-24 | {version} | A submission's key names its draft (#1499). Only that row was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-24 | {version} | A submission's key names its draft; older cars are changed once (#1499). Only that line was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-24 | {version} | The key command moves stored files to the first key and passes by a damaged one, and the release steps for the submission keys (#1499). Only the key rotation steps and that section were checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-24 | {version} | Which keys a recovery point needs after files were moved to a new key (#1499). Only that row was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-24 | {version} | Numbered submission keys, a form that keeps its draft over a sign-out, and the check in place on Running costs and the backup console (#1499). Only those paragraphs were checked. |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-24 | {version} | What a failed daily close means (#1499). Only that paragraph was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-24 | {version} | Moving an ownership report file to a new key asks no supplier (#1499). Only that row was checked. |
+docs/architecture/media-architecture.md	| 2026-12-24 | {version} | Files move to a new encryption key without a lock (#1499). Only those lines were checked. |
+docs/architecture/operations-control-centre.md	| 2026-12-24 | {version} | The daily close in Jobs, and the check in place on Running costs and the backup console (#1499). Only those lines were checked. |
+docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | When a server got its first real request, and the refusals in the release that changes submission keys (#1499). Only that paragraph was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-24 | {version} | Ownership report files and a new encryption key (#1499). Only that section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-24 | {version} | Stored files move to the first key; the check in place on two consoles (#1499). Only those paragraphs were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-24 | {version} | The daily close of cars without an outcome, and a car sent before its first draft (#1499). Only those lines were checked. |
+docs/modules/running-costs.md	| 2026-12-24 | {version} | The page asks for the passkey or code in place (#1499). Only that sentence was checked. |
