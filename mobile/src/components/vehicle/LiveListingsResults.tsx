@@ -432,7 +432,7 @@ function ListingCard({ l, title, site, styles, colors, wide, testID = "live-list
   // The photo and the words open the advert (one keyboard stop, the words). The details row's own button sits beside
   // that link, never inside it.
   const photo = (
-    <TouchableOpacity onPress={() => openSafe(l.url, site)} activeOpacity={0.85} accessible={false} tabIndex={-1}>
+    <TouchableOpacity onPress={() => openSafe(l.url, site)} activeOpacity={0.85} accessible={false} focusable={false}>
       <View style={styles.photoWrap}>
         {safeListingPhoto(l.photo, site) ? (
           <Image source={{ uri: safeListingPhoto(l.photo, site)! }} style={styles.photo} contentFit="cover" transition={150}
