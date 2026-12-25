@@ -4,3 +4,6 @@ docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Document local 
 docs/architecture/ai-processing-architecture.md	| 2026-12-25 | {version} | Document local voice cues, language changes and English inspection findings (#1556, in review). |
 docs/architecture/configuration-register.md	| 2026-12-25 | {version} | Document language defaults and compatibility for older inspection clients (#1556, in review). |
 docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | Document translation within the existing inspection requests (#1556, in review). |
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | Preserve prices and readings when an English description needs review (#1556). |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Distinguish late transcripts from new interruptions and separate description counts (#1556). |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Keep the unresolved item count when the returned labels reach their limit (#1556). |

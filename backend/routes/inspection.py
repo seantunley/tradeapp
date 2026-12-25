@@ -602,7 +602,9 @@ def condition_result(answer):
         raise ValueError("Invalid clarification list")
     items = list(raw)
     pending = []
-    for message in unresolved:
+    # Different reminders can have the same English fallback. Only collapse
+    # actual repeats, before redaction or translation changes their wording.
+    for message in dict.fromkeys(m.strip() for m in unresolved):
         # Older responses can append one boilerplate reminder per unobserved part.
         # Neither a repair nor a skipped observation should be created from those.
         if re.search(r"review the spoken observation and select the condition manually", message, re.I):
@@ -611,8 +613,10 @@ def condition_result(answer):
         if recovered:
             items.append(recovered)
         else:
-            pending.append(languages.review_label(minimise(message.strip())))
+            pending.append(languages.review_label(minimise(message)))
     occupied = {}
+    descriptions = {}
+    rejected = set()
     # Place priced panel work on the named panel first. A second differently
     # priced accessory can then get its own labelled line in either spoken order.
     for item in sorted(items, key=lambda p: isinstance(p, dict) and p.get("state") == "Other"):
@@ -622,8 +626,13 @@ def condition_result(answer):
             panel = mark["panel"]
             # Check after normalisation: a fallback panel, state or legacy message
             # can all become report text, even when the original note was empty.
-            if any(not languages.english_label(mark[field]) for field in ("other", "note") if mark.get(field)):
-                raise ValueError("Unverified report wording")
+            for field in ("other", "note"):
+                if mark.get(field) and not languages.english_label(mark[field]):
+                    # Keep every validated condition, cost and reading. Give
+                    # distinct accessories separate slots, even at the same price.
+                    key = (panel, field, mark[field].casefold())
+                    number = descriptions.setdefault(key, len(descriptions) + 1)
+                    mark[field] = f"Check description {number}"
             if panel in OTHER_PARTS:
                 panel = mark["panel"] = _other_slot(mark, occupied)
             if panel not in occupied:
@@ -651,8 +660,13 @@ def condition_result(answer):
             occupied[panel] = clean_panels([merged])[0]
         except (TypeError, ValueError):
             name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "Other"
-            pending.append(name)
-    return {"marks": list(occupied.values()), "unresolved": list(dict.fromkeys(pending))[:24]}
+            # Several invalid observations may share the same panel label.
+            fingerprint = json.dumps(item, sort_keys=True)
+            if fingerprint not in rejected:
+                rejected.add(fingerprint)
+                pending.append(name)
+    return {"marks": list(occupied.values()), "unresolved": pending[:24],
+            **({"unresolved_count": len(pending)} if len(pending) > 24 else {})}
 
 
 @router.post("/conditions")

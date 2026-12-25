@@ -2,6 +2,14 @@ import { describe, expect, it } from "@jest/globals";
 import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, readInspectionCues, parseInspectionCue, updateSpokenFindings, inspectionResumeContext, emptyInspectionCoverage } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 
+it("keeps unrelated numbered descriptions from separate dictations apart", () => {
+  const prior = { panel: "body_other", state: "Other", other: "Check description 1", recon_zar: 500, microns: null };
+  const result = mergeReviewedInspectionMarks([prior], [{ ...prior, recon_zar: 800 }]);
+  expect(result.conflicts).toEqual([]);
+  expect(result.marks[0]).toEqual(prior);
+  expect(result.marks[1]).toMatchObject({ panel: "body_other_2", other: "Check description 2", recon_zar: 800 });
+});
+
 describe("guided inspection", () => {
   it("guides all six slots and advances only after a photo exists", () => {
     expect(Object.keys(PHOTO_GUIDANCE)).toHaveLength(6);

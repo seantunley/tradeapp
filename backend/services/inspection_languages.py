@@ -5,6 +5,7 @@ import re
 from typing import NamedTuple
 
 from models.submission import EXTRAS, PART_STATES, panel_name
+from vehicle_specs_seed import SEED_SPECS
 
 
 class Cues(NamedTuple):
@@ -47,7 +48,6 @@ SPEECH = (
     "does not change the conversation language. Mirror mixed English and Afrikaans naturally, even within a sentence. "
     "Use the dominant language for short cues. Never ask the dealer to pick a language. Before any evidence use English. "
     "A dealer saying 'die left front door het 'n duik' can hear 'Reg, 'n duik op die left front door.' "
-    "Do not switch to English for the closing phrase just because the app speaks English. "
     "App instructions, section labels and English examples are not a language preference. "
     "Do not translate aloud for the report. If unsure of a finding, do not invent a translation. "
 )
@@ -73,6 +73,7 @@ def cue_instructions(mode):
             "Keep other confirmations conversational in the dealer's language, without repeating them in English."
         )
     return (
+        " Do not switch to English for the closing phrase just because the app speaks English."
         " Only when the dealer explicitly ends the entire inspection, in English reply with exactly 'Inspection finished.' "
         "For other listed languages use the exact first phrase of the matching row followed by a full stop instead. "
         "Say nothing else on completion. Never use these closing phrases in examples, questions or quotations."
@@ -95,7 +96,8 @@ REPORT = (
 # Only free descriptions need this check. IDs, conditions and measurements already
 # go through the form schema. A short label like "Badge weg" is too short for a
 # statistical language guess. Accept known English workshop words, including the
-# form's own terms. Leave anything else for the dealer to check against the notes.
+# form's own terms and the small bundled vehicle list. An unfamiliar word only
+# affects that description, never the observation's validated fields.
 _WORDS = frozenset("""
 a an the and or of at in on with to from for by under behind near around above below between inside outside
 both all only one two three four each is are has have does not no very when while after before as per
@@ -144,7 +146,19 @@ toolbox spanner wheelbrace triangle winch tongue ball towball loadbox bullbar nu
 shudder judder white blue black dipstick drive serpentine whine play rackend control arms linkage damper
 aircon expansion bottle thermostat seepage clamp drips
 km mm cm ml l r rand zar bmw vw suv ppf
+bald regulator parcel shelf bull dead dpf dog hooter inch inches hairline cracks
+horn indicators reflectors windscreen washer jets bearings balljoint track rod ends
+struts bushes mountings stabiliser dampers master cylinder handbrake lever hand grips
+headlamps fog lamps reverse sidelights numberplate load area sparewheel toolkit
+silencer manifold particulate filter catalytic exhaust emissions visible diesel petrol
+protection plate sump guard bonnet release latch towing eye child restraints isofix
+heater blower vents immobiliser demister wiper blades streaking loose insecure
+split frayed fraying cracked scuffed chafed severed disconnected faulty inoperative seized
+faded corroded perforated detached defective obstructed worn excessive free play
 """.split()) | frozenset(
+    word for row in SEED_SPECS for field in ("make", "model", "derivative")
+    for word in re.findall("[a-z]+", row[field].lower()) if len(word) >= 2
+) | frozenset(
     word for label in [*EXTRAS, *(panel_name(key) for key in PART_STATES),
                        *(state for states in PART_STATES.values() for state in states)]
     for word in re.findall("[a-z]+", label.lower())
@@ -155,7 +169,7 @@ def english_label(text: str) -> bool:
     if not re.fullmatch(r"[a-zA-Z0-9 .,:;/()&+%·'–’-]+", text):
         return False
     words = re.findall("[a-z]+", text.lower())
-    return bool(words) and all(word in _WORDS for word in words)
+    return bool(words) and all(word in _WORDS or (word.endswith("s") and word[:-1] in _WORDS) for word in words)
 
 
 def review_label(message: str) -> str:

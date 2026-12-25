@@ -85,12 +85,19 @@ export function formatInspectionConversation(fragments: readonly InspectionFragm
   }
   return turns.map(t => (t.speaker === "dealer" ? "Dealer: " : "Guide: ") + t.text.trim()).join("\n");
 }
-export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]; unresolved: string[] } {
+export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]; unresolved: string[]; skipped: number } {
   if (!value || typeof value !== "object") throw new Error("Invalid findings");
-  const result = value as { marks?: unknown; unresolved?: unknown };
+  const result = value as { marks?: unknown; unresolved?: unknown; unresolved_count?: unknown };
   const unresolved = result.unresolved ?? [];
   if (!Array.isArray(unresolved) || unresolved.length > 24 || unresolved.some(x => typeof x !== "string" || !x.trim() || x.length > 240)) throw new Error("Invalid clarifications");
-  return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[] };
+  const skipped = result.unresolved_count ?? unresolved.length;
+  if (typeof skipped !== "number" || !Number.isInteger(skipped) || skipped < unresolved.length || skipped > PANELS.length + 24)
+    throw new Error("Invalid observation count");
+  return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[], skipped };
+}
+
+export function needsDescription(mark: MarkedPanel): boolean {
+  return [mark.other, mark.note].some(text => text && /(?:^|: )Check description \d+$/.test(text));
 }
 
 /** Add compatible observations to existing panels, without replacing manual values.
@@ -107,10 +114,18 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
       // A new dictation starts numbering again. Match the item by its description,
       // never by a slot that might belong to an earlier note or a manual entry.
       const slots = otherParts(finding.panel.split("_")[0] as OtherSection);
-      const same = marks.find(m => slots.includes(m.panel) && m.other && spokenKey(m.other) === spokenKey(finding.other!));
+      // A generated description number is local to this dictation. Never use
+      // it to identify an older item or attach a price to an unrelated photo.
+      const same = needsDescription(finding) ? undefined :
+        marks.find(m => slots.includes(m.panel) && m.other && spokenKey(m.other) === spokenKey(finding.other!));
       const panel = same?.panel ?? slots.find(id => !marks.some(m => m.panel === id) && !photoSlots(id).some(key => photos[key]));
       if (!panel) { conflicts.push(finding.panel); continue; }
-      proposal = { ...finding, panel, other: same?.other ?? finding.other };
+      let other = same?.other ?? finding.other!;
+      if (needsDescription(finding)) {
+        let number = 1;
+        while (marks.some(m => m.other === other)) other = finding.other!.replace(/\d+$/, String(++number));
+      }
+      proposal = { ...finding, panel, other };
     }
     const index = marks.findIndex(m => m.panel === proposal.panel);
     if (index === -1) { marks.push(proposal); changed.push(proposal.panel); continue; }
