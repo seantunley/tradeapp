@@ -389,7 +389,7 @@ export function LiveListingsResults({
           </View>
           {unstated ? (
             <Text style={styles.note} testID="live-listings-unstated">
-              {`${s.count === 1 ? "This advert doesn't" : `${unstated} of these ${s.count} adverts ${unstated === 1 ? "doesn't" : "don't"}`} state every detail (generation, drive or body), so ${unstated === 1 ? "it is" : "they are"} counted as this car without that being confirmed. Each says what it leaves out.`}
+              {`${s.count === 1 ? "This advert doesn't" : `${unstated} of these ${s.count} adverts ${unstated === 1 ? "doesn't" : "don't"}`} state every detail (generation, drive or body), so ${unstated === 1 ? "it is" : "they are"} counted as this car without that being confirmed.`}
             </Text>
           ) : null}
           {s.colours.length > 1 ? (
@@ -412,7 +412,7 @@ export function LiveListingsResults({
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} SAST` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown
         {similar.length ? " above them, never the similar listings below." : "."}
-        {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}
+        {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs. It may leave out its generation, drive or body, so check the advert itself."}
       </Text>
       {reading ? (
         <AdvertSheet open={reading.open} onClose={() => setReading({ ...reading, open: false })} onOpenAdvert={() => openSafe(reading.l.url, site)}
@@ -462,9 +462,6 @@ function ListingCard({ l, title, site, styles, colors, wide, testID = "live-list
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
         {l.note && !l.condition ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
-        {(l.match || l.similar) && l.unconfirmed?.length ? (
-          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
-        ) : null}
       </View>
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
     </TouchableOpacity>

@@ -388,7 +388,7 @@ describe("exact model, filters and figures (#377)", () => {
     expect(rows()).toHaveLength(2);
     expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();         // not this car's exact value
     expect(screen.getByText("SAME TRIM, NOT CONFIRMED")).toBeTruthy();
-    expect(screen.getByText("Not stated: generation")).toBeTruthy();
+    expect(screen.queryByText(/^Not stated:/)).toBeNull();                      // owner, 25 Dec 2026: not on the card
     expect(screen.getAllByText(formatZAR(310000))).toHaveLength(2);              // average and median of the two
 
     await fireEvent.press(screen.getByTestId("live-listings-year-all"));        // and the 2026
@@ -551,13 +551,13 @@ describe("exact model, filters and figures (#377)", () => {
     expect(openingFilters([], 2025).year).toBe("2025");                           // nothing at all: unchanged
   });
 
-  test("an exact figure that rests on unstated details says so, and each advert names what it leaves out", async () => {
+  test("an exact figure that rests on unstated details says so, once, above the list", async () => {
     // #519 review: under the owner's rule an exact advert may leave its drive (or generation, or body) unstated.
     const unstated = { ...jimny(2021, "1.5 GLX", 310000, "exact", "Gen 4", ["drive"]) };
     mockApiFetch.mockResolvedValue({ ...JIMNY, listings: [...LISTINGS, unstated] });
     await render(<LiveListingsResults site="autotrader" {...jprops} />);
     expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(2);
-    expect(screen.getByText("Not stated: drive")).toBeTruthy();
+    expect(screen.queryByText(/^Not stated:/)).toBeNull();
     expect(screen.getByTestId("live-listings-unstated").props.children).toMatch(/^1 of these 2 adverts doesn't state every detail/);
   });
 
