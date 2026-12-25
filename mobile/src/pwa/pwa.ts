@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
+import { atHelpdesk } from "@/src/navigation/helpdesk";
 import { reportCaught } from "@/src/utils/reportError";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
@@ -18,6 +19,29 @@ let installed = false;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+/** The two apps this site installs as: TradeApp, and the help desk at its own address (#1554). The help desk's page
+ *  arrives with its own head (scripts/helpdesk-page.js); moving between them inside the app switches it here. */
+const APPS = {
+  tradeapp: { title: "TradeApp", short: "TradeApp", manifest: "/manifest.webmanifest", touch: "/icons/apple-touch-icon.png", tab: "/favicon.ico" },
+  helpdesk: { title: "TradeApp Helpdesk", short: "Helpdesk", manifest: "/helpdesk.webmanifest",
+    touch: "/icons/helpdesk/apple-touch-icon.png", tab: "/icons/helpdesk/icon-192.png" },
+};
+
+export function showApp(path: string) {
+  if (!isWeb || typeof document === "undefined") return;
+  const app = atHelpdesk(path) ? APPS.helpdesk : APPS.tradeapp;
+  const set = (tag: string, name: string, value: string) => document.head.querySelector(tag)?.setAttribute(name, value);
+  if (document.head.querySelector('link[rel="manifest"]')?.getAttribute("href") === app.manifest) return;
+  set('link[rel="manifest"]', "href", app.manifest);
+  set('link[rel="apple-touch-icon"]', "href", app.touch);
+  set('link[rel="icon"]', "href", app.tab);
+  set('meta[name="apple-mobile-web-app-title"]', "content", app.short);
+  document.title = app.title;
+  offer = null;  // the browser's offer was for the other app: it makes a new one for this manifest
+  installed = false;
+  notify();
+}
 
 export function registerServiceWorker() {
   if (!isWeb || !("serviceWorker" in navigator)) return;

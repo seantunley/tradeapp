@@ -33,7 +33,7 @@ export async function prepare(root) {
     manifest[key] = { hash, size: bytes.length };
     files.set(hash, { path, type: types[ext] || "application/octet-stream" });
   }
-  for (const key of ["/index.html", "/manifest.webmanifest", "/sw.js", "/zxing_reader.wasm"]) {
+  for (const key of ["/index.html", "/helpdesk.html", "/manifest.webmanifest", "/helpdesk.webmanifest", "/sw.js", "/zxing_reader.wasm"]) {
     if (!manifest[key]?.size) throw new Error("Missing " + key);
   }
   if (!Object.keys(manifest).some(k => k.startsWith("/_expo/static/") && k.endsWith(".js"))) {
@@ -46,7 +46,7 @@ export async function prepare(root) {
 // dynamic IDs and large admin panels out of the navigation hints.
 function navigationHints(manifest, verification) {
   const routes = ["login", "forgot-password", "history", "deal-outcomes", "submissions", "cover",
-    "get-cover", "profile", "operations", "backups"];
+    "get-cover", "profile", "operations", "backups", "helpdesk"];
   const hints = {};
   for (const route of routes) {
     const prefix = "/_expo/static/js/web/" + route + "-";
@@ -72,7 +72,8 @@ export function config(policy, manifest, verification = false) {
   const rule = (path, headers) => path + "\n" + Object.entries(headers).map(([k,v]) => "  " + k + ": " + v).join("\n");
   const immutable = { "Cache-Control": "public, max-age=31536000, immutable" };
   const headers = { ...security, "X-Robots-Tag": "noindex, nofollow, noarchive" };
-  const cache = { "/sw.js":"no-cache, max-age=0, must-revalidate", "/manifest.webmanifest":"public, max-age=3600" };
+  const cache = { "/sw.js":"no-cache, max-age=0, must-revalidate", "/manifest.webmanifest":"public, max-age=3600",
+    "/helpdesk.webmanifest":"public, max-age=3600" };
   const video = {};
   for (const path of Object.keys(manifest).sort()) {
     if (!/^\/media\/[a-z0-9-]+\.[0-9a-f]{8}\.(mp4|vtt|jpg)$/.test(path)) continue;
@@ -92,7 +93,7 @@ export function config(policy, manifest, verification = false) {
   return {
     policy:{ headers, cache, video, hints:navigationHints(manifest, verification), immutable:immutable["Cache-Control"] },
     assets:{ html_handling:"none", not_found_handling:"none", _headers:rules.join("\n\n") + "\n",
-      run_worker_first:["/", "/api", "/api/*", "/index.html", ...Object.keys(video)] }
+      run_worker_first:["/", "/api", "/api/*", "/index.html", "/helpdesk.html", ...Object.keys(video)] }
   };
 }
 

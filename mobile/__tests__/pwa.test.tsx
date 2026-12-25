@@ -10,7 +10,7 @@ import vm from "vm";
 
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { strategyFor, storable, pushNotice } = require("../public/sw.js");
+const { strategyFor, storable, pushNotice, openFromNotification } = require("../public/sw.js");
 const ORIGIN = "https://tradeapp-test.infrastructure-040.workers.dev";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
@@ -32,6 +32,7 @@ describe("service worker routing", () => {
     expect(at("/assets/logo.png")).toBe("refresh");
     expect(at("/icons/icon-192.png")).toBe("refresh");
     expect(at("/manifest.webmanifest")).toBe("refresh");
+    expect(at("/helpdesk.webmanifest")).toBe("refresh");
     expect(at("/robots.txt")).toBe("network");
   });
 
@@ -98,6 +99,15 @@ describe("the installed fetch handler", () => {
     expect(await w.load("/cars", "navigate")).toBe("copy");
   });
 
+  test("the help desk's page is kept apart from TradeApp's, so neither opens offline as the other (#1554)", async () => {
+    const w = worker();
+    w.release();
+    await w.load("/home", "navigate");
+    await w.load("/helpdesk", "navigate");
+    await Promise.all(w.jobs);
+    expect([...w.entries.keys()]).toEqual(["/", "/helpdesk"]);
+  });
+
   test("bundle delivery survives a failed cache write and sensitive requests bypass the handler", async () => {
     const w = worker();
     const path = "/_expo/static/js/web/entry-" + "b".repeat(32) + ".js";
@@ -114,9 +124,10 @@ describe("the installed fetch handler", () => {
 });
 
 describe("installable", () => {
-  const manifest = JSON.parse(fs.readFileSync(pub("manifest.webmanifest"), "utf8"));
+  const read = (name: string) => JSON.parse(fs.readFileSync(pub(name), "utf8"));
 
-  test("the manifest names existing icons, a maskable one, and a start_url inside its scope", () => {
+  test.each(["manifest.webmanifest", "helpdesk.webmanifest"])("%s names existing icons, a maskable one, and a start_url inside its scope", (name) => {
+    const manifest = read(name);
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url.startsWith(manifest.scope)).toBe(true);
     for (const icon of manifest.icons) {
@@ -126,6 +137,23 @@ describe("installable", () => {
       expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe(icon.sizes);
     }
     expect(manifest.icons.some((i: { purpose?: string }) => i.purpose === "maskable")).toBe(true);
+  });
+
+  test("the help desk is a second app, not a copy of the first: its own id, scope, name and icons (#1554)", () => {
+    const [main, desk] = [read("manifest.webmanifest"), read("helpdesk.webmanifest")];
+    expect(desk).toMatchObject({ id: "/helpdesk", scope: "/helpdesk", name: "TradeApp Helpdesk", short_name: "Helpdesk" });
+    for (const key of ["id", "scope", "name", "short_name", "start_url"]) expect(desk[key]).not.toBe(main[key]);
+    for (const icon of desk.icons) expect(icon.src).toMatch(/^\/icons\/helpdesk\//);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { helpdeskPage } = require("../scripts/helpdesk-page");
+    const html = helpdeskPage(fs.readFileSync(pub("index.html"), "utf8"));
+    for (const [, file] of html.matchAll(/(?:href|src)="(\/icons\/[^"]+)"/g)) {
+      expect(file).toMatch(/^\/icons\/helpdesk\//);
+      expect(fs.existsSync(pub(file.slice(1)))).toBe(true);
+    }
+    expect(html).not.toMatch(/tyres|bonnet|Loading TradeApp/);
+    expect(() => helpdeskPage("<html></html>")).toThrow(/update scripts\/helpdesk-page/);
+    expect(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).scripts["build:web"]).toContain("scripts/helpdesk-page.js dist");
   });
 
   test("notification icons: the Android status-bar icon and the web badge are white on transparent", () => {
@@ -207,6 +235,7 @@ describe("installable", () => {
     const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
+    expect(headers("/helpdesk.webmanifest")).toEqual(headers("/manifest.webmanifest"));
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
     // Safari applies the page's frame-ancestors to the Trust Report's in-memory PDF: 'none' leaves the preview blank (#879).
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/frame-ancestors 'self'/);
@@ -265,7 +294,7 @@ describe("web push notifications (#178)", () => {
     const n = pushNotice({ title: "TradeApp", body: "You have a new update. Open TradeApp to see it.", event_id: "aB3_-x9" });
     expect(n.title).toBe("TradeApp");
     expect(n.options.body).toBe("You have a new update. Open TradeApp to see it.");
-    expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
+    expect(n.options.data).toEqual({ event_id: "aB3_-x9", desk: false });
     expect(n.options.tag).toBe("aB3_-x9");
   });
 
@@ -278,5 +307,28 @@ describe("web push notifications (#178)", () => {
     }
     expect(pushNotice({ event_id: "../../admin" }).options.data.event_id).toBe("");
     expect(pushNotice({ body: "x".repeat(500) }).options.body).toHaveLength(200);
+  });
+
+  test("a help desk notification shows and opens the help desk's app, any other opens TradeApp (#1562)", async () => {
+    const g = globalThis as any, was = g.self;
+    const opened: string[] = [];
+    const tap = async (payload: object, ...open: string[]) => {
+      opened.length = 0;
+      const windows = open.map((p) => ({ url: ORIGIN + p, focus: async () => { opened.push("focus " + p); }, postMessage: () => {} }));
+      g.self = { location: { origin: ORIGIN }, clients: { matchAll: async () => windows, openWindow: async (u: string) => { opened.push("new " + u); } } };
+      const { options } = pushNotice(payload);
+      await openFromNotification({ data: options.data, close: () => {} });
+      return [...opened];
+    };
+    const desk = { event_id: "e1", app: "helpdesk" };
+    expect(pushNotice(desk).options.icon).toBe("/icons/helpdesk/icon-192.png");
+    expect(pushNotice({ event_id: "e1", app: "other" }).options.icon).toBe("/icons/icon-192.png");
+    try {
+      expect(await tap(desk, "/vehicle/v1", "/helpdesk")).toEqual(["focus /helpdesk"]);
+      expect(await tap(desk, "/vehicle/v1")).toEqual(["new /helpdesk?push_event=e1"]);
+      expect(await tap({ event_id: "e1" }, "/helpdesk", "/vehicle/v1")).toEqual(["focus /vehicle/v1"]);
+      expect(await tap({ event_id: "e1" }, "/helpdesk")).toEqual(["new /?push_event=e1"]);
+      expect(await tap({ app: "helpdesk" })).toEqual(["new /helpdesk"]);
+    } finally { g.self = was; }
   });
 });

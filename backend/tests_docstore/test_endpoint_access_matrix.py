@@ -171,10 +171,7 @@ ACCESS = {
         GET /api/history
         GET /api/live-listings
         GET /api/live-listings/details
-        GET /api/notifications/preferences
-        PUT /api/notifications/preferences
         POST /api/operations/client-performance
-        POST /api/register-push
         GET /api/rewards/me
         POST /api/rewards/redeem
         POST /api/scan-events
@@ -186,7 +183,6 @@ ACCESS = {
         GET /api/submissions/my
         GET /api/suppliers
         GET /api/trading-desk/access
-        POST /api/unregister-push
         POST /api/vehicles/license-disk/decode
         GET /api/vehicles/options
         POST /api/vehicles/vin-check
@@ -321,6 +317,12 @@ ACCESS = {
     "the cover agent whose it is": (("manager",), """
         DELETE /api/cover/saved-searches/{sid}
         PATCH /api/cover/saved-searches/{sid}
+        """),
+    "dealers, admins and support, for their own devices": ((*DEALERS, *ADMINS, "helpdesk agent", "helpdesk manager"), """
+        GET /api/notifications/preferences
+        PUT /api/notifications/preferences
+        POST /api/register-push
+        POST /api/unregister-push
         """),
     "dealers and support": ((*DEALERS, "helpdesk agent", "helpdesk manager"), """
         GET /api/helpdesk/tickets

@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Headset from "lucide-react-native/icons/headset";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import LogOut from "lucide-react-native/icons/log-out";
 import { apiFetch } from "@/src/api";
+import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { sastLocaleString } from "@/src/utils/sast";
 import { Badge, Button, useAdminUi } from "../admin-shell/ui";
 import { YourSignIn } from "../admin-users/YourSignIn";
-import { categoryLabels, listTickets, statusLabels, type Ticket, type TicketPage } from "./api";
-import { DeskTicket } from "./DeskTicket";
+import { categoryLabels, listTickets, statusLabels, validTicketId, type Ticket, type TicketPage } from "./api";
+import { DeskTicket, type Draft } from "./DeskTicket";
 import { TicketSelect } from "./TicketSelect";
 
 const views = {
@@ -84,7 +86,12 @@ export function DeskWorkspace({ user }: { user: User }) {
   const [queue, setQueue] = useState<{view: keyof typeof views; pages: number[]}>({ view: "all", pages: [0] });
   const { view, pages } = queue;
   const offset = pages[pages.length - 1];
-  const [selected, setSelected] = useState<string>();
+  // An object, so choosing the open ticket again reads it again.
+  const [opened, setOpened] = useState<{ id: string }>();
+  const selected = opened?.id;
+  // What is typed on each ticket, so opening another one doesn't lose it. Only in memory, and only for this sign-in:
+  // the page makes a new workspace for the next one.
+  const [drafts] = useState(() => new Map<string, Draft>());
   const request = useCallback(() => listTickets(queue.view, queue.pages[queue.pages.length - 1]), [queue]);
   const [page, setPage] = useState<TicketPage>();
   const [error, setError] = useState(false);
@@ -97,13 +104,29 @@ export function DeskWorkspace({ user }: { user: User }) {
       setError(false);
     },
     fail: (e) => {
-      if (e?.status === 403 || e?.status === 401) { setPage(undefined); setSelected(undefined); }
+      if (e?.status === 403 || e?.status === 401) { setPage(undefined); setOpened(undefined); }
       setError(true);
     },
   });
+  // A tapped notification puts its ticket in the address (#1562). It opens at the top of All tickets, whatever was
+  // filtered; one that is open already is read again and keeps its draft. Then the address is cleared.
+  const router = useRouter();
+  const { ticket: tapped } = useLocalSearchParams<{ ticket?: string }>();
+  const [seen, setSeen] = useState<string>();
+  if (tapped !== seen) {
+    setSeen(tapped);
+    if (validTicketId(tapped)) {
+      setSettings(false);
+      setOpened({ id: tapped });
+      setQueue({ view: "all", pages: [0] });
+    }
+  }
+  useEffect(() => {
+    if (tapped) router.setParams({ ticket: undefined, push_event: undefined });
+  }, [tapped, router]);
   const change = (v: keyof typeof views, steps: number[]) => {
     setPage(undefined);
-    setSelected(undefined);
+    setOpened(undefined);
     setQueue({ view: v, pages: steps });
   };
   const selectedVersion = page?.tickets.find(t => t.id === selected)?.version;
@@ -117,12 +140,15 @@ export function DeskWorkspace({ user }: { user: User }) {
       </View>
       <View style={styles.line}>
         {wide && <Text style={{ color: c.textSecondary }}>{user.email}</Text>}
-        <Button label={settings ? "Tickets" : "Your sign-in"} onPress={() => setSettings(!settings)} />
+        <Button label={settings ? "Tickets" : "Settings"} onPress={() => setSettings(!settings)} />
         <Button label="Sign out" variant="ghost" icon={LogOut} onPress={() => void logout()} />
       </View>
     </View>
     {!settings && !loading && page && <QueueNotice latest={page.latest} refresh={refresh} />}
-    {settings ? <ScrollView contentContainerStyle={{ padding: 20 }}><YourSignIn /></ScrollView> :
+    {settings ? <ScrollView contentContainerStyle={{ padding: 20 }}>
+      <NotificationPreferencesSection colors={c} />
+      <YourSignIn />
+    </ScrollView> :
       <View style={{ flex: 1, flexDirection: "row" }}>
         {(wide || !selected) && <View style={{ width: wide ? 390 : "100%", borderRightColor: c.border, borderRightWidth: 1 }}>
           <ScrollView contentContainerStyle={{ paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
@@ -140,7 +166,7 @@ export function DeskWorkspace({ user }: { user: User }) {
               </Text>
             </View>
             {page?.tickets.map(ticket => <Row key={ticket.id} ticket={ticket} current={ticket.id === selected}
-              select={() => setSelected(ticket.id)} />)}
+              select={() => setOpened({ id: ticket.id })} />)}
             {page && !page.tickets.length && <Text style={{ padding: 16, color: c.textSecondary }}>No tickets here.</Text>}
             <View style={[styles.line, { paddingHorizontal: 16, marginTop: 12 }]}>
               {pages.length > 1 && <Button label="Previous" onPress={() => change(view, pages.slice(0, -1))} />}
@@ -148,8 +174,8 @@ export function DeskWorkspace({ user }: { user: User }) {
             </View>
           </ScrollView>
         </View>}
-        {selected ? <DeskTicket key={selected} id={selected} manager={manager} userId={user.id} latest={selectedVersion}
-          onClose={() => setSelected(undefined)} onChange={refresh} /> :
+        {opened ? <DeskTicket key={opened.id} opened={opened} drafts={drafts} manager={manager} userId={user.id} latest={selectedVersion}
+          onClose={() => setOpened(undefined)} onChange={refresh} /> :
           wide && <View style={{ flex: 1, padding: 30, gap: 10 }}>
             <Text style={{ color: c.text, fontWeight: "700", fontSize: 24 }}>Queue overview</Text>
             {page && <View style={styles.line} accessibilityLiveRegion="polite">

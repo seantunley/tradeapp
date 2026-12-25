@@ -329,6 +329,8 @@ Compare the restored calendar revision and closed dates with the latest approved
 
 Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
 
+Notices waiting for staff devices (`helpdesk_push`, #1562) are rows in the same outbox and come back with it. Each names a ticket, so restore the tickets first or a tap finds nothing. Registered devices older than 30 days get no pushes; staff devices register again at the next sign-in or start.
+
 ## Fewer database round trips (#1444)
 
 A draft save that brings no new photo bytes no longer waits for the photo store's sweep lock ([photo_store](../../backend/core/photo_store.py)). The photos it keeps are named by the row it replaces, and the save only succeeds while that row is unchanged, so a sweep sees them named before and after. New bytes are still stored under the lock with the row that names them. An outbox row still commits with the change it announces, so a restore returns both or neither.

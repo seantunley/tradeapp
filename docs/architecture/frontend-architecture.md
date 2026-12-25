@@ -1138,6 +1138,18 @@ No app code changed, so app versions already installed show the same. The phone 
 - On a car whose dealership is switched off, the Give cover controls are shut as they are after the last feed day (`can_place_cover` false).
 - The [Deal log](../../mobile/src/redesign/vehicle/DealLog.tsx) prints the lines the server sends, so "Closed automatically, no outcome recorded" appears there by TradeAPP.
 
+## The help desk's own app in a browser (#1554)
+
+In a browser [`/helpdesk`](../../mobile/app/helpdesk.tsx) looks after its own sign-in. The [root layout](../../mobile/app/_layout.tsx) treats it like a public page, so it never sends that visitor to `/login`. `deskIsOwnApp()` in [navigation/helpdesk.ts](../../mobile/src/navigation/helpdesk.ts) is the one place that says so; the phone app keeps its single sign-in page.
+
+- Signed out: the normal sign-in form with the help desk's name and icon, fetched only when it is needed.
+- Support staff: the ticket queue. Signing out returns to the help desk's sign-in.
+- Any other account: a notice naming the account, with **Sign out and switch** and **Open TradeApp**. No dealer or admin page is mounted.
+
+Support staff who sign in on TradeApp's own page still land on the help desk.
+
+A tapped notification puts its ticket in the address with `setParams` (#1562), which keeps the page and any reply being typed; a navigation would start the page again. [The workspace](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) opens the ticket and clears the address, so the same ticket can be tapped again.
+
 ## The offer, the later button and the page that completes a car loaded unseen (#1533, in review)
 
 - **Offer.** [useOutcome](../../mobile/src/redesign/vehicle/useOutcome.ts) records outcomes for both the vehicle page and Covers received. When a save turns the deal of an unseen car to done, it asks "Add the condition and recon?" with Skip and Add details ([completeOffer.tsx](../../mobile/src/redesign/vehicle/completeOffer.tsx)). Nothing waits for the answer: the deal is already saved.

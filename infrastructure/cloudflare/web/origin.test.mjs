@@ -88,6 +88,21 @@ test("application navigation returns the shell and public pages keep the indexin
   for (const p of ["/why","/privacy","/support"]) assert.equal((await run(p)).headers.has("X-Robots-Tag"),false);
   assert.equal((await run("/",{method:"HEAD"})).body,null);
 });
+test("the help desk's address gets its own page, revalidated like the other one (#1554)", async ()=>{
+  const seen = [];
+  const open = path => origin.fetch(new Request("https://test.invalid" + path), { ASSETS: { fetch: async request => {
+    seen.push(new URL(request.url).pathname);
+    return new Response("page", { headers: { "Content-Type":"text/html" } });
+  } } });
+  for (const path of ["/helpdesk?source=pwa", "/helpdesk/", "/helpdesk.html", "/helpdesks", "/helpdesk/other"]) {
+    const response = await open(path);
+    assert.match(response.headers.get("Cache-Control"), /no-cache/);
+    assert.match(response.headers.get("X-Robots-Tag"), /noindex/);
+  }
+  assert.deepEqual(seen, ["/helpdesk.html","/helpdesk.html","/helpdesk.html","/index.html","/index.html"]);
+  assert.ok(assets.run_worker_first.includes("/helpdesk.html"));
+  assert.match(assets._headers, /\/helpdesk\.webmanifest\n {2}Cache-Control: public, max-age=3600/);
+});
 test("revalidate only with public validators and keep the policy on a bodyless 304", async ()=>{
   for (const path of ["/why", "/cars/17", video]) {
     const validators = { "If-None-Match": '"v1"', "If-Modified-Since": "Tue, 15 Dec 2026 09:00:00 GMT" };

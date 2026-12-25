@@ -253,6 +253,8 @@ Two findings ask for a person (#1499, in review). `ownership_order_unknown` mean
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
 
+Staff also get a push about new tickets, replies and assignments (#1562). It is a help, not the record: a device can be off, unregistered or switched off, and the queue and the email still show the ticket. Look for undelivered ones in the outbox under the channel `helpdesk_push`.
+
 ## Fewer database round trips (#1444)
 
 When a cover is placed or its price changes, the owner's alert, push and email are committed with the cover and its audit entry. If the server stops right after its answer, the next worker still sends them. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.

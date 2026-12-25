@@ -706,6 +706,14 @@ The [condition route](../../backend/routes/submission_condition.py) takes the sa
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
+## Help desk sign-in at its own address (#1554)
+
+The help desk's page draws the normal sign-in form, so passwords, passkeys, the sign-in check, the second step and its limits are the same server calls as before. The page decides only what is drawn. The [ticket API](../../backend/core/helpdesk_access.py) still checks the role on every request, and a dealer or admin account at `/helpdesk` reads no ticket. Its notice shows that person only their own email address. Both apps share one address, and therefore one session on a device.
+
+## Help desk notifications (#1562)
+
+[The access list](../../backend/core/helpdesk_access.py) lets help desk accounts reach five more routes: registering and removing their own device, reading and changing their own notification switches, and opening one notification. Each works on the caller's own record, and a notification opens only for the people it was sent to. It holds a ticket number and an address, no ticket text; the ticket itself is still read through the ticket API with its role check and audit entry. Suspended or removed staff are left out when a notice is sent. Signing out, or being signed out remotely, removes the device as it does for dealers.
+
 ## Revision history
 
 | Date | Version | Change |

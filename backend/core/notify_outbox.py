@@ -37,7 +37,7 @@ from core.db import db
 logger = logging.getLogger(__name__)
 COLL = "notify_outbox"
 BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
-_PUSH_CHANNELS = frozenset({"push", "search_push", "weekly_push"})
+_PUSH_CHANNELS = frozenset({"push", "search_push", "weekly_push", "helpdesk_push"})
 Sender = Callable[[object, dict], Awaitable[bool]]
 SENDERS: dict[str, Sender] = {}
 # Told once when a row of that channel is given up on (marked dead), so a channel that keeps its own record of the
@@ -142,7 +142,13 @@ async def _helpdesk_email(to, payload: dict) -> bool:
     return await send_notice(to, payload)
 
 
-SENDERS.update(push=_push, email=_email, helpdesk_email=_helpdesk_email)
+async def _helpdesk_push(to, payload: dict) -> bool:
+    """To support staff (#1562). A channel of its own: "push" also keeps an alert, and staff have the queue instead."""
+    from core.helpdesk import still_staff
+    return await _push(await still_staff(to), payload)
+
+
+SENDERS.update(push=_push, email=_email, helpdesk_email=_helpdesk_email, helpdesk_push=_helpdesk_push)
 
 
 async def _deliver(row: dict, token: str) -> bool:

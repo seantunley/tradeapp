@@ -207,7 +207,7 @@ The worker keeps the phase and next due time on each open hold. When hours chang
 
 ## Helpdesk notices (#1472, in review)
 
-The ticket transaction queues a helpdesk_email row per recipient. Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
+The ticket transaction queues a helpdesk_email row per recipient. Staff devices get one helpdesk_push row per event, delivered with the other pushes and never held up by a slow email (#1562). Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
 
 ## Job readings after a restart, and hourly retries (#1465)
 

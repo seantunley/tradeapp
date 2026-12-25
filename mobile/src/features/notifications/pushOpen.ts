@@ -106,7 +106,7 @@ export const clearPendingPush = () => serial(() => storage.removeItem(KEY));
 
 // Exactly the action_url values the server sends (pushOpen.test.tsx reads them from the backend, #1499); /cover/<id> opens
 // the car for the agent who covered it. Anything else is not opened.
-const SERVER_PATHS = /^\/(cover|history|rewards|status|vin-reports|admin\/rewards|(cover|covers|vehicle)\/[A-Za-z0-9_-]+|support\?ticket=HD-[0-9A-F]{16})$/;
+const SERVER_PATHS = /^\/(cover|history|rewards|status|vin-reports|admin\/rewards|(cover|covers|vehicle)\/[A-Za-z0-9_-]+|(support|helpdesk)\?ticket=HD-[0-9A-F]{16})$/;
 
 /** The app path a notification may open, or null. */
 export function safeTarget(url: unknown): string | null {
