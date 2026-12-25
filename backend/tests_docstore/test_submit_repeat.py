@@ -282,3 +282,51 @@ def test_no_new_car_is_saved_while_the_outgoing_server_may_still_save_its_first_
         assert (await send("form-key-1", CAR_B)).json().get("duplicate") is None  # and every other car goes in
 
     run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("second_key", ["its draft's", "its form's"])
+def test_the_start_guards_the_first_car_ever_too(monkeypatch, second_key):
+    """An installation whose very first car is still being saved by the server before this one has no car to be seen at
+    start-up. The start itself decides that no new car is saved yet; with its row in `migrations` it never does."""
+    async def scenario(api, tokens, db):
+        import time
+        from core import config, request_admission, startup
+        from services import submission_builder as builder
+        from unique_indexes import ensure_unique_indexes
+        assert not await ensure_unique_indexes(db, migrate=set())
+        monkeypatch.setattr(builder, "_by_draft", False)
+        monkeypatch.setattr(builder, "outgoing_s", 0.0)
+        a = auth(tokens["a"])
+        await _dealer(db)
+        send = lambda key, car: api.post("/api/submissions", headers={**a, "Idempotency-Key": key}, json=car)  # noqa: E731
+
+        async def start():
+            before = set(startup._BACKGROUND)
+            monkeypatch.setattr(config, "APP_ENV", "development")  # tests don't start it otherwise
+            await startup._start_submit_keys()
+            monkeypatch.setattr(config, "APP_ENV", "test")
+            begun = set(startup._BACKGROUND) - before
+            for task in begun:
+                task.cancel()
+            return bool(begun)
+
+        first = (await send("form-key-0", CAR_A)).json()["id"]
+        saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "form-key-0", "data": {"vin": CAR_A["vin"]}})
+        key = f"draft-{saved.json()['draft']['id']}" if second_key == "its draft's" else "form-key-0"
+        row = await db.submissions.find_one({"id": first}, {"_id": 0})
+        await db.submissions.delete_many({})  # nothing is committed when this server starts
+        assert await start() and builder.outgoing_s == builder.OUTGOING_S
+
+        monkeypatch.setattr(request_admission, "first_request_at", time.monotonic())
+        assert (await send(key, CAR_A)).status_code == 503
+        await db.submissions.insert_one({**row, "idempotency_key": "form-key-0"})  # the outgoing server's commit, at 44 seconds
+        monkeypatch.setattr(request_admission, "first_request_at", time.monotonic() - 91)
+        again = await send(key, CAR_A)
+        assert again.status_code == 200 and again.json()["id"] == first and again.json()["duplicate"] is True, again.text
+        assert await db.submissions.count_documents({}) == 1
+
+        await db.migrations.insert_one({"id": builder.BY_DRAFT})
+        monkeypatch.setattr(builder, "outgoing_s", 0.0)
+        assert not await start() and builder.outgoing_s == 0
+
+    run(monkeypatch, scenario)

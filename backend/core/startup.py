@@ -251,8 +251,8 @@ async def _start_submit_keys() -> None:
     from services import submission_builder
     if not await submission_builder.older_keys_left():
         return
-    if await db.submissions.find_one({}, {"_id": 0, "id": 1}):  # a new database had no server before this one
-        submission_builder.outgoing_s = submission_builder.OUTGOING_S  # before this server is ready for requests
+    # Before this server is ready for requests, and also when no car is there: the first one may be on its way in.
+    submission_builder.outgoing_s = submission_builder.OUTGOING_S
 
     async def run():
         import governance

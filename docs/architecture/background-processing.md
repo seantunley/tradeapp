@@ -266,8 +266,8 @@ who sent the car again from there could load it twice. `submission_builder.keep_
   development. So for 90 seconds after this server gets its first real request, it answers a new car with 503, the seconds left
   in `Retry-After` and a plain message (`submission_builder.outgoing_left`). Nothing is prepared or paid for, and the form stays
   as it is. A car already saved is still answered at once. After that everything the older server saved is there to be found.
-  The hosting's readiness checks don't count as a request (`request_admission.first_request_at`). A new database has no older
-  server, and once the row is there this never happens again. A restart in the first ten minutes repeats it. The hosting's overlap and draining time together must stay under
+  The hosting's readiness checks don't count as a request (`request_admission.first_request_at`). It also happens when no
+  car is there yet, because the first one may still be on its way in. Once the row is there it never happens again. A restart in the first ten minutes repeats it. The hosting's overlap and draining time together must stay under
   90 seconds ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)).
 - **After going back to an older server.** Delete that row before the newer version goes live again, so that the change runs again.
 - **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
