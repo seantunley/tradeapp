@@ -21,10 +21,13 @@ const notAPrice = (own: boolean) => `This only shows the spot on the list. It is
 const fit = (own: boolean) => `${own ? "Your" : "This"} car would fit in about here`;
 const adverts = (n: number) => `${n} advert${n === 1 ? "" : "s"}`;
 
-function sides({ adverts: n, below }: CarPlace): string {
-  if (!below) return `all ${n} adverts are listed for more`;
+function sides({ adverts: n, below, above }: CarPlace): string {
+  const level = n - below - above;
+  if (above === n) return `all ${n} adverts are listed for more`;
   if (below === n) return `all ${n} adverts are listed for less`;
-  return `${adverts(below)} listed for less, ${n - below} for more`;
+  if (level === n) return `all ${n} adverts have the same asking price, so there is no one place among them`;
+  if (!level) return `${adverts(below)} listed for less, ${above} for more`;
+  return `${below ? adverts(below) : "none"} listed for less, ${above || "none"} for more and ${level} level with this spot`;
 }
 const how = (p: CarPlace) =>
   p.rough === "few" ? `Only ${adverts(p.adverts)} to place it by, so take this as a rough guide.`

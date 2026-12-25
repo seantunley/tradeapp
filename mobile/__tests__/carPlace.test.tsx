@@ -19,7 +19,7 @@ const falling = (n: number) => Array.from({ length: n }, (_, i) => ({ price: 700
 
 test("the car goes where its mileage puts it among prices that follow mileage", () => {
   const list = falling(12);
-  expect(placeOf(list, 82000)).toEqual({ adverts: 12, at: 4, below: 4, give: 1, rough: null }); // after 85 000, before 80 000
+  expect(placeOf(list, 82000)).toEqual({ adverts: 12, at: 4, below: 4, above: 8, give: 1, rough: null }); // after 85 000, before 80 000
   expect(placeOf(list, 300000)).toMatchObject({ at: 0, below: 0 });
   expect(placeOf(list, 10)).toMatchObject({ at: 12, below: 12 });
 });
@@ -43,6 +43,14 @@ test("few adverts or prices that don't follow mileage make it a rough guide; und
   expect(placeOf(falling(5), 82000)).toMatchObject({ at: 4, rough: "few" });
   const loose = [60, 20, 90, 40, 70, 30, 80, 50, 25, 65].map((k, i) => ({ price: 200000 + i * 5000, mileage_km: k * 1000 }));
   expect(placeOf(loose, 55000).rough).toBe("loose");
+});
+
+test("adverts level with the car's place are counted on their own, never as listed for more", () => {
+  const same = Array.from({ length: 8 }, (_, i) => ({ price: 200000, mileage_km: 100000 - i * 5000 }));
+  expect(placeOf(same, 82000)).toMatchObject({ adverts: 8, at: 0, below: 0, above: 0 });
+  expect(placeOf(falling(9), 80000)).toMatchObject({ at: 4, below: 4, above: 4, give: 1 }); // the middle advert's own mileage
+  const thirds = Array.from({ length: 9 }, (_, i) => ({ price: 200000 + i * 10000, mileage_km: 100000 - i * 3000 })); // R3.33 a kilometre
+  expect(placeOf(thirds, 88000)).toMatchObject({ below: 4, above: 4 });
 });
 
 const link = (n: number) => `https://www.autotrader.co.za/car-for-sale/ford/ranger/raptor/${n}`;
@@ -76,6 +84,20 @@ test("the car's row sits between the adverts, says it is no price, and the adver
   await fireEvent.press(screen.getByTestId("live-listings-match-all")); // other cars in the list: the place no longer holds
   expect(screen.queryByTestId("car-place-row")).toBeNull();
   expect(screen.queryByTestId("car-place-note")).toBeNull();
+});
+
+test.each([
+  ["all level", [74, 74, 74, 74, 74, 74, 74, 74], "all 8 adverts have the same asking price, so there is no one place among them."],
+  ["one level", [70, 71, 72, 73, 74, 75, 76, 77, 78], "4 adverts listed for less, 4 for more and 1 level with this spot."],
+  ["several level", [70, 71, 74, 74, 74, 75, 76, 77, 78], "2 adverts listed for less, 4 for more and 3 level with this spot."],
+  ["level at the bottom", [74, 74, 74, 75, 76, 77, 78, 79], "none listed for less, 5 for more and 3 level with this spot."],
+])("%s: the note and the row say so without a price", async (_, tens, said) => {
+  serve(tens.map((t, i) => row({ price: t * 10000, mileage_km: car.mileage - (t - 74) * 5000 }, i))); // R2 a kilometre: the car belongs at 74
+  await render(<LiveListingsResults {...props} placed={car} />);
+  const mine = await screen.findByTestId("car-place-row"), note = screen.getByTestId("car-place-note");
+  expect(note).toHaveTextContent(`Where your car would fit in: ${said}`, { exact: false });
+  expect(mine).toHaveTextContent(`${said[0].toUpperCase()}${said.slice(1)}`, { exact: false });
+  for (const part of [mine, note]) expect(within(part).queryByText(/R\s?\d/)).toBeNull();
 });
 
 test("on too few adverts a line says so, and without a car or its mileage nothing is added", async () => {
