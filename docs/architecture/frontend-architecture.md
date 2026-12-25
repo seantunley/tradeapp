@@ -1078,6 +1078,23 @@ Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, 
 
 Test: `advertDetails`.
 
+## The dealer's own car in the market listings (#1532)
+
+On a car its own dealership opens, the AutoTrader and WeBuyCars listings show where that car would fit among the adverts. [CarPlace](../../mobile/src/redesign/vehicle/CarPlace.tsx) draws a dashed row at that place and a note above the listings. Both say it isn't a suggested selling price, and neither shows a price for the car. The Give cover page passes no own car, so another dealer's car is never placed.
+
+[placeOf](../../mobile/src/features/vehicle/carPlace.ts) works the place out on the device, from the adverts already on screen. It uses the exact matches of the car's own year that state a price and a mileage. The median price change per kilometre over every pair of those adverts places the car's mileage in the price order. Each advert is then left out and placed the same way, which gives the "give or take" figure.
+
+| Adverts used | What the dealer sees |
+| --- | --- |
+| Fewer than 5 | No row. The note says there are too few adverts. |
+| 5 to 7 | The row, as a rough guide. |
+| 8 or more, and mileage does little better than naming the middle of the list | The row, as a rough guide. |
+| 8 or more otherwise | The row, with how many places out it typically is. |
+
+The row appears only in the view it is worked out from: exact matches of the car's own year. Another match or year filter removes it. On AutoTrader, the 10 adverts that load their details by themselves (#1529) are those around the car when it has a place, and otherwise the cheapest. **Show on the list** moves to the row on the web only; a store build shows the note without the button.
+
+Test: `carPlace`.
+
 ## Fewer database round trips (#1444)
 
 The app needs no change. The [trading desk](../../backend/routes/trading_desk.py), the [Deal Log](../../backend/core/deal_log.py) and [Home's figures](../../backend/services/home_analytics.py) answer the same fields in the same order, read in fewer statements. The covers a dealer gave are ordered from the few fields that decide the order, and only the cars on the page are then read in full.
