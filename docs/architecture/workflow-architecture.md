@@ -225,6 +225,8 @@ readings contain no submission ID and cannot establish which write caused a pass
 Completion of a database call leaves the transaction, after-commit actions, job
 deadline and business state transitions under their existing owners.
 
+A pass that is cancelled at shutdown rolls back its open transaction. `job_loop.stop` cancels the loops and waits for them, and cancels again after 5 seconds if one missed the request (#1539).
+
 ### Startup before a trading workflow
 
 With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.

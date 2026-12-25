@@ -282,7 +282,7 @@ A dump holds the definition of `submissions.light`, not its values. PostgreSQL w
 
 ## API handover during recovery (#1255)
 
-An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. After a clean shutdown the only server still reporting may close the incident on its own good readings, from five minutes after the hand-over (#1499). After a crash it stays open for an operator. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
+An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. After a clean shutdown the only server still reporting may close the incident on its own good readings, from five minutes after the hand-over (#1499). After a crash it stays open for an operator. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore. When a server takes long to stop, look for "Still running, asked to stop again" in its console log: it names the background tasks it is waiting for (#1539).
 
 ## Containment from the Operations console (#96)
 

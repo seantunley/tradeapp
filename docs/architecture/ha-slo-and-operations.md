@@ -194,7 +194,7 @@ A failed migration prerequisite is reported in deploy logs. When the database an
 
 For fewer than 20 calls the nearest-rank p95 is the maximum. `backend/routes/operations.py` counts samples over the configured critical latency using the same approximate buckets. One or two such requests in that minute stay visible in amber. With at least five requests and three slow calls, normal incident confirmation applies. From 20 requests the p95 rule applies as before. The independent server error rule remains active. Use the slowest route and workflow views to investigate a repeatedly slow low-volume endpoint even if the API as a whole has no incident.
 
-A supplier with fewer than five calls in five minutes can still close its incident: its good calls are added up until there are five with none failed in between, over at least two readings (#1499). An API incident left by a clean shutdown closes on the replacement server's own good readings, from five minutes after the hand-over, when no other server is reporting.
+A supplier with fewer than five calls in five minutes can still close its incident: its good calls are added up until there are five with none failed in between, over at least two readings (#1499). An API incident left by a clean shutdown closes on the replacement server's own good readings, from five minutes after the hand-over, when no other server is reporting. A background loop that missed its stop request used to leave the old server waiting until the host ended it. It is now asked again every 5 seconds (#1539).
 
 ## Operator fixes and single-process state (#96)
 
