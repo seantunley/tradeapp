@@ -3,10 +3,10 @@
  * it is on screen (on a phone, near it), twelve to a request (useCoverPicture). A row that came with its photo draws it as it is.
  */
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Dimensions, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Dimensions, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useCoverPicture } from "./give/CoverPicture";
-import { EveryRowDrawn, waitingPhotos } from "./ScrollRegion";
+import { EveryRowDrawn, waitingPhotos, watches } from "./ScrollRegion";
 
 export type PhotoCar = {
   id: string; updated_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean;
@@ -18,10 +18,10 @@ const KEEP = 200; // photos kept while the person scrolls back or the list refre
 const kept = new Map<string, string>();
 subscribeAuthGeneration(() => kept.clear());
 
-/** True while the element is on screen or, on a phone, within half a screen of it. In a FlatList a drawn row counts. */
+/** True while the element is on screen or, where nothing watches it, within half a screen of it. In a FlatList a drawn row counts. */
 export function useOnScreen(ref: React.RefObject<View | null>, done: boolean) {
-  const watch = Platform.OS === "web" && typeof IntersectionObserver !== "undefined";
-  const measure = useContext(EveryRowDrawn) && Platform.OS !== "web";
+  const watch = watches();
+  const measure = useContext(EveryRowDrawn) && !watch;
   const [on, setOn] = useState(!watch && !measure);
   useEffect(() => {
     if (!watch || !ref.current) return;

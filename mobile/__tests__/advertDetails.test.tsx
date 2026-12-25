@@ -117,6 +117,40 @@ test("a few adverts load ahead of the scroll, and the rest wait for it", async (
   }
 });
 
+test("without IntersectionObserver a list left alone stays at its first eight, and scrolling loads further cards", async () => {
+  Platform.OS = "web";
+  const { Scroller } = require("@/src/redesign/ScrollRegion");
+  const native = require("@react-native/jest-preset/jest/MockNativeMethods").default as { measureInWindow: jest.Mock };
+  const ROW = 420; // in the test window, as tall as a card is on a phone
+  const views: unknown[] = []; // the cards' details, in the order they are drawn
+  let scrolled = 0;
+  native.measureInWindow.mockImplementation(function (this: unknown, answer: any) {
+    if (!views.includes(this)) views.push(this);
+    answer(0, views.indexOf(this) * ROW - scrolled, 100, 60);
+  });
+  jest.useFakeTimers();
+  try {
+    answer = (p) => all(p);
+    serve(Array.from({ length: 75 }, (_, i) => row(i + 1)));
+    await render(<Scroller testID="list"><LiveListingsResults site="autotrader" {...props} /></Scroller>);
+    const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    const cards = () => detailCalls().flatMap((p) => asked(p).map((u) => Number(u.split("/").pop())));
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    await pass(5000);
+    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(75);
+    expect(cards()).toEqual(upTo(8));
+    scrolled = 4 * ROW;
+    await act(async () => { fireEvent.scroll(screen.getByTestId("list"), { nativeEvent: { contentOffset: { y: scrolled }, layoutMeasurement: { height: 700 }, contentSize: { height: 75 * ROW } } }); });
+    await pass(5000);
+    expect(cards().length).toBeGreaterThan(8);
+    expect(cards()).toEqual(upTo(cards().length)); // the next ones down, none twice
+    expect(cards().length).toBeLessThanOrEqual(24);
+  } finally {
+    jest.useRealTimers();
+    native.measureInWindow.mockReset();
+  }
+});
+
 test("adverts that couldn't be read say so, and one press tries them all again", async () => {
   answer = (p) => all(p, null);
   serve([row(1, similar), row(2, similar)]);

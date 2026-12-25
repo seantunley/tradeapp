@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 WAIT_MS = 65_000  # 200 jobs on one site at two concurrent half-second reads need at least 50s
 LEASE_MS = 30_000  # exceeds the worker's entire site deadline (25s)
 MAX_RESULT = 384 * 1024
+# One version for every kept search result: here in Redis for 30 minutes and in market_snapshots for hours. Raise it
+# whenever advert_features or its trim/attribute rules change, or a kept advert gains a field: results kept from before
+# the release would go on without it. 2: WeBuyCars' condition (#1540).
+FEATURE_VERSION = 2
+_FORMAT = f'D{{"v":{FEATURE_VERSION},'  # how a finished search of this version starts
 
 
 def _key(name):
@@ -69,17 +74,19 @@ local function record(k, score, member, ttl)
   redis.call('PEXPIRE', k, ttl)
 end
 """
+# A finished result of another format (ARGV[15]) is read again, once: the first caller replaces it with the job and the
+# others join that. When no read may start now, it is still better than nothing.
 _ADMIT = _CLOCK + """
 local prior = redis.call('GET', KEYS[1])
-if prior then return prior end
-if redis.call('PTTL', KEYS[2]) > 0 then return 'paused' end
+if prior and (string.sub(prior,1,1) ~= 'D' or string.sub(prior,1,#ARGV[15]) == ARGV[15]) then return prior end
+if redis.call('PTTL', KEYS[2]) > 0 then return prior or 'paused' end
 local pending = count(KEYS[3],now)
 local by_user = count(KEYS[4],now)
 if pending >= tonumber(ARGV[1]) or
-   (pending >= tonumber(ARGV[2]) and by_user >= tonumber(ARGV[3])) then return 'busy' end
-if count(KEYS[5], now-tonumber(ARGV[5])) >= tonumber(ARGV[4]) then return 'busy' end
+   (pending >= tonumber(ARGV[2]) and by_user >= tonumber(ARGV[3])) then return prior or 'busy' end
+if count(KEYS[5], now-tonumber(ARGV[5])) >= tonumber(ARGV[4]) then return prior or 'busy' end
 if ARGV[8] == 'yes' and count(KEYS[6], now-tonumber(ARGV[7])) >= tonumber(ARGV[6]) then
-  return 'busy'
+  return prior or 'busy'
 end
 local wait = tonumber(ARGV[9])
 local ttl = wait + tonumber(ARGV[10])
@@ -162,7 +169,7 @@ async def dispatch(source, make, model, criteria, user_id, dealership_id, *, pol
                         net.USER_SEARCHES[0], net.USER_SEARCHES[1] * 1000,
                         net.DEALERSHIP_SEARCHES[0], net.DEALERSHIP_SEARCHES[1] * 1000,
                         "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
-                        net.PER_SITE_CONCURRENCY)
+                        net.PER_SITE_CONCURRENCY, _FORMAT)
     joined = state and (state == "pending" or state[0] in ("Q", "R"))
     end = asyncio.get_running_loop().time() + ll.DEADLINE_S
     while state and (state == "pending" or state[0] in ("Q", "R")):
@@ -205,7 +212,7 @@ async def adverts(paths, user_id, dealership_id, *, poll=False):
                             net.USER_ADVERTS[0], net.USER_ADVERTS[1] * 1000,
                             net.DEALERSHIP_ADVERTS[0], net.DEALERSHIP_ADVERTS[1] * 1000,
                             "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
-                            net.PER_SITE_CONCURRENCY)
+                            net.PER_SITE_CONCURRENCY, "D")
         return told(state)
 
     try:
@@ -351,7 +358,7 @@ async def process_one(site):
             public = _public(data, site)
             # A partial observation can update the adverts we saw, never mark missing ones gone.
             complete = data["_complete"] and not public["left_out"].get("invalid_url")
-            body = encode_result(public)
+            body = encode_result({"v": FEATURE_VERSION, **public})
             if len(body) > MAX_RESULT:
                 raise ValueError("Oversized market result")
             result, ttl = "D" + body, ll.CACHE_TTL_S

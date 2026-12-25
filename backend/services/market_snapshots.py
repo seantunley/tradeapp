@@ -15,13 +15,11 @@ from core import economy, scale_store
 from core.db import db
 from core.util import SAST
 from services import live_listings as ll, live_listings_net as net, market_listings as history, market_queue as queue
+from services.market_queue import FEATURE_VERSION
 
 logger = logging.getLogger(__name__)
 MAX_AGE = 6 * 3600
 RETENTION = 24 * 3600
-# Bump this whenever advert_features or its trim/attribute rules change, or a saved advert gains a field: results saved
-# before the release would go on without it for hours. 2: WeBuyCars' condition (#1540).
-FEATURE_VERSION = 2
 REFRESH_INTERVAL = 2 * 3600
 PASS_LIMIT = 2
 OPEN_HOUR = 5
