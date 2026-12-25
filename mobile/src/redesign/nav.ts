@@ -37,8 +37,6 @@ export const MENU: NavItem[] = [
   myCovers,
   history,
   item("vinReports", "Reports", "/vin-reports"),
-  item("suppliers", "Recon suppliers", "/suppliers", "phone"),
-  item("externalDealers", "External dealers", "/external-dealers", "user"),
   item("rewards", "Rewards", "/rewards"),
 ];
 
@@ -72,11 +70,11 @@ export function dealerTools(items: typeof MORE_LIST, user?: Manager) {
 }
 
 /** A menu as the server's switched-on modules (src/utils/features) and the user's own rights allow: no Rewards while it
- * is off (#440), My Covers for dealers who may give cover, External dealers for managers. */
+ * is off (#440), My Covers for dealers who may give cover. */
 export function shownWith<T extends { to: string; key?: NavKey }>(items: readonly T[],
-  features: { rewards: boolean; tradingDesk?: boolean; covers?: boolean; manager?: boolean }): T[] {
+  features: { rewards: boolean; tradingDesk?: boolean; covers?: boolean }): T[] {
   return items.filter(({ to, key }) => (features.rewards || to !== "/rewards") && (features.tradingDesk || to !== "/trading-desk")
-    && (features.covers || key !== "myCovers") && (features.manager || key !== "externalDealers"));
+    && (features.covers || key !== "myCovers"));
 }
 
 const SECTIONS: [string, NavKey][] = [
