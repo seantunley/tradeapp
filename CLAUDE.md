@@ -188,8 +188,9 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - No deal = `done: false` + `deal.no_deal_reason`.
 - My Offer = `deal.dealer_offer_zar`. Historical buy-in = `deal.purchase_price_zar`, retained on existing deals. Dealers do not enter it when recording an outcome.
 
-### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
-- The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.
+### TradeApp Trust Report (7 Dec 2026, #489, #491, PR #492)
+- **The brand is spelled "TradeApp"**, as in the logo, wherever a dealer, customer or admin reads it (owner, 25 Dec 2026, #1536).
+- The valuation PDF is the "TradeApp Trust Report" everywhere: the document, its filename and the app's buttons.
 - The standard Trust Report and the Give Cover copy contain vehicle information and photos. The submitting dealership can also choose **Trust Report + Offer** for the customer or **Dealer File** for internal use (11 Dec 2026, #817). Both can include the recorded My Offer, which is separate from the actual buy-in. If the dealer skips the offer, its section is omitted. The cover schedule appears only in the Dealer File, which is marked internal on every page.
 - Every report is digitally sealed when built (`core/pdf_seal.py`). Production needs a CA-issued document-signing certificate; development uses a self-signed one from `backend/scripts/make_pdf_seal.py`.
 - It fails closed: a configured but unusable certificate stops the report; the commercial service never builds an unsealed one; a hosted non-commercial server needs a certificate or `PDF_SEAL_ALLOW_UNSIGNED=true`.

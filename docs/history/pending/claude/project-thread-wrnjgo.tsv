@@ -1,0 +1,4 @@
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | One My Covers page, the dealer and cockpit menus, the cockpit frame and pop-up, and addresses for an open car or person (#1536). Only the changed paragraphs were checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | `finished` on the vehicle page, `saved_ids` in the Give cover queue and `person_id` in the people list (#1536). Only these lines were checked. |
+docs/modules/outside-sales.md	| 2026-12-25 | External dealers opens from the sidebar (#1536). Only that sentence was checked. |
+docs/modules/backup-noc.md	| 2026-12-25 | The route sits inside the cockpit menu and header (#1536). Only that sentence was checked. |

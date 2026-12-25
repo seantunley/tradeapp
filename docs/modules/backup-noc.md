@@ -4,7 +4,7 @@ Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeap
 
 ## Architecture
 
-The full-screen administrator route `/backups` owns the overview, provider status, wall mode, points, journal and alerts. The wide admin shell links directly to it. Compact Operations navigation links to the same route on supported devices. The [layout check](../../mobile/src/features/admin-shell/nocLayout.ts) hides both routes on phones. A direct phone visit returns an administrator to Home before the backup host mounts or reads the pulse. The existing team receives incident delivery through the established outbox. No observer needs access to cloud credentials.
+The administrator route `/backups`, drawn inside the cockpit menu and header except in wall mode and full screen (#1536), owns the overview, provider status, wall mode, points, journal and alerts. The wide admin shell links directly to it. Compact Operations navigation links to the same route on supported devices. The [layout check](../../mobile/src/features/admin-shell/nocLayout.ts) hides both routes on phones. A direct phone visit returns an administrator to Home before the backup host mounts or reads the pulse. The existing team receives incident delivery through the established outbox. No observer needs access to cloud credentials.
 
 ```mermaid
 flowchart TD
