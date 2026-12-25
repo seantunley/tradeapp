@@ -333,6 +333,10 @@ An address typed without https goes to https with a 308 from the gateway, path a
 
 The web app's name, install banner and push fallback spell the brand "TradeApp". The manifest's id, scope and icons are unchanged, so an installed app stays the same app. The root layout reads a regional manager's address before the router tidies it.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+The search box, the coloured sides and the rolling figures are for computers. The installed phone app keeps its menu, buttons and lists; a computer-width window opened as an installed app gets them. Ctrl+K (⌘K on a Mac) opens the box inside the app and stops the browser from using the same keys, unless another dialog is open. The search needs a connection: offline it lists the pages and offers to try again, and the service worker keeps none of its answers.
+
 ## Revision history
 
 | Date | Version | Change |

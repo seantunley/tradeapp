@@ -691,6 +691,12 @@ The dealer's [invoice details PDF](../../backend/routes/account.py) treats every
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+[POST /api/find](../../backend/routes/find.py) is the dealer app's search box. It is a dealer-only read, and other roles get a 403 before the words are looked at. It adds no reach of its own: own cars use the scope of My Valuations, cars to cover and cars covered use Give cover's selection and are authorised again row by row, and external dealers are found only by a manager of one chosen dealership. Rows are allowlisted: no prices, covers, photos, disc data, owner or contact details. A covering dealer sees only what the Give cover list shows. The words stay in the request body, as at `/api/vehicle-page`, and are bound as literals. A page of cars, a dealer's name and nothing else is kept in the browser's memory until the box closes. Tests: [test_find](../../backend/tests_docstore/test_find.py) and the endpoint access matrix.
+
+The Trust Report's signature field moved from the last page to the front page. The certificate checks and the refusal to release an unsealed report are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

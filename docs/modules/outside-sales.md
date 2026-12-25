@@ -133,3 +133,7 @@ The buyer-confirmation worker sends a page opened over `http:` to https, and ref
 ## Fewer database round trips (#1444)
 
 The [covers from outside buyers](../../backend/routes/external_covers.py) on a car are read at the same time as the car's access check. A refused check answers nothing of them.
+
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+A manager can find a saved external dealer from any page with the app's search box. [`POST /api/find`](../../backend/routes/find.py) matches the business name within the one dealership the manager is working in, and returns the name and ID only; the sealed contact details are not opened. Choosing a result opens [External dealers](../../mobile/src/redesign/ExternalDealers.tsx) with that dealer's sales on top. Archived dealers and other dealerships' directories are not found, and a manager viewing all dealerships must choose one first.

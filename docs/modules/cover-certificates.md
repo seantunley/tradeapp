@@ -72,6 +72,10 @@ The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from 
 
 [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) passes the car's name, mileage and first photo to the AutoTrader and WeBuyCars listings, which show where this car would fit among the adverts. The dealer uses it to judge what the car could retail for before pricing a cover. It shows no price for the car, fills in nothing on the cover form and says it isn't a suggested selling price or cover. It uses only what the page has already loaded, and the certificate, its permissions and its content don't change. The rules are in the [frontend architecture](../architecture/frontend-architecture.md), "Where a car fits in the market listings".
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+The certificate does not get the Trust Report's front page. It keeps its own heading, identity line and seal at the end. It shares the new order of its sections, the open condition map, and the line that shows TransUnion trade and retail. Only the submitting dealer's own cover can stand on that line; no other dealer's cover reaches the builder. On a computer the Give Cover page, its Review cover button and the confirmation are blue, the colour of giving cover; the steps and the checks are the same. Tests: [test_cover_trust_report](../../backend/tests_docstore/test_cover_trust_report.py) and test_trust_report_front.
+
 ## Revision history
 
 | Date | Change |

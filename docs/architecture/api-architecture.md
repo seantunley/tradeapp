@@ -1250,6 +1250,12 @@ No route or field was added. These answers changed:
 - `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
 - `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+[`POST /api/find`](../../backend/routes/find.py) takes `{"q": "…"}`, 2 to 80 characters after trimming, and any other field is a 422. The answer has `cars` (the dealership's own, finished ones included), `waiting` (open for this person's cover), `given` (cars they covered that are still open) and `dealers` (a manager's saved external dealers). Each is `{"rows": [...], "more": bool}` with at most six rows; `more` says that others match too. A person without a right gets an empty group. Car rows hold the ID, reference, registration, VIN and name parts; own cars add the status and whether the deal is done. It is a read for write tracking, acting scope and the list budget. Deploy the API before the app.
+
+Measured with 10,000 cars and 300 dealerships (`bench_routes.py`): four trips on the path, 11 KB read, 0.9 KB sent and 86 ms at 9 ms a trip. Own cars grow with the dealership's cars, as a search in My Valuations does; cars to cover grow with the open feed.
+
 ## Revision history
 
 | Date | Version | Change |

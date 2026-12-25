@@ -1126,6 +1126,16 @@ No app code changed, so app versions already installed show the same. The phone 
 - On a car whose dealership is switched off, the Give cover controls are shut as they are after the last feed day (`can_place_cover` false).
 - The [Deal log](../../mobile/src/redesign/vehicle/DealLog.tsx) prints the lines the server sends, so "Closed automatically, no outcome recorded" appears there by TradeAPP.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+Three things for the desktop dealer app; phones and the admin cockpit are unchanged.
+
+**Find anything.** [FindAnything](../../mobile/src/redesign/find/FindAnything.tsx) opens with Ctrl+K (⌘K on a Mac) from any page, or from the box at the top of the menu, unless another dialog is open. It lists the menu's own pages, a group's other dealerships, and what [useFind](../../mobile/src/redesign/find/useFind.ts) reads from `POST /api/find` once typing has rested for 250 ms. A late answer is dropped. Up and Down choose, Enter opens, and Enter never opens a result of earlier words while a search is running. The rows have no photos.
+
+**Green and blue.** [side.ts](../../mobile/src/redesign/side.ts) puts Get cover, My Valuations and Valuation History on the green side, and Give cover and My Covers on the blue. The menu's icons and selected line, a line along the top of the page ([SideEdge](../../mobile/src/redesign/SideEdge.tsx)) and the main buttons, chips and tabs follow it. [GivingSide](../../mobile/src/redesign/GivingSide.tsx) sets the side once per page, not from the address, so moving between open pages draws no button again. Home, Trading desk and the tools serve both and have no side.
+
+**Moving numbers.** [Moving](../../mobile/src/redesign/Moving.tsx) rolls a figure to its new amount over 0.9 s and lights its row for 2.2 s when a cover comes in or goes up while the page is open: the car page's highest cover and its covers, and the highest cover in My Valuations and Current valuations. Opening a page, a lower amount and a withdrawn cover move nothing, a screen reader hears only the real amount, and with reduced motion nothing moves. It listens to the reads those pages already make and adds none. Tests: findAnything, movingNumbers.
+
 ## Revision history
 
 | Date | Version | Change |

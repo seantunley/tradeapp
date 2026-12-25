@@ -712,6 +712,10 @@ through this once.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
    that the 90 seconds and the change run again.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+No table, index, setting or secret changes. Deploy the API first: an app that is newer than its API shows its pages in the search box and says that cars and dealers couldn't be searched. The new Trust Report has its own layout version in [pdf_support.py](../../backend/core/pdf_support.py), so the next request for a car's report builds the new layout once and stores it; versions already stored stay as they were. The heading font travels in the API image with its licence, under `backend/pdf_valuation/fonts`. To go back, redeploy the previous build.
+
 ## Revision history
 
 | Date | Version | Change |

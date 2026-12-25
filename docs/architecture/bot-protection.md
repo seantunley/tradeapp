@@ -276,6 +276,10 @@ Sign-in still does each step in the same order: the human check, the reservation
 
 Refusal messages from sign-in spell the brand "TradeApp". Limits, challenges and their order are unchanged.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+Each search in the app's Find anything box is one list read: `POST /api/find` shares the hourly list budget with `/api/vehicle-page` in local and shared mode. The box asks once typing has rested for 250 ms and never for fewer than two characters, so a person typing a word costs one or two reads. A script that walks the alphabet through it meets the same limit as one that pages through a list. See [read_budget.py](../../backend/core/read_budget.py).
+
 ## Revision history
 
 | Date | Change |
