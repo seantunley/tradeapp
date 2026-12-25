@@ -1201,6 +1201,10 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
 
+## Advert details (#1529)
+
+`GET /api/live-listings/details?advert=<link>` takes 1 to 10 AutoTrader advert links from a signed-in user. It answers `{status, adverts}` with, for each link, `owners`, `service`, `updated`, `note` and `warnings`, or null when the link isn't an AutoTrader advert, the advert is gone or it couldn't be read. A `pending` answer has the adverts read so far and `retry_after_ms`; the app then repeats the request with `poll=1`, which never starts a read. The route is behind the same admission gate as `GET /api/live-listings`. WeBuyCars rows in `GET /api/live-listings` have a `condition` object.
+
 ## Tighter endpoints after the sweep (#1510)
 
 - **Removed**, because nothing called them: `GET /api/reports/catalog`, `GET /api/kredo/makes`, `/models`, `/years` and `/derivatives`, and `POST /api/kredo/value`. Any signed-in person could make each of the last five call a supplier.

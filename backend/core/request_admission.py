@@ -31,7 +31,7 @@ async def admit(request, call_next, gates, limit, wait):
             # One wait deadline across both gates. Count each open market request,
             # even when several callers will join the same underlying search.
             async with asyncio.timeout(wait):
-                if request.method == "GET" and path in ("/api/live-listings", "/api/live-listings/"):
+                if request.method == "GET" and path.rstrip("/") in ("/api/live-listings", "/api/live-listings/details"):
                     await market.acquire()
                     market_taken = True
                 await api.acquire()
