@@ -144,7 +144,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
     </>
   );
   const notNow = <Btn kind={desk ? undefined : "link"} small label="Not now" onPress={leave} disabled={saving} testID="complete-skip"
-    style={{ minHeight: 44, justifyContent: "center" }} />;
+    style={desk ? undefined : { alignSelf: "center" }} />;
   const back = step > 1 ? <Btn label="Back" onPress={() => go(step - 1)} disabled={saving} testID="back" /> : <View />;
   const forward = step < 3 ? <Btn kind="primary" label="Continue" onPress={next} testID="continue" />
     : <Btn kind="primary" label={saving ? "Saving…" : "Save details"} onPress={save} disabled={saving} testID="complete-save" />;
