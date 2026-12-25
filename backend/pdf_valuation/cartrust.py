@@ -14,7 +14,8 @@ from __future__ import annotations
 from reportlab.platypus import PageBreak, Paragraph
 
 from services.cartrust_ownership import HIDDEN, _json_sections, without_finance
-from .theme import CONTENT_W_MM, data_table, esc, page_title, section, small
+from .headings import page_title, section
+from .theme import CONTENT_W_MM, data_table, esc, small
 from .context import PdfContext
 from .history import notes_block
 

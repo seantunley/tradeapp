@@ -259,6 +259,10 @@ The small list photo is made, checked and stored as before. The lists named in t
 
 The seal on a new PDF names "TradeApp" as the signer and in its reason. The digest, certificate and checks are unchanged, and a PDF sealed before the change still verifies.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+The front page of the Trust Report uses the car's first photo again at full page width. [images.py](../../backend/pdf_valuation/images.py) decodes it in the same bounded pool and at the size it is printed, and shades its lower edge so the title stays readable. It reads the photo the report already has in hand: no further read from storage, and no new stored copy. The app's search box leaves photos out of its answer.
+
 ## Revision history
 
 | Date | Version | Change |

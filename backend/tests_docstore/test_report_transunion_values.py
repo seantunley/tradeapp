@@ -31,7 +31,8 @@ def text(sub) -> str:
 
 def test_the_report_prints_transunions_values_not_the_second_guides():
     out = text(dict(CAR))
-    assert "TransUnion trade R285,000.00" in out and "TransUnion retail R321,600.00" in out
+    assert out.count("R 285 000") == 2 and out.count("R 321 600") == 2  # the front page's facts, and the value line
+    assert "WHERE THE VALUE SITS" in out
     assert "New list price R398,400.00" in out and "M&M code 64027891" in out
     assert "292,093" not in out and "339,427" not in out
 
@@ -39,7 +40,7 @@ def test_the_report_prints_transunions_values_not_the_second_guides():
 def test_no_transunion_values_no_section():
     car = {k: v for k, v in CAR.items() if not k.startswith("tu_values")}
     out = text(car)
-    assert "MARKET VALUES" not in out and "292,093" not in out
+    assert "MARKET VALUES" not in out and "WHERE THE VALUE SITS" not in out and "292,093" not in out
 
 
 def test_a_newer_answer_without_a_price_shows_no_current_value_and_labels_the_older_one():
@@ -48,6 +49,7 @@ def test_a_newer_answer_without_a_price_shows_no_current_value_and_labels_the_ol
                                         "list_price": None, "mm_code": "64027891", "result_code": "MSG040"}}
     out = text(car)
     assert "TransUnion trade No current value" in out
+    assert "WHERE THE VALUE SITS" not in out and "R 285 000" not in out  # never on the front page as today's value
     assert "Earlier TransUnion value R285,000.00 trade · R321,600.00 retail" in out
     assert "TransUnion recognises these details but hasn't published trade or retail values yet." in out
 

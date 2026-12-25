@@ -90,7 +90,7 @@ export function Line({ label, sub, strong, value }: { label: string; sub?: strin
 
 /** One figure: its label, with the TransUnion mark and an ⓘ where it has them, over the amount. */
 export function Figure({ label, value, color, source, tip, labelID, valueID }: {
-  label: string; value: string; color?: string; source?: boolean; tip?: TermTip; labelID?: string; valueID?: string;
+  label: string; value: React.ReactNode; color?: string; source?: boolean; tip?: TermTip; labelID?: string; valueID?: string;
 }) {
   return <View style={{ minWidth: 0 }}>
     <View style={d.label} testID={labelID}>

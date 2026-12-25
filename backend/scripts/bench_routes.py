@@ -356,6 +356,7 @@ def routes(ids: dict) -> list:
         ("My Valuations", m, "/api/submissions/my?cover_activity=1&pictures=0"), ("My Valuations", m, "/api/submissions/photos?" + few),
         ("My Valuations", m, "/api/drafts"), ("Get cover", m, "/api/vehicle-page", current), ("Get cover", m, "/api/vehicle-page", {**current, "sort": "activity"}),
         ("Get cover", m, "/api/vehicle-page", {**current, "q": "toyota", "sort": "car"}),
+        ("Find anything", m, "/api/find", {"q": "toyota"}), ("Find anything", g, "/api/find", {"q": "toyota"}),
         ("Give cover", m, "/api/cover/submissions?worklist=1&personal=1&window=40"), ("Give cover", d, "/api/cover/submissions?worklist=1&personal=1&window=40"),
         ("Give cover", m, "/api/cover/mine?window=40"), ("Give cover", m, "/api/cover/declined-submissions?window=40"),
         ("Give cover", m, "/api/cover/submissions?queue_only=1"), ("Give cover", m, "/api/cover/thumbnails?" + pictures),

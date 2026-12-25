@@ -72,6 +72,7 @@ _BODY_READS = {
     "/api/stats/deal-outcomes/page": "lists",
     "/api/cover/deadlines": "lists",
     "/api/trading-desk/deadlines": "lists",
+    "/api/find": "lists",
     "/api/recon/estimate": "details",
     "/api/recon/status": None,  # status only, like other lightweight polls
 }

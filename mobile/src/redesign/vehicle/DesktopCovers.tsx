@@ -15,6 +15,7 @@ import { Sheet } from "../Sheet";
 import { C, CONTROL, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
+import { RiseGlow, RollingRand, useArrivals } from "../Moving";
 import { Btn, FOCUS_ROOM } from "../ui";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
@@ -130,6 +131,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
   ];
   const rows = sortTableRows<Row>([...x.covers.map(c => ({ c })), ...x.external.items.map(ext => ({ ext }))], columns.find(c => c.key === sort.key)?.value, sort.dir);
   const truncated = x.coverActivity?.truncated || x.v.totalCoverOffers > x.covers.length;
+  const arrived = useArrivals(x.covers.map(c => c.id), !!x.v.coversLoadedAt);
   const list = rows.map((r, i) => {
     if ("ext" in r) return <ExternalRow key={r.ext.id} c={r.ext} now={now} first={!i} onContact={() => setContactId(r.ext.id)} onOpen={() => external.show(r.ext.id)} />;
     const c = r.c;
@@ -143,7 +145,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
         {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
         {status.result || !isOpen(c) ? <Text testID={`cover-result-${c.id}`} style={[ds.small, s.result, { color: status.bought ? D.green : D.muted }]}>{status.text}</Text> : null}
       </View>
-      <View role="cell" style={[ds.cell, ds.amount]}><Text style={s.price}>{rand(c.price_zar)}</Text></View>
+      <View role="cell" style={[ds.cell, ds.amount]}><RollingRand amount={c.price_zar} arrived={arrived.has(c.id)} style={s.price} /></View>
       <View role="cell" style={[ds.cell, ds.change]}>
         <Text style={[s.change, { color: change == null || change === "Unchanged" ? D.muted : change === "New" || change < 0 ? D.amber : D.green }]}>
           {typeof change === "number" ? signed(change) : change ?? "—"}
@@ -160,6 +162,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
           <ChevronRight size={17} color={D.text} />
         </Pressable>
       </View>
+      <RiseGlow amount={c.price_zar} arrived={arrived.has(c.id)} />
     </View>;
   });
   return <>

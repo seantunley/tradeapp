@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { body } from "./fonts";
 import { DealerDialogContext, type DealerDialog, type VehicleSupport, VehicleSupportContext } from "./dealerDialogContext";
+import { FindAnything } from "./find/FindAnything";
 import { dealerTools, MORE_LIST } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { ProfileRedesign } from "./profile/ProfileRedesign";
@@ -36,6 +37,17 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
     setWasEnabled(enabled);
     if (!enabled) setDialog(null);
   }
+  // Ctrl+K (⌘K on a Mac) from any page. A dialog that is already open keeps the keyboard, and what was typed in it.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !enabled || typeof document === "undefined") return;
+    const open = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault(); // the browser's own Ctrl+K leaves the app for its address bar
+      if (!document.querySelector('[aria-modal="true"]')) setDialog("find");
+    };
+    document.addEventListener("keydown", open);
+    return () => document.removeEventListener("keydown", open);
+  }, [enabled]);
   const close = () => { setDialog(null); setHelpVehicle(null); };
   const visibleVehicle = helpVehicle?.scope === scope ? helpVehicle : null;
   const signOut = async () => {
@@ -48,7 +60,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
     <DealerDialogContext.Provider value={enabled ? show : null}>
       <VehicleSupportContext.Provider value={{ register, open: currentVehicle ? () => show("help") : null }}>
       {children}
-      {dialog && (enabled || (dialog === "help" && visibleVehicle)) ? (
+      {dialog === "find" ? enabled ? <FindAnything key={scope} onClose={close} show={show} /> : null : dialog && (enabled || (dialog === "help" && visibleVehicle)) ? (
         <Sheet open onClose={close} title={titles[dialog]} width={dialog === "settings" ? 440 : dialog === "help" ? 1080 : 920} testID={`dealer-${dialog}-dialog`}
           accent={dialog === "help" ? C.whatsapp : C.sky} icon={dialog === "help" ? "help" : dialog === "profile" ? "user" : "more"}>
           {dialog === "profile" ? <ProfileRedesign embedded onLeave={close} /> : dialog === "help" ? <SupportContent embedded={enabled} vehicle={visibleVehicle ?? undefined} /> : (

@@ -9,8 +9,9 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 
 from core.media_execution import reports as report_pool
 from core.pdf_support import _compute_service_gap, _fmt_zar
+from .headings import section
 from .theme import (
-    BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table, section,
+    BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table,
     side_by_side, small, val_style,
 )
 from .context import PdfContext

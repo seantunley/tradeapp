@@ -9,6 +9,7 @@ import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, Te
 import { body, heading, TYPE } from "./fonts";
 import { parseRand, rands, typedRand } from "./format";
 import { NavIcon, type IconName } from "./NavIcon";
+import { useSideColors } from "./side";
 import { C, CONTROL, HOME, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
@@ -64,6 +65,7 @@ export const FOCUS_ROOM = { dataSet: { focusRoom: "1" } } as object;
 /** Dealer action block, 52 high on the phone and 40 on desktop. */
 export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
+  const side = useSideColors();
   const link = kind === "link";
   const accent = buttonAccents[kind as keyof typeof buttonAccents];
   const filled = kind === "primary" || !!accent || on;
@@ -85,8 +87,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
         link ? [s.link, !desk && { minHeight: 44, minWidth: 44 }] : [s.btn, {
           minHeight: small ? (desk ? 32 : 44) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
-          borderColor: accent ?? (kind === "danger" ? C.red : filled ? CONTROL.selected : CONTROL.edge),
-          backgroundColor: accent ?? (filled ? (hovered && !disabled ? CONTROL.selectedHover : CONTROL.selected) : kind === "danger" ? (hovered && !disabled ? C.wash : "transparent") : hovered && !disabled ? CONTROL.hover : CONTROL.surface),
+          borderColor: accent ?? (kind === "danger" ? C.red : filled ? side.accent : CONTROL.edge),
+          backgroundColor: accent ?? (filled ? (hovered && !disabled ? side.hover : side.accent) : kind === "danger" ? (hovered && !disabled ? C.wash : "transparent") : hovered && !disabled ? CONTROL.hover : CONTROL.surface),
           transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
         }],
         graphite && [s.graphite, webOnly({
@@ -158,10 +160,11 @@ export function Back({ label, onPress, testID, compact }: { label: string; onPre
 /** Dealer selection block: mint selected, gunmetal otherwise. */
 export function Chip({ label, count, on, onPress, icon, style, testID }: { label: string; count?: number | null; on?: boolean; onPress?: () => void; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string }) {
   const desk = useDesk();
+  const { accent } = useSideColors();
   return (
     <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }}
       {...webOnly({ "aria-pressed": !!on })}
-      style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: 12 }, !on && hovered && s.chipHover, on && s.chipOn, pressed && { opacity: 0.82 }, style]}>
+      style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: 12 }, !on && hovered && s.chipHover, on && { backgroundColor: accent, borderColor: accent }, pressed && { opacity: 0.82 }, style]}>
       {icon ? <NavIcon name={icon} size={16} color={on ? CONTROL.selectedText : CONTROL.text} /> : null}
       <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? CONTROL.selectedText : CONTROL.text, textAlign: "center", flexShrink: 1 }]}>{label}</Text>
       {count !== undefined && <Text style={[body(600), s.chipCount, { color: on ? CONTROL.selectedText : CONTROL.text }]}>
@@ -196,6 +199,7 @@ export function Toggle({ value, onChange, label, testID, disabled }: {
   value: boolean; onChange: (v: boolean) => void; label: string; testID?: string; disabled?: boolean;
 }) {
   const reduce = useReduceMotion();
+  const { accent } = useSideColors();
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
     Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
@@ -203,7 +207,7 @@ export function Toggle({ value, onChange, label, testID, disabled }: {
   return (
     <Pressable onPress={() => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={label}
       accessibilityState={{ checked: value, disabled }} aria-checked={value}
-      testID={testID} style={[s.toggle, { backgroundColor: value ? CONTROL.selected : CONTROL.surface, borderColor: value ? CONTROL.selected : CONTROL.edge }, disabled && { opacity: 0.5 }]}>
+      testID={testID} style={[s.toggle, { backgroundColor: value ? accent : CONTROL.surface, borderColor: value ? accent : CONTROL.edge }, disabled && { opacity: 0.5 }]}>
       <Animated.View style={[s.knob, { backgroundColor: value ? CONTROL.selectedText : CONTROL.inactiveThumb, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
   );
@@ -233,6 +237,7 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint,
   value: string; onChange: (k: string) => void;
   label?: string; testID?: string; segmented?: boolean; mint?: boolean; panelID?: string;
 }) {
+  const { accent } = useSideColors();
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -256,7 +261,7 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint,
             accessibilityLabel={tb.accessibilityLabel}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={Icon ? [s.iconTab, on && s.iconActive] : mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: CONTROL.selected }] : [s.tab, { borderBottomColor: on ? CONTROL.selected : "transparent" }]}>
+            style={Icon ? [s.iconTab, on && s.iconActive] : mint ? [s.mintTab, on && { backgroundColor: accent, borderColor: accent }] : segmented ? [s.segment, on && { backgroundColor: accent }] : [s.tab, { borderBottomColor: on ? accent : "transparent" }]}>
             {Icon ? <Icon size={20} color={ink} aria-hidden /> : null}
             <Text style={[body(600), Icon ? { color: ink, fontSize: 12, lineHeight: 16, textAlign: "center" } : mint ? { color: on ? CONTROL.selectedText : CONTROL.text, fontSize: 14, textAlign: "center" } : segmented
               ? { fontSize: 13, lineHeight: 18, color: on ? CONTROL.selectedText : C.white }
@@ -551,7 +556,6 @@ const s = StyleSheet.create({
   chipCount: { minWidth: 54, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
   chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
   chipHover: { backgroundColor: CONTROL.hover },
-  chipOn: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   chips: { flexDirection: "row", gap: 8 },
   seg: { flexDirection: "row", flexWrap: "nowrap", gap: 6 },
   segOpt: { flex: 1, minWidth: 0, paddingHorizontal: 5 },
@@ -562,7 +566,6 @@ const s = StyleSheet.create({
   mintBar: { borderRadius: 13, padding: 4, borderWidth: 1, borderColor: HOME.edge, gap: 4, backgroundColor: C.ink },
   mintTab: { flex: 1, minWidth: 0, padding: 6, alignItems: "center", justifyContent: "center", minHeight: 44,
     borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
-  mintActive: { borderColor: CONTROL.selected, backgroundColor: CONTROL.selected },
   iconTab: { flex: 1, minWidth: 56, alignItems: "center", justifyContent: "center", minHeight: 54,
     borderRadius: 9, borderWidth: 1, borderColor: "transparent", paddingVertical: 5, gap: 4 },
   iconActive: { backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge },

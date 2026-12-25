@@ -92,7 +92,7 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         assert "TRADEAPP COVER CERTIFICATE" in report and "Front bumper" in report
         assert "A Motors" in report and "R257,000.00" in report
         assert "Cover submitted / updated" in report and "cover-a" in report
-        assert "TransUnion trade" in report and "R250,000.00" in report
+        assert "TransUnion trade" in report and "R 250 000" in report
         assert "CA432100" in report and "64046082" in report
         for private in ("private-owner@example.com", "0820107654", "R123,456.00", "COVERS RECEIVED"):
             assert private not in report

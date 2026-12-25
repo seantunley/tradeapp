@@ -46,14 +46,16 @@ class PdfImages:
         return None
 
 
-def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False):
+def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False,
+               width_px: int = 900, shade: bool = False):
     """Down-scale + JPEG-encode to keep the PDF light, then wrap in an
     RLImage sized to fit inside (max_w_mm × max_h_mm) in millimetres. `fill` crops to exactly that shape instead
-    (a grid of photos of different shapes reads as one block), after turning a phone photo the right way up."""
+    (a grid of photos of different shapes reads as one block), after turning a phone photo the right way up. `width_px`: its width in pixels then.
+    `shade` darkens the top edge, for the white logo and reference the front page prints over it."""
     if not raw:
         return None
     try:
-        target = (900, round(900 * max_h_mm / max_w_mm)) if fill else (1200, 1200)
+        target = (width_px, round(width_px * max_h_mm / max_w_mm)) if fill else (1200, 1200)
         with PILImage.open(BytesIO(raw)) as source:
             # Let the JPEG decoder skip unneeded resolution before allocating
             # the raster. Leave enough pixels on either axis for EXIF rotation.
@@ -70,6 +72,11 @@ def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False)
                 im = ImageOps.fit(im, target, PILImage.LANCZOS)
             else:
                 im.thumbnail(target, PILImage.LANCZOS)
+            if shade:
+                im = im.convert("RGB")
+                band = max(1, im.height // 3)
+                mask = PILImage.linear_gradient("L").transpose(PILImage.Transpose.FLIP_TOP_BOTTOM).resize((im.width, band))
+                im.paste((10, 10, 10), (0, 0, im.width, band), mask.point(lambda v: v * 3 // 4))
             buf = BytesIO()
             im.save(buf, format="JPEG", quality=82, optimize=True)
             buf.seek(0)
@@ -79,7 +86,9 @@ def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False)
         max_h_pt = float(max_h_mm) * mm
         # Preserve aspect ratio.
         ratio = min(max_w_pt / iw, max_h_pt / ih)
-        return RLImage(buf, width=iw * ratio, height=ih * ratio)
+        image = RLImage(buf, width=iw * ratio, height=ih * ratio)
+        image.source = buf
+        return image
     except Exception as e:
         logger.warning("PDF image render failed: %s", e)
         return None

@@ -14,6 +14,7 @@ import Ellipsis from "lucide-react-native/icons/ellipsis";
 import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
 import Columns2 from "lucide-react-native/icons/columns-2";
+import Search from "lucide-react-native/icons/search";
 import Bell from "lucide-react-native/icons/bell";
 import { useUnreadAlerts } from "@/src/features/alerts/alerts";
 import { AlertsPanel } from "./AlertsPanel";
@@ -28,23 +29,27 @@ import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith, warmDealerRoute } from "./nav";
+import { SIDES, sideOf, type Side } from "./side";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2,
   myCovers: ShieldCheck, suppliers: Ellipsis, externalDealers: Ellipsis };
 export const DEALER_SIDEBAR_WIDTH = 200;
+const FIND_KEYS = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent ?? "") ? "⌘K" : "Ctrl K";
 /** Below this window height a dealer group's menu, with its dealership switcher, closes up so the whole joke shows. */
 const SHORT_WINDOW = 820;
 
-function SidebarLink({ href, label, icon: Icon, active, compact, testID }: {
-  href: Href; label: string; icon: typeof House; active: boolean; compact?: boolean; testID?: string;
+/** Green for getting cover, blue for giving it, in the menu as on the page (#1546). */
+function SidebarLink({ href, label, icon: Icon, active, side, compact, testID }: {
+  href: Href; label: string; icon: typeof House; active: boolean; side?: Side; compact?: boolean; testID?: string;
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
       onPressIn={() => { if (!active && typeof href === "string") warmDealerRoute(href); }}
-      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, compact && tight.link, active && sidebar.selected]}>
-      <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, compact && tight.link, active && (side ? { backgroundColor: SIDES[side].tint } : sidebar.neutral)]}>
+      {active ? <View style={[sidebar.edge, { backgroundColor: side ? SIDES[side].accent : C.paper }]} testID="sidebar-edge" /> : null}
+      <Icon size={19} color={side ? SIDES[side].accent : active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[sidebar.label, active && sidebar.labelActive]}>{label}</Text>
     </Link>
   );
@@ -97,17 +102,28 @@ export function DealerSidebar() {
         <Link href="/" style={[sidebar.brand, compact && tight.brand]} accessibilityLabel="TradeApp Home">
           <Wordmark height={40} tone="onDark" tagline />
         </Link>
-        {showDialog ? (
-          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, compact && tight.profile, hovered && sidebar.hover]}>
-            {account}
-          </Pressable>
-        ) : (
-          <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, compact && tight.profile, path === "/profile" && sidebar.selected]}>
-            {account}
-          </Link>
-        )}
+        <View>
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
+              onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, compact && tight.profile, hovered && sidebar.hover]}>
+              {account}
+            </Pressable>
+          ) : (
+            <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
+              testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, compact && tight.profile, path === "/profile" && sidebar.selected]}>
+              {account}
+            </Link>
+          )}
+          {/* On the "Signed in as" line, so it takes no height: the menu keeps room for the whole daily joke. */}
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Find anything" testID="web-nav-find"
+              {...({ "aria-keyshortcuts": FIND_KEYS === "Ctrl K" ? "Control+K" : "Meta+K", dataSet: { tooltip: `Find anything (${FIND_KEYS})` } } as object)}
+              onPress={() => showDialog("find")} style={({ hovered }) => [sidebar.find, hovered && sidebar.hover]}>
+              <Search size={14} color={C.paper} strokeWidth={2} aria-hidden />
+              <Text style={sidebar.findLabel}>Find</Text>
+            </Pressable>
+          ) : null}
+        </View>
         {group ? (
           <View style={[sidebar.switcher, compact && tight.switcher]} testID="dealership-switcher">
             <Text style={sidebar.caption}>Working in</Text>
@@ -122,7 +138,7 @@ export function DealerSidebar() {
         {links.map(item => (
           <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-              active={active === item.key} compact={compact} testID={`web-nav-${item.key}`} />
+              side={sideOf(item.key)} active={active === item.key} compact={compact} testID={`web-nav-${item.key}`} />
             {item.key === "history" && <AlertsLink compact={compact} onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
@@ -138,8 +154,8 @@ export function DealerSidebar() {
             <View style={sidebar.settingsRow}>
               <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
                 aria-current={inSettings ? "location" : undefined}
-                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, compact && tight.link, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
-                <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, compact && tight.link, inSettings ? sidebar.neutral : hovered && sidebar.hover]}>
+                <Settings size={19} color={inSettings ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
                 <Text style={[sidebar.label, inSettings && sidebar.labelActive]}>Settings</Text>
               </Pressable>
               <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
@@ -208,6 +224,11 @@ export const sidebar = StyleSheet.create({
   welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
   link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 42, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
+  neutral: { backgroundColor: "#2A3033" },
+  edge: { position: "absolute", left: 0, top: 6, bottom: 6, width: 3, borderRadius: 2 },
+  find: { position: "absolute", right: 3, top: 2, height: 26, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8,
+    borderRadius: 8, borderWidth: 1, borderColor: C.mist, backgroundColor: C.void },
+  findLabel: { ...body(600), color: C.paper, fontSize: 12.5, lineHeight: 16 },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },

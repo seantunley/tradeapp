@@ -4,15 +4,22 @@ from __future__ import annotations
 import math
 import re
 
+from reportlab.lib import colors as rl_colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Paragraph, Spacer, Table, TableStyle
 
 from core.pdf_support import _fmt_zar
 from core.value_estimate import estimate, latest_no_price
-from .theme import (CONTENT_W_MM, LABEL_W_MM, MUTED, WARNING_BG, WARNING_TEXT, body, bullet, esc, fmt_date, fmt_datetime, kv_table,
-                    section, small, subhead, val_style)
+from .headings import section
+from .theme import (
+    CONTENT_W_MM, INK, LABEL_W_MM, LINE, MUTED, WARNING_BG, WARNING_TEXT, body, bullet, esc, fmt_date, fmt_datetime, kv_table, rand,
+    small, subhead, val_style,
+)
 from .context import PdfContext
+
+
+MARK = rl_colors.HexColor("#0F7A4D")  # the logo's green, dark enough for white paper
 
 
 def _num(v):
@@ -77,6 +84,63 @@ def _estimate_box(est: dict) -> Table:
     return box
 
 
+def _values(ctx: PdfContext):
+    """(trade, retail, why there is no current value or None, the estimate or None): one rule for the whole report."""
+    sub = ctx.sub
+    est = sub.get("value_estimate") if ctx.cover_agent else estimate(sub)
+    return _num(sub.get("tu_values_trade")), _num(sub.get("tu_values_retail")), _no_price_note(sub), est
+
+
+def current_values(ctx: PdfContext) -> tuple:
+    """(trade, retail, estimated): TransUnion's current values, else the estimate's. An outdated value is never current."""
+    trade, retail, no_price, est = _values(ctx)
+    if no_price is None and (trade is not None or retail is not None):
+        return trade, retail, False
+    return ((est or {}).get("trade"), (est or {}).get("retail"), True) if est else (None, None, False)
+
+
+class ValueLine(Flowable):
+    """TransUnion trade and retail on one line, at their true distance. No covers and no offer: those are not values."""
+
+    def __init__(self, trade, retail):
+        super().__init__()
+        self.values = ((trade, "TransUnion trade"), (retail, "TransUnion retail"))
+        self.width, self.height = CONTENT_W_MM * mm, 66
+
+    def draw(self):
+        c, y = self.canv, 50
+        numbers = [v for v, _ in self.values]
+        low, high = min(numbers) * 0.9, max(numbers) * 1.03
+        xs = [(v - low) / (high - low) * self.width for v in numbers]
+        c.setLineCap(1)
+        c.setLineWidth(8)
+        c.setStrokeColor(LINE)
+        c.line(4, y, self.width - 4, y)
+        c.setStrokeColor(MARK)
+        c.line(min(xs), y, max(xs), y)
+        c.setStrokeColor(rl_colors.white)
+        c.setLineWidth(2)
+        c.setFillColor(MARK)
+        for x in xs:
+            c.circle(x, y, 7.5, stroke=1, fill=1)
+        # Close together, the two labels stand either side of the middle instead of over each other.
+        close, middle = abs(xs[1] - xs[0]) < 120, sum(xs) / 2
+        for x, (value, label) in zip(xs, self.values):
+            c.setFillColor(MUTED)
+            if close:
+                left = (x, value) == min(zip(xs, numbers))
+                write, at = (c.drawRightString, middle - 8) if left else (c.drawString, middle + 8)
+                if xs[0] == xs[1]:
+                    write, at = (c.drawRightString, middle - 8) if label.endswith("trade") else (c.drawString, middle + 8)
+            else:
+                write, at = c.drawCentredString, min(max(x, 45), self.width - 45)
+            c.setFont("Helvetica", 9)
+            write(at, 25, label)
+            c.setFillColor(INK)
+            c.setFont("Helvetica-Bold", 13)
+            write(at, 9, rand(value))
+
+
 def add_market_values(ctx: PdfContext) -> None:
     """The car's TransUnion values, the same as the app shows and the car is valued at (#331; owner, 8 Dec 2026, #652).
     When TransUnion has no trade and retail, the second price guide's figures (by M&M code, year and model) follow in a
@@ -85,14 +149,15 @@ def add_market_values(ctx: PdfContext) -> None:
 
     def money(v) -> Paragraph:
         return Paragraph(f"<b>{_fmt_zar(v)}</b>", val_style)
-    trade, retail = _num(sub.get("tu_values_trade")), _num(sub.get("tu_values_retail"))
+    trade, retail, no_price, est = _values(ctx)
     listed = _num(sub.get("tu_values_list_price"))
     mm = sub.get("tu_values_mm_code") if sub.get("tu_values_mm_code") not in (None, "", "[]", "0") else None
-    no_price = _no_price_note(sub)
-    est = sub.get("value_estimate") if ctx.cover_agent else estimate(sub)
     if no_price is None and trade is None and retail is None and listed is None and est is None:
         return
-    story.append(section("MARKET VALUES"))
+    line = no_price is None and trade is not None and retail is not None
+    story.append(section("WHERE THE VALUE SITS" if line else "MARKET VALUES"))
+    if line:
+        story.append(ValueLine(trade, retail))
     if no_price:
         note, label = no_price
         rows = [["TransUnion trade", "No current value"], ["TransUnion retail", "No current value"]]
@@ -104,12 +169,14 @@ def add_market_values(ctx: PdfContext) -> None:
         story.append(Spacer(1, 3))
         story.append(Paragraph(esc(note), small))
     else:
-        story.append(kv_table([r for r in (
-            ["TransUnion trade", money(trade) if trade is not None else "No value"],
-            ["TransUnion retail", money(retail) if retail is not None else "No value"],
+        rows = [r for r in (
+            None if line else ["TransUnion trade", money(trade) if trade is not None else "No value"],
+            None if line else ["TransUnion retail", money(retail) if retail is not None else "No value"],
             ["New list price", money(listed)] if listed is not None else None,
             ["M&M code", mm] if mm else None,
-        ) if r]))
+        ) if r]
+        if rows:
+            story.append(kv_table(rows))
         if trade is not None or retail is not None or listed is not None:
             story.append(Spacer(1, 3))
             story.append(Paragraph(f"TransUnion values, {fmt_datetime(sub.get('tu_values_fetched_at')) or '—'}", small))

@@ -7,7 +7,8 @@ from __future__ import annotations
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
-from .theme import MUTED, body, page_title
+from .headings import page_title
+from .theme import MUTED, body
 from .context import PdfContext
 
 INTRO = "TradeApp Terms and Conditions of Business for the TradeApp Trust Report service"

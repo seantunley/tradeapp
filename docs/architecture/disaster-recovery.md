@@ -345,6 +345,10 @@ Restoring a removed dealer from the trash restores the account only. Covers that
 
 Alert and undelivered-notice emails spell the brand "TradeApp". [Request counting](../../backend/core/ops_inbound.py) recognises the phone app by both spellings of its name, so older installed apps are still told apart after a restore or a rollback.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+Nothing new needs restoring. The search box stores nothing, and the green and blue sides and the moving figures live only on the page. A Trust Report stored before the new front page still opens as it was built, with its seal. After a restore, a car whose report has to be built again gets the new layout. The report needs its heading font from the image (`backend/pdf_valuation/fonts`); a build without that file fails its report tests instead of printing another face.
+
 ## Revision history
 
 | Date | Version | Change |

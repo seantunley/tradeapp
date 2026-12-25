@@ -16,9 +16,9 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.cartrust_ownership import cell
 from .context import PdfContext
+from .headings import section
 from .theme import (
-    BLOCK_GAP, BORDER, GUTTER_MM, HALF_W_MM, LINE, TEXT_MUTED, esc, fmt_date, kv_table, section, small,
-    subhead, val_style,
+    BLOCK_GAP, BORDER, GUTTER_MM, HALF_W_MM, LINE, TEXT_MUTED, esc, fmt_date, kv_table, small, subhead, val_style,
 )
 
 _option = ParagraphStyle("option", parent=val_style, fontSize=8.5, leading=11)
@@ -243,7 +243,7 @@ def options_report_pdf(report_type: str, data: dict, *, vehicle: str, vin: str, 
     report. CPU-bound: call it off the event loop."""
     from io import BytesIO
     from .render import page_canvas, page_doc
-    from .theme import page_title
+    from .headings import page_title
 
     buf = BytesIO()
     doc = page_doc(buf, f"{_TITLE} {reference or vin}", _TITLE)

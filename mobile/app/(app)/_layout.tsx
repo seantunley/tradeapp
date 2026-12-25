@@ -12,6 +12,7 @@ import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
+import { SideEdge } from "@/src/redesign/SideEdge";
 import { DealerSidebar } from "@/src/redesign/DealerSidebar";
 import { DealerContextMenu } from "@/src/redesign/DealerContextMenu";
 import { DealerDialogs } from "@/src/redesign/DealerDialogs";
@@ -92,6 +93,7 @@ export default function AppLayout() {
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       {redesign && isWebDealerWide ? <DealerSidebar /> : null}
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
+      {redesign && isWebDealerWide ? <SideEdge /> : null}
       <Tabs
         key={acting ?? "home"}
         backBehavior={redesign ? "history" : undefined}

@@ -207,7 +207,7 @@ async def _prefetch_pdf_images(sub: dict) -> dict:
 
 
 # Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
-VALUATION_PDF_VERSION = "2026-12-24-dealership-name-v1"
+VALUATION_PDF_VERSION = "2026-12-25-front-page-v1"
 
 
 def _ownership_pending(sub: dict) -> bool:

@@ -405,6 +405,14 @@ called.
 
 The valuation PDF is the "TradeApp Trust Report" in its title, terms, seal and file name (owner, 25 Dec 2026). Only the spelling changed in the terms. Stored versions keep the name they were built with.
 
+## Trust Report front page, Find anything and moving numbers (#1546, in review)
+
+The Trust Report opens on a full front page. [front.py](../../backend/pdf_valuation/front.py) draws the car's first photo across the page, the make badge, up to six facts, the dates and the TradeApp seal. The digital seal field sits there too, where it used to follow the terms. Without a photo the space is a plain charcoal band, and an estimate, pending or internal banner takes its height from the photo, so nothing overlaps.
+
+The order inside is the offer where the edition has one, then the values, the condition map, the photos and the vehicle's details. [market.py](../../backend/pdf_valuation/market.py) draws one line from TransUnion trade to TransUnion retail when both are current. Only those two values stand on it, at their true distance; My Offer and dealers' covers keep their own sections in the editions that carry them. When either value is missing or superseded, the plain table prints instead. The line repeats recorded values and never suggests an amount. [headings.py](../../backend/pdf_valuation/headings.py) sets section headings in Antonio, the app's own heading face; the tax invoice keeps its plain headings. Terms, what each edition may show, and the rule that a report never leaves unsealed are unchanged.
+
+A report is still built once and stored. Measured on a car with six photos: 4 pages before and after, with one larger photo decoded for the front page. Tests: [test_trust_report_front](../../backend/tests_docstore/test_trust_report_front.py), test_trust_report_seal, test_report_transunion_values.
+
 ## Revision history
 
 | Date | Version | Change |

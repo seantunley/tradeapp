@@ -12,6 +12,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
+import { GivingSide } from "@/src/redesign/GivingSide";
 import { CoverCar, useQueue } from "@/src/redesign/give/CoverCar";
 import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -20,7 +21,7 @@ export default function CoverDetail() {
   const { id, tab, from } = useLocalSearchParams<{ id: string; tab?: string; from?: string }>();
   const { user } = useAuth();
   if (!user || !id) return null; // a cold link waits for the account: nothing is read or redirected before it
-  if (user.role !== "admin") return <CoverOpening id={id} reportsTab={tab === "reports"} fromDesk={from === "trading-desk"} />;
+  if (user.role !== "admin") return <GivingSide><CoverOpening id={id} reportsTab={tab === "reports"} fromDesk={from === "trading-desk"} /></GivingSide>;
   return <AdminRedirect id={id} />;
 }
 

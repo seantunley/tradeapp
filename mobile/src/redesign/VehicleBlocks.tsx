@@ -160,6 +160,9 @@ export function VehicleBlockStats({ items }: { items: { label: string; value: Re
   );
 }
 
+/** For a figure the caller draws itself. */
+export const blockValue = { ...TYPE.displaySm, fontSize: 20, lineHeight: 24, color: C.white } as const;
+
 const s = StyleSheet.create({
   switch: { flexDirection: "row", alignSelf: "flex-start", gap: 2, padding: 2, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.ink },
   choice: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, minHeight: 31, borderRadius: 5 },
@@ -182,7 +185,7 @@ const s = StyleSheet.create({
   stats: { marginTop: "auto", flexDirection: "row", columnGap: 10, borderTopWidth: 1, borderColor: C.mist, paddingTop: 8 },
   stat: { flex: 1, minWidth: 0, gap: 2 },
   statLabel: { ...TYPE.textXs, color: C.paper },
-  value: { ...TYPE.displaySm, fontSize: 20, lineHeight: 24, color: C.white },
+  value: blockValue,
   action: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, borderTopWidth: 1, borderColor: C.mist, paddingHorizontal: 16, paddingVertical: 11 },
   actionText: { ...TYPE.textSm, ...body(600), color: C.white },
 });

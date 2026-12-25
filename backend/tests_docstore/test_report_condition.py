@@ -26,7 +26,7 @@ def text(sub) -> str:
     from pdf_valuation import build_valuation_pdf
     pdf = asyncio.run(build_valuation_pdf(dict(sub), reports=[]))
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
-        return re.sub(r"[ \t]+", " ", doc.pages[0].extract_text() or "")
+        return re.sub(r"[ \t]+", " ", "\n".join(p.extract_text() or "" for p in doc.pages[1:]))
 
 
 def test_the_dealers_word_the_areas_and_no_score():
@@ -41,7 +41,7 @@ def test_the_dealers_word_the_areas_and_no_score():
 def test_faults_and_the_recon_total_are_in_the_block():
     out = text({**CAR, "marked_panels": MARKS, "reconditioning_items": [{"category": "Tyres", "amount_zar": 1800},
                                                                         {"category": "Valet", "amount_zar": 950}]})
-    assert "Faults marked 2, listed below" in out
+    assert "Faults marked 2, listed above" in out
     assert "Reconditioning R2,750.00" in out
 
 

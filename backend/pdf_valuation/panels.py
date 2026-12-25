@@ -17,7 +17,8 @@ from reportlab.platypus import Flowable, KeepTogether
 
 from core.cover_view import redact_contacts
 from models.submission import DETAILING, MECHANICAL, OTHER_PARTS, WHEEL_PARTS, clean_panels, panel_name
-from .theme import CONTENT_W_MM, HEADER_BG, section
+from .headings import section
+from .theme import CONTENT_W_MM, HEADER_BG, MUTED
 
 _ASSETS = Path(__file__).resolve().parents[2] / "mobile" / "assets" / "images"
 
@@ -35,7 +36,7 @@ def _art(view):
     with Image.open(_ASSETS / filename) as source:
         source = source.convert("RGBA")
         source.thumbnail((680, 680), Image.Resampling.LANCZOS)
-        matte = Image.new("RGB", source.size, "#151515")
+        matte = Image.new("RGB", source.size, "#FFFFFF")  # printed on white paper (#1546)
         matte.paste(source, mask=source.getchannel("A"))
         data = BytesIO()
         matte.save(data, format="JPEG", quality=89)
@@ -85,10 +86,8 @@ class _PanelMap(Flowable):
             side = 208
             scale = side / layout["size"]
             bottom = (self.height - side) / 2
-            c.setFillColor(HEADER_BG)
-            c.roundRect(0, bottom - 9, side + 16, side + 18, 6, stroke=0, fill=1)
             c.drawImage(ImageReader(BytesIO(jpeg)), 8, bottom, side, side)
-            c.setFillColorRGB(1, 1, 1)
+            c.setFillColor(MUTED)
             c.setFont("Helvetica-Bold", 6.5)
             for label, x, y in (("FRONT", 112, bottom + side), ("REAR", 112, bottom - 4),
                                 ("L", 7, bottom + side / 2), ("R", 217, bottom + side / 2)):
@@ -105,7 +104,7 @@ class _PanelMap(Flowable):
                 overlay = Drawing(side, side)
                 overlay.translate(0, side)
                 overlay.scale(scale, -scale)
-                overlay.add(SvgPath(shape["d"], fillColor=color, fillOpacity=0.37, strokeColor=color, strokeWidth=4))
+                overlay.add(SvgPath(shape["d"], fillColor=color, fillOpacity=0.6, strokeColor=HEADER_BG, strokeWidth=4))
                 renderPDF.draw(overlay, c, 8, bottom)
                 mx, my = shape["label"]
                 _badge(c, 8 + scale * mx, bottom + side - scale * my, number, color)

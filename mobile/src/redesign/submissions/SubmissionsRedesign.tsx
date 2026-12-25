@@ -16,6 +16,7 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { newCar } from "../nav";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
+import { RollingRand } from "../Moving";
 import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { COVERS_TIP, FEED_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
@@ -23,7 +24,7 @@ import { PhoneFilters } from "../PhoneFilters";
 import { C, HOME, nativeApp, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty } from "../ui";
 import { useNow } from "../useNow";
-import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { blockValue, useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { CoverDeadline, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
 import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, type Card, type Filter } from "./board";
@@ -90,6 +91,8 @@ function FeedStatus({ car, now, showFeedLabel }: { car: Card; now: number; showF
   );
 }
 
+const topValue = (c: Card) => c.topValue;
+
 function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSort; setSort: React.Dispatch<React.SetStateAction<TableSort>> }) {
   const { cards, q, setQ } = board;
   const router = useRouter();
@@ -109,7 +112,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
     { key: "source", label: "Source", minWidth: 80, align: "center", sortValue: c => c.source,
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
     { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 80, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
-    { key: "top", label: "Highest cover", minWidth: 106, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
+    { key: "top", label: "Highest cover", minWidth: 106, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <RollingRand amount={c.topValue} style={row.amount} /> },
     { key: "feed", label: "Open for covers", tip: FEED_TIP, minWidth: 134, flex: 1.2, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
     // Only on a computer: never in the installed app (native or the home-screen web app), even on a wide screen (owner, 18 Dec 2026, #1344).
@@ -152,7 +155,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
-                { label: "Highest cover", value: c.top },
+                { label: "Highest cover", value: <RollingRand amount={c.topValue} style={blockValue} /> },
                 { label: "Covers", value: c.covers },
                 { label: "Open for covers", value: feed.date ? "Not live yet" : feed.label },
               ]} />
@@ -162,7 +165,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
         }} />
       ) : (
         <DTable key={board.offset} vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
-          sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
+          sort={sort} onSort={sortBy} glow={topValue} testID="subs-table" empty={empty} />
       )}
       <VehiclePager page={board} id="subs" />
     </Page>

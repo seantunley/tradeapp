@@ -16,9 +16,9 @@ from core.pdf_support import _ownership_pending
 from services.cartrust_ownership import (
     HIDDEN, SHORTENED, _PERSON_COLUMN, cell, has_fact, is_person_section, is_vehicle_label, label_kind, person_text,
 )
+from .headings import page_title, section
 from .theme import (
-    CONTENT_W_MM, MUTED, body, bullet, data_table, esc, fmt_date, fmt_datetime, kv_table, page_title, section, small,
-    subhead, val_style,
+    CONTENT_W_MM, MUTED, body, bullet, data_table, esc, fmt_date, fmt_datetime, kv_table, small, subhead, val_style,
 )
 from .context import PdfContext
 
