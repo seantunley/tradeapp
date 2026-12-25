@@ -18,6 +18,9 @@ import { Btn } from "../ui";
 import { Lines } from "./detailDesktop";
 import { D, ds } from "./desktopStyles";
 
+/** The car's photo links, in order. */
+export const photoList = (sub: any) => PHOTO_ORDER.map(p => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
+
 /** The block is 3 to 2. The large photo is always shown whole, with plain edges where its shape differs; only the small ones are trimmed. */
 const SHAPE = 3 / 2;
 
