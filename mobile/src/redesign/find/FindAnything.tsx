@@ -15,7 +15,7 @@ import { SUBMISSION_STATUS, submissionStatusOf } from "../carStatus";
 import type { DealerDialog } from "../dealerDialogContext";
 import { body } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
-import { MENU, managesDealers, shownWith } from "../nav";
+import { dealerTools, MENU, MORE_LIST, shownWith } from "../nav";
 import { Sheet } from "../Sheet";
 import { SIDES, sideOf, type Side } from "../side";
 import { useSearchTerm } from "../submissions/useListPages";
@@ -52,9 +52,10 @@ export function FindAnything({ onClose, show }: { onClose: () => void; show: (di
   });
   const page = (key: string, label: string, icon: IconName, open: () => void, side?: Side): Result => ({ key, label, name: label, icon, side, open });
   const pages = [
-    ...shownWith(MENU, { ...features, tradingDesk: desk.receiving || desk.giving, covers: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
-      manager: managesDealers(user) }).map(item => page(`page-${item.key}`, item.label, item.icon, go(item.to as Href), sideOf(item.key))),
-    page("page-profile", "Profile & settings", "user", () => show("profile")),
+    ...shownWith(MENU, { ...features, tradingDesk: desk.receiving || desk.giving, covers: !!(user?.is_cover_agent ?? user?.is_pricing_agent) })
+      .map(item => page(`page-${item.key}`, item.label, item.icon, go(item.to as Href), sideOf(item.key))),
+    ...dealerTools(MORE_LIST.filter(item => item.to === "/suppliers"), user).map(item => page(`page-${item.to.slice(1)}`, item.label, item.icon, go(item.to as Href))),
+    page("page-profile", "Profile", "user", () => show("profile")),
     page("page-help", "Help & support", "help", () => show("help")),
   ].filter(row => !words || starts(row.label, words));
   const dealerships = words ? (user?.dealer_group?.dealerships ?? []).filter(d => d.id !== acting && d.name.toLowerCase().includes(words))

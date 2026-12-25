@@ -20,6 +20,9 @@ describe("Support FAQ", () => {
     expect(FAQ.filter((f) => matchesFaq("  ", f))).toHaveLength(FAQ.length);
     expect(GUIDES.filter((g) => matchesGuide("dealer file", g)).map((g) => g.title)).toEqual(["Share a Trust Report"]);
   });
+  it("sends a dealer to Settings for Reports on a computer", () => {
+    expect(FAQ.find(([, q]) => q === "Where do I find Reports?")?.[2]).toBe("On a computer, open Settings in the menu, then Reports. On a phone, open More, then Reports.");
+  });
   it("covers the features added since 14 December (#1278)", () => {
     expect(GUIDES.filter((g) => matchesGuide("outside tradeapp review sale", g)).map((g) => g.title)).toEqual(["Record a sale outside TradeApp"]);
     expect(GUIDES.filter((g) => matchesGuide("archive restore", g)).map((g) => g.title)).toEqual(["Keep your external dealers"]);
