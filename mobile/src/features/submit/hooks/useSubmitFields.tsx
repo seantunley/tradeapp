@@ -78,6 +78,7 @@ export function useSubmitFields() {
   }[]>([]);
   // Dealer portal redesign (#211): body type (Give cover filters by it) and the dealer's one-word overall condition.
   const [bodyType, setBodyType] = useState<string | null>(null);
+  const [province, setProvince] = useState<string | null>(null); // null: the dealership's (#1558)
   const [overallCondition, setOverallCondition] = useState<string | null>(null);
   // How many days the car stays in the live feed, as typed (#1063).
   const [feedDays, setFeedDays] = useState(String(FEED_DAYS));
@@ -178,6 +179,7 @@ export function useSubmitFields() {
     setAccidentTypes([]);
     setReconItems([]);
     setBodyType(null);
+    setProvince(null);
     setOverallCondition(null);
     setFeedDays(String(FEED_DAYS));
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
@@ -225,6 +227,7 @@ export function useSubmitFields() {
     maintenance_plan_status: maintenancePlanStatus,
     service_plan_status: servicePlanStatus,
     body_type: bodyType,
+    province,
     overall_condition: overallCondition,
     feed_days: feedDays,
     extras_fitted: extrasFitted,
@@ -232,7 +235,7 @@ export function useSubmitFields() {
     marked_panels: markedPanels,
     ...(recordingIds.length ? { inspection_recording_ids: recordingIds } : {}),
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [recordingIds, make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [recordingIds, make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, province, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -300,6 +303,8 @@ export function useSubmitFields() {
     setReconItems,
     bodyType,
     setBodyType,
+    province,
+    setProvince,
     overallCondition,
     setOverallCondition,
     feedDays,

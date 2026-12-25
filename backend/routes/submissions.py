@@ -420,6 +420,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
         doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
                    idempotency_details=details_mark(payload, days))
     doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
+    if "province" not in payload.model_fields_set:  # an app from before #1558: the car keeps the one it has
+        doc["province"] = original.get("province")
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
     doc["original_ref"] = base_ref
@@ -1260,10 +1262,10 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     sub["report_orders"] = reports
     if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
         sub.update((await _submitter_pictures(sub, _photo_signer(current), False))[1])  # on the record: checked below
-    # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
+    # The car's province: the one picked on Submit (#1558), or its dealership's (#211). Every viewer may see it.
     if detail or sub.get("dealership_id"):
         dship = detail.home if detail else home[0] if home else {}
-        sub["dealership_province"] = dship.get("province")
+        sub["dealership_province"] = sub.get("province") or dship.get("province")
         sub["company_name"] = dship.get("name") or sub.get("company_name")  # as it is called now (#1499)
     # A valuation holds until the car archives (core.deals.open_until).
     from core.deals import open_until

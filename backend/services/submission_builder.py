@@ -438,6 +438,7 @@ async def _build_submission_doc(
         # Photos & mileage
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
+        "province": payload.province,  # #1558: None keeps the dealership's
         "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
         "feed_days": payload.feed_days or COVER_FEED_DAYS,  # #1063
         # #631: extras are known without seeing the car; marked panels come from an inspection, so not when unseen

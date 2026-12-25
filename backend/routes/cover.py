@@ -148,7 +148,7 @@ async def require_pricing_agent(current: dict = Depends(get_current_user)) -> di
 _LIST_FIELDS = {
     "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1, "derivative_name": 1, "year_of_production": 1,
     "year_registered": 1, "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1, "fuel_type": 1,
-    "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "dealership_id": 1, "mechanical_condition": 1,
+    "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "province": 1, "dealership_id": 1, "mechanical_condition": 1,
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
     # the TransUnion values the car's detail already shows a cover agent: Give cover's Trade and Retail columns (#615)
     "tu_values_trade": 1, "tu_values_retail": 1,
@@ -251,7 +251,8 @@ async def _render_cards(subs, dealers, reports, opened, viewer):
     province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
     off = {d["id"] for d in dealers if not live(d)}
     with_report = {row["submission_id"] for row in reports}
-    card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
+    # The name older apps know: the province picked for the car (#1558), or its dealership's.
+    card_inputs = [{**s, "dealership_province": s.get("province") or province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
     cards = await cover_view.list_cards(card_inputs)
     return {s["id"]: {**card, **({"viewed_before": s["id"] in opened} if viewer else {}),

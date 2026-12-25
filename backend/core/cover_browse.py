@@ -370,9 +370,9 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                        NULL::numeric AS offered_price, NULL::text AS given_at,
                        (SELECT jsonb_object_agg(hidden, skipped_at) FROM skipped WHERE hidden IS NOT NULL)
                        ->> (doc->>'id') AS skipped_at"""
-    province = ("NULL::text" if dashboard else
-                "(SELECT jsonb_object_agg(dealer, province) FROM sellers WHERE dealer IS NOT NULL) "
-                "->> (doc->>'dealership_id')")
+    province = ("NULL::text" if dashboard else  # the car's own (#1558), or its dealership's
+                "coalesce(doc->>'province', (SELECT jsonb_object_agg(dealer, province) FROM sellers WHERE dealer IS NOT NULL) "
+                "->> (doc->>'dealership_id'))")
     sql = f"""
         WITH mine AS (
             SELECT doc->>'submission_id' AS offered,

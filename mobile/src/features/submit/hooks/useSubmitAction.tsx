@@ -53,6 +53,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     accidentTypes,
     reconItems,
     bodyType,
+    province,
     overallCondition,
     feedDays,
     extrasFitted,
@@ -198,6 +199,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           service_plan_status: unseen ? null : servicePlanStatus,
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
+          province,
           overall_condition: unseen ? null : overallCondition,
           feed_days: (daysKept && feedDaysOf(feedDays)) || undefined, // only when the dealer was shown the choice (#1063)
           // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.

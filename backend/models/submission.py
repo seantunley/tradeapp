@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.config import MAX_FEED_DAYS
+from models.registration import PROVINCES
 
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
@@ -384,6 +385,8 @@ class VehicleSubmission(BaseModel):
     mileage: int
     # Body type, picked on Submit (dealer portal redesign #211); Give cover filters by it.
     body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
+    # The car's province, picked on Submit (#1558). None: its dealership's, whatever that is at the time.
+    province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
     overall_condition: Optional[OverallCondition] = None
