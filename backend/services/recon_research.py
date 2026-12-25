@@ -38,6 +38,9 @@ CLAIM = timedelta(minutes=2)
 REVIEW_WINDOW = timedelta(days=30)
 GUIDE_WINDOW = timedelta(days=7)
 NEGATIVE = timedelta(days=3)
+# Goes up when results are read differently. An older "nothing found" is then looked up once more. Decisions, prices and
+# claims keep their identity, so nobody decides twice and nothing is paid for twice (#1568).
+READER = 2
 COOLDOWN = timedelta(minutes=5)
 MAX_OPERATIONS = 8
 RESEARCH_SECONDS = 90
@@ -337,7 +340,7 @@ def _evidence(output, operations, today, guide_keys=()):
 
 def _candidate(key, sources, now):
     if not sources:
-        return {"status": "empty", **_expires(now + NEGATIVE)}
+        return {"status": "empty", "reader": READER, **_expires(now + NEGATIVE)}
     checks = [s["check"] for s in sources if s["check"]]
     prices = [{k: s[k] for k in ("low", "high", "as_of", "guide") if k in s} for s in sources if not s["check"]]
     expires = now + REVIEW_WINDOW
@@ -421,12 +424,13 @@ def _public_ids(vehicle, operations):
 
 
 async def _cached(dealer, ids, shared):
-    projection = dict.fromkeys(("status", "operation", "prices", "checks", "allowance", "allowance_until"), 1)
+    projection = dict.fromkeys(("status", "reader", "operation", "prices", "checks", "allowance", "allowance_until"), 1)
     where = [{"id": {"$in": list(ids.values())}, "dealership_id": dealer}]
     if shared:
         where.append({"id": {"$in": list(shared.values())}, "kind": "published", "status": "approved"})
     rows = await db.recon_research.find({"$or": where, "expires_at": {"$gt": _now().isoformat()}},
         {"_id": 0, **projection}).to_list(len(ids) + len(shared))
+    rows = [row for row in rows if row["status"] != "empty" or row.get("reader") == READER]
     # A reviewed price outranks a local miss. Do not mask a local rejection.
     priority = {"rejected": 3, "approved": 2, "review": 1}
     return {row["operation"]: row for row in sorted(rows, key=lambda r: priority.get(r["status"], 0))}
@@ -446,7 +450,7 @@ async def lookup(current: dict, vehicle: dict, operations: dict[str, str], *, re
     repairs = set(operations)
     operations = {**operations, "checks": "Things worth checking"}
     shared = _public_ids(vehicle, operations)
-    ids = {op: _digest("v4", dealer, shared.get(op) or _specification(vehicle, op), op, name)
+    ids = {op: _digest("v3", dealer, shared.get(op) or _specification(vehicle, op), op, name)
            for op, name in operations.items()}
     claimed = {}
     if request:
