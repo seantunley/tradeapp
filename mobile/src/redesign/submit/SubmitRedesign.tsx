@@ -1,6 +1,6 @@
 /**
- * Submit (app.js vSubmit, desktop.css `.wz`): six steps on the desktop (the last is Review & submit) between the step
- * rail and the live summary, with the step's title and buttons fixed on top of its ink block; five steps on the phone,
+ * Submit (app.js vSubmit, desktop.css `.wz`): six steps on the desktop (the last is Review & submit) under one progress
+ * bar, beside the car's own card, with the buttons kept in view at the foot of the form (#1545); five steps on the phone,
  * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in), ?draft=ID,
  * or ?scan= and ?new= (nav newCar: another car, scanned here or typed in on the form).
@@ -30,7 +30,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
-import { Bars, carTitle, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { Bars, carTitle, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom } from "./Frame";
+import { CarCard } from "./CarCard";
+import { WizardSteps } from "./Progress";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
 import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
@@ -90,6 +92,10 @@ function DealerWizard() {
   const [reviewing, setReviewing] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's review to the phone's last step
+  // The furthest step opened, for the progress bar. Going back keeps it; another car starts again.
+  const [furthest, setFurthest] = useState<Step>(1);
+  if (step > furthest) setFurthest(step);
+  const reached = step > furthest ? step : furthest;
   const [sent, setSent] = useState<Sent | null>(null);
   // The server refused a field: open the step that holds it, with the reason under the form (#1536).
   const [refusedShown, setRefusedShown] = useState(vm.refused);
@@ -102,7 +108,7 @@ function DealerWizard() {
     setOpenedDraft(vm.loadedDraftId);
     setVehicleAttempt(0);
     setReviewing(false);
-    if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
+    if (vm.loadedDraftId) { setStep(draftStep(vm.loadedWizardStep)); setFurthest(draftStep(vm.loadedWizardStep)); }
   }
   // On the render that schedules the restored step, autosave must already see that step.
   const restoring = vm.loadedDraftId && vm.loadedDraftId !== openedDraft;
@@ -194,9 +200,10 @@ function DealerWizard() {
     if (await vm.saveAsDraft(step)) {
       setLinked(null);
       go(1);
+      setFurthest(1);
     }
   };
-  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); });
+  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); setFurthest(1); });
 
   const busy = vm.submitting || checking || vm.savingDraft || !!vm.inspectionAudio?.blocked;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
@@ -274,7 +281,7 @@ function DealerWizard() {
       if (nativeApp()) advanceCapture(router, destination);
       else router.replace(destination);
     }}
-      onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
+      onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); setFurthest(1); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const mintInspection = Platform.OS === "web" && !desk && isTouchScreen() && step === 3;
@@ -310,8 +317,13 @@ function DealerWizard() {
     return (
       <Page testID="submit-desktop">
         <PageHead title={steps[step - 1]} sub={`${editing ? ["Edit", carTitle(vm) || "vehicle", vm.resubmitFromRef].filter(Boolean).join(" ") : "Get cover"} · Step ${step} of ${last}`}
-          right={editing ? undefined : <Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
-        <WizardSteps step={step} go={go} />
+          right={editing ? undefined : (
+            <View style={s.desktopActions}>
+              <Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />
+              <Btn small label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />
+            </View>
+          )} />
+        <WizardSteps vm={vm} step={step} reached={editing ? last : reached} go={go} />
         <View style={[s.wz, width < 1160 && s.stacked]}>
           <View style={s.form}>
             <View key={step}>{body}</View>
@@ -321,12 +333,11 @@ function DealerWizard() {
               <View style={s.desktopActions}>
                 {/* A draft doesn't keep the car being edited, so an edit has no draft or reset (#1117). */}
                 {editing ? null : <Btn kind="link" label="Reset" disabled={busy} onPress={reset} testID="reset" />}
-                {editing ? null : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />}
                 {forward}
               </View>
             </View>
           </View>
-          <Summary vm={vm} />
+          <CarCard vm={vm} quote={step === last ? quote : null} />
         </View>
         {confirmCovers}
       </Page>
@@ -356,9 +367,10 @@ function DealerWizard() {
 const s = StyleSheet.create({
   wz: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
   stacked: { flexDirection: "column" },
-  form: { flex: 1, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, padding: 18 },
+  form: { flex: 2.16, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, padding: 18 },
   footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10,
-    paddingTop: 14, marginTop: 18, borderTopWidth: 1, borderColor: C.mist },
+    paddingVertical: 14, marginTop: 18, marginBottom: -18, borderTopWidth: 1, borderColor: C.mist, backgroundColor: C.ink, zIndex: 2,
+    ...(Platform.OS === "web" ? { position: "sticky" as never, bottom: 0 } : {}) },
   desktopActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   foot: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingTop: 18, marginTop: 22, borderTopWidth: 1, borderTopColor: C.mist },
 });
