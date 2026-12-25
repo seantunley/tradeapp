@@ -11,3 +11,4 @@ docs/architecture/tenancy-architecture.md	| 2026-12-25 | {version} | Notes about
 docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
 docs/modules/capacity.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
+docs/modules/web-recovery.md	| 2026-12-25 | {version} | Merges that leave the API alone are archived too (#1573). Only that sentence was checked. |
