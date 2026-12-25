@@ -712,6 +712,10 @@ through this once.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
    that the 90 seconds and the change run again.
 
+## The help desk's page in the web export (#1554)
+
+The export has a second page, `helpdesk.html`, written after preload-layouts.mjs. The [origin](../../infrastructure/cloudflare/web/origin.mjs) serves it for `/helpdesk`, always revalidated, and `/helpdesk.webmanifest` is kept for an hour like the root manifest. No new Worker, address or setting is needed. After a release, check that `/helpdesk` returns the title "TradeApp Helpdesk" and links `/helpdesk.webmanifest`. The recovery site serves only `index.html`; there the app itself switches the page's title, manifest and icons.
+
 ## Revision history
 
 | Date | Version | Change |

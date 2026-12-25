@@ -118,6 +118,10 @@ The [queue](../../backend/routes/helpdesk.py) reads its page and its counts at t
 
 The desk's own wording spells the brand "TradeApp". Queues, replies and permissions are unchanged.
 
+## Installed as its own app (#1554)
+
+In a browser the help desk installs separately from TradeApp, as "TradeApp Helpdesk" with a headset icon, and opens straight on the queue. Staff sign in and out at `/helpdesk`. Someone signed in with a dealer or admin account is told which account it is and can switch or open TradeApp. Roles, the second step, queues and the API are unchanged. See [the web app's architecture](../architecture/pwa-architecture.md) for how one site offers two apps, and why they share one sign-in on a device.
+
 ## Revision history
 
 | Date | Change |

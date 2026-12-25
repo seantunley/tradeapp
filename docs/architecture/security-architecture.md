@@ -691,6 +691,10 @@ The dealer's [invoice details PDF](../../backend/routes/account.py) treats every
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
+## Help desk sign-in at its own address (#1554)
+
+The help desk's page draws the normal sign-in form, so passwords, passkeys, the sign-in check, the second step and its limits are the same server calls as before. The page decides only what is drawn. The [ticket API](../../backend/core/helpdesk_access.py) still checks the role on every request, and a dealer or admin account at `/helpdesk` reads no ticket. Its notice shows that person only their own email address. Both apps share one address, and therefore one session on a device.
+
 ## Revision history
 
 | Date | Version | Change |

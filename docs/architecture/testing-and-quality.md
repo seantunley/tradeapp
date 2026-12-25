@@ -645,6 +645,10 @@ When you add an endpoint, put it in the `ACCESS` group that may call it, and add
 
 The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) records every statement the server sends, `BEGIN`, `SAVEPOINT` and `COMMIT` included. A test clears it, calls a route and asserts how many were sent, so a new query on a busy screen fails its test. [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py) does this for a car opened by its dealer, a covering dealer and an admin. For the whole picture run [bench_routes](../../backend/scripts/bench_routes.py) with `--compare`.
 
+## Two installable apps from one site (#1554)
+
+`helpdeskInstall.test.tsx` runs in a real page head: it compares what `helpdesk.html` says with what the running app switches to, and checks which install banner each person sees. `helpdeskApp.test.tsx` runs the app's own root layout, session and help desk page for each kind of account. `origin.test.mjs` covers the page, its caching and its manifest at the web origin. The installability of both apps was read from Chrome on the exported build.
+
 ## Revision history
 
 | Date | Version | Change |

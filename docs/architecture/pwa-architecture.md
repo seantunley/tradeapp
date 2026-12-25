@@ -333,6 +333,17 @@ An address typed without https goes to https with a 308 from the gateway, path a
 
 The web app's name, install banner and push fallback spell the brand "TradeApp". The manifest's id, scope and icons are unchanged, so an installed app stays the same app. The root layout reads a regional manager's address before the router tidies it.
 
+## The help desk installs as its own app (#1554)
+
+One site now offers two installable apps. TradeApp keeps the [root manifest](../../mobile/public/manifest.webmanifest). The help desk has [its own](../../mobile/public/helpdesk.webmanifest), with `id` and `scope` `/helpdesk`, its own name and its own [icon](../../mobile/public/icons/helpdesk/icon.svg).
+
+- The export writes `helpdesk.html` from the finished `index.html` ([script](../../mobile/scripts/helpdesk-page.js)): the same app, with the help desk's title, manifest and icons in its head. The build fails if one of the texts it swaps is missing.
+- `showApp()` in [pwa.ts](../../mobile/src/pwa/pwa.ts) makes the same switch when the address changes inside the running app, so the browser always offers the app of the page on screen.
+- The install banner names the app of the page, and each app remembers its own dismissal. Help desk staff never see the cover-alert banner.
+- The [worker](../../mobile/public/sw.js) keeps the help desk's page under its own key, so it opens without a signal and never in place of TradeApp's page.
+
+Both apps share one address, so on one device they share one sign-in. Signing in to the help desk replaces the dealer sign-in there, and the other way round. Two separate sign-ins would need a second address. When TradeApp is already installed, some browsers offer the second app only from their own menu.
+
 ## Revision history
 
 | Date | Version | Change |

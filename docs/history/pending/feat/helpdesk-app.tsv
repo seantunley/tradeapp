@@ -1,0 +1,6 @@
+docs/architecture/pwa-architecture.md	| 2026-12-25 | {version} | The help desk is a second installable app with its own manifest, page and icon (#1554). Only the new section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | In a browser /helpdesk has its own sign-in and a notice for other accounts (#1554). Only the new section was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-25 | {version} | The web export has a helpdesk.html page, served for /helpdesk (#1554). Only the new section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-25 | {version} | The help desk's own sign-in page uses the same sign-in calls; the API still checks the role (#1554). Only the new section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Tests for two installable apps from one site (#1554). Only the new section was checked. |
+docs/modules/helpdesk.md	| 2026-12-25 | {version} | The help desk installs as its own app (#1554). Only the new section was checked. |
