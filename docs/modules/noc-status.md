@@ -124,6 +124,10 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 - Wall screens stay signed in only as long as the session does.
 - The owner chose alerts, the overview and the phone page on 22 December 2026, and put the profit view on hold.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The page sits inside the cockpit's menu and header, without its own back button there. It lays its four panels out in the space the frame leaves. Full screen hides the frame for a wall display. Alerts open in the cockpit's one pop-up. The checks and their minute are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

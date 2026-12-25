@@ -114,6 +114,10 @@ Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /a
 
 Only the web cockpit opens this screen. Selecting a slot still fetches its full record by number before editing. Of two quick presses only the last slot pressed opens, whichever answer comes first, and the editor starts afresh for each slot, so one slot's picture and advertiser can't be saved into another (#1499). Closing the file window without a picture leaves the upload button ready. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The advert editor opens in the cockpit's one pop-up, [AdminDialog](../../mobile/src/features/admin-shell/AdminDialog.tsx). Slots, bookings and the API are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

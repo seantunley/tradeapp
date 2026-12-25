@@ -263,6 +263,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | [(app)/history.tsx](../../mobile/app/(app)/history.tsx) | (app)/history |
 | [(app)/index.tsx](../../mobile/app/(app)/index.tsx) | (app)/index |
 | [(app)/more.tsx](../../mobile/app/(app)/more.tsx) | (app)/more |
+| [(app)/my-covers.tsx](../../mobile/app/(app)/my-covers.tsx) | (app)/my-covers |
 | [(app)/partner-api.tsx](../../mobile/app/(app)/partner-api.tsx) | (app)/partner-api |
 | [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile: Preferences holds the notification choices, a Push and an Email column per item from the server's catalogue (#1130), side by side from 620 px of card width and stacked under each item below it. An email switch the dealer never set follows the push switch (`email_follows`): `usePrefs` moves it with push and puts it back if the push save fails. A save's reply gives only what that save decided (a following email switch's new value after a push save), so an older reply can't roll back a switch whose newer save landed; a failed first email change returns the switch to following push |
 | [(app)/rewards.tsx](../../mobile/app/(app)/rewards.tsx) | (app)/rewards |

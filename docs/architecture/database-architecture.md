@@ -741,6 +741,10 @@ The API and the database are in different cities, so a statement costs about 9 m
 
 Tests count what crosses the wire with the `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py): [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) and [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py). No table, index or setting changed.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The first admin account that startup creates in an empty database is labelled "TradeApp". Tables, indexes and existing rows are unchanged, so no owner job is needed.
+
 ## Revision history
 
 | Date | Version | Change |

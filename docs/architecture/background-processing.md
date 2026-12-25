@@ -245,6 +245,10 @@ A car is loaded before it has a Trust Report, so a saved search for cars with on
 
 The automatic close of cars without an outcome is still not a scheduled job: it runs when a list of outcomes is read. It is now recorded as the system actor `outcome-expiry`.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Messages these jobs send (undelivered notices, saved-search alerts, the weekly summary and push titles) spell the brand "TradeApp". Schedules, keys and retries are unchanged, so a job queued before the change still sends once.
+
 ## Revision history
 
 | Date | Version | Change |

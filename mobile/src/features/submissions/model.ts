@@ -52,7 +52,7 @@ export type Submission = {
   cover_count?: number;
   // Deal-tracking outcome — set by the dealer AFTER pricing lands:
   //   deal.done === true  → "Done Deal"  (deal_bucket = "deal_done")
-  //   deal.done === false → "No deal"    (deal_bucket = "no_deal")
+  //   deal.done === false → "No Deal"    (deal_bucket = "no_deal")
   //   otherwise / missing → "Pending"    (deal_bucket = "pending")
   deal?: { done?: boolean | null; sold?: boolean | null } | null;
   // Rev C (Feb 2026) — list-level alias fields emitted by the backend

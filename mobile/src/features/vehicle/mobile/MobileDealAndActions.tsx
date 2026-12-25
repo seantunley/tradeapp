@@ -41,7 +41,7 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
         ) : null}
 
         {/* ==================== ADVERTISING BLURB ====================
-            Rendered ONLY when Deal done is confirmed (Feb 2027 Change
+            Rendered ONLY when Deal Done is confirmed (Feb 2027 Change
             11 supersedes the earlier locked-state behavior — the card
             now hides entirely instead of dimming). */}
         {effectiveDealDone === true && isAdmin && !isCoverMode ? (

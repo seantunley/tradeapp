@@ -341,6 +341,10 @@ The admin's Home totals, the outcome counts and the [reward balances](../../back
 
 Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Alert and undelivered-notice emails spell the brand "TradeApp". [Request counting](../../backend/core/ops_inbound.py) recognises the phone app by both spellings of its name, so older installed apps are still told apart after a restore or a rollback.
+
 ## Revision history
 
 | Date | Version | Change |

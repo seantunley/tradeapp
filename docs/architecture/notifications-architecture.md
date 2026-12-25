@@ -504,6 +504,10 @@ The push preference `ownership_ready` covers vehicle and VIN orders plus vehicle
 
 The [alert](../../backend/core/alerts.py) for a push is one insert. A queued push stores it under the outbox's own savepoint, so a second copy of the same notice adds nothing and spoils nothing. The alert list and its unread count are read at the same time. The owner's push about a new, raised or reduced cover is queued with the cover, as the one about a re-priced cover already was. The alert is there as soon as the cover is, and the push follows the owner's switches.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Emails, texts and push titles spell the brand "TradeApp". [The layout](../../backend/notifications/layout.py) recognises both spellings when it adds its signature, so a message queued or edited before the change still gets one signature. A provider is set up in the cockpit's one pop-up instead of a side sheet.
+
 ## Revision history
 
 | Date | Change | Source |

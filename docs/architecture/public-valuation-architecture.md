@@ -136,6 +136,10 @@ Validate public-origin and CORS, Turnstile real allowed host/action in approved 
 
 `POST /api/public/license-disk/decode` refuses a payload the decoder model can't accept with a plain 400, "The scan couldn't be read. Try again." It no longer appends the validator's text, which echoed what was sent. The exception type goes to the `public_valuation` log. Test: `tests_docstore/test_error_text_hidden.py`.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The downloaded file is named `TradeApp_Trust_Report_<reference>.pdf`. The link, its secret and the checks are unchanged, so links already sent keep working.
+
 ## Revision history
 
 | Date | Version | Change |

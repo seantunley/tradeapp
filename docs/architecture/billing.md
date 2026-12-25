@@ -399,6 +399,10 @@ The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and
 - **A VIN Reports order asked for again** within a day, under any key, is the order already there: no supplier call and no charge. After the day a new press is a new purchase, but a key that was already answered with the earlier order still returns that one.
 - **Accident and claims.** A repeated order returns the stored answer, with no supplier call and no charge. Only a refresh that names the answer it replaces, a day old or more, is a new purchase. An answer that couldn't be stored on the car is kept uncharged on the car's order, and is charged under that order's ID when the next request delivers it. A refresh's key ends in the time the supplier answered, so delivering it later can't charge it twice.
 
+## After the UX check of 25 December 2026 (#1536)
+
+New invoice files are named `TradeApp_Tax_Invoice_<number>.pdf`, and invoices, notices and billing screens spell the brand "TradeApp". Amounts, numbering, charges and holds are unchanged. An invoice already sealed keeps the spelling it was issued with.
+
 ## Revision history
 
 | Date | Change | Scope |
