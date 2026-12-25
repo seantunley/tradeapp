@@ -34,8 +34,8 @@ function ServicesDue({ vm, known }: { vm: SubmitVehicleVM; known: ServiceInterva
   const km = Number(digits(vm.mileage));
   const due = dueServices(interval?.every, km, interval?.first);
   if (vm.serviceHistory === "No Service History" || km > SERVICED_KM_MAX) return null;
-  // Nothing due yet: unless the dealer chose the interval, who can then still change it.
-  if (interval ? !due.length && !chosen : km < INTERVAL_CHOICES[0]) return null;
+  // Nothing due yet, on this interval or on any the dealer could change it to.
+  if (!due.length && km < INTERVAL_CHOICES[0]) return null;
   const label = `Services due by ${grouped(digits(vm.mileage))} km`;
   if (skipped) {
     return <Box label={label}><Btn kind="link" small label="Skipped. Tick the services instead" onPress={() => setSkipped(false)} testID="services-unskip"
@@ -85,7 +85,8 @@ function ServicesDue({ vm, known }: { vm: SubmitVehicleVM; known: ServiceInterva
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
           {due.length > 1 ? <Btn small label={`All ${due.length} done`} onPress={() => set(due)} disabled={done.length === due.length} testID="services-all" /> : null}
-          <Btn kind="link" small label="Skip" accessibilityLabel="Skip the services" onPress={() => { set([]); setSkipped(true); }} testID="services-skip" />
+          {due.length || !interval ? <Btn kind="link" small label="Skip" accessibilityLabel="Skip the services"
+            onPress={() => { set([]); setSkipped(true); }} testID="services-skip" /> : null}
         </View>
       </View>
     </Box>

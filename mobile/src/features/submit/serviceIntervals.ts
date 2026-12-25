@@ -37,8 +37,9 @@ const MAKES: Record<string, Rule[]> = {
   "HYUNDAI": [[/\bH-?100\b|\bHD ?\d|MIGHTY|(H-?1\b|STARIA).*\bP\/V\b/, km(10000)], [/\bH-?1\b|STARIA/, null],
     [/TUCSON.*1[.,]7.*(CRDI|DIESEL)/, km(30000)], [ALL, km(15000)]],
   "ISUZU": [[/D-?MAX|MU-?X|\bKB\b/, km(15000)]], // its trucks have schedules of their own
-  // the 2.0 turbodiesels: every 10 000 km until July 2024
-  "JAC": [[/\bT[89]\b.*2[.,]0.*Y20(1\d|2[0-3])$/, km(10000)], [/\bT9\b.*2[.,]0/, km(20000, 10000)], [/\bT8\b.*2[.,]0/, km(15000, 10000)]],
+  // the 2.0 turbodiesels: every 10 000 km until July 2024; the T9 was then 20 000 km for a while. No figure for the plug-in hybrid
+  "JAC": [[/\bT[89]\b.*(PHEV|HYBRID)/, null], [/\bT[89]\b.*2[.,]0.*Y20(1\d|2[0-3])$/, km(10000)],
+    [/\bT9\b(?!.*HUNTER).*2[.,]0.*Y2024$/, km(20000, 10000)], [/\bT[89]\b.*2[.,]0/, km(15000, 10000)]],
   "JAECOO": [[ALL, km(15000, 10000)]],
   "JEEP": [[/WRANGLER/, km(15000)]], // press
   "JETOUR": [[/DASHING|\bX ?70\b/, km(10000)]], // dealer

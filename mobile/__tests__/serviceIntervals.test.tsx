@@ -33,6 +33,10 @@ describe("how often a car is serviced", () => {
     ["a first service of its own", car("Omoda", "C5", "C5 1.5T"), { every: 15000, first: 10000 }],
     ["before a maker changed it", car("JAC", "T9", "T9 2.0 CTi LUX P/U D/C A/T", "Diesel", 2023), { every: 10000 }],
     ["after it", car("JAC", "T9", "T9 2.0 CTi LUX P/U D/C A/T", "Diesel", 2024), { every: 20000, first: 10000 }],
+    ["the T9 since", car("JAC", "T9", "T9 2.0 CTi LUX P/U D/C A/T", "Diesel", 2026), { every: 15000, first: 10000 }],
+    ["the Hunter of 2025", car("JAC", "T9", "T9 2.0 CTi HUNTER P/U D/C A/T", "Diesel", 2025), { every: 15000, first: 10000 }],
+    ["the Hunter of 2026", car("JAC", "T9", "T9 2.0 CTi HUNTER 4X4 P/U D/C A/T", "Diesel", 2026), { every: 15000, first: 10000 }],
+    ["the plug-in T9: no figure", car("JAC", "T9", "T9 2.0 CTi SUPER LUX 4X4 P/U D/C A/T PHEV", "Hybrid", 2026), null],
     ["the Pik Up", car("Mahindra", "SCORPIO / PIK UP", "PIK UP 2.2 mHAWK S6 P/U D/C", "Diesel"), { every: 20000, first: 10000 }],
     ["another Mahindra pick-up", car("Mahindra", "BOLERO", "BOLERO NEF P/U D/C", "Diesel"), null],
     ["an electric car", car("Volvo", "XC40", "XC40 RECHARGE", "Electric"), { every: 30000 }],
@@ -121,6 +125,31 @@ test("an interval beyond the mileage can still be changed", async () => {
   await tap("every-10000");
   expect(blocks()).toEqual([10]);
   expect(screen.getByText("Tick it if it is in the service book.")).toBeTruthy();
+});
+
+test("a car below its usual first service can still be changed to a shorter interval, and back", async () => {
+  await render(<Step interval={EVERY_15} start={{ mileage: "12,000" }} />);
+  expect(screen.getByText("No service is due yet.")).toBeTruthy();
+  expect([blocks(), screen.queryByTestId("services-skip")]).toEqual([[], null]);
+  await tap("services-change");
+  await tap("every-10000");
+  await tap("service-10000");
+  expect(form.serviceRecord).toEqual({ interval_km: 10000, done: [10000] });
+  await tap("services-change");
+  await tap("every-15000");
+  expect([blocks(), form.serviceRecord]).toEqual([[], null]);
+  await tap("services-change"); // still there after going back
+  await tap("every-10000");
+  expect(blocks()).toEqual([10]);
+});
+
+test("a restored draft can go back to the usual interval and return", async () => {
+  await render(<Step interval={EVERY_15} start={{ mileage: "12,000", serviceRecord: { interval_km: 10000, done: [10000] } }} />);
+  expect([blocks(), ticked()]).toEqual([[10], [10]]);
+  await tap("services-change");
+  await tap("every-15000");
+  expect([blocks(), form.serviceRecord]).toEqual([[], null]);
+  expect(screen.getByTestId("services-change")).toBeTruthy();
 });
 
 test("skipping records nothing, and so does unticking the last one", async () => {
