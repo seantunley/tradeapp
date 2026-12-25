@@ -16,7 +16,7 @@ import { LiveListingsResults, type ListingsStyles } from "@/src/components/vehic
 import ReportResultBody from "@/src/components/vehicle/ReportResultBody";
 import { LISTING_ORDER, SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import type { CartrustReport } from "@/src/features/vehicle/vehicleTypes";
-import type { OwnCar } from "./CarPlace";
+import type { PlacedCar } from "./CarPlace";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -50,10 +50,10 @@ export function PhotosSheet({ open, title, photos, onClose }: { open: boolean; t
 }
 
 /** app.js siteSheet: one site's adverts for this car, with the app's filters and figures. */
-export function ListingsSheet({ open, site, onSite, onClose, sub, ownCar }: {
+export function ListingsSheet({ open, site, onSite, onClose, sub, placed }: {
   open: boolean; site: ListingsSite; onSite: (s: ListingsSite) => void; onClose: () => void; sub: any;
-  /** Only on the dealership's own car: it gets its place on the list (#1532). */
-  ownCar?: OwnCar | null;
+  /** Shown at its place on the list (#1532). */
+  placed?: PlacedCar | null;
 }) {
   const desk = useDesk();
   const yf = sub?.variant_manufacture_range?.min ?? null, yt = sub?.variant_manufacture_range?.max ?? null;
@@ -70,7 +70,7 @@ export function ListingsSheet({ open, site, onSite, onClose, sub, ownCar }: {
             fuel={sub?.fuel_type} transmission={sub?.transmission}
             // the derivative's production years when known, as the classic pop-up searched (the same cached search)
             year={yf && yt ? yf : (carYear ?? yf)} yearTo={yf && yt ? yt : null} carYear={carYear}
-            submissionId={sub?.id} ownCar={ownCar} colors={FEED_COLORS} wide={desk} skin={{ styles: listingsStyles }} />
+            submissionId={sub?.id} placed={placed} colors={FEED_COLORS} wide={desk} skin={{ styles: listingsStyles }} />
         ) : null}
       </View>
     </Sheet>

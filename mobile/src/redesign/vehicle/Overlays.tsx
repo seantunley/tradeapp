@@ -13,7 +13,7 @@ export function Overlays({ v }: { v: any }) {
     <>
       <ListingsSheet open={!!v.liveListingsOpen} site={v.liveListingsBrand} onSite={v.setLiveListingsBrand}
         onClose={() => v.setLiveListingsOpen(false)} sub={sub}
-        ownCar={v.isOwningDealer ? { title, mileage: sub?.mileage ?? null, photo: photoList(sub)[0] } : null} />
+        placed={v.isOwningDealer ? { title, mileage: sub?.mileage ?? null, photo: photoList(sub)[0], own: true } : null} />
       <PhotosSheet open={v.carouselIdx !== null} title={title} photos={v.carouselPhotos ?? []} onClose={() => v.setCarouselIdx(null)} />
       <OrderReportSheet report={v.confirmReport} vin={sub?.vin} ordering={!!v.orderingReportType}
         onCancel={() => v.setConfirmReport(null)} onConfirm={v.submitReportOrder} />

@@ -1,4 +1,4 @@
-/** Where the dealer's own car would fit in a list of adverts sorted by price (#1532). It gives a place, never a price:
+/** Where a car would fit in a list of adverts sorted by price (#1532). It gives a place, never a price:
  *  TradeAPP gives no valuation of its own.
  *
  *  Among adverts for the same derivative and year, the usual price change per kilometre (the median over every pair, so

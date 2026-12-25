@@ -1,5 +1,5 @@
 /**
- * Where the dealer's own car would fit in a market list (#1532): a place worked out from the adverts on screen, never a
+ * Where a car would fit in a market list (#1532): a place worked out from the adverts on screen, never a
  * price; a rough guide when the list can't say much, and no place on fewer than five adverts.
  */
 import { beforeEach, expect, jest, test } from "@jest/globals";
@@ -52,7 +52,7 @@ const row = (l: { price: number; mileage_km: number }, n: number, extra = {}) =>
 });
 const props = { site: "autotrader", make: "FORD", model: "RANGER", derivative: "3.0 Raptor", year: 2023, carYear: 2023, fuel: "Petrol",
   transmission: "Automatic", colors: {} };
-const car = { title: "2023 Ford Ranger 3.0 Raptor", mileage: 60000 };
+const car = { title: "2023 Ford Ranger 3.0 Raptor", mileage: 60000, own: true };
 const serve = (listings: unknown[]) => mockApiFetch.mockImplementation(async (p) => (p.startsWith("/api/live-listings/details?")
   ? { status: "ok", adverts: {} } : { status: "ok", site: "x", search_url: "", total_on_site: listings.length, listings }));
 const ROWS = /^(live-listings-row|car-place-row)$/;
@@ -61,7 +61,7 @@ beforeEach(() => { mockApiFetch.mockReset(); });
 
 test("the car's row sits between the adverts, says it is no price, and the adverts next to it load their details", async () => {
   serve(falling(20).map((l, i) => row({ ...l, mileage_km: 200000 - i * 10000 }, i)));
-  await render(<LiveListingsResults {...props} ownCar={{ ...car, mileage: 84000 }} />);
+  await render(<LiveListingsResults {...props} placed={{ ...car, mileage: 84000 }} />);
   const mine = await screen.findByTestId("car-place-row");
   expect(order().indexOf("car")).toBe(12); // after the 90 000 km advert, before the 80 000 km one
   within(mine).getByText(car.title);
@@ -78,18 +78,18 @@ test("the car's row sits between the adverts, says it is no price, and the adver
   expect(screen.queryByTestId("car-place-note")).toBeNull();
 });
 
-test("on too few adverts a line says so, and without an own car or its mileage nothing is added", async () => {
+test("on too few adverts a line says so, and without a car or its mileage nothing is added", async () => {
   serve(falling(3).map((l, i) => row(l, i)));
-  const view = await render(<LiveListingsResults {...props} ownCar={car} />);
+  const view = await render(<LiveListingsResults {...props} placed={car} />);
   within(await screen.findByTestId("car-place-none")).getByText("There are only 3 adverts for the same derivative and year, too few to go by.");
   expect(screen.queryByTestId("car-place-row")).toBeNull();
-  for (const ownCar of [null, { ...car, mileage: null }]) {
-    await view.rerender(<LiveListingsResults {...props} ownCar={ownCar} />);
+  for (const placed of [null, { ...car, mileage: null }]) {
+    await view.rerender(<LiveListingsResults {...props} placed={placed} />);
     expect(screen.queryByTestId("car-place-none")).toBeNull();
   }
 });
 
-test("only the owning dealership's page places the car", async () => {
+test("the car page places the car for its own dealership only", async () => {
   serve(falling(12).map((l, i) => row(l, i)));
   const sub = { id: "s1", make_name: "FORD", model_name: "RANGER", derivative_name: "3.0 Raptor", year: 2023, fuel_type: "Petrol", transmission: "Automatic", mileage: 60000 };
   const v = { sub, liveListingsOpen: true, liveListingsBrand: "autotrader", carouselIdx: null, confirmReport: null, viewingReport: null };

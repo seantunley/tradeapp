@@ -1078,9 +1078,9 @@ Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, 
 
 Test: `advertDetails`.
 
-## The dealer's own car in the market listings (#1532)
+## Where a car fits in the market listings (#1532)
 
-On a car its own dealership opens, the AutoTrader and WeBuyCars listings show where that car would fit among the adverts. [CarPlace](../../mobile/src/redesign/vehicle/CarPlace.tsx) draws a dashed row at that place and a note above the listings. Both say it isn't a suggested selling price, and neither shows a price for the car. The Give cover page passes no own car, so another dealer's car is never placed.
+The AutoTrader and WeBuyCars listings show where the car on screen would fit among the adverts. Its own dealership sees it on the car page, as "Your car". A dealer giving cover sees it on Give cover, as "This car", to judge what the car could retail for before pricing a cover (owner, 25 December 2026). [CarPlace](../../mobile/src/redesign/vehicle/CarPlace.tsx) draws a dashed row at that place and a note above the listings. Both say it isn't a suggested selling price, and neither shows a price for the car. On Give cover the text adds that it isn't a suggested cover either. Admins and other viewers of the car page see no place.
 
 [placeOf](../../mobile/src/features/vehicle/carPlace.ts) works the place out on the device, from the adverts already on screen. It uses the exact matches of the car's own year that state a price and a mileage. The median price change per kilometre over every pair of those adverts places the car's mileage in the price order. Each advert is then left out and placed the same way, which gives the "give or take" figure.
 

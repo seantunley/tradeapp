@@ -1,6 +1,7 @@
 /**
- * The dealer's own car in a market list (#1532), from the mockup the owner approved on 25 December 2026: a dashed row at
- * the place its mileage gives it, and a note above the listings that says the same. Neither shows a price for the car.
+ * The car on screen in a market list (#1532), from the mockup the owner approved on 25 December 2026: a dashed row at the
+ * place its mileage gives it, and a note above the listings that says the same. Neither shows a price for the car. The
+ * dealership that owns the car reads "Your car"; a dealer giving cover on it reads "This car" (owner, same day).
  */
 import React from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
@@ -13,11 +14,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { C, useDesk } from "../tokens";
 import { Btn } from "../ui";
 
-/** The dealer's own car, as its page names it. */
-export type OwnCar = { title: string; mileage: number | null; photo?: string | null };
+/** The car as its page names it. `own`: it belongs to the reader's dealership. */
+export type PlacedCar = { title: string; mileage: number | null; photo?: string | null; own: boolean };
 
-const NOT_A_PRICE = "This only shows the spot on the list. It isn’t a suggested selling price.";
-const FIT = "Your car would fit in about here";
+const notAPrice = (own: boolean) => `This only shows the spot on the list. It isn’t a suggested selling price${own ? "" : " or cover"}.`;
+const fit = (own: boolean) => `${own ? "Your" : "This"} car would fit in about here`;
 const adverts = (n: number) => `${n} advert${n === 1 ? "" : "s"}`;
 
 function sides({ adverts: n, below }: CarPlace): string {
@@ -31,13 +32,13 @@ const how = (p: CarPlace) =>
       : `Placed by its mileage among ${adverts(p.adverts)} for the same derivative and year, give or take ${p.give} place${p.give === 1 ? "" : "s"}.`;
 
 /** Above the listings: where the car fits, or that there are too few adverts to say. `listed`: the adverts on the list. */
-export function PlaceNote({ place, listed, onShow }: { place: CarPlace; listed: number; onShow?: () => void }) {
+export function PlaceNote({ place, own, listed, onShow }: { place: CarPlace; own: boolean; listed: number; onShow?: () => void }) {
   const desk = useDesk();
   if (place.at == null) {
     const n = place.adverts, stated = listed > n ? " with a price and a mileage" : "";
     return (
       <View style={[s.note, s.none]} testID="car-place-none">
-        <Text style={[s.lead, s.strong]}>Your car isn’t placed on this list.</Text>
+        <Text style={[s.lead, s.strong]}>{own ? "Your" : "This"} car isn’t placed on this list.</Text>
         <Text style={s.small}>
           {n ? `There ${n === 1 ? "is" : "are"} only ${adverts(n)} for the same derivative and year${stated}, too few to go by.`
             : "None of these adverts states both a price and a mileage to go by."}
@@ -48,8 +49,8 @@ export function PlaceNote({ place, listed, onShow }: { place: CarPlace; listed: 
   return (
     <View style={[s.note, desk && s.noteDesk]} testID="car-place-note">
       <View style={desk && { flex: 1, minWidth: 0 }}>
-        <Text style={s.lead}><Text style={s.strong}>Where your car would fit in:</Text> {sides(place)}.</Text>
-        <Text style={s.small}>{NOT_A_PRICE}</Text>
+        <Text style={s.lead}><Text style={s.strong}>Where {own ? "your" : "this"} car would fit in:</Text> {sides(place)}.</Text>
+        <Text style={s.small}>{notAPrice(own)}</Text>
       </View>
       {onShow ? <Btn small block={!desk} icon="downArrow" label="Show on the list" onPress={onShow} testID="car-place-show" /> : null}
     </View>
@@ -58,19 +59,19 @@ export function PlaceNote({ place, listed, onShow }: { place: CarPlace; listed: 
 
 /** The car's own row, laid out as the adverts around it. */
 export function PlaceRow({ place, car, specs, styles, wide, rowRef }: {
-  place: CarPlace; car: OwnCar; specs: string[]; styles: ListingsStyles; wide: boolean; rowRef?: React.Ref<View>;
+  place: CarPlace; car: PlacedCar; specs: string[]; styles: ListingsStyles; wide: boolean; rowRef?: React.Ref<View>;
 }) {
   const said = sides(place);
   const photo = (
     <View style={[styles.photoWrap, s.photo]}>
       {car.photo ? <Image source={{ uri: car.photo }} style={styles.photo} contentFit="cover" transition={150} accessibilityLabel={car.title} />
         : <Ionicons name="car-outline" size={28} color={C.sky} />}
-      <Text style={[styles.badge, { backgroundColor: C.sky }]}>YOUR CAR</Text>
+      <Text style={[styles.badge, { backgroundColor: C.sky }]}>{car.own ? "YOUR CAR" : "THIS CAR"}</Text>
     </View>
   );
   const words = (
     <View style={[styles.cardBody, wide && { flex: undefined }]}>
-      <Text style={[s.fit, !wide && { fontSize: 18, lineHeight: 23 }]}>{FIT}</Text>
+      <Text style={[s.fit, !wide && { fontSize: 18, lineHeight: 23 }]}>{fit(car.own)}</Text>
       <Text style={[styles.cardTitle, s.title]}>{car.title}</Text>
       <View style={styles.specRow}>{specs.map((t) => <Text key={t} style={styles.spec}>{t}</Text>)}</View>
     </View>
@@ -78,12 +79,12 @@ export function PlaceRow({ place, car, specs, styles, wide, rowRef }: {
   const why = (
     <View style={s.why}>
       <Text style={[s.small, { color: C.white }]}>{`${said[0].toUpperCase()}${said.slice(1)}. ${how(place)}`}</Text>
-      <Text style={s.small}>{NOT_A_PRICE}</Text>
+      <Text style={s.small}>{notAPrice(car.own)}</Text>
     </View>
   );
   return (
     <View ref={rowRef} style={[styles.card, s.row, !wide && { flexDirection: "column", gap: 0 }]} testID="car-place-row" role="group"
-      accessibilityLabel={`${FIT}: ${car.title}`} {...(Platform.OS === "web" ? { tabIndex: -1 as const } : {})}>
+      accessibilityLabel={`${fit(car.own)}: ${car.title}`} {...(Platform.OS === "web" ? { tabIndex: -1 as const } : {})}>
       {wide ? <>{photo}<View style={{ flex: 1, minWidth: 0 }}>{words}{why}</View></>
         : <><View style={{ flexDirection: "row", gap: 12 }}>{photo}{words}</View>{why}</>}
     </View>
