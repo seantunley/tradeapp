@@ -3,7 +3,7 @@
 **Added in revision 2** (review of PR #39, issue #40, HA-R8). These are **definitions and targets, not commitments**.
 No figure is promised to anyone until it has been measured in drills under agreed failure assumptions (brief 9).
 
-## When recon lookup is unavailable (#1414, in review)
+## When recon lookup is unavailable (#1414)
 
 Dealers can continue entering costs manually during an external outage. Check the local estimate route first. A pending lookup holds a two-minute claim. Failed lookups cool down for five minutes. Two or more corroborating sites can supply a provisional average during review. Single prices and vehicle checks wait for an administrator decision. See [recon estimates](../modules/recon-estimates.md).
 
@@ -136,7 +136,7 @@ The Security NOC can show 15 minutes of Worker traffic alongside the previous 15
 
 The two Worker sources share a 60-second cache per API process. A provider interruption cannot veto application readiness. Missing intervals remain gaps. [Production activation](deployment-and-release.md) requires separate hostname verification.
 
-## Interpreting security readings (#1053, in review)
+## Interpreting security readings (#1053)
 
 The security wall reports application evidence separately from sampled zone analytics. A late or denied feed cannot establish normal operation. Look at application availability, dealer workflows and origin errors separately when an HTTP DDoS signal appears. Compare identical UTC intervals, host filters and caps before drawing traffic conclusions. If a source repeatedly times out, measure the existing query plan and resource pressure before tuning. The four-second provider deadline and 4.5-second local deadline run concurrently.
 
@@ -158,7 +158,7 @@ An intentionally disabled billing module shows off. The wall distinguishes missi
 
 The Email tile reflects the worst active send provider or failed connection check. A known recipient or message refusal counts as an answered call and contributes no provider failure. A configuration problem, throttling, a timeout or an invalid acknowledgement counts as a failure. Check the notification log for the reason and provider suspension state. The current window can turn red on a small sample. The collector evaluates each provider separately over complete five-minute blocks using the existing error threshold and gate of 20 calls or five failures. A successful check cannot clear a send incident. Idle traffic provides no recovery evidence. These are source rules from `4490e8f` plus #1141, verified with simulated requests only.
 
-## Continuity measurement (#1158, in review)
+## Continuity measurement (#1158)
 
 Record source capture, confirmed upload and successful restore independently. A daily copy older than 26 hours or a missing restore after 90 minutes is a failed reading. The Operations collector uses the existing confirmation rules for P2 incidents and a three-minute evidence cache. Track the first successful authenticated standby read and first successful primary read separately. A passed routing fixture or archive rehearsal cannot establish the full service availability objective.
 
@@ -241,15 +241,15 @@ Track the proportion of fresh hits, older answers, expired observations, misses 
 
 The remediation operator list now requests a bounded page of 50 matches. A failed text-sort eligibility check retries with the general cursor. Both paths use the existing connection pool and retain the same operator eligibility filter.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 A closure moves waiting submissions into the scheduled count. During an open window, overdue counts active checks whose due time has passed. Compare that count to processing volume. Average time includes overnight waits, so a longer average after a weekend can coincide with zero overdue checks. See the [service calendar and checks](../modules/ownership-hours.md).
 
-Two findings ask for a person (#1499, in review). `ownership_order_unknown` means that an ownership order was sent and never answered, so a dealer is waiting and can't order it again. `ownership_report_unmatched` means that a paid report arrived for no known order. Each is raised once, with one email to support, and is settled under [Ownership History](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review). Several unknown orders within minutes point to a supplier or network fault, not to single orders.
+Two findings ask for a person (#1499). `ownership_order_unknown` means that an ownership order was sent and never answered, so a dealer is waiting and can't order it again. `ownership_report_unmatched` means that a paid report arrived for no known order. Each is raised once, with one email to support, and is settled under [Ownership History](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499). Several unknown orders within minutes point to a supplier or network fault, not to single orders.
 
 **Automatic closing of cars** is a daily job (#1499). When it fails, the cars it couldn't close stay open for covers past their time. The system log names each one. The next pass, or opening the outcomes list, tries them again.
 
-## Support queue signals (#1472, in review)
+## Support queue signals (#1472)
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
 

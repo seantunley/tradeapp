@@ -15,7 +15,7 @@ The woff2 files are Google Fonts' latin and latin-ext subsets, unmodified. The O
 
 All photos are from Unsplash under the [Unsplash License](https://unsplash.com/license): free to use, commercially too, with no permission or attribution required. They are not to be sold unaltered, or compiled into a competing photo service. They are credited anyway, here and on the prototype's Why TradeAPP page. Some photos show a different model from the car named. They stand in for dealer photos and **do not ship in the app**, except where the app matches a screen that shows them as stock: sign in (`hilux-white`) and Why TradeAPP (`ranger`, `x3`, `polo`, `merc`, `swift`, labelled "Stock photo"), copied to `mobile/assets/images/stock/` at 1400 px wide (#622).
 
-Desktop sign-in (#1480, in review) also uses all six of the stock photos already in the app. The WebP copies in `mobile/assets/images/stock/desktop/` keep the source filenames and credits below. They fit within 1100 × 1500 pixels, with metadata stripped and a 120 KiB budget per file. The phone sign-in image is unchanged.
+Desktop sign-in (#1480) also uses all six of the stock photos already in the app. The WebP copies in `mobile/assets/images/stock/desktop/` keep the source filenames and credits below. They fit within 1100 × 1500 pixels, with metadata stripped and a 120 KiB budget per file. The phone sign-in image is unchanged.
 
 | File | Photographer | Unsplash |
 |---|---|---|

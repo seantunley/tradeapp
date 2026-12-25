@@ -1,12 +1,12 @@
 # Private running costs
 
-## Recon usage (#1414, in review)
+## Recon usage (#1414)
 
 The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. The estimate endpoint only reads local and cached evidence. An opted-in inspection can automatically initiate paid research for missing repair prices. See [recon estimates](recon-estimates.md).
 
 ## Identity and scope
 
-TradeAPP Engineering owns `running-costs`. This source reference covers #1169 against main `79191162382d482b31f74c8b9ffd4c598fab2232`. Status is in review as of 16 December 2026. [Technical library](../architecture/technical-reference.md). The checks use synthetic data. The figures are planning estimates before tax and exchange fees.
+TradeAPP Engineering owns `running-costs`. This source reference covers #1169 against main `79191162382d482b31f74c8b9ffd4c598fab2232`. It merged in #1173. [Technical library](../architecture/technical-reference.md). The checks use synthetic data. The figures are planning estimates before tax and exchange fees.
 
 ## Architecture
 

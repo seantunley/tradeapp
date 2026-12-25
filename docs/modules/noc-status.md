@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `dbf935fafb455699abe21c9df30d8a9cb1d66452`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
+TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `dbf935fafb455699abe21c9df30d8a9cb1d66452`. It merged in #1469. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
 
 It answers one question for administrators: is anything wrong, and where? It gives Operations, Security, Billing, Running costs and Backups one colour each. The same answer feeds the wide overview board, the phone page and the alerts, so they can't disagree. Investigation stays in each panel. Cloudflare readings on the Security panel (part four of #1468) and a profit view are not part of this module.
 

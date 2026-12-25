@@ -13,7 +13,7 @@ The [service worker](../../mobile/public/sw.js) leaves API traffic to the networ
 
 After an explicit voice start, the supported browser mixes microphone and remote tracks with Web Audio for MediaRecorder. The completed clip uploads as a binary body. One failed upload stays in memory for retry or confirmed discard, so a page reload can lose it. Draft checkpoints store IDs. The web player loads one authenticated blob only on demand, revokes the object URL when closed or unfocused and ignores late responses after an account change. Use the ordinary form when recording is unavailable.
 
-## Inspection pricing reads (#1414, in review)
+## Inspection pricing reads (#1414)
 
 The [request client](../../mobile/src/api.ts) treats the exact estimate and research status POST routes as reads. A poll preserves the acting dealership and leaves unrelated reads in progress. An account change or a new vehicle invalidates a pending response. The [estimator](../../mobile/src/features/submit/useReconSuggestions.ts) polls claim IDs only and refreshes full prices after completion. Reopening a draft can resume status checks without buying research.
 
@@ -218,7 +218,7 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 
 [Session bootstrap](../../mobile/src/context/AuthContext.tsx) keeps the reduced startup response, clears the acting dealer for regional users and skips push registration. Regional sessions ignore notification-driven vehicle navigation. Confirm both refresh and sign-out in a browser before rollout.
 
-## Private image revalidation (#609, in review)
+## Private image revalidation (#609)
 
 The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing private browser policy on an exact ad image path with matching ETag. The same policy covers eligible vehicle photo links, including recon images. Each GET still reaches the API for authorization. CDN storage remains disabled and the service worker continues to exclude API responses. A response containing a cookie, unexpected variance or a mismatched validator falls back to no-store.
 
@@ -230,11 +230,11 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 
 The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
 
-## Browser tabs opened after a wait (#1499, in review)
+## Browser tabs opened after a wait (#1499)
 
 A browser may refuse a tab that is not opened straight from the press. The dealer's own report PDF now goes through [the shared PDF delivery](../../mobile/src/utils/guardedPdf.ts): it takes the tab at the press, fills it when the file arrives and says so when the browser refused it. The admin phone's valuation and reconditioning PDFs go the same way, and an error is told in plain words instead of the server's reply. The Trust Report sheet opens its link itself, from the press, and also says so when the tab was refused. The message offers Download only on a screen that has that button. Sharing a car has to make its link first, so [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx) checks whether WhatsApp's tab opened. If it didn't, the sheet says the link is ready, shows it and asks for a second tap, which opens it from the press. A browser doesn't tell the page whether an email opened, so after the first try the sheet only offers to tap Email again.
 
-## Focus ring on framed fields (#1132, in review)
+## Focus ring on framed fields (#1132)
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
@@ -244,7 +244,7 @@ On 16 December 2026 the WEB_DEV binding went live. The binding on the [existing 
 
 The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the shell for extensionless navigation. Revalidate HTML and sw.js, keep hashed Expo assets immutable, and verify the versioned introduction MP4 supports byte ranges in Safari. On the existing URL verify an old installation updates, opens offline and still runs the scanner after reconnecting. [Rollback](deployment-and-release.md#cloudflare-development-web-origin-1174) keeps the public URL stable.
 
-## Worker read continuity (#1158, in review)
+## Worker read continuity (#1158)
 
 For five dealer GETs the opt-in Worker path retries once after transport failure or a 502, 503 or 504 response without session cookies. A clean standby challenge carries no visitor credentials. Only a valid proof permits forwarding the original session through the existing origin gate. The Worker keeps the response private and tries the primary first again on the next request. Login, uploads, form actions, live listings and WebSocket handshakes keep the single-origin path.
 
@@ -308,7 +308,7 @@ A static shell displays no account data. Protected launches start the session re
 
 The same answer carries `start`: the features that are on, the dealer's trading desk access and the unread alert count. [The app](../../mobile/src/features/session/start.ts) keeps them in memory only, for the sign-in that asked, and drops them when the sign-in or the dealership changes. An older server sends no `start`, and the app asks for each as before.
 
-## Installed apps and the cockpit's sign-in check (#1459, in review)
+## Installed apps and the cockpit's sign-in check (#1459)
 
 An installed app that has not updated yet has no check to show. The server's refusal then appears as "Confirm with your passkey or authenticator code". Updating the app, or signing in again, gets past it. Nothing about the check is stored on the device or by the service worker.
 
@@ -316,7 +316,7 @@ An installed app that has not updated yet has no check to show. The server's ref
 
 The [public loader](../../mobile/public/index.html) moves one clipped strip through six messages. Logo motion starts after half a second. Reduced motion displays only the first line. The layout placeholders stay inert. This change introduces no boot script, extra asset, HTML cache or session data. Measure first contentful paint with the same origin, primed worker and cached scripts. Read the browser paint entries directly so the measurement avoids forcing layout during parsing.
 
-## Support on installed clients (#1472, in review)
+## Support on installed clients (#1472)
 
 Signed-in users can open tickets through Support or an authorised alert. A notification opens the server-provided ticket route through the existing account-bound tap flow. The ticket and screenshot endpoints require a current session and return private no-store responses. The picker resizes a screenshot locally. The stored image is fetched only on demand and the visible session owns the preview. The foreground check stops when the staff view is hidden. See the [helpdesk reference](../modules/helpdesk.md).
 

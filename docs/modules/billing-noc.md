@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `billing-noc`. This reference covers #1066 against main `1e012a43b394f35965484a59c12a85c3350c83a6`. Status is in review. It documents the code and synthetic checks only. No hosted settings or balances were inspected.
+TradeAPP Engineering owns `billing-noc`. This reference covers #1066 against main `1e012a43b394f35965484a59c12a85c3350c83a6`. It merged in #1068. It documents the code and synthetic checks only. No hosted settings or balances were inspected.
 
 Administrators select **Billing NOC** in the Operations header. Closing the wall returns to the previous Operations tab. The first question is whether billing is running. If it is, the wall separates invoices for one issue month, cash receipts recorded during that month and balances still open today. Choose a cycle, inspect an exception and follow a payer to the affected invoices. Payment entry, changes to fees and decisions to hold or reinstate a payer stay in Billing.
 

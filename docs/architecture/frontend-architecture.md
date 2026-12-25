@@ -15,7 +15,7 @@
 
 [Reports](../../mobile/src/redesign/vin/useVinReports.ts) checks saved summaries every 30 seconds while a pending order is visible on the focused screen, for at most 60 active checks per visit. A changed status causes an open report sheet to fetch the stored order again. These checks never submit an order. An order whose answer was lost can be found in the list later, when another car is already on the form. The message then names the VIN it was for, and that car's form stays as it is (#1499). A disc read before the list of makes has loaded fills its make in when the list arrives.
 
-## Optional inspection estimates (#1414, in review)
+## Optional inspection estimates (#1414)
 
 Profile preferences apply to the user and acting dealership. Background reads span inspection steps. A new repair or explicit price choice can schedule a paid lookup. Returning to a draft performs a read. Tyre size is committed on blur and cannot schedule research. Status polls carry only claim IDs. Dealers accept planning allowances individually with confirmation. Managers control provincial participation in Recon costs. See [recon estimates](../modules/recon-estimates.md).
 
@@ -103,7 +103,7 @@ Give cover passes a version selector to `useScopedLoad` without enabling focus s
 
 [Give cover](../../mobile/src/redesign/give/useGiveCover.ts) publishes each first page as it arrives. [The scoped loader](../../mobile/src/redesign/useScopedLoad.ts) lets a preview replace an earlier preview. An unknown count displays a dash. During initial loading, a failed tab offers its own Retry, preserving an unfinished Waiting visit. A refresh that loses any previously loaded tab keeps the last finished snapshot, including the personal order, saved cars, counts and visit baseline. Retry then refreshes the whole set. A refusal with 401, 403 or 404 removes the entire snapshot even after a transient error in another tab.
 
-A live update keeps every car the dealer has loaded (#1499, in review). [useGiveWindow](../../mobile/src/redesign/give/useGiveWindow.ts) leaves the rows on screen while it reads the same number of 40-car pages again, one after the other, and swaps them in one go. The car being read and a typed amount stay put. That car is the phone's card or open vehicle, or the row open on a computer. When the pages read again don't hold it, it has moved further down or has left the list, and one small read by its id (`car`) tells which before anything on screen changes. A car that is still listed stays, after the loaded cars, until its own page is opened. A car that left goes. An older server can't answer, so the car stays. If the list changes again during such a refresh, the read starts over at most once in five seconds, with the old rows on screen. Changing the tab, order, filters or picks still starts at the first page. If a page can't be read, the cars stay with the usual Retry. A car counts as gone from the feed only when all three lists were read to their end without it; until then the server decides when the price is sent.
+A live update keeps every car the dealer has loaded (#1499). [useGiveWindow](../../mobile/src/redesign/give/useGiveWindow.ts) leaves the rows on screen while it reads the same number of 40-car pages again, one after the other, and swaps them in one go. The car being read and a typed amount stay put. That car is the phone's card or open vehicle, or the row open on a computer. When the pages read again don't hold it, it has moved further down or has left the list, and one small read by its id (`car`) tells which before anything on screen changes. A car that is still listed stays, after the loaded cars, until its own page is opened. A car that left goes. An older server can't answer, so the car stays. If the list changes again during such a refresh, the read starts over at most once in five seconds, with the old rows on screen. Changing the tab, order, filters or picks still starts at the first page. If a page can't be read, the cars stay with the usual Retry. A car counts as gone from the feed only when all three lists were read to their end without it; until then the server decides when the price is sent.
 
 In [phone detail](../../mobile/src/redesign/give/AppDetail.tsx), web focus and window or visual viewport resize events schedule a single layout check per frame. Only the focused price panel scrolls into view. If there is too little room for Review and the amount, the amount takes priority. Native scrolling keeps its keyboard insets. The phone renewal button has a minimum height of 44.
 
@@ -141,7 +141,7 @@ The provider associates the access decision with both the current user and deale
 
 **The Trading desk's board on a computer (#1544).** [BoardRow.tsx](../../mobile/src/redesign/trading-desk/BoardRow.tsx) draws one row for each car, in columns that line up. Receiving cover shows the car, its covers against trade, the highest cover, the last change and the closing time. Giving cover shows the car, its trade value, the dealer's own cover and the closing time; it never shows or receives another dealer's cover. [ValueLine.tsx](../../mobile/src/redesign/trading-desk/ValueLine.tsx) places every open cover between 80% and 125% of the car's own trade value, with the 5% trade band shaded, and draws a cover beyond an end at that end. Covers at the same price share a dot, with their number above it. A row compared with an estimate says "Estimated trade". A car without a trade value has no line. After a refresh, a car whose covers changed is marked for eight seconds, on the board only. The rows are drawn for a 1440 window and shrink to 90% at most in a smaller one. Each side keeps its Refresh button. The phone keeps its earlier rows. Tests: deskBoard, deskHighlight.
 
-A change that arrives while a Trading desk list is being read is not lost (#1499, in review). [useDeskFeed](../../mobile/src/redesign/trading-desk/useDeskFeed.ts) notes it and reads the list once more when the first read ends, however many changes came in between.
+A change that arrives while a Trading desk list is being read is not lost (#1499). [useDeskFeed](../../mobile/src/redesign/trading-desk/useDeskFeed.ts) notes it and reads the list once more when the first read ends, however many changes came in between.
 
 ## 4. Design and configuration
 
@@ -152,7 +152,7 @@ runs generated by the server, caps input length and passes only the numeric draw
 unrecognized input and leaves the manual key and setup link available. No credential is written to a file or sent to
 an image service. See the [dependency review](security-architecture.md) for the package upgrade criteria.
 
-Money boxes for a cover, an external cover, an agreed price and My Offer read whole rand (#1499, in review). `parseRand` in
+Money boxes for a cover, an external cover, an agreed price and My Offer read whole rand (#1499). `parseRand` in
 [format.ts](../../mobile/src/redesign/format.ts) drops cents after a point or comma, so 250000.50 is R250 000 and never
 R25 000 050. Three digits after the point or comma are thousands. The cover and agreed-price boxes share `RandField` in
 [ui.tsx](../../mobile/src/redesign/ui.tsx), which keeps typed cents in view until the dealer leaves the box, then shows the
@@ -322,7 +322,7 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
 
-## Phone feedback (#1222, in review)
+## Phone feedback (#1222)
 
 16 December 2026, compared with `1eacefc`. The [motion helper](../../mobile/src/redesign/phoneMotion.ts) checks the web platform, a phone user agent (iPhone, iPod or Android Mobile), the dealer breakpoint below 960 CSS pixels, a coarse primary pointer, normal motion preference and Web Animations support. Phone browser tabs and installed phone PWAs use the same gate. A narrow desktop, desktop PWA, tablet or native app retains its existing feedback. Desktop-mode phone browsers may also retain the original treatment. The check controls decoration only.
 
@@ -362,7 +362,7 @@ The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/t
 
 ### Covers received details (#1078)
 
-[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx), under Highest cover and My offer and directly above the covers received. Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411). On desktop, [VehicleDesktop](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) shows trade and retail in their own block directly above Covers received, at every desktop width; they were under My offer (#1493, in review). Their explanations open downwards, because the block can be the first in the scroll area.
+[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) keeps separate trade and retail figures in the [phone price card](../../mobile/src/redesign/Phone.tsx), under Highest cover and My offer and directly above the covers received. Missing amounts use a dash and estimates retain their source warning and earlier prices. Under Customer deal, My offer to customer and Timeline expand independently. Changing vehicle detail tabs preserves both rows and the unsaved offer. A change of vehicle resets the rows and selected tab (#1411). On desktop, [VehicleDesktop](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) shows trade and retail in their own block directly above Covers received, at every desktop width; they were under My offer (#1493). Their explanations open downwards, because the block can be the first in the scroll area.
 
 Both phone pages use [VehicleDetailTabs](../../mobile/src/redesign/vehicle/VehicleDetailTabs.tsx) (#1411, #1412). The [tab bar](../../mobile/src/redesign/ui.tsx) shows Recon, Photos, Market and Reports with one panel visible. Each tab controls the same panel. The panel takes its accessible name from the selected tab, including after keyboard navigation. Recon opens first and uses the same item total as the list. Photos counts available vehicle slots and repair photos together. On Get cover, Reports keeps the existing order and view permissions and excludes the separate Trust Report. [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) starts the three marketplace summaries when Market is first selected for that car. Switching tabs keeps the search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately and retains Offer history (#1216).
 
@@ -395,7 +395,7 @@ There is no new API, supplier integration, polling loop, persistence format or s
 
 The phone web bar uses a navigation landmark with one current link. The vehicle timeline groups each step as a list item. Empty comparison messages remain inside a table row and cell. The shared information and dismissal buttons occupy at least 44 by 44 layout units, including on web where hit slop does not extend the DOM target. Keeping a vehicle for stock displays the entered amount on confirmation and uses the existing stock outcome.
 
-The admin Home badge and both inbox headers reflect `counts_truncated` on the same response as the counts. A plus sign denotes a lower bound, even for zero, alongside a visible note about the newest 4,000 cars. [queueCounts.ts](../../mobile/src/features/submissions/queueCounts.ts) shares that wording with the desktop queue. The server has counted every car since #1444 (in review), so `counts_truncated` is false and the plus sign shows only against an older server.
+The admin Home badge and both inbox headers reflect `counts_truncated` on the same response as the counts. A plus sign denotes a lower bound, even for zero, alongside a visible note about the newest 4,000 cars. [queueCounts.ts](../../mobile/src/features/submissions/queueCounts.ts) shares that wording with the desktop queue. The server has counted every car since #1444, so `counts_truncated` is false and the plus sign shows only against an older server.
 
 ## Key-term tooltips (#726)
 
@@ -429,7 +429,7 @@ Pointer hover, keyboard focus and the open sheet pause rotation. Only linked veh
 Cars are named by the shared `carName` (#1552): year, make, then the derivative. The model is added only when the
 derivative doesn't say it, and the catalogue's production years are left out. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
 
-## Trust Report builder for the owning dealership (#940, in review)
+## Trust Report builder for the owning dealership (#940)
 
 `VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
 
@@ -509,7 +509,7 @@ Dealers record no buy-in (#819), so no screen shows a profit. The [Deal outcomes
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo. `TransUnionMark` in the same file draws only the round "tu" mark, from the same paths, for small phone labels (#1218).
 
-## TransUnion lookups by M&M code (#1120, #1121, in review)
+## TransUnion lookups by M&M code (#1120, #1121)
 
 The submit wizard's quote ([useTuQuote.ts](../../mobile/src/features/submit/useTuQuote.ts)) adds the chosen derivative's M&M code to its key and sends it as `mm_code`. Cars typed in by hand send no code. The server uses the code only when TransUnion finds no car for the VIN. A change of derivative therefore makes a new request, but the server reuses its paid answer unless that answer was by code.
 
@@ -541,7 +541,7 @@ On Submit, choosing an overall word suggests a rating for each of the four areas
 
 The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
 
-In review (#1480), the [desktop sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects one of six locally bundled vehicle photos by South African calendar date. It updates at midnight or when a hidden tab returns. Only the selected WebP loads on a normal visit. An image error falls back to the original Hilux JPEG. The photo owns its timer independently of the sign-in form. Narrow web and [native](../../mobile/src/redesign/auth/SignInImage.tsx) keep their original pictures. [Rotation tests](../../mobile/__tests__/dailySignInPhoto.test.tsx) exercise the date boundary and returning to the tab.
+The [desktop sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) (#1480) selects one of six locally bundled vehicle photos by South African calendar date. It updates at midnight or when a hidden tab returns. Only the selected WebP loads on a normal visit. An image error falls back to the original Hilux JPEG. The photo owns its timer independently of the sign-in form. Narrow web and [native](../../mobile/src/redesign/auth/SignInImage.tsx) keep their original pictures. [Rotation tests](../../mobile/__tests__/dailySignInPhoto.test.tsx) exercise the date boundary and returning to the tab.
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
@@ -591,7 +591,7 @@ A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesig
 
 The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only while the Accounts Performance tab is open (#1290). It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
-## Recon photos in vehicle details (#609, in review)
+## Recon photos in vehicle details (#609)
 
 [Vehicle detail](../../mobile/src/features/vehicle/hooks/useVehicleData.ts) and the [admin record reader](../../mobile/src/features/admin-dashboard/hooks/adminVehicleRequests.ts) request recon links explicitly. [The URI helper](../../mobile/src/utils/vehicle-detail.ts) resolves the current car’s signed paths against the API origin before rendering the line or opening its gallery. It supports both single and multiple photos and preserves inline images from older servers. The form for editing and re-submitting continues to read originals separately.
 
@@ -674,7 +674,7 @@ During a release the app can go live shortly before the server. An older server 
 [FeedDays](../../mobile/src/redesign/submit/Frame.tsx) draws the choice above “What happens next”: on Review and submit on a computer, and on the Recon step on a phone. It shows the date the car leaves the feed. Drafts, the unfinished form and Edit and re-submit keep the number. [carStatus.ts](../../mobile/src/redesign/carStatus.ts) holds the 1 to 30 check. Every other screen already shows the server's `feed_until`.
 
 The choice appears only when the server reports `features.feed_days` ([features.ts](../../mobile/src/utils/features.ts)). Without it, the text says 14 days and no number is sent, whatever a draft holds. A failed check keeps the last answer. Before a number other than 14 is sent, Submit asks the server once more. If the server can't confirm it, nothing is sent and the dealer is asked to check the days. The usual 14 adds no request.
-## Security monitoring surface (#1053, in review)
+## Security monitoring surface (#1053)
 
 The Operations header groups the Operations, Security and Billing NOC buttons. They move to a separate row on narrower screens. The selected wall is separate from the current tab, so closing it restores that tab and its polling scope. The Security NOC shortcut follows the same availability flag as the Security tab and launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
 
@@ -755,7 +755,7 @@ Three seconds after the Submit form opens, the nine main dealer screens are fetc
 
 [My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) starts on the In Progress chip (`DEFAULT_FILTER` in [board.ts](../../mobile/src/redesign/submissions/board.ts)), on desktop and phone. A car with Deal Done or No Deal recorded needs nothing more there. All, Deal Done and No Deal stay one press away. Turning off Check submission returns to In Progress. The first read asks the server for `outcome=progress`, so decided cars are not sent until a dealer picks their chip, and the facet counts still cover every chip. [List tests](../../mobile/__tests__/dealerVehicleLists.test.tsx) check the default and both chips.
 
-## Dealer application (#968, in review)
+## Dealer application (#968)
 
 The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the complete desktop width and a compact mobile header. It creates a draft only after Start. Five seconds of inactivity coalesce edits into one save. Step changes and Save and exit flush pending edits immediately. After a stale revision, automatic writes stop and Reload replaces local changes with the server copy. The normal retry control remains available for transient save failures. Review edits return directly to Review.
 
@@ -763,7 +763,7 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 
 ## Admin Submissions queue and car page (#1126)
 
-The queue ([SubmissionsQueue](../../mobile/src/features/admin-dashboard/sections/SubmissionsQueue.tsx), from the approved mockup `docs/design/admin-submissions-mockups/queue-1440x900.webp`) fills the page in the cockpit look: a header with Export CSV, tabs by the car's state with the server's counts (In the live feed, No outcome yet, Deal done, No deal, Archived, Needs attention), a search over reference, VIN, registration, car and dealer, and a table (car, reference and date loaded, dealer, live feed until, covers and the highest, TransUnion trade, outcome). The wording is in [queue.ts](../../mobile/src/features/admin-dashboard/queue.ts); nothing waits for a price (#331). A tab reads `GET /api/admin/submissions?state=…` 40 rows at a time; a search reads that tab whole, without photos (#1459, in review). The search, the phone list and the tablet grid draw each photo with [QueuePhoto](../../mobile/src/features/admin-shell/QueuePhoto.tsx): a row asks for its photo once it is on screen, up to 12 rows to a request. It keeps the last 200 in memory and drops them when the sign-in changes. An imported car's https photo link is drawn too, which Give Cover never does. The admin Home badge for cars to cover asks for ids only. Export CSV takes the tab on screen without photos. The mockup's dealership and date filters are not built. Every other cockpit view reads only `GET /api/admin/submissions/counts`, never rows or photos: the Overview's "Needs your attention" rows (cars without a TransUnion value, valuations to check, out of the feed without an outcome, from `attention_reasons` and `state_counts`, each opening its tab) and the sidebar's Submissions badge (cars that need attention). The TransUnion column and the CSV show `tu_trade_current`, the value that stands now, not the stored figure a newer no-price answer superseded. When the server says `counts_truncated` (more than 4,000 cars), the Overview never shows the all-clear and says the counts cover the newest 4,000 cars, the queue says the same beside its counts and search and in an empty tab or search, and Export CSV says so when it saves; a server without `tu_trade_current` gets the app's own `latestNoPrice` rule on the answer fields it already sends; a response without `attention_reasons` shows the cars that need attention as one row rather than as zero. The old split list, cockpit home, top bar and their style sheets (`features/admin-dashboard/styles.part1-6.ts`) are gone; the TransUnion flat-file uploader keeps its own button style. Tests: adminSubmissionsQueue, adminWorkspace.
+The queue ([SubmissionsQueue](../../mobile/src/features/admin-dashboard/sections/SubmissionsQueue.tsx), from the approved mockup `docs/design/admin-submissions-mockups/queue-1440x900.webp`) fills the page in the cockpit look: a header with Export CSV, tabs by the car's state with the server's counts (In the live feed, No outcome yet, Deal done, No deal, Archived, Needs attention), a search over reference, VIN, registration, car and dealer, and a table (car, reference and date loaded, dealer, live feed until, covers and the highest, TransUnion trade, outcome). The wording is in [queue.ts](../../mobile/src/features/admin-dashboard/queue.ts); nothing waits for a price (#331). A tab reads `GET /api/admin/submissions?state=…` 40 rows at a time; a search reads that tab whole, without photos (#1459). The search, the phone list and the tablet grid draw each photo with [QueuePhoto](../../mobile/src/features/admin-shell/QueuePhoto.tsx): a row asks for its photo once it is on screen, up to 12 rows to a request. It keeps the last 200 in memory and drops them when the sign-in changes. An imported car's https photo link is drawn too, which Give Cover never does. The admin Home badge for cars to cover asks for ids only. Export CSV takes the tab on screen without photos. The mockup's dealership and date filters are not built. Every other cockpit view reads only `GET /api/admin/submissions/counts`, never rows or photos: the Overview's "Needs your attention" rows (cars without a TransUnion value, valuations to check, out of the feed without an outcome, from `attention_reasons` and `state_counts`, each opening its tab) and the sidebar's Submissions badge (cars that need attention). The TransUnion column and the CSV show `tu_trade_current`, the value that stands now, not the stored figure a newer no-price answer superseded. When the server says `counts_truncated` (more than 4,000 cars), the Overview never shows the all-clear and says the counts cover the newest 4,000 cars, the queue says the same beside its counts and search and in an empty tab or search, and Export CSV says so when it saves; a server without `tu_trade_current` gets the app's own `latestNoPrice` rule on the answer fields it already sends; a response without `attention_reasons` shows the cars that need attention as one row rather than as zero. The old split list, cockpit home, top bar and their style sheets (`features/admin-dashboard/styles.part1-6.ts`) are gone; the TransUnion flat-file uploader keeps its own button style. Tests: adminSubmissionsQueue, adminWorkspace.
 
 Opening a car from Admin Submissions replaces the old stack of detail sections with one page, built from the [car page parts](../../mobile/src/features/admin-dashboard/sections/car/CarPage.tsx). A header (car, badges, facts, Earlier valuations, Open Trust Report, Delete, and the dealer line with Call, WhatsApp and Go to Accounts, which opens the Accounts screen, not this dealer) sits over seven tabs: Summary, Vehicle, Photos, Reports, Covers, Documents and History. A sticky values panel on the right (above the tabs on narrow widths) shows the TransUnion values, the valuation, My Offer and the market guide, each under its true source. The market guide never fills the TransUnion card. Earlier valuations open as a card on the page, and closing it keeps the car open; the compare card no longer opens on its own. The page shows nothing about purchase price, buy-in or profit. All times are SAST.
 
@@ -773,11 +773,11 @@ The page makes one read on opening. The Documents tab reads `/api/admin/submissi
 
 Pure logic (values, outcome wording, cover status, report rows) is in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts) and covered by [adminCarPage.test.ts](../../mobile/__tests__/adminCarPage.test.ts) and [adminCarPageRender.test.tsx](../../mobile/__tests__/adminCarPageRender.test.tsx).
 
-## Focus ring on framed fields (#1132, in review)
+## Focus ring on framed fields (#1132)
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
-## Cockpit secrets register (#1163, in review)
+## Cockpit secrets register (#1163)
 
 System contains "Secrets register" ([nav.ts](../../mobile/src/features/admin-shell/nav.ts), cockpit view `secrets`), rendered by [SecretsRegisterScreen](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx). The screen uses the shared cockpit blocks (`AdminPage`, `PageHeader`, `Card`, `Table`) and fills the page width: four count tiles, filter chips with a search box, then one table card per group.
 
@@ -793,7 +793,7 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
-## Desktop administration (#1193, in review)
+## Desktop administration (#1193)
 
 Scope checked against main `50be7158` and the #1193 changes on 16 December 2026. This section covers source and synthetic desktop renders. It makes no claim about the deployed version.
 
@@ -856,9 +856,9 @@ flowchart TD
   E -->|Allowed| G[Render current detail and eligible actions]
 ```
 
-## Rows first, photos after (#1459, in review)
+## Rows first, photos after (#1459)
 
-The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. On desktop, each valuation status button reserves room for a five-digit total before the response arrives. Counts remain blank until loaded. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In progress page to include small photos when there are only one or two cars (#1474, in review). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+The [phone valuation list](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) anchors filter labels on the left and reserves the first card’s space while loading. On desktop, each valuation status button reserves room for a five-digit total before the response arrives. Counts remain blank until loaded. The [page request](../../mobile/src/redesign/submissions/useListPages.ts) allows the opening In progress page to include small photos when there are only one or two cars (#1474). Other valuation lists, History's My cars and Deal Outcomes ask for their rows without photos. Each deferred row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
 
 - On the web, `IntersectionObserver` says when a row is on screen. A phone build has none (#1444). There My Valuations, History's own cars and Deal Outcomes draw only the rows near the screen, so a drawn row counts. Every other list draws all its rows, so [Scroller](../../mobile/src/redesign/ScrollRegion.tsx) tells the waiting photos when their page moves or grows, and each asks for itself once its row is on screen or within half a screen of it. A browser without `IntersectionObserver` does the same (`watches` in ScrollRegion), so a long list of adverts left alone doesn't load every advert's details (#1540).
 - The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
@@ -1034,7 +1034,7 @@ The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) grou
 
 After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
 
-## Confirming it's you in the cockpit (#1459, in review)
+## Confirming it's you in the cockpit (#1459)
 
 [useStepUp](../../mobile/src/features/admin-shell/useStepUp.tsx) gives a cockpit screen the passkey or authenticator check that the server asks for before a powerful change. A change with a dialog of its own keeps using [ActionDialog](../../mobile/src/features/admin-shell/ActionDialog.tsx).
 
@@ -1059,7 +1059,7 @@ Changed in #1499:
 - The secrets register shows the later of the day written down and the day the key was installed.
 - The backup console takes each source's check times from its 30-second pulse, and a missed reading keeps the alert-limits form with what was typed ([overview.ts](../../mobile/src/features/backups/overview.ts)).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST. The first read runs five seconds after reopening with one retry 30 seconds later if the same opening is still scheduled. Cover and standalone Reports views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
 
@@ -1067,7 +1067,7 @@ Vehicle, Give Cover and standalone Reports screens use the server stage. Schedul
 
 On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
 
-## Support navigation (#1472, in review)
+## Support navigation (#1472)
 
 The Support page offers signed-in dealers their own threads and entry points for a ticket, bug or feature. Signed-out visitors can request help signing in. A support role lands on the dedicated helpdesk with a split queue and detail panel on desktop and a single pane at phone widths. Switching accounts drops the draft and image state. Security operators manage staff separately under platform users. Manager issue drafts start empty and require a separate review. See the [helpdesk reference](../modules/helpdesk.md).
 
@@ -1086,7 +1086,7 @@ The widget script is shared across mounts. A failed load releases the shared pro
 - `useAdminFace` in `AdminText.tsx` holds the cockpit's typeface and focus ring, shared by the cockpit bar and this page.
 - `useDevicePush` holds the logic of the dealer's **This device** line. `DevicePush.tsx` and the alert settings both use it. The dealer's card looks and behaves as before.
 
-## Report orders on the car page and VIN Reports (#1499, in review)
+## Report orders on the car page and VIN Reports (#1499)
 
 - **Ownership row.** [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) shows "Order again" once the server answers `can_reorder`, with "The ownership report never arrived. You can order it again." An order that isn't confirmed shows "Your order isn't confirmed yet" and can't be pressed.
 - **VIN Reports.** The [list](../../mobile/src/redesign/vin/VinReportsRedesign.tsx), on phone and desktop, shows the same sentence under an unconfirmed ownership order. Any other order that was cut off, or whose answer couldn't be saved, comes from the server as `failed` with its reason. The list, the report sheet and the form therefore show "Failed" and that sentence on both layouts, also in older app versions, and the form keeps what was typed so the report can be ordered again.
@@ -1135,7 +1135,7 @@ Valuation History, covers given, the trading desk, Get cover, Home, cover deadli
 - A row that arrives with its photo is drawn as it is, so the app works with an older server.
 - A photo is asked for once per visit and kept while `thumbnail_rev` stays the same. Home's worklist rows carry it as well, so a photo that is replaced is read again there and the others are not.
 
-## What the app shows after the cover corrections (#1499, in review)
+## What the app shows after the cover corrections (#1499)
 
 No app code changed, so app versions already installed show the same. The phone and desktop layouts read the same answers.
 
@@ -1333,9 +1333,9 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ### Ava on the Condition step (#1450)
 
-The [shared panel validator](../../mobile/src/features/submit/options.ts) blocks submission while a description or detailing note still contains a numbered reminder (#1556, in review). The tyre editor exposes existing Other descriptions. When a named entry needs clarification, [merging](../../mobile/src/features/submit/guidedInspection.ts) preserves its original amount and lists a conflicting proposal with its own price. A number from a separate recording cannot establish identity.
+The [shared panel validator](../../mobile/src/features/submit/options.ts) blocks submission while a description or detailing note still contains a numbered reminder (#1556). The tyre editor exposes existing Other descriptions. When a named entry needs clarification, [merging](../../mobile/src/features/submit/guidedInspection.ts) preserves its original amount and lists a conflicting proposal with its own price. A number from a separate recording cannot establish identity.
 
-The browser requests [local speech cues](../../mobile/src/features/submit/inspectionVoice.ts) with the audio session (#1556, in review). It builds a session-only lookup for complete guide statements, tolerating accent marks and punctuation between a prefix and section. A late fragment from an earlier dealer turn leaves an unfinished guide sentence intact. A fresh interruption or missing timing clears the partial cue. Note-Taker receives closing phrases only. The original words remain available for review while English findings populate the form. Numbered descriptions from an earlier dictation cannot identify a new accessory. The section and Finish buttons remain available if a spoken cue is missed.
+The browser requests [local speech cues](../../mobile/src/features/submit/inspectionVoice.ts) with the audio session (#1556). It builds a session-only lookup for complete guide statements, tolerating accent marks and punctuation between a prefix and section. A late fragment from an earlier dealer turn leaves an unfinished guide sentence intact. A fresh interruption or missing timing clears the partial cue. Note-Taker receives closing phrases only. The original words remain available for review while English findings populate the form. Numbered descriptions from an earlier dictation cannot identify a new accessory. The section and Finish buttons remain available if a spoken cue is missed.
 
 [GuidedInspection](../../mobile/src/redesign/submit/GuidedInspection.tsx) opens in the dealer’s preferred voice mode. Opening the panel does not start the microphone. The notice before starting explains the private recording. Guided assistance moves through five sections ending in Detailing. Note-Taker lets the dealer dictate freely. A section cue changes progress, and an explicit finish ends the whole conversation. Neither mode opens a camera or waits for a picture.
 
@@ -1370,7 +1370,7 @@ Confirmed non-vehicle feedback takes precedence over all advisory issues and use
 
 ### Voice readiness and interruption
 
-The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486, in review). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
+The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
 
 The form tracks its own lifetime and the sign-in generation. Leaving the session tears down the connection, while hiding the app stops the microphone. A stale result cannot populate a replacement form. The [inspection reference](../modules/inspection-assistance.md) describes the extraction and retry limits.
 
@@ -1445,7 +1445,7 @@ On phones, [ActionBar](../../mobile/src/redesign/TabBar.tsx) replaces the dealer
 
 More (#1406) uses the same [menu](../../mobile/src/redesign/MoreApp.tsx) as Home. It scrolls above the existing vehicle buttons. The car stays mounted behind the menu to preserve scroll position and unfinished input, with its controls hidden from interaction. Tap More again or Back to return to the car. Other enabled vehicle buttons close the menu and perform their usual action. Give cover checks for pending submissions before navigating away or signing out. The [feed](../../mobile/src/redesign/give/GiveMobile.tsx) handles a modal back request by dismissing More first. Desktop is unchanged.
 
-### Trust Report reports to include (#1479, in review)
+### Trust Report reports to include (#1479)
 
 The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) adds a "Reports in this Trust Report" panel after Readiness.
 

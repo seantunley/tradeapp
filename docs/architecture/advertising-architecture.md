@@ -102,11 +102,11 @@ Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day ca
 
 The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) uses the brief dealership list when targeting an advert. It needs names and identifiers. This avoids fetching payment details or counting valuation history for every dealership when the screen opens.
 
-## Ad image validators and browser reuse (#609, in review)
+## Ad image validators and browser reuse (#609)
 
 [The ad route](../../backend/routes/ads.py) already uses stable path grants for signed-in viewers. A conditional GET checks the current session and matching slot before comparing individual validators, including weak validators. A malformed partial match returns the image on an authorized request. An expired slot or a revoked session cannot get a 304. The [edge policy](../../infrastructure/cloudflare/worker.mjs) preserves private revalidation only on the exact 40-character lowercase hex image path and with the matching origin headers. Lists and rejected requests stay uncached.
 
-## Desktop placement management (#1193, in review)
+## Desktop placement management (#1193)
 
 Scoped source review on 16 December 2026 against main `50be7158` and #1193. [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx) appears in Labs with a Beta label. An admin can still update real placements. The label does not switch on a sandbox or change the server-side authorisation described above.
 

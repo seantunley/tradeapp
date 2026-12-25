@@ -197,7 +197,7 @@ Measure first and repeated opens separately with the same car, account and devic
 
 Separate password and passkey outcomes and count errors alongside successful request durations. On 18 December 2026 nine consecutive development password requests failed in 16 to 86 ms. The browser security check could not establish HTTPS trust. The readiness probe and passkeys still succeeded. Including those fast failures as successful latency samples would hide the outage. The first confirmed password success after restoring public trust took 1,076 ms at Railway. This is a single recovery observation.
 
-The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) in review decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
+The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
 
 ## Capacity checks for 20,000 cars (#1302)
 
@@ -217,7 +217,7 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 Admission also notes when a server got its first real request, once, in memory (`request_admission.first_request_at`). The
 hosting's readiness and liveness checks don't count. For 90 seconds from then, new cars are refused with 503 in the one release
-that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)). Those
+that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499)). Those
 answers are fast and prepare nothing, so leave them out of submission response times and error counts for that release (#1499).
 
 Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.

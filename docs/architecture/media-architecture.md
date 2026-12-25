@@ -115,7 +115,7 @@ The live sweep and the [offline checker](disaster-recovery.md) share manifest di
 
 ### Upload and submission writes (#923)
 
-Today (16 December 2026, in review): photo uploads and new submissions and re-submissions store their files **before** taking the sweep lock. A short transaction first takes the lock and inserts a hold row in `photo_uploads` (id `hold-…`) naming the keys in manifest form. A sweep that was running has then finished, and any later sweep keeps the keys, including bytes that already sat unnamed in the store. The files are written with no lock or transaction held. Under the lock, an upload swaps the hold for its upload row. A submission claims its uploads, deletes the hold and writes the manifest in one transaction. If the hold has gone (expired after `PHOTO_UPLOAD_HOURS`), `put` stores the files again under the lock. A failed or refused write releases its hold, and the sweep removes the unused files. A hold left by a crash expires with the uploads. Sweeps from older builds read holds as ordinary references. Recovery checks and the R2 certification snapshot skip holds because their files may not be stored yet. Request and object counts stay the same. Each write adds one small row insert and delete and a second short lock. Successful submissions also log `stage_hold_ms` and `stage_store_ms`. A draft with new photos stores them first in the same way since #1499. Advert, profile, helpdesk and licence-disc writes still store under the lock.
+Since 16 December 2026, photo uploads and new submissions and re-submissions store their files **before** taking the sweep lock. A short transaction first takes the lock and inserts a hold row in `photo_uploads` (id `hold-…`) naming the keys in manifest form. A sweep that was running has then finished, and any later sweep keeps the keys, including bytes that already sat unnamed in the store. The files are written with no lock or transaction held. Under the lock, an upload swaps the hold for its upload row. A submission claims its uploads, deletes the hold and writes the manifest in one transaction. If the hold has gone (expired after `PHOTO_UPLOAD_HOURS`), `put` stores the files again under the lock. A failed or refused write releases its hold, and the sweep removes the unused files. A hold left by a crash expires with the uploads. Sweeps from older builds read holds as ordinary references. Recovery checks and the R2 certification snapshot skip holds because their files may not be stored yet. Request and object counts stay the same. Each write adds one small row insert and delete and a second short lock. Successful submissions also log `stage_hold_ms` and `stage_store_ms`. A draft with new photos stores them first in the same way since #1499. Advert, profile, helpdesk and licence-disc writes still store under the lock.
 
 The two clean-ups of unused files (photos, and stored PDFs in private storage) list and compare the whole store with no lock held (#1499). Only when there is something to delete do they take the lock, for 200 files at a time, and they read the names again under it before each batch, so a file named meanwhile is kept. A clean-up with nothing to delete no longer makes a save wait.
 
@@ -163,7 +163,7 @@ Each tyre, rim and mechanical system has its own three slots. For example `left_
 
 The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. On resubmission, the server retains the previous capture details only when the same slot has the same original content key. New or replaced photos receive fresh details. Viewing an older image without metadata treats it as a take-on photo.
 
-## Reconditioning display images (#609, in review)
+## Reconditioning display images (#609)
 
 [The photo store](../../backend/core/photo_store.py) signs a link only for a decoded WebP bound to the matching line and index. Identical entries within a record reuse a grant. Existing inline values win and other legacy entries retain display fallback. No new objects or manifest fields are written. Six generated photos across two lines took 2,467,149 bytes as inline JSON and 4,253 bytes with signed paths in a local example. Viewing each distinct image still requires a separate authorized request.
 
@@ -173,7 +173,7 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 
 The fixed `File storage SDK` label appears in Operations alongside any separately metered HTTP storage traffic. These are local call counts, not storage invoices or a bucket audit. No key, object path, content, signature, namespace or dealership is included. The separate storage meter never feeds the provider paging policy.
 
-## Media read fallback (#1158, in review)
+## Media read fallback (#1158)
 
 Within an API GET, eligible content-addressed R2 reads can try the verified Cape Town mirror after a transport failure or recognised transient service error. A missing key, denied request or invalid ciphertext never authorises a retry there. The reader authenticates the original object name and verifies its content digest again. Keep writes, migration certification, sweep operations and rollback checks on R2. New media remains exposed to an outage until its first successful verification.
 
@@ -183,9 +183,9 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 After individual access checks, [photo_store](../../backend/core/photo_store.py) joins reads for the same immutable display key within one event loop. At most 128 different in-flight reads are tracked. Additional distinct misses take the ordinary storage path. One cancelled viewer cannot cancel another's download. Failures leave the registry on completion so a retry can read again. Only successful bytes enter the existing memory budget. The registry contains no grants or access decisions.
 
-## Cloudinary removed (#148, in review)
+## Cloudinary removed (#148)
 
-The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The admin queue shows an imported car's list photo when it is an https link to one of those hosts, with a page and on its own (`listed_photo`), and leaves out any other link (#1459, in review). The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
+The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The admin queue shows an imported car's list photo when it is an https link to one of those hosts, with a page and on its own (`listed_photo`), and leaves out any other link (#1459). The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
 
 ## Photo upload retry (#1023)
 
@@ -221,9 +221,9 @@ The browser gallery uses the same image element for display and measurement. It 
 
 Pending, done and no-deal cars share the same per-response budget of 96 references and 4 MiB of inline image strings. The key binds the current user, vehicle and picture. Reusing a thumbnail after a bucket change requires a new authorised row. The gallery still uses its normal signed image requests.
 
-## Photos after the rows (#1459, in review)
+## Photos after the rows (#1459)
 
-The small list photo stays on the car's record and is still made and checked as before. What changed is when it is sent. On the first In Progress page with up to two cars and no search, My Valuations can include thumbnails up to 65,536 characters after the same `listed_photo` check (#1474, in review). Larger pages omit the thumbnail field before reading rows. Otherwise My Valuations, History and Deal Outcomes send rows first, and `GET /api/submissions/photos` returns the small photos of the rows on screen. An imported car's photo link passes `listed_photo` there too. When the photo move or the front-quarter run makes a list photo again, it writes `thumbnail_rev` with it, and the lists send that so an app drops the photo it kept. The light copy of a car holds no photo and no photo list, so finding a car no longer unpacks them. The [photo store](../../backend/core/photo_store.py) finds the car through the copy and reads its photo list from the full record.
+The small list photo stays on the car's record and is still made and checked as before. What changed is when it is sent. On the first In Progress page with up to two cars and no search, My Valuations can include thumbnails up to 65,536 characters after the same `listed_photo` check (#1474). Larger pages omit the thumbnail field before reading rows. Otherwise My Valuations, History and Deal Outcomes send rows first, and `GET /api/submissions/photos` returns the small photos of the rows on screen. An imported car's photo link passes `listed_photo` there too. When the photo move or the front-quarter run makes a list photo again, it writes `thumbnail_rev` with it, and the lists send that so an app drops the photo it kept. The light copy of a car holds no photo and no photo list, so finding a car no longer unpacks them. The [photo store](../../backend/core/photo_store.py) finds the car through the copy and reads its photo list from the full record.
 
 ## Revalidation after renewal (#1444)
 
@@ -251,7 +251,7 @@ Opening a car reads its recordings and the list of its recon photos in the same 
 
 The small list photo is made, checked and stored as before. The lists named in the [API document](api-architecture.md#photos-for-the-rows-on-screen-1444) no longer read it from the database with their rows. It is read for 12 cars at most, when their rows come on screen, and passes the same [card checks](../../backend/core/cover_view.py) as before.
 
-## First report and saved searches (#1499, in review)
+## First report and saved searches (#1499)
 
 [Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car queues one saved-search scan in the same transaction. The scan reads the car's fields, never the PDF or a photo, and stored versions, limits and object names are unchanged. A covering dealer's copy and the reconditioning sheet queue nothing.
 

@@ -36,11 +36,11 @@ TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant
 | Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal details | Restricted role/scope; no complete SaaS billing currently |
 | Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
-Dealer applications (#724, in review): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
+Dealer applications (#724): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
 
 Dealer application documents (#728): optional verification files are sealed in the private R2 `applications` namespace; the application row keeps only a short list. Images are re-encoded (metadata dropped) and active PDFs refused. A discarded draft's files go at once and a declined or undecided application's at its 180-day purge. Accepted dealerships keep theirs on the dealership's file until an admin removes one (owner, 15 December 2026), recorded as `dealership.document_removed`; every admin read is recorded as `onboarding.document_viewed`. The daily retention job deletes any file no application or dealership names.
 
-Dealer application questions and the applicant's emails (#724, #727, in review): an admin's question and the applicant's answer are sealed on the application (`info_requests`) and go with it at the 180-day purge; files added to an answer follow the application's document rules. An open draft keeps the address its applicant asked to be emailed at sealed (`contact_email_enc`) only until it is sent or discarded. For the daily limits each email sent is logged on the application with its time, a keyed fingerprint of the address and the caller's IP (`email_send_log`, at most five a day); when the application is purged, entries from the last 24 hours move to a row holding nothing else, deleted a day after its last entry. One-time links and codes are never stored: only their hashes, made when the email goes out; the links carry their secret in the URL fragment, which no server log sees. The receipt carries only the AP- reference. `email_verified_fp` is a keyed fingerprint showing the address was confirmed.
+Dealer application questions and the applicant's emails (#724, #727): an admin's question and the applicant's answer are sealed on the application (`info_requests`) and go with it at the 180-day purge; files added to an answer follow the application's document rules. An open draft keeps the address its applicant asked to be emailed at sealed (`contact_email_enc`) only until it is sent or discarded. For the daily limits each email sent is logged on the application with its time, a keyed fingerprint of the address and the caller's IP (`email_send_log`, at most five a day); when the application is purged, entries from the last 24 hours move to a row holding nothing else, deleted a day after its last entry. One-time links and codes are never stored: only their hashes, made when the email goes out; the links carry their secret in the URL fragment, which no server log sees. The receipt carries only the AP- reference. `email_verified_fp` is a keyed fingerprint showing the address was confirmed.
 
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
@@ -224,7 +224,7 @@ dealership scope. The confirmation discloses only the number of active covers an
 of their versions. Notices use the individual covering account's email and device routing.
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that no longer act for the recorded dealership. A group manager who covered for a branch
-still does, and is told (#1499, in review).
+still does, and is told (#1499).
 
 An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
 "vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
@@ -264,7 +264,7 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 
 `core/business_events.RETIRED` keeps `submission.priced`, `submission.repriced` and `cover.expired`: nothing emits them any more (TradeAPP no longer prices cars, #331; covers no longer expire, #454), but entries recorded before stay findable. The audit trail's action filter lists them after the live events in their group, marked "(retired)". A test checks that no retired event is emitted or listed as live.
 
-## Billing estimate retention (#1255, in review)
+## Billing estimate retention (#1255)
 
 The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Counter, schedule and claim rows keep their normal history: about five changes a day. The two job locks (`lease` and `dunning-lease`) are left out, because each is renewed at every step and a job can run up to 96 times a day while Lago is behind. The rule is the same with billing on or off: until #1498, switching billing on left the whole table out. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
 
@@ -288,7 +288,7 @@ The worker writes only the public projection after winning publication. It remov
 
 The [sign-in transaction](../../backend/routes/auth.py) records auth.login with the locked account before it can issue a session. A failure rolls back the family. [Remote logout](../../backend/routes/devices.py) commits the target revocation, push cleanup and auth.device_signed_out together. Audit details identify the target by an opaque handle. Session credentials remain outside the event.
 
-## Permanent deletion and visitor addresses (#1459, in review)
+## Permanent deletion and visitor addresses (#1459)
 
 Deleting a record from the trash for good needs an administrator, a reason and that administrator's own passkey or authenticator code from the last 10 minutes. Restoring it needs only the administrator. Rate limit rows now hold an IPv6 visitor's network instead of the full address. The audit trail still keeps the full address. Leads of the public valuation module are kept while the module is switched off, and nothing serves them.
 
@@ -310,7 +310,7 @@ The [audit hook](../../backend/governance.py) builds the same entries as before.
 
 A change to more than 50 records is written in parts inside one transaction. It is still one act in the trail: one summary with the count and the ids, and one entry per record tied to it by `bulk_id`. A bulk insert that meets a duplicate keeps one summary of what was stored. A named event joins the transaction of its change without a savepoint, because its failure already rolls the change back. [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py) covers the bulk cases.
 
-## Automatic closes and removed accounts (#1499, in review)
+## Automatic closes and removed accounts (#1499)
 
 A car that closes by itself is recorded as the system's work (`outcome-expiry`), whether the daily job or a screen closed it (#1499), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
 

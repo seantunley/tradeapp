@@ -19,11 +19,11 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
-## Billing credit collections (#1479, in review)
+## Billing credit collections (#1479)
 
-`billing_credits` holds one row per payer: `id` (the payer), `balance` and `updated_at`. `billing_credit_ledger` holds one row per movement (purchase, use, admin adjustment). Its `_id` is the movement's idempotency key, and each row has the change and the balance after it, so a balance can be rebuilt from the ledger. `billing_credit_requests` holds a manager's request for a credit invoice, with a copy of the bundle asked for and its state, and who cancelled it and when. A `billing_charges` row an admin marked as invoiced by hand has `by_hand` (who, when, reference) (#1499). All three, and `billing_charges`, are in TX_COLLECTIONS. So is `billing_clients` (#1499): a change to a dealership or a group marks its billing record in the same transaction. It was already in the start-up allowlist, so the set of tables did not change. The admin's bundles are a row of the existing `billing_settings`. See [billing](billing.md#12-credits-1479-in-review).
+`billing_credits` holds one row per payer: `id` (the payer), `balance` and `updated_at`. `billing_credit_ledger` holds one row per movement (purchase, use, admin adjustment). Its `_id` is the movement's idempotency key, and each row has the change and the balance after it, so a balance can be rebuilt from the ledger. `billing_credit_requests` holds a manager's request for a credit invoice, with a copy of the bundle asked for and its state, and who cancelled it and when. A `billing_charges` row an admin marked as invoiced by hand has `by_hand` (who, when, reference) (#1499). All three, and `billing_charges`, are in TX_COLLECTIONS. So is `billing_clients` (#1499): a change to a dealership or a group marks its billing record in the same transaction. It was already in the start-up allowlist, so the set of tables did not change. The admin's bundles are a row of the existing `billing_settings`. See [billing](billing.md#12-credits-1479).
 
-## Recon collections (#1414, in review)
+## Recon collections (#1414)
 
 `recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
 
@@ -49,7 +49,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
 | Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
-| Column `submissions.light` and its indexes `submissions__l_...` and `submissions__light` (#1459, in review) | A generated copy of `doc` without its 16 large fields, for lists, counts and look-ups. Nothing writes to it. The indexes on `doc` stay for older builds until a later release removes them |
+| Column `submissions.light` and its indexes `submissions__l_...` and `submissions__light` (#1459) | A generated copy of `doc` without its 16 large fields, for lists, counts and look-ups. Nothing writes to it. The indexes on `doc` stay for older builds until a later release removes them |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
 The rule itself is in [database architecture](database-architecture.md).
@@ -78,7 +78,7 @@ sign-in once they are a day past their end.
 
 ## Vehicle condition records (#965, #1012, #1033)
 
-Drafts can retain numbered description reminders in `marked_panels[].other` and `marked_panels[].note` (#1556, in review). A submit, resubmit or condition edit rejects a remaining reminder before writing to `submissions`. The reminder number only identifies wording to correct within one dictation. It is never a permanent item key.
+Drafts can retain numbered description reminders in `marked_panels[].other` and `marked_panels[].note` (#1556). A submit, resubmit or condition edit rejects a remaining reminder before writing to `submissions`. The reminder number only identifies wording to correct within one dictation. It is never a permanent item key.
 
 Detailing uses `submissions.marked_panels` with `detail_*` keys, optional `note`, `recon_zar` and the existing `other` description. Derived `reconditioning_items` are matched by `body_panel`. There is no new collection or independent subtotal stored.
 
@@ -116,7 +116,7 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 `stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
 
-`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction.
+`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction.
 
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
@@ -128,7 +128,7 @@ In `submissions`, `cover_revision` tracks the last change affecting a cover, and
 stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
 previous price's history. The independent audit event retains the closure after renewal.
 
-When a dealer's account is deleted or archived (#1499, in review), an open cover becomes `closed` with `closed_reason` `account removed`. A
+When a dealer's account is deleted or archived (#1499), an open cover becomes `closed` with `closed_reason` `account removed`. A
 cover that an outcome had settled keeps its status and gets `account_removed: true`, which keeps it closed if that outcome is
 undone. Both are fields inside the stored document: no table, column or index changed.
 
@@ -158,18 +158,18 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 
 Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes both rows; `check` (restricted login) only sets the verification fields, after every required object passes. Nothing else reads them. They hold no personal data. The runtime login can write this table, so the rows are operational metadata, not tamper-proof evidence; values read back are validated before they are printed.
 
-## Dealer application records (#968, in review)
+## Dealer application records (#968)
 
 | access_requests state | Stored data and removal |
 | --- | --- |
 | draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
 | discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
 | new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
-| accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
+| accepted (#724) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
 | documents (#728) | On draft and submitted rows: a short list (id, kind, type, size, sha256, uploaded_at) of files sealed in R2; never the file. Removed with a discard. On acceptance copied, with `application_id`, to the dealership's `verification_documents`, which an admin can trim. JSON fields on existing tables: no table or index changes. |
-| declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
-| needs_info (#724, in review) | As `new`, waiting for the applicant's answer. `info_requests` lists each question (`id`, `asked_at`, `asked_by`, sealed `message_enc`) and its answer once given (sealed `reply_enc`, `replied_at`, `document_count`); `reply_grant_hash` and `reply_grant_expires_at` hold the open link's hash (14 days); `reply_documents` lists files added to an answer not yet sent. Answering returns the row to `new` with `last_reply_at`. Removed by the same 180-day purge. |
-| draft email tools (#727, in review) | On an open draft only: `contact_email_enc` (the saved address, sealed), `contact_fp`; `email_send_log` (one entry per email: time, keyed address fingerprint, caller; at most five a day) and `last_send_at` for the limits; `resume_request`/`code_request` (the newest ask, no secret) and `resume_claim`/`code_claim` (the delivery that minted it); `resume_grant_hash`, `resume_grant_fp` and its expiry (24 hours, single use); and `email_code_hash`, `email_code_for`, `email_code_tries` and its expiry (15 minutes). Saving a new address removes the contact, the link and code fields and `email_verified_fp`. The address and the link and code fields are removed when the draft is sent or discarded; the send log stays with the application, and at the purge its last-24-hour entries move to a `status: send_log` row holding only `email_send_log`, `last_send_at` and a `purge_at` one day after the last entry (never counted as a submission); the daily run drops a kept application's send log once all its entries are a day old. A reply link adds `reply_request`, `reply_claim` and `reply_grant_for` (the question it answers). `email_verified_fp` (a keyed fingerprint) stays to show the address was confirmed. JSON fields on the existing table: no table or index changes. |
+| declined (#724) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
+| needs_info (#724) | As `new`, waiting for the applicant's answer. `info_requests` lists each question (`id`, `asked_at`, `asked_by`, sealed `message_enc`) and its answer once given (sealed `reply_enc`, `replied_at`, `document_count`); `reply_grant_hash` and `reply_grant_expires_at` hold the open link's hash (14 days); `reply_documents` lists files added to an answer not yet sent. Answering returns the row to `new` with `last_reply_at`. Removed by the same 180-day purge. |
+| draft email tools (#727) | On an open draft only: `contact_email_enc` (the saved address, sealed), `contact_fp`; `email_send_log` (one entry per email: time, keyed address fingerprint, caller; at most five a day) and `last_send_at` for the limits; `resume_request`/`code_request` (the newest ask, no secret) and `resume_claim`/`code_claim` (the delivery that minted it); `resume_grant_hash`, `resume_grant_fp` and its expiry (24 hours, single use); and `email_code_hash`, `email_code_for`, `email_code_tries` and its expiry (15 minutes). Saving a new address removes the contact, the link and code fields and `email_verified_fp`. The address and the link and code fields are removed when the draft is sent or discarded; the send log stays with the application, and at the purge its last-24-hour entries move to a `status: send_log` row holding only `email_send_log`, `last_send_at` and a `purge_at` one day after the last entry (never counted as a submission); the daily run drops a kept application's send log once all its entries are a day old. A reply link adds `reply_request`, `reply_claim` and `reply_grant_for` (the question it answers). `email_verified_fp` (a keyed fingerprint) stays to show the address was confirmed. JSON fields on the existing table: no table or index changes. |
 
 The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
 
@@ -187,7 +187,7 @@ The operations database now has two separately managed relations. `backup.state`
 
 `users`: linking a legacy dealer to their first dealership writes `dealership_id` and the re-sealed `sa_id_number_enc` and `dealer_info.id_number_enc` in one conditional update, matched on each field as read. `dealerships`: the new row is removed again when that update matches nothing, and is never inserted when a stored value fails verification. No new collection, field or index.
 
-## Sign-in writes (#1255, in review)
+## Sign-in writes (#1255)
 
 The login optimisation reuses the existing `login_failures`, `session_families` and `audit_events` collections. The reservation ID identifies just one pending row. The session family keeps its ordinary insert and deletion audit entries. No new collection, index, retention policy or migration is required.
 
@@ -206,7 +206,7 @@ Every collection in this register is written only with the audit hook installed,
 
 `submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
 
-`submissions.thumbnail_rev` (#1459, in review): 12 characters of the SHA-256 of a list photo that replaced an earlier one, written with it by `photo_store._new_list_photo` in the photo move and in the front-quarter run. Those leave `updated_at` alone, so this is how an app that kept the old photo learns of the new one. A car whose list photo is still its first has no such field. It is in the light copy, is no input of an AI result and gets no line in the deal log. No table, index or schema shape changes.
+`submissions.thumbnail_rev` (#1459): 12 characters of the SHA-256 of a list photo that replaced an earlier one, written with it by `photo_store._new_list_photo` in the photo move and in the front-quarter run. Those leave `updated_at` alone, so this is how an app that kept the old photo learns of the new one. A car whose list photo is still its first has no such field. It is in the light copy, is no input of an AI result and gets no line in the deal log. No table, index or schema shape changes.
 
 ## Reading submissions and pending notices (#1302)
 
@@ -230,9 +230,9 @@ The submissions, users and cover_offers collections share page-scoped projection
 
 A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
 
-Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
+Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
 
-The light copy of `submissions` also has the index `submissions__l_open` (#1444, in review): the cars with status `pending` or `priced` and no outcome. It adds no field. The index needs the owner job first.
+The light copy of `submissions` also has the index `submissions__l_open` (#1444): the cars with status `pending` or `priced` and no outcome. It adds no field. The index needs the owner job first.
 
 ## Supplier counts and the threat index (#1465)
 
@@ -242,7 +242,7 @@ The owner's encrypted monthly book in `operations_settings` also holds a count o
 
 New push registrations carry a session_handle for scoped cleanup. Older rows gain the binding on registration. Device listings derive from active session families. No separate device inventory is required.
 
-## Helpdesk collections (#1472, in review)
+## Helpdesk collections (#1472)
 
 helpdesk_tickets holds the requester and dealership scope, queue state, separate public and staff revisions, protected contact snapshot and issue reference. helpdesk_events holds one action per revision. helpdesk_images stores the reference to the encrypted R2 screenshot under the event identifier. Both child rows carry the parent and visibility boundary. All three register content_enc for field key rotation. Ticket closure leaves history intact. See the [helpdesk reference](../modules/helpdesk.md).
 

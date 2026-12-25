@@ -6,7 +6,7 @@ Status: development/testing only. This is the living hosted development record, 
 
 **Design principle (owner, 8 December 2026):** fast, efficient and cost-effective, in balance; speed first, but never eating the profit. Every edge and production choice below is weighed for its speed and its running cost together.
 
-The HA plan, gap matrix and decisions are being refreshed separately (#374, in review); its gap row 38 tracks the open edge work (#361).
+The HA plan, gap matrix and decisions are being refreshed separately (#374); its gap row 38 tracks the open edge work (#361).
 
 ## 1. Runtime and trust boundaries
 
