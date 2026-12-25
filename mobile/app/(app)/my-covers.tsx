@@ -3,6 +3,7 @@ import React from "react";
 import { Redirect } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
+import { GivingSide } from "@/src/redesign/GivingSide";
 import { MyCoversRedesign } from "@/src/redesign/history/HistoryRedesign";
 import { useDesk } from "@/src/redesign/tokens";
 
@@ -13,5 +14,5 @@ export default function MyCovers() {
   const agent = user.role === "dealer" && !!(user.is_cover_agent ?? user.is_pricing_agent);
   if (!agent) return <Redirect href="/history" />;
   if (!desk) return <Redirect href="/history?tab=given" />;
-  return <MyCoversRedesign />;
+  return <GivingSide><MyCoversRedesign /></GivingSide>;
 }

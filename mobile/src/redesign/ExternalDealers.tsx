@@ -325,7 +325,9 @@ export function ExternalDealers() {
   const access = useBuyerAccess();
   const scope = useScopeKey();
   const acting = useActingDealership();
-  const { view } = useLocalSearchParams<{ view?: string }>();
+  const router = useRouter();
+  // A dealer opened from Find anything (#1546).
+  const { view, dealer, name: dealerName } = useLocalSearchParams<{ view?: string; dealer?: string; name?: string }>();
   const [report, setReport] = useState(view === "sales");
   const desk = useDesk();
   return <Page testID="external-dealers" style={!desk && p.page}>
@@ -346,6 +348,8 @@ export function ExternalDealers() {
           })}
         </View>}
       {report ? <Sales key={scope} /> : <DirectoryList key={scope} />}
+      {dealer ? <Profile key={`${scope}|${dealer}`} id={dealer} name={dealerName || "External dealer"}
+        close={() => router.setParams({ dealer: undefined, name: undefined })} /> : null}
     </>}
   </Page>;
 }

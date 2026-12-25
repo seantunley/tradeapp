@@ -10,6 +10,7 @@ import { feedUntil } from "../carStatus";
 import { valueTip } from "../keyTerms";
 import { valueLabel, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
+import { RollingRand } from "../Moving";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
@@ -54,7 +55,7 @@ function Values({ x }: { x: VehicleScreen }) {
           <Figure label={x.tu.estimate ? "vs estimated trade" : "vs trade value"} valueID="cover-percent" color={against ? BAND_COLOR[against.side] : D.muted}
             value={!against ? "—" : against.percent === 0 ? "At trade" : `${Math.abs(against.percent).toFixed(1)}% ${against.percent > 0 ? "above" : "below"}`} />
         </View>
-        <View style={[s.cell, s.next]}><Figure label="Highest cover" value={rand(x.highest)} valueID="highest-cover" /></View>
+        <View style={[s.cell, s.next]}><Figure label="Highest cover" value={<RollingRand amount={x.highestKnown ? x.highest ?? null : undefined} />} valueID="highest-cover" /></View>
       </View>}
       <View style={[s.cell, s.next, { flexGrow: 1.6 }]}><MyOffer x={x} inline /></View>
     </View>

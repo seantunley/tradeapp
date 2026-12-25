@@ -58,6 +58,8 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const coverCount = (decided ? v.totalCoverOffers ?? covers.length : v.openCoverCount ?? standing.length) + external.items.length;
   const prices = [standing[0]?.price_zar, ...external.items.filter(c => c.phase === "matched").map(c => c.amount)].filter(n => n != null);
   const highest: number | undefined = prices.length ? Math.max(...prices) : undefined;
+  // Both kinds of cover have been read, so a change after this is news (Moving) and not the page filling in.
+  const highestKnown = !!v.coversLoadedAt && (!external.manager || external.loaded || external.error);
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   // Keep the same search alive across collapse/reopen, but never start it for another car on a phone.
   const [marketCar, setMarketCar] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, coverCount, highest, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
+    v, sub, covers, coverCount, highest, highestKnown, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
     needsCheck: needsSubmissionCheck(sub), valuation, outcome, external, sheet, market, reportRows,
     requestMarket: () => setMarketCar(sub?.id ?? null),
     trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,

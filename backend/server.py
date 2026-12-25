@@ -258,9 +258,11 @@ api_router.include_router(recon_review_router)
 from routes.outside_dealers import router as outside_dealers_router  # noqa: E402
 from routes.external_covers import router as external_covers_router  # noqa: E402
 from routes.outside_guest import router as outside_guest_router  # noqa: E402
+from routes.find import router as find_router  # noqa: E402
 api_router.include_router(outside_dealers_router)
 api_router.include_router(external_covers_router)
 api_router.include_router(outside_guest_router)
+api_router.include_router(find_router)
 api_router.include_router(submission_edits_router)
 api_router.include_router(deal_log_router)
 api_router.include_router(submission_condition_router)

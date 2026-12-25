@@ -6,16 +6,17 @@ import { VEHICLE_PAGE } from "../submissions/useListPages";
 import { useListWindow } from "../submissions/useListWindow";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { body } from "../fonts";
-import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
+import { km, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { SubmissionAttention } from "../SubmissionAttention";
+import { RollingRand } from "../Moving";
 import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
 import { Btn, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { titleOf } from "../vehicle/model";
-import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { blockValue, useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { CoverDeadline, CoverVehicle, OpenLabel, activityTime, coverList as row } from "../CoverList";
 import type { VehicleListIdentity } from "../VehicleListName";
 import { feedLeft } from "./model";
@@ -78,7 +79,7 @@ export function CurrentCovers() {
     { key: "covers", label: "Open covers", minWidth: compact ? 78 : 102, align: "center", sortValue: count,
       render: car => <Text style={row.amount}>{count(car)}</Text> },
     { key: "top", label: "Highest cover", minWidth: 104, align: "right", sortValue: highest,
-      render: car => <Text style={row.amount}>{rand(highest(car))}</Text> },
+      render: car => <RollingRand amount={highest(car)} style={row.amount} /> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
   const rows = data?.submissions ?? [];
@@ -107,7 +108,7 @@ export function CurrentCovers() {
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[
                 { label: "Covers", value: count(car) },
-                { label: "Highest cover", value: rand(highest(car)) },
+                { label: "Highest cover", value: <RollingRand amount={highest(car)} style={blockValue} /> },
               ]} />
               {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
             </VehicleBlock>
@@ -115,7 +116,7 @@ export function CurrentCovers() {
         }} />
       ) : (
         <DTable vehicleRows label="Current valuations" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
-          sort={sort} onSort={sortBy} onEnd={more} empty={empty} testID="current" />
+          sort={sort} onSort={sortBy} onEnd={more} empty={empty} glow={highest} testID="current" />
       )}
       {error && more ? (
         <View style={s.heading}>

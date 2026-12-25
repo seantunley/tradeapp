@@ -132,7 +132,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, onSkip, app, am
             {onDecline ? <Btn label="Decline" accessibilityLabel="Decline this car" onPress={onDecline} disabled={d.busy} style={s.detailAction} textStyle={ds.buttonText} testID="cover-decline" /> : null}
             <Btn label="Skip" onPress={onSkip} disabled={d.busy} style={s.detailAction} textStyle={ds.buttonText} testID="cover-skip" />
             <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive} disabled={!d.val || d.busy}
-              style={[s.detailAction, s.detailPrimary, !d.val && s.detailOff]} textStyle={[s.detailActionText, !d.val && { color: "#B9CFC3" }]} testID="cover-give" />
+              style={[s.detailAction, s.detailPrimary, !d.val && s.detailOff]} textStyle={[s.detailActionText, !d.val && { color: "#B7CADB" }]} testID="cover-give" />
           </View>
         </View>
       </>
@@ -201,7 +201,7 @@ const s = StyleSheet.create({
   adjust: { minHeight: 32, width: 32, borderRadius: 7, borderColor: C.fog, paddingHorizontal: 0 },
   appAdjust: { width: 46, minHeight: 46, backgroundColor: C.slate },
   wideCurrency: { left: 14 },
-  wideInput: { minHeight: 56, paddingLeft: 38, borderRadius: 9, borderWidth: 1.5, borderColor: C.green, backgroundColor: C.void },
+  wideInput: { minHeight: 56, paddingLeft: 38, borderRadius: 9, borderWidth: 1.5, borderColor: C.sky, backgroundColor: C.void },
   wideAdjust: { width: 56, minHeight: 56, borderRadius: 9, borderColor: CONTROL.edge },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
@@ -215,7 +215,7 @@ const s = StyleSheet.create({
   detailAction: { flex: 1, minHeight: 44, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 5 },
   detailPrimary: { flex: 1.7 },
   // Until there is an amount: quiet, and still readable.
-  detailOff: { opacity: 1, backgroundColor: "#2C4A3C", borderColor: "#2C4A3C", backgroundImage: "none", boxShadow: "none" } as ViewStyle,
+  detailOff: { opacity: 1, backgroundColor: "#29445C", borderColor: "#29445C", backgroundImage: "none", boxShadow: "none" } as ViewStyle,
   detailActionText: { ...body(700), fontSize: 14, lineHeight: 18 },
   adj: { flexDirection: "row", gap: 8 },
   two: { flexDirection: "row", alignItems: "flex-start", gap: 20 },

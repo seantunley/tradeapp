@@ -17,6 +17,7 @@ import Phone from "lucide-react-native/icons/phone";
 import Users from "lucide-react-native/icons/users";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Columns2 from "lucide-react-native/icons/columns-2";
+import Search from "lucide-react-native/icons/search";
 import Bell from "lucide-react-native/icons/bell";
 import { useUnreadAlerts } from "@/src/features/alerts/alerts";
 import { AlertsPanel } from "./AlertsPanel";
@@ -31,21 +32,25 @@ import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, managesDealers, shownWith, warmDealerRoute } from "./nav";
+import { SIDES, sideOf, type Side } from "./side";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2,
   myCovers: ShieldCheck, suppliers: Phone, externalDealers: Users };
 export const DEALER_SIDEBAR_WIDTH = 200;
+const FIND_KEYS = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent ?? "") ? "⌘K" : "Ctrl K";
 
-function SidebarLink({ href, label, icon: Icon, active, testID }: {
-  href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
+/** Green for getting cover, blue for giving it, in the menu as on the page (#1546). */
+function SidebarLink({ href, label, icon: Icon, active, side, testID }: {
+  href: Href; label: string; icon: typeof House; active: boolean; side?: Side; testID?: string;
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
       onPressIn={() => { if (!active && typeof href === "string") warmDealerRoute(href); }}
-      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, active && sidebar.selected]}>
-      <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, active && (side ? { backgroundColor: SIDES[side].tint } : sidebar.neutral)]}>
+      {active ? <View style={[sidebar.edge, { backgroundColor: side ? SIDES[side].accent : C.paper }]} testID="sidebar-edge" /> : null}
+      <Icon size={19} color={side ? SIDES[side].accent : active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[sidebar.label, active && sidebar.labelActive]}>{label}</Text>
     </Link>
   );
@@ -118,10 +123,18 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
+        {showDialog ? (
+          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Find anything" {...({ "aria-keyshortcuts": "Control+K" } as object)}
+            onPress={() => showDialog("find")} testID="web-nav-find" style={({ hovered }) => [sidebar.find, hovered && sidebar.hover]}>
+            <Search size={16} color={C.sand} strokeWidth={1.8} aria-hidden />
+            <Text style={sidebar.findLabel}>Find anything</Text>
+            <Text style={sidebar.keys} aria-hidden>{FIND_KEYS}</Text>
+          </Pressable>
+        ) : null}
         {links.map(item => (
           <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-              active={active === item.key} testID={`web-nav-${item.key}`} />
+              side={sideOf(item.key)} active={active === item.key} testID={`web-nav-${item.key}`} />
             {item.key === "history" && <AlertsLink onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
@@ -210,6 +223,12 @@ export const sidebar = StyleSheet.create({
   welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
   link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 35, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
+  neutral: { backgroundColor: "#2A3033" },
+  edge: { position: "absolute", left: 0, top: 6, bottom: 6, width: 3, borderRadius: 2 },
+  find: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36, marginBottom: 8, paddingHorizontal: 9, borderRadius: radius.nav,
+    borderWidth: 1, borderColor: C.mist, backgroundColor: C.void },
+  findLabel: { ...body(500), flex: 1, color: C.sand, fontSize: 13, lineHeight: 18 },
+  keys: { ...body(600), color: C.sand, fontSize: 11, lineHeight: 16 },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },

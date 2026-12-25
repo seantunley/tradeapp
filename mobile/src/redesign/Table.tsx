@@ -15,6 +15,7 @@ import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 import { body } from "./fonts";
 import { InfoTip } from "./InfoTip";
 import type { TermTip } from "./keyTerms";
+import { RiseGlow, type Amount } from "./Moving";
 import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
 import { C, radius, vehicleColors } from "./tokens";
@@ -83,6 +84,8 @@ type Props<T> = {
   initialFocusId?: string;
   /** The row whose details stand beside the table. Without it, the row last focused is marked. */
   selected?: string;
+  /** The amount whose rise lights up its row (Moving). */
+  glow?: (row: T) => Amount;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -161,7 +164,7 @@ function tableLayout<T>(columns: Col<T>[], flat?: boolean, spacious?: boolean, v
   return { cell, pad, cells, bodyText, minTableWidth, scrollAcross };
 }
 
-type RowProps<T> = Pick<Props<T>, "columns" | "onOpen" | "expand" | "testID" | "flat" | "vehicleRows"> & {
+type RowProps<T> = Pick<Props<T>, "columns" | "onOpen" | "expand" | "testID" | "flat" | "vehicleRows" | "glow"> & {
   k: string; r: T; on: boolean; tabStop: boolean; last: boolean;
   els: React.RefObject<Map<string, unknown>>; setSel: (key: string) => void;
   layout: ReturnType<typeof tableLayout<T>>;
@@ -170,7 +173,7 @@ type RowProps<T> = Pick<Props<T>, "columns" | "onOpen" | "expand" | "testID" | "
 // Moving focus changes only the old and new row. Keep column renderers and
 // callbacks in the comparison so a refresh or new action is never hidden.
 function TableRow<T>({ k, r, on, tabStop, last, columns, layout, els, setSel,
-  onOpen, expand, testID, flat, vehicleRows }: RowProps<T>) {
+  onOpen, expand, testID, flat, vehicleRows, glow }: RowProps<T>) {
   const open = expand?.(r) ?? null;
   return (
     <>
@@ -188,6 +191,7 @@ function TableRow<T>({ k, r, on, tabStop, last, columns, layout, els, setSel,
             {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={layout.bodyText}>{v}</Text> : v; })()}
           </View>
         ))}
+        {glow ? <RiseGlow amount={glow(r)} /> : null}
       </Pressable>
       {open ? (
         <View role="row" style={[s.xrow, !last && s.line, flat && { paddingHorizontal: 0 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
@@ -200,7 +204,7 @@ function TableRow<T>({ k, r, on, tabStop, last, columns, layout, els, setSel,
 
 const BodyRow = React.memo(TableRow) as typeof TableRow;
 
-export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, selected, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, selected, glow, style, testID }: Props<T>) {
   const [localSort, setLocalSort] = useState(defaultSort);
   const activeSort = onSort ? sort : localSort;
   const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
@@ -253,7 +257,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
         {rows.length ? rows.map((r, i) => (
           <BodyRow key={keys[i]} k={keys[i]} r={r} columns={columns} layout={layout} els={els} setSel={setSel}
             tabStop={keys[i] === tabStop} on={keys[i] === (selected ?? sel)} last={i === rows.length - 1}
-            flat={flat} vehicleRows={vehicleRows} expand={expand} onOpen={onOpen} testID={testID} />
+            flat={flat} vehicleRows={vehicleRows} expand={expand} onOpen={onOpen} glow={glow} testID={testID} />
         )) : empty}
       </ScrollRegion>
     </>

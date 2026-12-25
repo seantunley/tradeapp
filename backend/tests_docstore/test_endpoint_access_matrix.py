@@ -144,6 +144,7 @@ ACCESS = {
         GET /api/my-dealership
         PATCH /api/my-dealership
         GET /api/my-dealership/invoice-details.pdf
+        POST /api/find
         POST /api/photo-uploads
         POST /api/recon/estimate
         POST /api/recon/photo
