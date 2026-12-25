@@ -71,7 +71,7 @@ describe("requests go out under the session they were asked for", () => {
 
   test.each([
     ["ios", false, 390, "phone"], ["ios", true, 820, "tablet"], ["android", false, 412, "phone"], ["android", false, 800, "tablet"], ["web", false, 390, undefined],
-  ] as const)("the app says whether it is on a phone or a tablet, at sign-in and renewal too (%s, iPad %s, %s wide)", async (os, pad, short, says) => {
+  ] as [string, boolean, number, string | undefined][])("the app says whether it is on a phone or a tablet, at sign-in and renewal too (%s, iPad %s, %s wide)", async (os, pad, short, says) => {
     const original = Platform.OS;
     const wasPad = Object.getOwnPropertyDescriptor(Platform, "isPad");
     const screen = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 1180, height: short, scale: 2, fontScale: 1 }); // on its side
