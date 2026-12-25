@@ -547,6 +547,16 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
+## Advert details (#1529)
+
+No new setting. `LIVE_LISTINGS_ENABLED`, `MARKET_QUEUE_ENABLED` and the live listings kill switch decide whether and where adverts are read. The limits are constants:
+
+| Constant | Value | Where |
+| --- | --- | --- |
+| `ADVERT_PER_HOUR` | 300 of the 600 requests an hour: past it, no advert page is read | [live_listings_net.py](../../backend/services/live_listings_net.py) |
+| `USER_ADVERTS`, `DEALERSHIP_ADVERTS` | 100 and 200 fresh advert pages per 10 minutes | the same file |
+| `MAX_ADVERTS`, `KEEP_S`, `MAX_IN_FLIGHT` | 10 adverts in one request, kept 24 hours, at most 100 being read | [advert_details.py](../../backend/services/advert_details.py) |
+
 ### Transport rules in the workers (#1503)
 
 The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer worker source. They add no setting, binding or secret.

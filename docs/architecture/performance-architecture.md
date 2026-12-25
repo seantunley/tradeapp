@@ -293,6 +293,18 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
+## Advert details in the market listings (#1529)
+
+The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:
+
+| What | Cost |
+| --- | --- |
+| One AutoTrader advert page | About 29 KB compressed from the site and 0.4 s (12 adverts), then kept 24 hours for every dealer |
+| Opening the AutoTrader results for a car nobody opened that day | One more request from the app and at most 10 advert pages, about 290 KB from the site, read one at a time: 1.3 s on a local server |
+| WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
+
+The balance is on purpose. Loading every advert would cost up to 75 pages per search, so only the first 10 exact matches load by themselves and the others load when a dealer asks.
+
 ## What the report order fixes cost (#1499, in review)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
