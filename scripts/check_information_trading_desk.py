@@ -9,7 +9,7 @@ from check_vehicle_detail_mockup import BASE, install, launch, state
 
 
 BMW = {"id": "mock-car", "year_registered": 2022, "make_name": "BMW", "model_name": "320d", "mileage": 48200,
-       "tu_values_trade": 420000, "tu_values_retail": 470000, "open_until": "2026-12-14T12:00:00Z", "open_amounts": [410000, 425000, 435000],
+       "tu_values_trade": 420000, "tu_values_retail": 470000, "open_until": "2026-12-14T12:00:00Z", "open_amounts": [[410000, 1], [425000, 1], [435000, 1]],
        "reference": "TA-02418", "thumbnail": f"{BASE}/__mock_photos/front.png", "open_cover_count": 3,
        "top": {"amount": 435000, "dealer": "Ocean View Motors"}, "activity_complete": True,
        "latest_placement": {"kind": "placed", "at": "2026-12-10T11:00:00Z", "amount": 425000}}

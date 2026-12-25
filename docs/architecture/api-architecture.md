@@ -519,7 +519,7 @@ The session middleware, the read budget and the request trail treat all of them 
 
 `GET /api/trading-desk/receiving` keeps its contract. PostgreSQL now finds the order by latest activity, and only the page's cars and covers are read in full.
 
-Since #1544 each Receiving row also carries `open_amounts` (the different prices of its open covers, lowest first), `tu_values_trade`, `tu_values_retail`, `value_estimate` and `open_until`. They belong to the caller's own cars. The trade and retail values are empty when TransUnion's latest answer had no price, and the guide behind an estimate is read on the server and never sent. The Giving list is unchanged and has no `open_amounts`. They come from the reads the route already made: twelve cars went from 11.0 KB to 12.9 KB (1.4 KB to 1.7 KB compressed), with the median answer at about 31 ms before and after on a local database.
+Since #1544 each Receiving row also carries `open_amounts` (each different price of its open covers with how many covers stand at it, lowest first: `[[400000, 2], [410000, 1]]`), `tu_values_trade`, `tu_values_retail`, `value_estimate` and `open_until`. They belong to the caller's own cars. The trade and retail values are empty when TransUnion's latest answer had no price, and the guide behind an estimate is read on the server and never sent. The Giving list is unchanged and has no `open_amounts`. They come from the reads the route already made: twelve cars went from 11.0 KB to 12.9 KB (1.4 KB to 1.7 KB compressed), and the number of covers at each price adds about 140 bytes to that (10 compressed), with the median answer at about 31 ms before and after on a local database.
 
 ### Paged worklists (#586)
 

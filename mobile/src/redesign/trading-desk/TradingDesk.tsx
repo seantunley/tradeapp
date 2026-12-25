@@ -88,7 +88,7 @@ function DeskRow({ car, pane, now, board, lit, setNode, onRead, onOpen }: { car:
   return <Link asChild href={deskDestination(pane, car)} push>
     <Pressable ref={setNode} accessibilityRole="link" onPress={onOpen} testID={`desk-${pane}-row-${car.id}`}
       onFocus={() => { setFocused(true); onRead(); }} onBlur={() => setFocused(false)} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
-      style={StyleSheet.flatten([s.row, board && boardRow, lit && s.lit, hovered && s.hover, focused && s.focus])}>
+      style={StyleSheet.flatten([s.row, board && boardRow, board && lit && s.lit, hovered && s.hover, focused && s.focus])}>
       <View style={[s.photo, board && BOARD_PHOTO]} aria-hidden>
         <ListPhoto photo={listPicture(car)}>
           {uri => uri ? <Image source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Hatch />}
@@ -107,7 +107,7 @@ function DeskRow({ car, pane, now, board, lit, setNode, onRead, onOpen }: { car:
 }
 
 const LIT_FOR = 8_000;
-/** The cars a refresh changed, for a few seconds: their rows are marked, so a new or raised cover is seen without reading. */
+/** The cars a refresh changed, for a few seconds: their rows are marked on the board, so a new or raised cover is seen without reading. */
 function useChanged(rows: DeskCar[]) {
   const [seen, setSeen] = useState(rows);
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());

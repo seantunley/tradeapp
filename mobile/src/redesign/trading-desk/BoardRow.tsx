@@ -60,6 +60,7 @@ export function ReceivingCells({ car, now }: { car: DeskCar; now: number }) {
         {against ? <Text style={[s.caption, s.strong, { color: BAND_COLOR[against.side] }]}>{signed(against.percent)}</Text>
           : !trade ? <Text style={s.caption}>No trade value</Text> : null}
       </View>
+      {trade && estimate ? <Text style={s.caption}>{valueLabel("trade", true)}</Text> : null}
     </View>
     <View style={s.top}>
       <Text style={car.top ? s.amount : s.caption}>{car.top ? rand(car.top.amount) : "—"}</Text>
@@ -112,7 +113,7 @@ export function BoardHead({ pane }: { pane: Pane }) {
       <View style={[s.line, s.lineHead]}>
         <Text style={s.th}>Against trade</Text>
         <InfoTip below label="How to read this line" testID="value-line-info"
-          text="Each dot is an open cover. The long mark is the trade value, the shaded part is 5% either side of it, and the short mark is retail. A dot is red below that part, green inside it and amber above it." />
+          text="Each dot is an open cover. The long mark is the trade value, the shaded part is 5% either side of it, and the short mark is retail. A dot is red below that part, green inside it and amber above it. A number above a dot is how many covers share that price." />
       </View>
       {cell(s.top, "Highest cover")}{cell(s.change, "Last change")}
     </> : <>{cell(s.trade, "Trade")}{cell(s.yours, "Your cover")}</>}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -77,7 +77,7 @@ def _summarize(covers: list[dict]):
     top = None
     top_rank = None
     open_count = 0
-    amounts = set()
+    amounts = Counter()
     for cover in covers:
         if not cover.get("id"):
             complete = False
@@ -91,14 +91,15 @@ def _summarize(covers: list[dict]):
         if (cover.get("status") or "active") == "active":
             open_count += 1
             if valid_cover_price(cover.get("price_zar")):
-                amounts.add(cover["price_zar"])
+                amounts[cover["price_zar"]] += 1
                 rank = (-cover["price_zar"], parse_iso(cover.get("created_at")) or EARLIEST, cover["id"])
                 if top_rank is None or rank < top_rank:
                     top = cover
                     top_rank = rank
     placement, revision = _latest(placements), _latest(revisions)
     latest = _latest([e for e in (placement, revision) if e])
-    return {"open_cover_count": open_count, "open_amounts": sorted(amounts), "top": {"cover_id": top["id"], "amount": top["price_zar"]} if top else None,
+    # Each different price once, with how many covers stand at it: [[400000, 2], [410000, 1]].
+    return {"open_cover_count": open_count, "open_amounts": sorted(amounts.items()), "top": {"cover_id": top["id"], "amount": top["price_zar"]} if top else None,
             "latest_placement": placement, "latest_revision": revision, "latest": latest, "activity_complete": complete}
 
 

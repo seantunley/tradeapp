@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from core.value_estimate import guide_inputs
+from routes.trading_desk import _summarize
 from test_api_core import URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via npm run test:backend)")
@@ -106,7 +107,7 @@ def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch
         car = first["submissions"][0]
         assert car["id"] == "sub-b" and car["open_cover_count"] == 103
         assert car["top"]["amount"] == 500101
-        assert car["open_amounts"][0] == 435000 and car["open_amounts"][-1] == 500101 and len(car["open_amounts"]) == 103
+        assert car["open_amounts"][0] == [435000, 1] and car["open_amounts"][-1] == [500101, 1] and len(car["open_amounts"]) == 103
         assert car["latest_placement"]["amount"] == 425000
         change = car["latest_revision"]
         assert (change["dealer"], change["agent"], change["previous"], change["amount"]) == ("A Motors", "Ann A", 425000, 435000)
@@ -122,6 +123,16 @@ def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch
         assert renewed["latest_revision"] == change and renewed["latest_placement"]["amount"] == 425000
 
     run(monkeypatch, scenario)
+
+
+def test_receiving_says_how_many_covers_stand_at_each_price():
+    def amounts(*prices):
+        return _summarize([{"id": f"c{i}", "price_zar": price, "status": "active"} for i, price in enumerate(prices)])["open_amounts"]
+
+    assert amounts(410000, 400000, 400000) == [(400000, 2), (410000, 1)]
+    assert amounts(410000, 400000, 410000) == [(400000, 1), (410000, 2)]
+    assert amounts(400000, 400000) == [(400000, 2)]
+    assert amounts() == []
 
 
 def test_receiving_gives_the_values_and_closing_time_without_the_guide_behind_them(monkeypatch):
