@@ -71,7 +71,7 @@ export function PlaceRow({ place, car, specs, styles, wide, rowRef }: {
   const words = (
     <View style={[styles.cardBody, wide && { flex: undefined }]}>
       <Text style={[s.fit, !wide && { fontSize: 18, lineHeight: 23 }]}>{FIT}</Text>
-      <Text style={[styles.cardTitle, s.title]} numberOfLines={2}>{car.title}</Text>
+      <Text style={[styles.cardTitle, s.title]}>{car.title}</Text>
       <View style={styles.specRow}>{specs.map((t) => <Text key={t} style={styles.spec}>{t}</Text>)}</View>
     </View>
   );
