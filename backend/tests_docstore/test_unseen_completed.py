@@ -58,7 +58,8 @@ def test_an_unseen_car_is_completed_once_after_its_deal(monkeypatch):
 
         # Submit's own rules: every rating, the overall word and the service history are needed; nothing else is taken.
         for bad in ({"overall_condition": None}, {"service_history": None}, {"mechanical_condition": 0}, {"unseen": True},
-                    {"price": 1}, {"tu_quote_id": "q"}, {"marked_panels": [{"panel": "bonnet", "state": "Torn"}]},
+                    {"price": 1}, {"tu_quote_id": "q"}, {"note": "x" * 1_100_000},  # over 1 MB is read: photos can come with it
+                    {"marked_panels": [{"panel": "bonnet", "state": "Torn"}]},
                     {"reconditioning_items": [{"category": "Tyres", "amount_zar": -1}]}):
             assert (await complete(**bad)).status_code == 422, bad
         assert (await complete(who=other)).status_code == 403

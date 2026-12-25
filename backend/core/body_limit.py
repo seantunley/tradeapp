@@ -20,6 +20,7 @@ UPLOADS = (
     "POST /api/submissions",
     "POST /api/submissions/{sub_id}/resubmit",
     "PATCH /api/submissions/{sub_id}/condition",
+    "POST /api/submissions/{sub_id}/condition",
     "PATCH /api/submissions/{sub_id}/license-disk",
     "POST /api/drafts",
     "POST /api/drafts/checkpoint",
