@@ -50,6 +50,28 @@ def test_source_and_value_validation():
         assert rr._source_url(url) is None
 
 
+def test_a_page_counts_however_the_search_wrote_its_address():
+    """#1568: every price was dropped unless the tag on its page was exactly utm_source=chatgpt.com."""
+    for written in (SOURCE, SOURCE + "/", SOURCE + "?utm_source=openai", SOURCE + "/?utm_source=chatgpt.com",
+                    SOURCE + "?utm_source=openai&utm_medium=web", SOURCE + "#:~:text=R%201%20200,per%20panel"):
+        assert rr._source_url(written) == SOURCE, written
+        # In the search's own list, and in the answer.
+        listed = output(PRICE)
+        listed[0]["action"]["sources"][0]["url"] = written
+        for answer in (listed, output(dict(PRICE, url=written))):
+            assert [s["url"] for s in rr._evidence(answer, OPS, TODAY)["body_spray"]] == [SOURCE], written
+    # A page it opened itself is named by the action, with no list of sources.
+    opened = output(PRICE)
+    for kind in ("open_page", "find_in_page"):
+        opened[0]["action"] = {"type": kind, "url": SOURCE + "?utm_source=openai"}
+        assert rr._evidence(opened, OPS, TODAY)["body_spray"]
+    opened[0]["status"] = "failed"
+    assert not rr._evidence(opened, OPS, TODAY)["body_spray"]
+    for other in ("?id=7", "?utm_source=openai&token=private", "?token=private&utm_source=openai", "?utm_source=a b"):
+        assert rr._source_url(SOURCE + other) is None
+    assert rr._vehicle({"make": "Volkswagen", "model": "Up! 1.0", "derivative": "Move Up! 5-Door"})
+
+
 def test_guide_sources_are_bounded_and_do_not_recycle_a_generic_charge():
     vehicle = rr._vehicle(dict(CAR, body_type="SUV"))
     ops = {"body_spray:rear_bumper": "Respray", "body_repair:front_fender": "Dent and paint",

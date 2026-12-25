@@ -4,6 +4,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 let mockForm: Record<string, unknown> = {};
+let mockQuote: { lines: unknown[]; busy: boolean } = { lines: [], busy: false };
+jest.mock("@/src/redesign/recon/preference", () => ({ useReconPreference: () => ({ enabled: true, dealershipId: "D1" }) }));
+jest.mock("@/src/features/submit/useReconSuggestions", () => ({ ...jest.requireActual<object>("@/src/features/submit/useReconSuggestions"),
+  useReconSuggestions: () => mockQuote }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => true, nativeApp: () => false }));
 jest.mock("expo-router", () => ({ useRouter: () => ({}), useIsFocused: () => true, useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ feedDays: false, loaded: true }), feedDaysConfirmed: async () => true }));
@@ -32,7 +36,22 @@ import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 const press = async (id: string) => { await act(async () => { fireEvent.press(screen.getByTestId(id)); }); };
 const ticked = () => /, complete$/.test(screen.getByTestId("step-3").props.accessibilityLabel);
 
-beforeEach(() => { mockForm = {}; });
+beforeEach(() => { mockForm = {}; mockQuote = { lines: [], busy: false }; });
+
+it("says on the later steps that repair prices are ready, and opens Recon (#1568)", async () => {
+  const line = { panel: "bonnet", low: 1800, amount: 2000, high: 2200 };
+  mockForm = { markedPanels: [{ panel: "bonnet", state: "Scratches" }, { panel: "roof", state: "Dents" }] };
+  mockQuote = { lines: [line, { ...line, panel: "roof", amount: null }], busy: true };
+  const view = await render(<SubmitRedesign />);
+  await press("step-4");
+  expect(screen.queryByTestId("recon-ready")).toBeNull(); // still checking the market
+  mockQuote = { ...mockQuote, busy: false };
+  await view.rerender(<SubmitRedesign />);
+  screen.getByText("1 suggested repair price to review");
+  screen.getByText(/^R 2.000 in total\./);
+  await press("recon-ready-open");
+  expect(screen.queryByTestId("recon-ready")).toBeNull(); // Recon shows the prices themselves
+});
 
 it("leaves Recon open when the dealer jumps over it to Review & submit", async () => {
   await render(<SubmitRedesign />);

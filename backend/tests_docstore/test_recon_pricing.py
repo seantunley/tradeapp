@@ -48,7 +48,8 @@ def test_recent_actuals_lead_and_measure_variance_without_applying_a_discount_tw
                  price(1000, vehicle_sample=5, estimate=3000, as_of=(TODAY - timedelta(days=91)).isoformat()),
                  price(5100, source="dealer")])
     network = price(4500, source="network", amount=4500, samples=30)
-    result = quote(CAR, PANEL, "body_repair", [network, *rows], [price(3700), price(3900)], TODAY)
+    assert quote(CAR, PANEL, "body_repair", [network, *rows], [price(3700), price(3900)], TODAY)["amount"] == 3800
+    result = quote(CAR, PANEL, "body_repair", [network, *rows], [], TODAY)
     assert result["learned"] and "network" not in result and "market" not in result
     assert (result["samples"], result["low"], result["amount"], result["high"]) == (4, 2100, 2450, 2550)
     assert result["confidence"] == "High" and "18% below budget" in result["reason"]
@@ -69,8 +70,8 @@ def test_learning_requires_distinct_recent_vehicles_and_consistent_prices():
         result = quote(CAR, PANEL, "body_repair", evidence, market, TODAY)
         assert result["amount"] == 3150 and not result.get("learned")
     similar = [price(2400, vehicle_sample=i, model="Kiger") for i in range(5)]
-    assert quote(CAR, PANEL, "body_repair", similar[:4], market, TODAY)["market"]
-    learned = quote(CAR, PANEL, "body_repair", similar, market, TODAY)
+    assert not quote(CAR, PANEL, "body_repair", similar[:4], [], TODAY).get("learned")
+    learned = quote(CAR, PANEL, "body_repair", similar, [], TODAY)
     assert learned["learned"] and learned["amount"] == 2400 and learned["confidence"] == "Medium"
 
 
@@ -79,7 +80,7 @@ def test_network_uses_only_prechecked_aggregate_and_never_overrides_local_only()
                     supplier_id="PRIVATE", invoice="PRIVATE", dealer="PRIVATE")
     fallback = [price(1000, source="dealer"), price(1100)]
     market = [price(3000), price(3100)]
-    result = quote(CAR, PANEL, "body_repair", [*fallback, network], market, TODAY)
+    result = quote(CAR, PANEL, "body_repair", [*fallback, network], [], TODAY)
     assert result["network"] and result["samples"] == 10 and result["amount"] == 2600
     assert "PRIVATE" not in str(result)
     local = quote(dict(CAR, pricing="local"), PANEL, "body_repair", [network, *fallback], [], TODAY)
@@ -122,14 +123,21 @@ def test_tyre_fitting_per_unit_and_review_only_research():
     assert line["confidence"] == "Low" and line["amount"] == 2500
 
 
-def test_saved_rates_then_market_then_sparse_invoice():
+def test_the_market_leads_and_own_prices_fill_the_gaps():
+    """Owner, 25 Dec 2026 (#1568): a saved rate or invoice is suggested only when no market price is found."""
     local = [price(1600, source="dealer"), price(1900)]
     market = [price(2000, high=2400, provisional=True), price(2400, provisional=True),
               price(3500, provisional=True), price(99000, provisional=True)]
-    assert quote(CAR, PANEL, "body_repair", local, market, TODAY)["amount"] == 1600
     supplier = price(1750, source="supplier")
-    assert quote(CAR, PANEL, "body_repair", [supplier, *local], market, TODAY)["amount"] == 1600
-    assert quote(CAR, PANEL, "body_repair", [supplier, local[1]], market, TODAY)["amount"] == 1750
+    recent = [price(n, vehicle_sample=i) for i, n in enumerate((2200, 2300, 2400))]
+    network = price(2400, source="network", amount=2400, samples=10)
+    for own, amount in ((local, 1600), ([supplier, *local], 1600), ([supplier, local[1]], 1750),
+                        (recent, 2300), ([network], 2400), ([], None)):
+        found = quote(CAR, PANEL, "body_repair", own, market, TODAY)
+        assert found["market"] and found["amount"] == 2700
+        assert quote(CAR, PANEL, "body_repair", own, [], TODAY)["amount"] == amount
+        assert quote(dict(CAR, pricing="local"), PANEL, "body_repair", own, [], TODAY)["amount"] == (
+            None if own == [network] else amount)
     line = quote(CAR, PANEL, "body_repair", local[1:], market, TODAY)
     assert line["market"] and line["provisional"]
     assert (line["amount"], line["low"], line["high"], line["samples"]) == (2700, 2000, 3500, 3)
@@ -139,7 +147,7 @@ def test_saved_rates_then_market_then_sparse_invoice():
         assert quote(CAR, PANEL, "body_repair", [], sparse, TODAY)["amount"] is None
 
 
-def test_guide_average_does_not_override_stronger_evidence():
+def test_guide_average_does_not_override_fitted_prices():
     guides = [price(n, high=n+200, guide=True, as_of=None, provisional=True) for n in (2200, 2600)]
     def estimate(local, web):
         return quote(CAR, PANEL, "body_repair", local, web, TODAY)
@@ -149,7 +157,8 @@ def test_guide_average_does_not_override_stronger_evidence():
     assert estimate([], guides[:1])["amount"] is None
     assert estimate([], [dict(guides[0], provisional=False)])["amount"] is None
     assert estimate([], [guides[0], price(9000, guide=True)])["amount"] is None
-    assert estimate([price(1500)], guides)["amount"] == 1500
+    assert estimate([price(1500)], guides)["amount"] == 2500  # a published market price still leads our own
+    assert estimate([price(1500)], guides[:1])["amount"] == 1500
     assert estimate([], guides + [price(1900)])["amount"] == 1900
     assert estimate([], guides + [price(1900), price(2100)])["amount"] == 2000
     assert estimate([], guides + [price(1000), price(4500)])["amount"] is None
@@ -185,7 +194,7 @@ def test_draft_is_scoped_and_read_only(monkeypatch):
         r = await api.post(path, headers=auth(sessions["a"]), json=req)
         assert r.status_code == 200, r.text
         assert r.json()["lines"][0]["amount"] == 5000
-        assert r.json()["research"] == "local" and len(r.json()["checks"]) >= 2
+        assert r.json()["research"] == "unavailable" and len(r.json()["checks"]) >= 2
         assert (await api.post(path, headers=auth(sessions["b"]), json=req)).json()["lines"][0]["amount"] is None
         assert await db.recon_research.count_documents({}) == 0
         assert await db.submissions.count_documents({}) == 1
@@ -193,17 +202,17 @@ def test_draft_is_scoped_and_read_only(monkeypatch):
 
 
 @pytest.mark.parametrize("source", ["supplier", "dealer"])
-def test_saved_work_never_claims_research_even_in_mixed_batch(monkeypatch, source):
+def test_saved_work_is_looked_up_too_and_used_when_nothing_is_found(monkeypatch, source):
     import asyncio
     from routes import recon
-    calls = []
+    calls, found = [], []
 
     async def evidence(*args):
         return [price(1350, source=source)]
 
     async def lookup(current, car, operations, **kwargs):
         calls.append(list(operations))
-        return {"status": "available", "rows": [], "checks": []}
+        return {"status": "available", "rows": found, "checks": []}
 
     monkeypatch.setattr(recon, "evidence", evidence)
     monkeypatch.setattr(recon.recon_research, "lookup", lookup)
@@ -211,11 +220,15 @@ def test_saved_work_never_claims_research_even_in_mixed_batch(monkeypatch, sourc
     vehicle = {k: v for k, v in CAR.items() if k != "province"}
     marks = [dict(panel=PANEL, states=["Scratches", "Dents"])]
     data = recon.Estimate(vehicle=vehicle, marks=marks)
+    key = "body_repair:front_fender"
     for paid in (False, True):
         reply = asyncio.run(recon.calculate(data, identity, request=paid))
-        assert reply["lines"][0]["amount"] == 1350 and not reply["search_required"]
-    assert calls == []
-    other = dict(panel="bonnet", states=["Scratches"])
-    result = asyncio.run(recon.calculate(recon.Estimate(vehicle=vehicle, marks=marks + [other]), identity, request=True))
-    assert calls == [["body_spray:bonnet"]]
-    assert not result["lines"][0]["search_pending"] and result["lines"][0]["amount"] == 1350
+        assert reply["lines"][0]["amount"] == 1350 and reply["search_required"]
+    assert calls == [[key], [key]]
+    found.extend(dict(operation=key, low=n, high=n, as_of=TODAY.isoformat()) for n in (2000, 2400))
+    line = asyncio.run(recon.calculate(data, identity))["lines"][0]
+    assert line["market"] and line["amount"] == 2200
+    # "Dealership only" never asks the market.
+    calls.clear()
+    own = asyncio.run(recon.calculate(recon.Estimate(vehicle={**vehicle, "pricing": "local"}, marks=marks), identity))
+    assert own["lines"][0]["amount"] == 1350 and not own["search_required"] and not calls

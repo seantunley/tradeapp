@@ -21,6 +21,7 @@ export const GUIDES: readonly Guide[] = [
     "Open Get cover.",
     "Scan or upload the licence disc, or enter the registration and VIN.",
     "Work through the steps in order: Vehicle, Photos, Recon, Service history & plans, then Condition.",
+    "With Suggest recon costs switched on, TradeApp looks up market prices for the repairs you mark. This takes about a minute, so carry on. A later step tells you when prices are ready to review.",
     "Check the Province among the vehicle's details. Your dealership's is already picked. Choose another if the vehicle stands somewhere else.",
     "Choose how long the vehicle is open for covers (14 days unless you change it), check the details and submit. On a computer, that is the last step, Review & submit.",
   ] },

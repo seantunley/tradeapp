@@ -110,9 +110,9 @@ async def calculate(data, identity, request=False):
     keys = {}
     local = {}
     for panel, op in repairs:
-        line = local[panel] = quote(car, panel, op, rows, [], today)
-        if (not op or (op == "tyre_replace" and not recon_research.tyre_size(vehicle.tyre_size))
-                or line.get("learned") or line.get("network") or line.get("saved_rate")):
+        local[panel] = quote(car, panel, op, rows, [], today)
+        # Every repair is looked up, whatever the dealership has saved for it (owner, 25 Dec 2026, #1568).
+        if not op or (op == "tyre_replace" and not recon_research.tyre_size(vehicle.tyre_size)):
             continue
         if op.startswith(("tyre_", "rim_refinish", "detail_")):
             key, label = op, OPERATIONS[op]

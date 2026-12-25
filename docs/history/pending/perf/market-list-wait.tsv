@@ -16,3 +16,4 @@ docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | The pre-push
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533) is merged. Only the changed line was checked. |
 docs/modules/capacity.md	| 2026-12-25 | {version} | How long a market list waits for its search, and how many may wait (#1565). Only the changed paragraph was checked. |
 docs/modules/cover-certificates.md	| 2026-12-25 | {version} | The place for the dealer's own car in the market lists (#1532) is merged. Only the changed line was checked. |
+docs/modules/recon-estimates.md	| 2026-12-25 | {version} | Market prices lead and the dealership's own prices fill the gaps; how a page's address is matched; the notice on later steps (#1568). Only the changed paragraphs were checked. |
