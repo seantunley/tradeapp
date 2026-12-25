@@ -15,7 +15,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
-import { completedLines, inspectionAnswers, inspectionPhotos, savedInspection, sentInspectionPhotos } from "@/src/features/submit/inspectionAnswers";
+import { completedLines, inspectionAnswers, inspectionPhotos, keptRecon, savedInspection, sentInspectionPhotos } from "@/src/features/submit/inspectionAnswers";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { guardWork } from "@/src/utils/unsavedWork";
@@ -151,7 +151,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
     setSaving(true);
     setError(null);
     const generation = authGeneration();
-    const recon = answers.reconditioning_items;
+    const recon = keptRecon(reconItems);
     try {
       const { told } = await sendWithUploads(inspectionPhotos(vm, recon), generation, (sent) => {
         const photos = sentInspectionPhotos({ panelPhotos, markedPanels }, recon, sent);

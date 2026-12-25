@@ -12,7 +12,16 @@ type Fields = Pick<ReturnType<typeof useSubmitFields>, "mechanicalRating" | "cos
   | "overallCondition" | "markedPanels">;
 
 const amount = (typed: string | null | undefined) => parseFloat((typed || "").replace(/,/g, ""));
-const meant = (r: Fields["reconItems"][number]) => !!r.category && amount(r.amount) > 0;
+type Item = Fields["reconItems"][number];
+const meant = (r: Item) => !!r.category && amount(r.amount) > 0;
+const reconLine = (r: Item) => ({
+  // `category` is the canonical tag; `label` is also set for the existing PDF and admin views.
+  category: r.category,
+  label: r.category as string,
+  area: r.area?.trim() || null,
+  amount_zar: amount(r.amount),
+  photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
+});
 
 export function inspectionAnswers(f: Fields) {
   return {
@@ -27,14 +36,7 @@ export function inspectionAnswers(f: Fields) {
     paint_quality: f.paintEvidence ? f.paintQuality : null,
     accident_damage: f.accidentDamage,
     accident_damage_types: f.accidentDamage ? f.accidentTypes : [],
-    reconditioning_items: f.reconItems.filter(meant).map((r) => ({
-      // `category` is the canonical tag; `label` is also set for the existing PDF and admin views.
-      category: r.category,
-      label: r.category as string,
-      area: r.area?.trim() || null,
-      amount_zar: amount(r.amount),
-      photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
-    })),
+    reconditioning_items: f.reconItems.filter(meant).map(reconLine),
     factory_warranty_status: f.factoryWarrantyStatus,
     maintenance_plan_status: f.maintenancePlanStatus,
     service_plan_status: f.servicePlanStatus,
@@ -45,8 +47,12 @@ export function inspectionAnswers(f: Fields) {
 
 type ReconLine = ReturnType<typeof inspectionAnswers>["reconditioning_items"][number];
 
-/** A recon line as the car holds it: its place there, and what its fields and photos were when the form opened. */
-export type SavedLine = { index: number; category: ReconCategory | null; area: string; amount: string; photos: string[] };
+/** A recon line as the car holds it: its place there, and what its fields and photos were when the form opened. `label`:
+ *  what an older line is called when that is none of today's categories. */
+export type SavedLine = { index: number; category: ReconCategory | null; label: string; area: string; amount: string; photos: string[] };
+
+/** A saved line the dealer hasn't changed. It may lack what a new line needs: an older one can be a name and a photo. */
+export const asSaved = (r: Item) => !!r.saved && r.category === r.saved.category && (r.area ?? "") === r.saved.area && r.amount === r.saved.amount;
 
 /** What a car loaded unseen already holds, as the form's fields (#1533): recon, marks, service history and damage can be
  *  recorded before it is completed. Its four ratings are only the neutral ones, so they are asked for. */
@@ -68,23 +74,29 @@ export function savedInspection(car: Record<string, any>) {
     // A marked part's cost is its mark's: the server writes that line itself.
     reconItems: ((car.reconditioning_items ?? []) as Record<string, any>[]).flatMap((row, index) => {
       if (row.body_panel) return [];
-      const line = { category: (RECON_CATEGORIES as readonly string[]).includes(row.category) ? row.category as ReconCategory : null,
-        area: row.area ?? "", amount: row.amount_zar ? String(Math.round(row.amount_zar)) : "" };
-      return [{ ...line, photos: [] as string[], saved: { ...line, index, photos: (row.photos ?? []) as string[] } }];
+      const category = [row.category, row.label].find((name) => (RECON_CATEGORIES as readonly string[]).includes(name)) as ReconCategory | undefined;
+      const line = { category: category ?? null, area: row.area ?? "", amount: row.amount_zar ? String(Math.round(row.amount_zar)) : "" };
+      return [{ ...line, photos: [] as string[],
+        saved: { ...line, index, label: category ? "" : row.label ?? "", photos: (row.photos ?? []) as string[] } }];
     }),
   };
 }
 
-/** The recon lines as the completing request takes them: a saved line by its place, with only what was changed (so its
- *  photos and an amount in cents stay as they are), and a new one whole. */
-export const completedLines = (items: Pick<Fields, "reconItems">["reconItems"], sent: ReconLine[]) => {
-  const saved = items.filter(meant).map((r) => r.saved);
+/** The lines a completing request carries: every saved one still on the form, whatever it lacks, and the new ones that are
+ *  filled in. A saved line goes only when the dealer removes it (review of #1537). */
+const kept = (items: Item[]) => items.filter((r) => r.saved || meant(r));
+export const keptRecon = (items: Item[]): ReconLine[] => kept(items).map(reconLine);
+
+/** `sent` (keptRecon, each photo as it was sent) as the completing request takes it: a saved line by its place, with only
+ *  what was changed (so its photos and an amount in cents stay as they are), and a new one whole. */
+export const completedLines = (items: Item[], sent: ReconLine[]) => {
+  const saved = kept(items).map((r) => r.saved);
   return sent.map(({ category, area, amount_zar, photos }, i) => {
     const was = saved[i];
     return !was ? { category, area, amount_zar, photos } : { index: was.index,
       ...(category !== was.category ? { category } : {}),
       ...((area ?? "") !== was.area.trim() ? { area } : {}),
-      ...(amount_zar !== amount(was.amount) ? { amount_zar } : {}) };
+      ...(amount_zar > 0 && amount_zar !== amount(was.amount) ? { amount_zar } : {}) };
   });
 };
 

@@ -1,5 +1,6 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { uploadInBackground } from "@/src/utils/photoUploads";
+import { asSaved } from "@/src/features/submit/inspectionAnswers";
 import { vehicleErrors } from "@/src/features/submit/vehicleErrors";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -269,12 +270,13 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     // stop the dealer submitting so we don't lose or mis-label spend.
     for (let i = 0; i < reconItems.length; i++) {
       const r = reconItems[i];
+      if (asSaved(r)) continue; // kept as the car holds it
       const amt = parseFloat((r.amount || "").replace(/,/g, ""));
       const hasAmt = !isNaN(amt) && amt > 0;
       if (r.category && !hasAmt) return `Recon line ${i + 1}: please enter an amount.`;
       if (hasAmt && !r.category) return `Recon line ${i + 1}: please choose a category.`;
-      // Photographed or described, so it is meant: it would otherwise be left out without a word (#1499).
-      if (!r.category && (r.photos?.length || r.area?.trim())) return `Recon line ${i + 1}: please choose a category and enter an amount, or remove the line.`;
+      // Photographed, described or saved before, so it is meant: it would otherwise be left out without a word (#1499).
+      if (!r.category && (r.saved || r.photos?.length || r.area?.trim())) return `Recon line ${i + 1}: please choose a category and enter an amount, or remove the line.`;
     }
     return null;
   };

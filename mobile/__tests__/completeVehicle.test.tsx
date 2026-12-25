@@ -190,6 +190,44 @@ describe("the page", () => {
     expect(body).toMatchObject({ marked_panels: EVIDENCE.marked_panels, panel_photos: {}, service_history: "No Service History", last_service_date: null });
   });
 
+  // An unseen car can hold a line that is only a name and a photo: a new line needs a category and an amount, this one doesn't.
+  const OLDER = { ...EVIDENCE, marked_panels: [], reconditioning_items: [
+    { label: "Tyres", amount_zar: 0, photos: ["/api/submissions/car/photos/def?access_token=t"] },
+    { label: "Smoke smell", area: "Cabin", amount_zar: 0, photos: [] },
+    { category: "Windscreen", label: "Windscreen", amount_zar: 500, photos: [] }] };
+
+  it("keeps a saved line that lacks an amount or a category until it is removed, with a new line's photo on the new line", async () => {
+    mockApi.mockImplementation(async (_url, init) => (init?.method === "POST" ? { told: 0 } : OLDER));
+    mockConvert.mockResolvedValue("data:image/jpeg;base64,new");
+    await render(<CompleteVehicle id="car" />);
+    await screen.findByText("Already saved as “Smoke smell”. Add photos on a new line.");
+    await press("recon-remove-2");
+    await press("recon-add");
+    await act(async () => { mockPanels.mock.lastCall![0].vm.updateReconItem(2, { category: "Rims" }); });
+    await fireEvent.changeText(screen.getByTestId("recon-amount-2"), "900");
+    await press("recon-photo-2");
+    await screen.findByTestId("recon-photo-remove-2-0");
+    const body = await saveEvidence();
+    expect(body.reconditioning_items).toEqual([
+      { index: 0 }, { index: 1 }, { category: "Rims", area: null, amount_zar: 900, photos: ["data:image/jpeg;base64,new"] }]);
+  });
+
+  it("asks for what is missing once a saved line is changed, and never drops it quietly", async () => {
+    mockApi.mockImplementation(async (_url, init) => (init?.method === "POST" ? { told: 0 } : OLDER));
+    await render(<CompleteVehicle id="car" />);
+    await fireEvent.changeText(await screen.findByTestId("recon-amount-2"), ""); // the windscreen's cost is cleared
+    await press("continue");
+    expect(screen.getByTestId("complete-error").props.children).toBe("Recon line 3: please enter an amount.");
+    await fireEvent.changeText(screen.getByTestId("recon-amount-2"), "500");
+    await fireEvent.changeText(screen.getByTestId("recon-area-1"), "Boot");
+    await press("continue");
+    expect(screen.getByTestId("complete-error").props.children).toContain("Recon line 2: please choose a category");
+    await fireEvent.changeText(screen.getByTestId("recon-area-1"), "Cabin");
+    await fireEvent.changeText(screen.getByTestId("recon-amount-0"), "2500");
+    const body = await saveEvidence();
+    expect(body.reconditioning_items).toEqual([{ index: 0, amount_zar: 2500 }, { index: 1 }, { index: 2 }]);
+  });
+
   it.each([["a computer", true], ["a phone", false]])("is out of reach while the one save is on its way, on %s", async (_name, desk) => {
     mockDesk = desk;
     let settle: { resolve: (answer: unknown) => void; reject: (error: Error) => void } = null!;

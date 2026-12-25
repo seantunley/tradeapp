@@ -255,3 +255,35 @@ def test_a_car_that_was_seen_is_not_completed_again(monkeypatch):
         assert (await db.submissions.find_one({"id": "sub-b"}))["overall_condition"] == "Fair"
 
     run(monkeypatch, scenario)
+
+
+def test_an_older_line_with_only_a_name_and_a_photo_is_kept(monkeypatch):
+    """Third review of #1537: Submit takes a recon line that is a label and a photo, with no category or cost. Sent back by
+    its place, as the form does, it stays whole beside a new line, and each photo stays with its own line."""
+    async def scenario(api, tokens, db):
+        await _ready(db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        owner = auth(tokens["a"])
+        old, new = ("data:image/jpeg;base64," + base64.b64encode(_jpeg(size)).decode("ascii") for size in ((240, 320), (200, 100)))
+        sid = (await api.post("/api/submissions", headers=owner, json={
+            **CAR, "reconditioning_items": [{"label": "Tyres", "amount_zar": 0, "photos": [old]}]})).json()["id"]
+        path = f"/api/submissions/{sid}"
+        done = await api.patch(path + "/deal", headers=owner, json={"done": True, "sold": True, "sale_price_zar": 90000, "buyer": {"kind": "stock"}})
+        assert done.status_code == 200, done.text
+
+        async def lines():
+            media = (await api.get(path + "/media?original=1", headers=owner)).json()["media"]
+            return [(r.get("label"), r.get("amount_zar"), r["photos"]) for r in media["reconditioning_items"]]
+
+        before = await lines()
+        assert [(label, amount, len(photos)) for label, amount, photos in before] == [("Tyres", 0, 1)]
+        page = (await api.get(path + "/condition", headers=owner)).json()
+        saved = await api.post(path + "/condition", headers=owner, json={**SEEN, "revision": page["revision"], "marked_panels": [],
+            "reconditioning_items": [{"category": "Rims", "amount_zar": 900, "photos": [new]}, {"index": 0}]})
+        assert saved.status_code == 200, saved.text
+        after = await lines()
+        assert [(label, amount, len(photos)) for label, amount, photos in after] == [("Rims", 900, 1), ("Tyres", 0, 1)]
+        photo_id = lambda link: link.split("?")[0]
+        assert photo_id(after[1][2][0]) == photo_id(before[0][2][0]) != photo_id(after[0][2][0])
+
+    run(monkeypatch, scenario)

@@ -109,7 +109,7 @@ export function ReconCosts({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolea
                     <Image source={{ uri: photoUri(p) }} style={StyleSheet.absoluteFill} accessibilityLabel="Saved photo" />
                   </View>)}
                 </View> : null}
-                <Text style={[TYPE.textSm, { color: C.sand }]}>Already saved. Add photos on a new line.</Text>
+                <Text style={[TYPE.textSm, { color: C.sand }]}>{`Already saved${r.saved.label ? ` as “${r.saved.label}”` : ""}. Add photos on a new line.`}</Text>
               </> : null}
               {r.photos?.length ? (
                 <View style={[s.row, { flexWrap: "wrap" }]}>
