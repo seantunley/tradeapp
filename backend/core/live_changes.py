@@ -64,7 +64,7 @@ def _shown() -> tuple:
     from core import car_fields, cover_view
     from services.kredo_support import PLATE_INPUT_FIELDS
     return tuple({*car_fields.ACCESS, *car_fields.DEAL, *car_fields.TITLE, *PLATE_INPUT_FIELDS, *cover_view.COVER_INPUTS,
-                  "thumbnail", "thumbnail_rev", "cover_revision"} - {"deal"})
+                  "thumbnail", "thumbnail_rev", "cover_revision", "province"} - {"deal"})
 
 
 def _shown_changed(before: dict, after: dict) -> bool:

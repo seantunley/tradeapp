@@ -796,9 +796,9 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 
 ## The car's own province (#1558)
 
-`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `province`, one of the nine South African provinces spelled as in [models/registration.py](../../backend/models/registration.py). Anything else returns 422. A new car sent without it, or with `null`, has its dealership's province. An edited car sent without it keeps the one it had, because an app from before this change doesn't know the field; `null` sets it back to the dealership's.
+`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `province`, one of the nine South African provinces spelled as in [models/registration.py](../../backend/models/registration.py). Anything else returns 422. A new car sent without it, or with `null`, has its dealership's province. An edited car sent without it keeps the one it had, because an app from before this change doesn't know the field; `null` sets it back to the dealership's. With an `Idempotency-Key`, leaving it out and sending `null` are different edits: the same key with the other one returns 409.
 
-Answers keep the name older apps know, `dealership_province`: the province picked for the car, or its dealership's. That holds for `GET /api/submissions/{id}`, the Give cover lists, their `prov` filter and list of provinces, and the search in cover deadlines. The dealership's own record never changes.
+Answers keep the name older apps know, `dealership_province`: the province picked for the car, or its dealership's. That holds for `GET /api/submissions/{id}`, `GET /api/cover/submissions/{id}`, the Give cover lists, their `prov` filter and list of provinces, and the search in cover deadlines. The dealership's own record never changes.
 
 ## Days in the live feed (#1063)
 

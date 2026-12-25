@@ -1073,7 +1073,7 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
                                                  hold=kct.get("hold"))}
 
 
-_DETAIL_FIELDS = car_fields(*DEAL, *PLATE_INPUT_FIELDS, *cover_view.COVER_INPUTS, "cover_revision")
+_DETAIL_FIELDS = car_fields(*DEAL, *PLATE_INPUT_FIELDS, *cover_view.COVER_INPUTS, "cover_revision", "province")
 
 
 # Keep all five reads in one statement, after session, budget and role checks.
@@ -1180,6 +1180,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from services.cartrust_ownership import submission_report_arriving, ownership_progress
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     sub["company_name"] = seller.get("name") or sub.get("company_name")  # as it is called now
+    sub["dealership_province"] = sub.get("province") or seller.get("province")  # as on its card (#1558)
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),

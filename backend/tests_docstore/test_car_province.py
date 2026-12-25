@@ -42,6 +42,34 @@ def test_the_picked_province_is_kept_and_checked(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_repeated_edit_tells_a_province_set_back_from_one_left_out(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _dealer(db)
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Gauteng"}})
+        a = auth(tokens["a"])
+        sent = await api.post("/api/submissions", json={**CAR_A, "province": "Limpopo"}, headers=a)
+
+        async def edit(car_id, key, **more):
+            return await api.post(f"/api/submissions/{car_id}/resubmit", json={**CAR_A, **more}, headers={**a, "Idempotency-Key": key})
+
+        left_out = await edit(sent.json()["id"], "e1")  # the car keeps Limpopo
+        assert left_out.status_code == 200, left_out.text
+        assert (await edit(sent.json()["id"], "e1")).json()["id"] == left_out.json()["id"]  # a retry
+        refused = await edit(sent.json()["id"], "e1", province=None)  # now asked to set it back: not a retry
+        assert refused.status_code == 409, refused.text
+        assert (await db.submissions.find_one({"id": left_out.json()["id"]}))["province"] == "Limpopo"
+
+        reset = await edit(left_out.json()["id"], "e2", province=None)
+        assert reset.status_code == 200, reset.text
+        again = await edit(left_out.json()["id"], "e2", province=None)
+        assert again.status_code == 200 and again.json()["duplicate"] is True and again.json()["id"] == reset.json()["id"]
+        for changed in ({}, {"province": "Gauteng"}):
+            assert (await edit(left_out.json()["id"], "e2", **changed)).status_code == 409, changed
+        assert (await db.submissions.find_one({"id": reset.json()["id"]}))["province"] is None
+
+    run(monkeypatch, scenario)
+
+
 def test_other_dealers_see_and_find_a_car_by_its_own_province(monkeypatch):
     from core.saved_searches import matches
 
@@ -66,6 +94,13 @@ def test_other_dealers_see_and_find_a_car_by_its_own_province(monkeypatch):
         for province, expected in (("Limpopo", ["own"]), ("Gauteng", ["theirs"])):
             assert [s["id"] for s in (await feed(prov=province))["submissions"]] == expected
             assert [c["id"] for c in cars if matches(c, {"prov": province}, "Gauteng")] == expected  # saved-search alerts
+
+        # The car's own page, as another dealer opens it from its card.
+        for car_id, expected in (("own", "Limpopo"), ("theirs", "Gauteng")):
+            page = await api.get(f"/api/cover/submissions/{car_id}", headers=a)
+            assert page.status_code == 200, page.text
+            assert page.json()["submission"]["dealership_province"] == expected
+            assert "province" not in page.json()["submission"]
 
         # Cover deadlines: a search for the province finds the same car.
         await db.cover_offers.insert_many([{"id": f"o-{c['id']}", "submission_id": c["id"], "agent_user_id": "ua", "agent_dealership_id": "DA",
