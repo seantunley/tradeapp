@@ -79,8 +79,8 @@ a. any mistake, error or omission in any of the information;
 b. any delay in delivering or in any manner communicating the information to the customer;
 c. any failure to deliver or in any manner communicate the information to the customer,
 whether or not such loss, liability, expense and/or damage is caused as a result of the negligence of TradeApp, its employees, agents or
-representatives, or otherwise. The customer indemnifies TradeApp against any claim which may be made against TradeApp by any person
-in respect of any matter.
+representatives, or otherwise. The customer indemnifies TradeApp against any claim which may be made against TradeApp by any person in
+respect of any matter.
 7. The customer shall not be entitled to cede, assign or transfer all or any of its rights and/or obligations in terms of this agreement, save with the
 prior written consent of TradeApp.
 8. The terms and conditions contained herein constitute the sole record of the agreement between the customer and TradeApp. Neither party

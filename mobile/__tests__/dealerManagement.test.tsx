@@ -47,7 +47,7 @@ const create = async (name: string) => {
   await fireEvent.press(screen.getByTestId("accounts-new-dealership"));
   await fireEvent.changeText(screen.getByTestId("new-dealership-name"), name);
   await fireEvent.press(screen.getByTestId("new-dealership-submit"));
-  expect(await screen.findByText(`Add User to ${name}`)).toBeTruthy();
+  expect(await screen.findByText(`Add a person to ${name}`)).toBeTruthy();
 };
 
 test("New dealership creates it from Accounts, offers its first user and then lists it", async () => {
@@ -57,7 +57,7 @@ test("New dealership creates it from Accounts, offers its first user and then li
   expect(screen.getByText("Dealership name is required")).toBeTruthy();
   await fireEvent.changeText(screen.getByTestId("new-dealership-name"), "New Motors");
   await fireEvent.press(screen.getByTestId("new-dealership-submit"));
-  expect(await screen.findByText("Add User to New Motors")).toBeTruthy();
+  expect(await screen.findByText("Add a person to New Motors")).toBeTruthy();
   expect(screen.queryByTestId("new-dealership-name")).toBeNull();
   await fireEvent.press(screen.getAllByLabelText("Close").at(-1)!);
   expect(await screen.findByText("New Motors")).toBeTruthy();
