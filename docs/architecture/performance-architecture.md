@@ -215,6 +215,11 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 ## Measuring admission and completion (#1304)
 
+Admission also notes when a server got its first real request, once, in memory (`request_admission.first_request_at`). The
+hosting's readiness and liveness checks don't count. For 90 seconds from then, new cars are refused with 503 in the one release
+that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)). Those
+answers are fast and prepare nothing, so leave them out of submission response times and error counts for that release (#1499).
+
 Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
 
 ## Warm comparison and dealer budgets (#1306)
@@ -292,6 +297,21 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 | Home's worklist | 1,061 KB to 371 KB | 823 KB to 308 KB | 57 KB to 30 KB | 306 to 165 |
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
+
+## Advert details in the market listings (#1529, #1540)
+
+The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:
+
+| What | Cost |
+| --- | --- |
+| One AutoTrader advert page | About 29 KB compressed from the site and 0.4 s (12 adverts), then kept 24 hours for every dealer |
+| Opening the AutoTrader results for a car nobody opened that day | At most 8 advert pages, about 230 KB from the site. The first six were on their cards 0.4 s after the list, on a local server |
+| Scrolling on through 50 adverts nobody opened that day | One page per advert reached, 8 at a time. No card was still waiting when it came on screen, on a local server |
+| WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
+
+The balance is on purpose. Every card shows its details without a press, but an advert is read only when the dealer scrolls near it. Reading them all at once would cost up to 75 pages per search.
+
+A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
 ## What the report order fixes cost (#1499, in review)
 

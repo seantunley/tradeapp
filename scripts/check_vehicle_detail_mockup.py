@@ -106,6 +106,30 @@ def same_picture(page):
         for a, b in zip(first, now):
             assert all(abs(x - y) <= 4 for x, y in zip(a[1:], b[1:])), (width, a, b)  # a browser rounds each line of text
 
+def whole_photo(browser):
+    """A photo close to 3 to 2 keeps its ends (#1535 review): each edge of it carries its own colour, 20 px deep."""
+    edges = {"left": (255, 0, 0), "right": (0, 255, 0), "top": (0, 0, 255), "bottom": (255, 255, 0)}
+    for width, height in ((1000, 600), (1000, 750), (750, 1000)):
+        photo = Image.new("RGB", (width, height), (90, 90, 90))
+        photo.paste(edges["left"], (0, 20, 20, height - 20))
+        photo.paste(edges["right"], (width - 20, 20, width, height - 20))
+        photo.paste(edges["top"], (0, 0, width, 20))
+        photo.paste(edges["bottom"], (0, height - 20, width, height))
+        body = BytesIO()
+        photo.save(body, "PNG")
+        context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce", service_workers="block")
+        install(context, state())
+        context.route("**/__mock_photos/*.png", lambda route: route.fulfill(body=body.getvalue(), content_type="image/png"))
+        page = context.new_page()
+        page.goto(BASE + "/vehicle/mock-car", wait_until="domcontentloaded")
+        expect(page.get_by_test_id("vehicle-thumb-photo").first).to_be_attached(timeout=30000)  # they follow the large photo
+        page.wait_for_timeout(300)
+        shown = Image.open(BytesIO(page.screenshot(clip=page.get_by_test_id("vehicle-hero").bounding_box()))).convert("RGB")
+        colours = {colour: count for count, colour in shown.getcolors(shown.width * shown.height)}
+        for side, colour in edges.items():
+            assert colours.get(colour, 0) > 500, f"The {side} edge of a {width} by {height} photo is cut off"
+        context.close()
+
 def valuation_positions(page):
     strip = page.get_by_test_id("desktop-valuation")
     origin = strip.bounding_box()
@@ -300,6 +324,8 @@ def main():
         browser.close()
         print("PASS: desktop screenshots, gallery, contact, cover comparison, detail panels, sale/no-deal and PDF", flush=True)
         browser = launch(p)
+        whole_photo(browser)
+        print("PASS: the large photo is shown whole at three shapes", flush=True)
         many = state()
         many["covers"].extend(
             {**COVERS[-1], "id": f"cover-{i}", "price_zar": 400000 - 1000 * i}

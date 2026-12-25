@@ -100,7 +100,7 @@ async function giveCover(amount: string) {
 beforeEach(() => {
   mockDesk = true;
   mockPhoneMotion = false;
-  mockMarket.mockClear();
+  mockMarket.mockReset().mockReturnValue([]);
   mockPending = [];
   mockUser = { id: "u1", role: "dealer", dealership_id: "DA" };
   mockParams = { id: "c1" };
@@ -260,6 +260,29 @@ describe("the covering dealer's car page (#621)", () => {
     for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /^Order( |$)/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
+  });
+
+  it.each([["computer", true], ["phone", false]])("a covering dealer sees where this car fits among the adverts, never as a cover to give (%s, #1532)", async (_size, desk) => {
+    mockDesk = desk;
+    mockMarket.mockReturnValue([{ site: "webuycars", label: "WeBuyCars", count: null, price: null }] as never);
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, derivative_name: "1.0 TSI", year: 2021 } });
+    if (!desk) await fireEvent.press(screen.getByTestId("tab-market"));
+    await fireEvent.press(screen.getByTestId("market-webuycars"));
+    const listings = Array.from({ length: 12 }, (_, i) => ({ year: 2021, variant: `1.0 TSI ${i}`, price: 200000 + i * 5000, mileage_km: 100000 - i * 8000,
+      url: `https://www.webuycars.co.za/buy-a-car/${i}`, match: "exact", exact: true }));
+    const search = mockPending.find((p) => p.path.startsWith("/api/live-listings?"))!;
+    await act(async () => { search.resolve({ status: "ok", site: "webuycars", search_url: "", total_on_site: 12, listings }); });
+    const row = within(screen.getByTestId("car-place-row"));
+    expect(row.getByText("This car would fit in about here")).toBeTruthy();
+    expect(row.getByText("THIS CAR")).toBeTruthy();
+    expect(row.getByText(/^6 adverts listed for less, 6 for more\./)).toBeTruthy(); // 54 000 km: after 60 000, before 52 000
+    for (const part of [row, within(screen.getByTestId("car-place-note"))]) {
+      expect(part.getByText(/It isn’t a suggested selling price or cover\./)).toBeTruthy();
+      expect(part.queryByText(/your car/i)).toBeNull();
+      expect(part.queryByText(/R\s?\d/)).toBeNull();
+    }
+    if (desk) expect(screen.getByTestId("cover-value").props.value).toBe(""); // nothing is filled in for the dealer
   });
 
   it("reads only what the API gives a cover agent: never the owner's record or the other dealers' covers", async () => {

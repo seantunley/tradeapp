@@ -34,7 +34,7 @@ import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
-import { carTitle, CoverAction } from "./OpenCar";
+import { carTitle, CoverAction, vehiclePhotos } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 import { useSavedCars } from "./useSavedCars";
 
@@ -290,7 +290,8 @@ function ActiveCar({ id, queue, onDecline, saved, openReportsOnLoad = false, fro
         <SellerReports d={d} onView={(r) => { setReportView(null); show(r); }} onTrustReport={downloadCertificate} />
       </Sheet>
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
-      {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
+      {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub}
+        placed={{ title, mileage: sub.mileage ?? null, photo: vehiclePhotos(sub.photos)[0]?.uri, own: false }} /> : null}
     </>
   );
 

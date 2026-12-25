@@ -312,6 +312,38 @@ def webuycars_url(make: str, model: str, c: Criteria) -> str:
     return "https://www.webuycars.co.za/buy-a-car?" + urlencode(qs)
 
 
+def _sentence(v, limit: int = 60) -> str | None:
+    """"Complete, Up To Date" as "Complete, up to date"."""
+    text = _text(v, limit)
+    return text[0].upper() + text[1:].lower() if text else None
+
+
+def webuycars_condition(v: dict) -> dict:
+    """WeBuyCars' own inspection of the car, all of it in the search answer we already read (#1529): the grade (1 to 5)
+    and what it means, their category (Certified, Ready, or Note when they noted roadworthy issues), the service
+    history, and each roadworthy issue. A tyre's depth and condition are one issue, counted once."""
+    grade = re.match(r"Grade\s*([1-5])\b\s*(.*)", str(v.get("PricingGrade") or ""))
+    issues: dict[str, Optional[str]] = {}
+    for d in v.get("InspectionDetails") if isinstance(v.get("InspectionDetails"), list) else []:
+        if not isinstance(d, dict) or not d.get("HasAnyRoadworthyRelevant") or not isinstance(d.get("Description"), str):
+            continue
+        name = re.sub(r"_?\([^)]*\)|_depth$|_result$|^indicate_which_|_are_present$", "", d["Description"])
+        name = _sentence(re.sub(r"\s*/\s*", "/", name.replace("_", " ")))
+        said = _text(d.get("Comments"), 160)
+        if name:  # a bare "0", "True" or "False" is a reading, not a comment
+            issues[name] = issues.get(name) or (said if said and " " in said else None)
+    listed = [{"name": n, "note": t} for n, t in list(issues.items())[:40]]
+    stated = v.get("RoadworthyRelevantIssues")
+    km = _amount(v.get("LastServiceKM"), 1, MILEAGE_KM[1])
+    served = str(v.get("LastServiceDate") or "")[:10]
+    return {"grade": int(grade.group(1)) if grade else None,
+            "wear": _text(grade.group(2) if grade else None, 80) or _text(v.get("Condition"), 80),
+            "category": _text(v.get("InspectionCondition"), 40), "service": _sentence(v.get("ServiceHistory")),
+            "serviced_on": served if re.fullmatch(r"(?:19|20)\d\d-\d\d-\d\d", served) else None, "serviced_km": km,
+            "issues": listed,
+            "issue_count": len(listed) or (stated if type(stated) is int and 0 <= stated < 100 else None)}
+
+
 def parse_webuycars(data: dict, exact: bool = False) -> tuple[list[dict], Optional[int]]:
     """(listings, the site's total). exact=True: the total is None when the site gave none (no fallback)."""
     if not isinstance(data, dict) or not isinstance(data.get("data"), list):
@@ -324,12 +356,13 @@ def parse_webuycars(data: dict, exact: bool = False) -> tuple[list[dict], Option
     def build(v):
         if not all(isinstance(v.get(k), (str, int)) and str(v.get(k)) for k in ("Make", "Model", "StockNumber")):
             return None  # no stable identity, no link
-        return _listing(year=v.get("Year"), variant=v.get("Variant"), price=v.get("Price"), mileage=v.get("Mileage"),
+        row = _listing(year=v.get("Year"), variant=v.get("Variant"), price=v.get("Price"), mileage=v.get("Mileage"),
                         colour=v.get("Colour"), location=v.get("Province"), site="webuycars",
                         url="https://www.webuycars.co.za/car-for-sale/"
                             + "/".join(quote(str(v.get(k)), safe="") for k in ("Make", "Model", "StockNumber")),
                         photo=photo(v), transmission=v.get("Gearbox"), fuel=v.get("FuelType"),
                         body=v.get("BodyType"), seller="WeBuyCars", note=v.get("Condition"))
+        return row and {**row, "condition": webuycars_condition(v)}
 
     out = _rows(data["data"], build)
     total = data.get("total")

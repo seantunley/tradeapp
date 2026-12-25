@@ -35,6 +35,9 @@ PER_SITE_CONCURRENCY = 2
 GLOBAL_PER_HOUR = 600             # outbound requests, all sites together, redirects included
 USER_SEARCHES = (20, 600)         # fresh (uncached) searches per user per 10 minutes
 DEALERSHIP_SEARCHES = (60, 600)   # ... and per dealership
+ADVERT_PER_HOUR = GLOBAL_PER_HOUR // 2  # an advert's own page is read only while half the hour is left for searches
+USER_ADVERTS = (100, 600)         # fresh advert pages per user per 10 minutes (#1529)
+DEALERSHIP_ADVERTS = (200, 600)   # ... and per dealership
 BACKOFF_S = 600                   # after 403/429/503 without Retry-After
 MAX_BACKOFF_S = 24 * 3600         # the longest pause a site's Retry-After can ask for that we honour as given
 MAX_TRACKED = 5000                # users or dealerships with a budget record; inactive ones are pruned past this
@@ -67,7 +70,9 @@ class Busy(Exception):
 def client() -> httpx.AsyncClient:
     global _http
     if _http is None:
+        # An open connection kept a minute (httpx: 5 seconds) saves its set-up on the next advert a dealer scrolls to.
         _http = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False, trust_env=False,
+                                  limits=httpx.Limits(max_connections=100, keepalive_expiry=60),
                                   headers={"User-Agent": _UA, "Accept-Language": "en-ZA,en;q=0.9"})
     return _http
 
@@ -159,6 +164,25 @@ def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
     _prune(max(USER_SEARCHES[1], DEALERSHIP_SEARCHES[1]))
 
 
+def charge_advert(user_id: str, dealership_id: Optional[str]) -> bool:
+    """Charge one fresh advert page to both allowances, or neither. Apart from the search budgets, so details never
+    cost a dealer a search."""
+    now = time.monotonic()
+    checks = [(f"advert:user:{user_id}", USER_ADVERTS)]
+    if dealership_id:
+        checks.append((f"advert:dealership:{dealership_id}", DEALERSHIP_ADVERTS))
+    for key, (limit, window) in checks:
+        q = _budgets.get(key)
+        while q and q[0] < now - window:
+            q.popleft()
+        if len(q or ()) >= limit:
+            return False
+    for key, _ in checks:
+        _budgets.setdefault(key, deque()).append(now)
+    _prune(max(USER_ADVERTS[1], DEALERSHIP_ADVERTS[1]))
+    return True
+
+
 def retry_after(value: Optional[str]) -> float:
     """Seconds to rest from a Retry-After header: seconds or an HTTP date, bounded to [1 s, a day]; else BACKOFF_S."""
     value = (value or "").strip()
@@ -170,20 +194,22 @@ def retry_after(value: Optional[str]) -> float:
     return min(MAX_BACKOFF_S, max(1.0, seconds))
 
 
-async def fetch(site: str, method: str, url: str, **kw) -> bytes:
+async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = None, **kw) -> bytes:
     """One request to an approved host, within the budgets, with the body capped in size. Every hop (redirects too)
-    is checked against the site's rest period and charged to the global budget when it is about to be sent."""
+    is checked against the site's rest period and charged to the global budget when it is about to be sent.
+    `hourly`: a lower ceiling on that budget, for reads that must leave the rest to searches."""
+    hourly = hourly or GLOBAL_PER_HOUR
     if not safe_url(url, site, "fetch"):
         raise SiteUnavailable("not an approved address")
     async with _semaphore(site):
         for _hop in range(3):  # a redirect is followed only to an approved host of the same site, at most twice
             if queued():
                 from services import market_queue
-                await market_queue.before_hop(site)
+                await market_queue.before_hop(site, hourly)
             else:
                 if _blocked_until.get(site, 0) > time.monotonic():
                     raise SiteUnavailable("resting after the site asked us to slow down")
-                if not _spend(_global, GLOBAL_PER_HOUR, 3600):
+                if not _spend(_global, hourly, 3600):
                     raise Busy("Live listings are busy. Please try again shortly.")
             async with client().stream(method, url, **kw) as r:
                 if r.status_code in (301, 302, 303, 307, 308):

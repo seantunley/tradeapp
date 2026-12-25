@@ -16,7 +16,7 @@ from core.db import db
 from core.dealerships import _can_access_submission
 from core.deals import deal_open
 from core.tenancy import owns
-from services import live_listings, market_listings
+from services import advert_details, live_listings, market_listings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -112,6 +112,18 @@ async def get_live_listings(
                 drive.exception()
         if saving:
             await saving
+
+
+@router.get("/live-listings/details")
+async def get_advert_details(
+    advert: list[str] = Query(..., min_length=1, max_length=advert_details.MAX_ADVERTS),
+    poll: bool = False,
+    current: dict = Depends(get_current_user),
+):
+    """What the AutoTrader adverts at these links say about the car: previous owners, service history, last updated,
+    the seller's note, and a warning when the note says it was stolen, rebuilt or accident damaged (#1529). Public
+    adverts only: nothing about the dealer's own car is asked for or sent."""
+    return await advert_details.details(advert, current["id"], current.get("dealership_id"), poll=poll)
 
 
 # Overlapping market sources only. Nothing survives the last waiter, including unknown and failed reads.

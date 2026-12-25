@@ -219,6 +219,14 @@ describe("no empty block between photos (#943)", () => {
     }
   });
 
+  it.each([[1000, 600], [800, 600], [600, 800], [1500, 1000]])("the large photo is never trimmed, at %i by %i (#1535 review)", async (width, height) => {
+    await render(<DesktopGallery sub={{ photos: { front: A, rear: B } }} />);
+    await fireEvent(layers()[0], "load", { nativeEvent: { source: { width, height } } });
+    expect(layers()[0].props.source.uri).toBe(A);
+    expect(layers()[0].props.resizeMode).toBe("contain");
+    expect(screen.getAllByTestId("vehicle-thumb-photo", all).map((n: any) => n.props.resizeMode)).toEqual(["cover", "cover"]);
+  });
+
   it("never keeps another car's photo", async () => {
     const view = await render(<PhotoStage photos={[A, B]} photo={A} />);
     await settle(A);

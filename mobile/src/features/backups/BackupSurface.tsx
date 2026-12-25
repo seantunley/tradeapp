@@ -28,9 +28,14 @@ const css =
   ".backup-room{container:backup-room / size;width:100%;height:100%;min-height:0}.backup-room>.backup-noc{height:100%}";
 type Props = {
   dom?: DOMProps;
-  input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; framed?: boolean; beat?: number };
+  input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; framed?: boolean; beat?: number;
+    /** The passkey or code check is on screen, above this console. */
+    asking?: boolean };
   onLogs: (filters: Filters) => Promise<Journal>;
   onCheck?: (source?: Probe) => Promise<void>;
+  /** Asks for the passkey or code when the last one is too old, then reads the overview again. */
+  onConfirm: () => Promise<void>;
+  /** `cancelled`: the passkey or code check was cancelled, and nothing was sent. */
   onControl: (command: Command) => Promise<{ result: string; request?: string }>;
   onExport: (filters: Filters) => Promise<{ csv: string }>;
   onRefresh: () => Promise<void>;
@@ -58,19 +63,24 @@ function Sheet({
   title,
   busy,
   drawer,
+  asking,
 }: {
   children: React.ReactNode;
   close: () => void;
   title: string;
   busy: boolean;
   drawer: boolean;
+  asking: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // A modal dialog covers everything else on the page, the passkey or code check too. It steps aside while that is
+  // open; what was typed stays.
   useEffect(() => {
+    if (asking) return;
     const modal = ref.current;
     modal?.showModal();
     return () => modal?.close();
-  }, []);
+  }, [asking]);
   return (
     <dialog
       className={drawer ? "drawer" : undefined}
@@ -96,7 +106,7 @@ function Sheet({
     </dialog>
   );
 }
-export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall, onControl, onExport, onCheck }: Props) {
+export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall, onConfirm, onControl, onExport, onCheck }: Props) {
   const [page, setPage] = useState<Page>("overview"),
     [group, setGroup] = useState("all"),
     [wall, setWall] = useState(false);
@@ -110,7 +120,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
   const [previewAt, setPreviewAt] = useState<number | null>(null);
   const [monitoring, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const { data: s, disabled, failing, web, manual, beat, framed } = input;
+  const { data: s, disabled, failing, web, manual, beat, framed, asking = false } = input;
   function toggle(on: boolean) {
     setWall(on);
     void onWall?.(on);
@@ -163,6 +173,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
     setBusy(true);
     try {
       const { result, request } = await onControl(cmd);
+      if (result === "cancelled") return;
       open(null);
       tell(
         result === "requested"
@@ -177,7 +188,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
       );
     } catch {
       warn(
-        "Could not confirm this change. Refresh and check Backup Logs, operator access, recent MFA and the 30-minute action limit before retrying.",
+        "Could not confirm this change. Refresh and check Backup Logs, operator access and the 30-minute action limit before retrying.",
       );
     } finally {
       setBusy(false);
@@ -353,7 +364,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
                   <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
                   <div className="stack">
                   {onCheck && !showingDemo && <BackupDiagnostic s={s} nav={nav} check={onCheck}
-                    apply={apply} disabled={paused || busy} now={clock / 1000} />}
+                    confirm={onConfirm} apply={apply} disabled={paused || busy} now={clock / 1000} />}
                   {!sheet && error && <p role="alert">{error}</p>}
                   {paused && !alertCount ? (
                     <section className="panel attention">
@@ -387,6 +398,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
               <Sheet
                 drawer={sheet.type === "route"}
                 busy={busy}
+                asking={asking}
                 close={() => {
                   open(null);
                   warn("");
@@ -405,7 +417,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
                 {sheet.type === "route" ? (
                   <>
                     {onCheck && !showingDemo && (sheet.id === "media" || sheet.id === "vault") && (
-                      <BackupDiagnostic s={s} nav={nav} check={onCheck} apply={apply} disabled={paused || busy} now={clock / 1000} />
+                      <BackupDiagnostic s={s} nav={nav} check={onCheck} confirm={onConfirm} apply={apply} disabled={paused || busy} now={clock / 1000} />
                     )}
                     <RouteDetails id={sheet.id} s={snapshot ?? s} routes={routes} nav={nav} inspect={inspect} />
                   </>

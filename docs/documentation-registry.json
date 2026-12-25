@@ -776,6 +776,7 @@
         "backend/routes/suppliers.py",
         "backend/services/*.py",
         "backend/services/__init__.py",
+        "backend/services/advert_details.py",
         "backend/services/anthropic_client.py",
         "backend/services/bimmervin_client.py",
         "backend/services/bmw_sa_codes.json",

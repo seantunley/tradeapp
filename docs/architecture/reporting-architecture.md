@@ -385,6 +385,15 @@ The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads th
 
 Each server start derives again every completed ownership report that an older version derived. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks for a page of those car IDs through the car's index, and [`rederive_stored_ownership`](../../backend/routes/cartrust_reports.py) then reads and checks each report by itself, as before. The search used to open every car in full, photos and stored PDFs included. Its cost now follows the number of completed ownership reports, not the number of cars. Reports ordered on their own, without a car, use the general filter as before.
 
+## Ownership report files and a new encryption key (#1499, in review)
+
+A stored ownership report file is named by the hash of its sealed bytes. Sealing it with a new key therefore makes a new file.
+[`cartrust_files.reseal`](../../backend/services/cartrust_files.py) stores that file, reads it back and changes the car, the VIN
+order and the trash entry that name it in one transaction. The report inside is the same, so the texts and prices already made
+from the car stay current and are not made again. That also holds for a car in the trash, and for one that is restored before
+or after the move. A report file that won't open is passed by and reported, and the other files still move. No supplier is
+called.
+
 ## Names and dates on the printed documents (#1499, in review)
 
 - **One dealership name.** The Trust Report's [header](../../backend/pdf_valuation/header.py) prints the same present name as its dealership block. The valuation layout version moved on, so a stored report with the older name is built again when it is next opened.

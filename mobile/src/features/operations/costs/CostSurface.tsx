@@ -18,6 +18,8 @@ type Props = {
   readAt: number | null;
   manual: boolean;
   web: boolean;
+  /** The passkey or code check is on screen, above this dashboard. */
+  asking: boolean;
   dom?: DOMProps;
   onExit: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -45,7 +47,7 @@ function Toggle({
     </div>
   );
 }
-export default function CostSurface({ data: b, failed, readAt, manual, web, onSave, onExit, onRefresh }: Props) {
+export default function CostSurface({ data: b, failed, readAt, manual, web, asking, onSave, onExit, onRefresh }: Props) {
   const [prod, production] = useState(false),
     [trial, include] = useState(false),
     [dollars, currency] = useState(false);
@@ -130,7 +132,7 @@ export default function CostSurface({ data: b, failed, readAt, manual, web, onSa
             <Overview {...{ b, prod, trial, money, open }} />
             {pane && (
               <Inspector
-                {...{ b, prod, trial, money, open, pane }}
+                {...{ b, prod, trial, money, open, pane, asking }}
                 key={pane}
                 close={() => open(null)}
                 save={onSave}

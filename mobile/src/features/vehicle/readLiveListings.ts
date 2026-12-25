@@ -13,9 +13,10 @@ function hidden() {
   return AppState.currentState === "background" || AppState.currentState === "inactive";
 }
 
-/** A dialog owns its controller. For a shared tile the last reader to leave cancels it. */
+/** A dialog owns its controller. For a shared tile the last reader to leave cancels it. `rest`: given an answer with
+ *  part of what was asked for, the path of what is still to come, or null when nothing has arrived yet. */
 export function readLiveListings<T>(path: string, controller: AbortController, generation: number,
-  pending?: (searchUrl: unknown) => void): Promise<T> {
+  pending?: (searchUrl: unknown) => void, rest?: (part: T) => string | null): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const { signal } = controller;
     const deadline = Date.now() + DEADLINE_MS;
@@ -61,10 +62,12 @@ export function readLiveListings<T>(path: string, controller: AbortController, g
           return;
         }
         if (!poll) pending?.(result.search_url);
+        const left = rest?.(result);
+        if (left) { path = left; polls = 0; }
         if (polls >= MAX_POLLS) return expire();
         // One read at a time. Respect longer server delays, with a floor and jitter to spread bursts.
         const hint = result.retry_after_ms;
-        const base = Math.min(10000, 1250 * 1.5 ** polls);
+        const base = left ? 100 : Math.min(10000, 1250 * 1.5 ** polls);
         const delay = Math.max(Number.isFinite(hint) ? hint : 0, base * (1 + 0.1 * Math.random()));
         if (delay < deadline - Date.now()) next = setTimeout(() => read(true), delay);
       } catch (error) {
