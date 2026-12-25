@@ -300,7 +300,7 @@ The search results never wait for the details: the app asks for them after the r
 | What | Cost |
 | --- | --- |
 | One AutoTrader advert page | About 29 KB compressed from the site and 0.4 s (12 adverts), then kept 24 hours for every dealer |
-| Opening the AutoTrader results for a car nobody opened that day | One more request from the app and at most 10 advert pages, about 290 KB from the site and 4 s, read one at a time |
+| Opening the AutoTrader results for a car nobody opened that day | One more request from the app and at most 10 advert pages, about 290 KB from the site, read one at a time: 1.3 s on a local server |
 | WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
 
 The balance is on purpose. Loading every advert would cost up to 75 pages per search, so only the first 10 exact matches load by themselves and the others load when a dealer asks.

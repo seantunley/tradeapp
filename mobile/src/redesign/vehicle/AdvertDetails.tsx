@@ -26,7 +26,7 @@ const day = (v: string | null) =>
 const issuesOf = (c: ListingCondition) => (c.issue_count == null ? null : c.issue_count === 0 ? "None listed" : String(c.issue_count));
 
 function factsOf(details: HeldDetails, condition?: ListingCondition | null): Fact[] {
-  if (condition) return [["Condition grade", condition.grade ? `${condition.grade} of 5` : null], ["Service history", condition.service],
+  if (condition) return [["Grade", condition.grade ? `${condition.grade} of 5` : null], ["Service history", condition.service],
     ["Roadworthy issues", issuesOf(condition)]];
   const d = details === "loading" ? null : details, wait = details === "loading" ? "…" : null;
   return [["Previous owners", d?.owners == null ? wait : String(d.owners)], ["Service history", d?.service ?? wait],
