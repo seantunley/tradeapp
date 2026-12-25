@@ -6,7 +6,7 @@ Issue #991 builds on the outside outcome in #645. Source baseline cdb9b451adc12a
 
 ## User journey
 
-The selling dealership’s manager opens **External dealers** in the sidebar, or **More → External dealers** on mobile. Search, add, edit, archive and restore share one private directory. Each entry represents one contact at a business. Adding a contact never creates a user, sends an invitation or gives access. Choose one acting dealership before editing.
+The selling dealership’s manager opens **Settings → External dealers**, or **More → External dealers** on mobile. Search, add, edit, archive and restore share one private directory. Each entry represents one contact at a business. Adding a contact never creates a user, sends an invitation or gives access. Choose one acting dealership before editing.
 
 Under **Deal done → A dealer outside TradeAPP**, enter the actual sale price in whole rand, choose a reason, optionally link a dealer, then review the details and choose whether to send. Include applicable VAT and exclude separate fees. An outside sale without a contact remains supported. The existing submission stays authoritative. Closing covers, saving a selected buyer snapshot and queuing delivery share one transaction.
 
