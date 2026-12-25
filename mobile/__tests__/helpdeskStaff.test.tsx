@@ -10,7 +10,8 @@ let mockVisible = true;
 let mockForeground: (() => void) | undefined;
 let mockTicket = { id: "HD-ABCDEF1234567890", version: 4, status: "open", subject: "Sample bug", dealer: "Sample dealer",
   issue_state: "", issue_number: 0,
-  email: "sample@example.test", category: "bug", priority: "normal", events: [], assignee_id: "", assignee: "" };
+  email: "sample@example.test", category: "bug", priority: "normal", events: [] as object[], assignee_id: "", assignee: "" };
+const REPLY = { id: "e2", action: "Dealer replied", author: "Dealer", at: "2026-12-25T12:00:00Z", message: "It happens on Android too.", internal: false };
 const mockCalls: { path: string; method: string; generation?: number; body?: object }[] = [];
 const team = "/api/helpdesk/staff";
 const ticketPath = "/api/helpdesk/tickets/" + mockTicket.id;
@@ -57,7 +58,7 @@ beforeEach(() => {
   mockRole = "helpdesk_agent";
   mockOperator = true;
   mockVisible = true;
-  mockTicket = { ...mockTicket, assignee_id: "", assignee: "", issue_number: 0, issue_state: "" };
+  mockTicket = { ...mockTicket, assignee_id: "", assignee: "", issue_number: 0, issue_state: "", version: 4, priority: "normal", events: [] };
   mockCalls.length = 0;
   mockParams = {};
   mockSetParams.mockClear();
@@ -125,7 +126,7 @@ test("only the visible queue checks for updates and an alert preserves the draft
   }
 });
 
-test("a tapped notification opens its ticket, and one already open keeps its draft (#1562)", async () => {
+test("a tapped notification opens its ticket, and one already open shows the reply and keeps the draft (#1562)", async () => {
   mockParams = { ticket: "HD-nonsense" };
   const view = await render(<Helpdesk />);
   await screen.findByTestId("ticket-" + mockTicket.id);
@@ -139,10 +140,31 @@ test("a tapped notification opens its ticket, and one already open keeps its dra
   expect(mockCalls.filter(c => c.path.includes("?view=")).at(-1)?.path).toBe("/api/helpdesk/tickets?view=all&offset=0");
   expect(mockSetParams).toHaveBeenLastCalledWith({ ticket: undefined, push_event: undefined });
   await change("Ticket message", "Reply in progress");
-  mockParams = {}; // the address is cleared, then the same ticket is tapped again
+  mockParams = {}; // the address is cleared, then a dealer's reply on the same ticket is tapped
   await view.rerender(<Helpdesk />);
+  mockTicket = { ...mockTicket, version: 5, priority: "high", events: [REPLY] };
   mockParams = { ticket: mockTicket.id };
   await view.rerender(<Helpdesk />);
+  expect(await screen.findByText("It happens on Android too.")).toBeTruthy();
+  expect(screen.queryByText(/This ticket has changed/)).toBeNull();
+  expect(screen.getByLabelText("Ticket message").props.value).toBe("Reply in progress");
+  await press("Send reply"); // against the version just read, and the priority somebody else set stays theirs
+  expect(writes()).toEqual([expect.objectContaining({ body: { version: 5, message: "Reply in progress" } })]);
+  expect(screen.getByLabelText("Ticket message").props.value).toBe("");
+});
+
+test("a ticket that changed while open says so by the reply box, and reloading keeps the draft (#1562)", async () => {
+  await openTicket();
+  await change("Ticket message", "Reply in progress");
+  mockTicket = { ...mockTicket, version: 5, events: [REPLY] };
+  await act(async () => { mockForeground?.(); }); // the queue notices new activity
+  await press("Refresh queue");
+  expect(await screen.findByText(/This ticket has changed/)).toBeTruthy();
+  expect(screen.queryByText("It happens on Android too.")).toBeNull();
+  expect(screen.getByLabelText("Send reply").props.accessibilityState?.disabled).toBe(true);
+  await press("Reload latest");
+  expect(await screen.findByText("It happens on Android too.")).toBeTruthy();
+  expect(screen.queryByText(/This ticket has changed/)).toBeNull();
   expect(screen.getByLabelText("Ticket message").props.value).toBe("Reply in progress");
 });
 

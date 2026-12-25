@@ -13,27 +13,30 @@ import { TicketSelect } from "./TicketSelect";
 
 type Agent = { id: string; name: string };
 type Save = (action: () => Promise<TicketDetail>) => Promise<void>;
-type Props = { id: string; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
+type Props = { opened: { id: string }; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
 const priorities: Priority[] = ["low", "normal", "high", "urgent"];
 const statuses: ("auto" | Status)[] = ["auto", "open", "waiting", "resolved", "closed"];
 
-export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: Props) {
+export function DeskTicket({ opened, manager, userId, latest, onClose, onChange }: Props) {
   const { c } = useAdminUi();
   const [ticket, setTicket] = useState<TicketDetail>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saves, setSaves] = useState(0); // a saved change empties the forms; reading the ticket again never does
   const waiting = useRef(false);
-  const read = useCallback(() => getTicket(id), [id]);
+  const { id } = opened;
+  const read = useCallback(() => getTicket(opened.id), [opened]);
   const loading = useLoadOnOpen(read, {
-    apply: setTicket, fail: () => setError("Couldn’t load this ticket."),
+    apply: next => { setTicket(now => now && now.version > next.version ? now : next); setError(""); }, fail: () => setError("Couldn’t load this ticket."),
   });
-  const save: Save = async action => {
+  const run = async (action: () => Promise<TicketDetail>, saved: boolean) => {
     if (waiting.current) return;
     waiting.current = true;
     setSaving(true);
     setError("");
     try {
       setTicket(await action());
+      if (saved) setSaves(n => n + 1);
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t update this ticket. Refresh to check its status.");
@@ -42,12 +45,14 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
       waiting.current = false;
     }
   };
-  const stale = !!ticket && !!latest && latest > ticket.version;
+  const save: Save = action => run(action, true);
+  const reload = () => void run(read, false);
+  const stale = !loading && !!ticket && !!latest && latest > ticket.version;
   const busy = loading || saving;
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, gap: 16 }} keyboardShouldPersistTaps="handled">
     <View style={[s.line, { justifyContent: "space-between" }]}>
       <Button icon={ArrowLeft} label="Queue" onPress={onClose} disabled={busy} />
-      <Button label="Reload ticket" onPress={() => void save(read)} disabled={busy} />
+      <Button label="Reload ticket" onPress={reload} disabled={busy} />
     </View>
     {loading && <Text style={{ color: c.textSecondary }}>Loading conversation…</Text>}
     {ticket && <>
@@ -84,14 +89,17 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
           {e.attachment && <Screenshot ticketId={id} id={e.id} />}
         </View>)}
       </Card>
+      {stale && <View style={{ gap: 8 }}>
+        <Text accessibilityRole="alert" style={{ color: c.warn }}>This ticket has changed. Reload to read the latest activity. What you typed stays.</Text>
+        <Button label="Reload latest" onPress={reload} disabled={busy} />
+      </View>}
       {(manager || !ticket.assignee_id || ticket.assignee_id === userId) &&
-        <Composer key={ticket.version} ticket={ticket} save={save} disabled={busy || stale} />}
+        <Composer key={saves} ticket={ticket} save={save} disabled={busy || stale} />}
       {["feature", "bug"].includes(ticket.category) &&
-        <IssueActions key={"issue-" + ticket.version} manager={manager} ticket={ticket} disabled={busy || stale} save={save} />}
+        <IssueActions key={["issue", saves, ticket.issue_number, ticket.issue_state].join("-")} manager={manager} ticket={ticket} disabled={busy || stale} save={save} />}
     </>}
-    {stale && <Text accessibilityRole="alert" style={{ color: c.warn }}>This ticket has changed. Reload to review the latest activity. Reloading clears unsent drafts.</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
-    {(stale || !!error) && <Button label="Reload latest" onPress={() => void save(read)} disabled={busy} />}
+    {!!error && !stale && <Button label="Reload latest" onPress={reload} disabled={busy} />}
   </ScrollView>;
 }
 
@@ -140,7 +148,8 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
   const [internal, setInternal] = useState(false);
   const [message, setMessage] = useState("");
   const [note, setNote] = useState("");
-  const [priority, setPriority] = useState<Priority>(ticket.priority ?? "normal");
+  const [chosen, setPriority] = useState<Priority>(); // unset until picked, so it follows the ticket when that is read again
+  const priority = chosen ?? ticket.priority ?? "normal";
   const [status, setStatus] = useState<Status>();
   const text = (internal ? note : message).trim();
   const change = (status && status !== ticket.status) || priority !== ticket.priority;

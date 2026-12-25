@@ -86,7 +86,9 @@ export function DeskWorkspace({ user }: { user: User }) {
   const [queue, setQueue] = useState<{view: keyof typeof views; pages: number[]}>({ view: "all", pages: [0] });
   const { view, pages } = queue;
   const offset = pages[pages.length - 1];
-  const [selected, setSelected] = useState<string>();
+  // An object, so choosing the open ticket again reads it again.
+  const [opened, setOpened] = useState<{ id: string }>();
+  const selected = opened?.id;
   const request = useCallback(() => listTickets(queue.view, queue.pages[queue.pages.length - 1]), [queue]);
   const [page, setPage] = useState<TicketPage>();
   const [error, setError] = useState(false);
@@ -99,12 +101,12 @@ export function DeskWorkspace({ user }: { user: User }) {
       setError(false);
     },
     fail: (e) => {
-      if (e?.status === 403 || e?.status === 401) { setPage(undefined); setSelected(undefined); }
+      if (e?.status === 403 || e?.status === 401) { setPage(undefined); setOpened(undefined); }
       setError(true);
     },
   });
   // A tapped notification puts its ticket in the address (#1562). It opens at the top of All tickets, whatever was
-  // filtered; one that is open already stays, with its draft, and is marked as changed. Then the address is cleared.
+  // filtered; one that is open already is read again and keeps its draft. Then the address is cleared.
   const router = useRouter();
   const { ticket: tapped } = useLocalSearchParams<{ ticket?: string }>();
   const [seen, setSeen] = useState<string>();
@@ -112,7 +114,7 @@ export function DeskWorkspace({ user }: { user: User }) {
     setSeen(tapped);
     if (validTicketId(tapped)) {
       setSettings(false);
-      setSelected(tapped);
+      setOpened({ id: tapped });
       setQueue({ view: "all", pages: [0] });
     }
   }
@@ -121,7 +123,7 @@ export function DeskWorkspace({ user }: { user: User }) {
   }, [tapped, router]);
   const change = (v: keyof typeof views, steps: number[]) => {
     setPage(undefined);
-    setSelected(undefined);
+    setOpened(undefined);
     setQueue({ view: v, pages: steps });
   };
   const selectedVersion = page?.tickets.find(t => t.id === selected)?.version;
@@ -161,7 +163,7 @@ export function DeskWorkspace({ user }: { user: User }) {
               </Text>
             </View>
             {page?.tickets.map(ticket => <Row key={ticket.id} ticket={ticket} current={ticket.id === selected}
-              select={() => setSelected(ticket.id)} />)}
+              select={() => setOpened({ id: ticket.id })} />)}
             {page && !page.tickets.length && <Text style={{ padding: 16, color: c.textSecondary }}>No tickets here.</Text>}
             <View style={[styles.line, { paddingHorizontal: 16, marginTop: 12 }]}>
               {pages.length > 1 && <Button label="Previous" onPress={() => change(view, pages.slice(0, -1))} />}
@@ -169,8 +171,8 @@ export function DeskWorkspace({ user }: { user: User }) {
             </View>
           </ScrollView>
         </View>}
-        {selected ? <DeskTicket key={selected} id={selected} manager={manager} userId={user.id} latest={selectedVersion}
-          onClose={() => setSelected(undefined)} onChange={refresh} /> :
+        {opened ? <DeskTicket key={opened.id} opened={opened} manager={manager} userId={user.id} latest={selectedVersion}
+          onClose={() => setOpened(undefined)} onChange={refresh} /> :
           wide && <View style={{ flex: 1, padding: 30, gap: 10 }}>
             <Text style={{ color: c.text, fontWeight: "700", fontSize: 24 }}>Queue overview</Text>
             {page && <View style={styles.line} accessibilityLiveRegion="polite">

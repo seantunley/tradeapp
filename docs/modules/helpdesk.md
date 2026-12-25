@@ -133,7 +133,7 @@ Staff can have notifications on each phone or browser they use, beside the email
 | A dealer replies, or reopens a ticket | The assignee and the managers; everyone while it is unassigned | A dealer replied, Ticket reopened |
 | Somebody else assigns a ticket | The new assignee only | Ticket assigned to you |
 
-Taking a ticket yourself, a priority change and a private note notify nobody. The notification shows the label and "Tap to see it.", never the subject, message, dealer or ticket number. A tap opens the ticket in the help desk's app, at the top of All tickets. A ticket that is already open stays open with its draft.
+Taking a ticket yourself, a priority change and a private note notify nobody. The notification shows the label and "Tap to see it.", never the subject, message, dealer or ticket number. A tap opens the ticket in the help desk's app, at the top of All tickets. A ticket that is already open is read again, so a new reply shows, and what the agent has typed stays. When a ticket changes without a tap, nothing moves: a note above the reply box says so and offers Reload latest, which also keeps the typed text. Only a saved change empties the forms.
 
 Staff turn a device on from the banner or in **Settings**, which also has one switch, "Support tickets", for all their devices. On an iPhone the help desk must be on the Home Screen first. Who may still be told is read again when the notice is sent, so a suspended or removed person gets nothing. Emails are unchanged, and the switch does not stop them.
 
