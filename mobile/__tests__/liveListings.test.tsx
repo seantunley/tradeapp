@@ -4,7 +4,7 @@
  * falls back to a link. Cars.co.za is offered alongside AutoTrader and WeBuyCars.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
 const mockApiFetch = jest.fn<(path: string, options?: { signal: AbortSignal }) => Promise<unknown>>();
@@ -248,9 +248,9 @@ describe("live listings: review hardening (PR #60)", () => {
     mockApiFetch.mockResolvedValue({ ...OK, older_observation: true, fetched_at: 1764576000, listings: [bad, good] });
     await render(<LiveListingsResults site="carscoza" {...props} />);
     const rows = await screen.findAllByTestId("live-listings-row");
-    await fireEvent.press(rows[0]);
+    await fireEvent.press(within(rows[0]).getByRole("link"));
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();               // a bad link is never opened
-    await fireEvent.press(rows[1]);
+    await fireEvent.press(within(rows[1]).getByRole("link"));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/for-sale/1");
     expect(screen.getByText(/as at .* SAST/)).toBeTruthy();
     expect(screen.getByTestId("market-observation-age")).toBeTruthy();
@@ -568,7 +568,7 @@ describe("exact model, filters and figures (#377)", () => {
     await fireEvent.press(screen.getByTestId("live-listings-match-all"));
     expect(rows()).toHaveLength(4);
     await host.rerender(<LiveListingsResults site="autotrader" {...jprops} submissionId="car-b" />);
-    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockApiFetch.mock.calls.filter(([p]) => p.startsWith("/api/live-listings?"))).toHaveLength(2)); // searches, not details
     expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(1);  // exact again, not the wider choice
     expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();
   });

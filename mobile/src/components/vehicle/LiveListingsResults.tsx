@@ -16,6 +16,8 @@ import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, ty
 import { sastLocaleString } from "@/src/utils/sast";
 import { InfoTip } from "@/src/redesign/InfoTip";
 import { MATCH_TIP } from "@/src/redesign/keyTerms";
+import { useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
+import { AdvertFacts, AdvertSheet, warningPill, type ListingCondition } from "@/src/redesign/vehicle/AdvertDetails";
 
 export type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -29,6 +31,8 @@ export type Listing = {
   match?: "exact" | "wider" | null; unconfirmed?: string[];
   /** Not this car's trim, but the same make, model, engine, fuel and gearbox with nothing stated that differs (#712). */
   similar?: boolean;
+  /** WeBuyCars' own inspection of the car (#1529). */
+  condition?: ListingCondition | null;
 };
 export type Summary = {
   count: number;
@@ -231,6 +235,22 @@ export function LiveListingsResults({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt, generation]);
 
+  const current = loaded?.key === key ? loaded : null;
+  const r = current?.result;
+  const all = r?.status === "ok" && Array.isArray(r.listings) ? r.listings : [];
+  const picked = chosen.key === key; // the person has chosen a filter themselves
+  const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
+  const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
+  const rows = applyFilters(all, f);
+  // AutoTrader's own pages: the exact matches on screen, cheapest first. The results never wait for them.
+  const details = useAdvertDetails(key, site === "autotrader" ? rows.filter((l) => l.match === "exact" && safeListingUrl(l.url, site)).map((l) => l.url) : []);
+  const [reading, setReading] = useState<{ open: boolean; l: Listing } | null>(null);
+  const nameOf = (l: Listing) => `${l.year ?? ""} ${names?.make} ${names?.model} ${l.variant}`.trim();
+  const card = (l: Listing, testID?: string) => (
+    <ListingCard key={l.url} l={l} title={nameOf(l)} site={site} styles={styles} colors={colors} wide={!!wide} testID={testID}
+      details={details.of(l.url)} onLoad={() => details.load([l.url])} onRead={() => setReading({ open: true, l })} />
+  );
+
   const header = (sub: string) => (
     <View style={styles.header}>
       <RNImage source={meta.logo} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
@@ -246,8 +266,6 @@ export function LiveListingsResults({
   if (!key) {
     return <Text style={styles.note}>This vehicle has no make, model or year to search with.</Text>;
   }
-  const current = loaded?.key === key ? loaded : null;
-  const r = current?.result;
   const siteUrl = safeListingUrl(r?.search_url, site) || current?.link || SITE_SEARCH[site];
   if (!current || current.pending) {
     return (
@@ -288,11 +306,6 @@ export function LiveListingsResults({
     );
   }
 
-  const all = r.listings || [];
-  const picked = chosen.key === key; // the person has chosen a filter themselves
-  const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
-  const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
-  const rows = applyFilters(all, f);
   const yearNote = yearDisclosure(rows, carYear); // follows the rows shown, however the view was reached
   const s = summarise(rows);  // every figure is for exactly the listings shown
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
@@ -384,20 +397,14 @@ export function LiveListingsResults({
           ) : null}
 
           <Text style={styles.sectionTitle}>{rows.length} listing{rows.length === 1 ? "" : "s"}</Text>
-          {rows.map((l) => (
-            <ListingCard key={l.url} l={l} title={`${l.year ?? ""} ${names!.make} ${names!.model} ${l.variant}`.trim()}
-              site={site} styles={styles} colors={colors} />
-          ))}
+          {rows.map((l) => card(l))}
         </>
       )}
       {similar.length ? (
         <View testID="live-listings-similar">
           <Text style={styles.sectionTitle}>{similar.length} similar listing{similar.length === 1 ? "" : "s"}</Text>
           <Text style={styles.note}>Other trims of this model with the same engine, fuel and gearbox, and adverts of this trim with details not confirmed. Each is labelled. They are not in the figures above.</Text>
-          {similar.map((l) => (
-            <ListingCard key={l.url} l={l} title={`${l.year ?? ""} ${names!.make} ${names!.model} ${l.variant}`.trim()}
-              site={site} styles={styles} colors={colors} testID="live-listings-similar-row" />
-          ))}
+          {similar.map((l) => card(l, "live-listings-similar-row"))}
         </View>
       ) : null}
       <Text style={styles.note}>
@@ -407,17 +414,25 @@ export function LiveListingsResults({
         {similar.length ? " above them, never the similar listings below." : "."}
         {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}
       </Text>
+      {reading ? (
+        <AdvertSheet open={reading.open} onClose={() => setReading({ ...reading, open: false })} onOpenAdvert={() => openSafe(reading.l.url, site)}
+          site={site} title={nameOf(reading.l)} details={details.of(reading.l.url)} condition={reading.l.condition}
+          line={[formatZAR(reading.l.price), km(reading.l.mileage_km), [reading.l.seller, reading.l.location].filter(Boolean).join(", ")].filter(Boolean).join(" · ")} />
+      ) : null}
     </View>
   );
 }
 
-function ListingCard({ l, title, site, styles, colors, testID = "live-listings-row" }: {
-  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any; testID?: string;
+function ListingCard({ l, title, site, styles, colors, wide, testID = "live-listings-row", details, onLoad, onRead }: {
+  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any; wide: boolean; testID?: string;
+  details: HeldDetails; onLoad: () => void; onRead: () => void;
 }) {
   const specs = [km(l.mileage_km), l.transmission, l.fuel, l.body, l.colour].filter(Boolean) as string[];
-  return (
-    <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID={testID}
-      accessibilityRole="link" accessibilityLabel={`Open ${title} on ${SITE_META[site].label}`} activeOpacity={0.85}>
+  const warnings = details && details !== "loading" ? details.warnings : [];
+  // The photo and the words open the advert (one keyboard stop, the words). The details row's own button sits beside
+  // that link, never inside it.
+  const photo = (
+    <TouchableOpacity onPress={() => openSafe(l.url, site)} activeOpacity={0.85} accessible={false} tabIndex={-1}>
       <View style={styles.photoWrap}>
         {safeListingPhoto(l.photo, site) ? (
           <Image source={{ uri: safeListingPhoto(l.photo, site)! }} style={styles.photo} contentFit="cover" transition={150}
@@ -429,24 +444,39 @@ function ListingCard({ l, title, site, styles, colors, testID = "live-listings-r
           : l.match === "wider" ? <Text style={[styles.badge, styles.badgeWider]}>SAME TRIM, NOT CONFIRMED</Text>
           : l.similar ? <Text style={[styles.badge, styles.badgeWider]}>SIMILAR TRIM</Text> : null}
       </View>
+    </TouchableOpacity>
+  );
+  const words = (
+    <TouchableOpacity style={{ flexDirection: "row", gap: 12, flex: wide ? undefined : 1, minWidth: 0 }} onPress={() => openSafe(l.url, site)}
+      accessibilityRole="link" accessibilityLabel={[`Open ${title} on ${SITE_META[site].label}`, ...warnings].join(". ")} activeOpacity={0.85}>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
           <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
           <Text style={styles.cardPrice}>{formatZAR(l.price)}</Text>
         </View>
         <View style={styles.specRow}>
+          {warnings.map((t) => <Text key={t} style={[styles.spec, warningPill]} testID="advert-warning">{t}</Text>)}
           {specs.map((t) => <Text key={t} style={styles.spec}>{t}</Text>)}
         </View>
         <Text style={styles.seller} numberOfLines={1}>
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
-        {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
+        {l.note && !l.condition ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
         {(l.match || l.similar) && l.unconfirmed?.length ? (
           <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
         ) : null}
       </View>
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
     </TouchableOpacity>
+  );
+  const more = safeListingUrl(l.url, site) && <AdvertFacts site={site} details={details} condition={l.condition} title={title} onLoad={onLoad} onRead={onRead} />;
+  return wide ? (
+    <View style={styles.card} testID={testID}>{photo}<View style={{ flex: 1, minWidth: 0 }}>{words}{more}</View></View>
+  ) : (
+    <View style={[styles.card, { flexDirection: "column", gap: 0 }]} testID={testID}>
+      <View style={{ flexDirection: "row", gap: 12 }}>{photo}{words}</View>
+      {more}
+    </View>
   );
 }
 
