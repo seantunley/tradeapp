@@ -34,7 +34,7 @@ MAX_ADVERTS = 10          # adverts in one request
 KEEP_S = 24 * 3600        # an advert's details, for every dealer
 CACHE_MAX = 1000          # adverts kept in one process (about 2 KB each)
 MAX_IN_FLIGHT = 100
-WAIT_S = 10.0             # how long one request waits before the app is told to ask again
+WAIT_S = 2.0              # how long one request waits for the first of its adverts (#1540)
 DEADLINE_S = 40           # one advert, its wait for a turn included
 NOTE_MAX = 4000
 RETRY_MS = 1250
@@ -258,14 +258,16 @@ async def _local(paths: list[str], user_id: str, dealership_id: Optional[str], p
             task = _inflight[key] = asyncio.create_task(_load(path))
             task.add_done_callback(lambda _t, k=key: _inflight.pop(k, None))
         tasks.append(task)
-    if tasks:
-        await asyncio.wait(tasks, timeout=WAIT_S)  # they go on and are kept, even if this caller leaves
+    if tasks and not any(_known(advert_id(p))[0] for p in paths):
+        # The others go on and are kept, even if this caller leaves.
+        await asyncio.wait(tasks, timeout=WAIT_S, return_when=asyncio.FIRST_COMPLETED)
     return {p: _known(advert_id(p))[1] for p in paths if _known(advert_id(p))[0] or advert_id(p) not in _inflight}
 
 
 async def details(urls: list[str], user_id: str, dealership_id: Optional[str], *, poll: bool = False) -> dict:
     """The details of these adverts by link. null: not an AutoTrader advert, gone, or not readable now. "pending":
-    some are still being read, so ask again with poll."""
+    some are still being read, so ask again for those with poll. It answers as soon as the first one is in, so a card
+    never waits out a fixed delay or a slower advert (#1540)."""
     if not ll.enabled():
         return {"status": "disabled", "adverts": {}}
     paths = {url: advert_path(url) for url in urls[:MAX_ADVERTS]}
@@ -277,5 +279,5 @@ async def details(urls: list[str], user_id: str, dealership_id: Optional[str], *
         found = await _local(wanted, user_id, dealership_id, poll)
     adverts = {url: found.get(path) or None for url, path in paths.items() if not path or path in found}
     if len(adverts) < len(paths):
-        return {"status": "pending", "retry_after_ms": RETRY_MS, "adverts": adverts}
+        return {"status": "pending", "retry_after_ms": 0 if adverts else RETRY_MS, "adverts": adverts}
     return {"status": "ok", "adverts": adverts}

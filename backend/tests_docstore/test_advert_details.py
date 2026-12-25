@@ -41,6 +41,15 @@ def site(monkeypatch, **kw):
     return transport(monkeypatch, lambda req: httpx.Response(200, text=page(req.url.path.rsplit("/", 1)[1], **kw)))
 
 
+async def ask(urls, user, dealership, poll=False):
+    """As the app does: again, at once, for what is still to come."""
+    out = await ad.details(urls, user, dealership, poll=poll)
+    while out["status"] == "pending":
+        more = await ad.details([u for u in urls if u not in out["adverts"]], user, dealership, poll=True)
+        out = {"status": more["status"], "adverts": {**out["adverts"], **more["adverts"]}}
+    return out
+
+
 # ----------------------------------------------------------------------------- the page
 
 def test_only_the_five_details_leave_the_page():
@@ -190,7 +199,7 @@ def test_one_read_serves_every_dealer_for_a_day(monkeypatch):
     urls = [LINK + "1000001", LINK + "1000002"]
 
     async def run():
-        both = await asyncio.gather(*(ad.details(urls, f"u{i}", f"d{i}") for i in range(5)))
+        both = await asyncio.gather(*(ask(urls, f"u{i}", f"d{i}") for i in range(5)))
         later = await ad.details([urls[0] + "?ref=1"], "u9", "d9", poll=True)
         return both, later
 
@@ -219,8 +228,7 @@ def test_a_slow_site_answers_pending_and_a_status_check_starts_nothing(monkeypat
 
     async def run():
         first = await ad.details(urls, "u", "d")
-        while (last := await ad.details(urls, "u", "d", poll=True))["status"] == "pending":
-            pass
+        last = await ask(urls, "u", "d", poll=True)
         unknown = await ad.details([LINK + "1000003"], "u", "d", poll=True)
         return first, last, unknown
 
@@ -231,13 +239,36 @@ def test_a_slow_site_answers_pending_and_a_status_check_starts_nothing(monkeypat
     assert len(sent) == 2 and peak == 1  # one at a time: a search always has the site's other slot
 
 
+def test_the_first_advert_in_is_answered_at_once(monkeypatch):
+    async def run():
+        slow = asyncio.Event()
+
+        async def answer(req):
+            number = req.url.path.rsplit("/", 1)[1]
+            if number == "1000002":
+                await slow.wait()
+            return httpx.Response(200, text=page(number))
+
+        transport(monkeypatch, answer)
+        urls = [LINK + "1000001", LINK + "1000002"]
+        first = await ad.details(urls, "u", "d")
+        again = asyncio.create_task(ad.details(urls[1:], "u", "d", poll=True))
+        await asyncio.sleep(0)
+        slow.set()
+        return urls, first, await again
+
+    urls, first, again = asyncio.run(run())
+    assert first["status"] == "pending" and list(first["adverts"]) == urls[:1] and first["retry_after_ms"] == 0
+    assert again["status"] == "ok" and again["adverts"][urls[1]]["owners"] == 1  # waited for, not sent away
+
+
 def test_adverts_stop_at_half_the_hour_and_searches_go_on(monkeypatch):
     monkeypatch.setattr(net, "ADVERT_PER_HOUR", 1)
     monkeypatch.setattr(net, "GLOBAL_PER_HOUR", 2)
     sent = site(monkeypatch)
 
     async def run():
-        out = await ad.details([LINK + "1000001", LINK + "1000002"], "u", "d")
+        out = await ask([LINK + "1000001", LINK + "1000002"], "u", "d")
         await net.fetch(ad.SITE, "GET", "https://www.autotrader.co.za/cars-for-sale")
         return out
 
@@ -251,8 +282,8 @@ def test_allowances_are_separate_from_searches(monkeypatch):
     sent = site(monkeypatch)
 
     async def run():
-        a = await ad.details([LINK + str(1000001 + i) for i in range(5)], "u1", "d")
-        b = await ad.details([LINK + str(2000001 + i) for i in range(5)], "u2", "d")
+        a = await ask([LINK + str(1000001 + i) for i in range(5)], "u1", "d")
+        b = await ask([LINK + str(2000001 + i) for i in range(5)], "u2", "d")
         return a, b
 
     a, b = asyncio.run(run())
@@ -264,7 +295,7 @@ def test_allowances_are_separate_from_searches(monkeypatch):
 def test_a_refusal_rests_the_site_and_a_failure_is_remembered_briefly(monkeypatch):
     sent = transport(monkeypatch, lambda req: httpx.Response(429))
     urls = [LINK + "1000001", LINK + "1000002"]
-    out = asyncio.run(ad.details(urls, "u", "d"))
+    out = asyncio.run(ask(urls, "u", "d"))
     assert out == {"status": "ok", "adverts": dict.fromkeys(urls)} and len(sent) == 1
     assert ad._cache["1000001"][0] - time.monotonic() <= ll.FAILED_TTL_S
 
@@ -300,6 +331,7 @@ def test_redis_adverts_wait_behind_searches_and_are_shared(monkeypatch):
 
     async def scenario(r):
         sent = site(monkeypatch)
+        monkeypatch.setattr(ad, "WAIT_S", 0.05)
         urls = [LINK + "1000001", LINK + "1000002"]
         car = ll.Criteria(2019, 2021, None, None)
         first = await ad.details(urls, "private-user", "private-dealer")
@@ -315,11 +347,23 @@ def test_redis_adverts_wait_behind_searches_and_are_shared(monkeypatch):
             state = queue._key("state:" + queue._advert_digest(ad.advert_path(url)))
             assert "private" not in await r.get(state) and await r.pttl(state) > 23 * 3600 * 1000
         assert await r.zcard(queue._key("adverts")) == 0
+        # With a worker listening, the request that asks is the one that answers: nobody is sent away to wait (#1540).
+        monkeypatch.setattr(ad, "WAIT_S", 5.0)
+
+        async def worker():
+            while not await queue.process_one(ad.SITE):
+                await asyncio.sleep(0.02)
+
+        fourth = LINK + "1000004"
+        at_once, _ = await asyncio.gather(ad.details([fourth], "u", "d"), worker())
+        assert at_once["status"] == "ok" and at_once["adverts"][fourth]["owners"] == 1
+        monkeypatch.setattr(ad, "WAIT_S", 0.05)
+        assert await ad.details(["https://example.com/x"], "u", "d") == {"status": "ok", "adverts": {"https://example.com/x": None}}
         # The hour's share for adverts is used up: this one fails, and a search still goes out.
-        monkeypatch.setattr(net, "ADVERT_PER_HOUR", 2)
+        monkeypatch.setattr(net, "ADVERT_PER_HOUR", 3)
         third = LINK + "1000003"
         await ad.details([third], "u", "d")
-        assert await queue.process_one(ad.SITE) and len(sent) == 2
+        assert await queue.process_one(ad.SITE) and len(sent) == 3
         assert (await ad.details([third], "u", "d", poll=True)) == {"status": "ok", "adverts": {third: None}}
 
     monkeypatch.setattr(queue, "_permitted", permitted)

@@ -231,7 +231,7 @@ Declined, Saved and Given share the bounded page index. Standing covers can outl
 
 ## Advert pages behind searches (#1529)
 
-Advert pages share the site's two slots and the 600 requests an hour with searches, and always come second. A single process reads one advert at a time. The shared worker opens the adverts' own waiting list (`adverts-ready`) only when no search is waiting, with at most 100 adverts waiting. Past 300 requests in the hour no advert page is read, so at least 300 stay for searches. One person can start 100 fresh advert reads in 10 minutes and one dealership 200. An answer serves every dealer for 24 hours: about 2 KB each, with at most 1,000 held by a single process. When a limit is reached the card says its details couldn't be loaded, and the listings and their figures are unaffected.
+Advert pages share the site's two slots and the 600 requests an hour with searches, and always come second. A single process reads one advert at a time. The shared worker opens the adverts' own waiting list (`adverts-ready`) only when no search is waiting, with at most 100 adverts waiting. Past 300 requests in the hour no advert page is read, so at least 300 stay for searches. One person can start 100 fresh advert reads in 10 minutes and one dealership 200. An answer serves every dealer for 24 hours: about 2 KB each, with at most 1,000 held by a single process. Cards ask for adverts as the dealer scrolls (#1540), so 100 is about two long lists read to the end, and 300 in the hour is about six for all dealers together. When a limit is reached the card says its details couldn't be loaded, and the listings and their figures are unaffected.
 
 ## Photos for the rows on screen (#1444)
 
