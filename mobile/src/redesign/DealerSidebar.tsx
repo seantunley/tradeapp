@@ -101,17 +101,28 @@ export function DealerSidebar() {
         <Link href="/" style={sidebar.brand} accessibilityLabel="TradeApp Home">
           <Wordmark height={40} tone="onDark" tagline />
         </Link>
-        {showDialog ? (
-          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, hovered && sidebar.hover]}>
-            {account}
-          </Pressable>
-        ) : (
-          <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, path === "/profile" && sidebar.selected]}>
-            {account}
-          </Link>
-        )}
+        <View>
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
+              onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, hovered && sidebar.hover]}>
+              {account}
+            </Pressable>
+          ) : (
+            <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
+              testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, path === "/profile" && sidebar.selected]}>
+              {account}
+            </Link>
+          )}
+          {/* On the "Signed in as" line, so it takes no height: the menu keeps room for the whole daily joke. */}
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Find anything" testID="web-nav-find"
+              {...({ "aria-keyshortcuts": FIND_KEYS === "Ctrl K" ? "Control+K" : "Meta+K", dataSet: { tooltip: `Find anything (${FIND_KEYS})` } } as object)}
+              onPress={() => showDialog("find")} style={({ hovered }) => [sidebar.find, hovered && sidebar.hover]}>
+              <Search size={14} color={C.paper} strokeWidth={2} aria-hidden />
+              <Text style={sidebar.findLabel}>Find</Text>
+            </Pressable>
+          ) : null}
+        </View>
         {group ? (
           <View style={sidebar.switcher} testID="dealership-switcher">
             <Text style={sidebar.caption}>Working in</Text>
@@ -122,14 +133,6 @@ export function DealerSidebar() {
               {group.dealerships.map(dealer => <option key={dealer.id} value={dealer.id}>{dealer.name}</option>)}
             </select>
           </View>
-        ) : null}
-        {showDialog ? (
-          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Find anything" {...({ "aria-keyshortcuts": "Control+K" } as object)}
-            onPress={() => showDialog("find")} testID="web-nav-find" style={({ hovered }) => [sidebar.find, hovered && sidebar.hover]}>
-            <Search size={16} color={C.sand} strokeWidth={1.8} aria-hidden />
-            <Text style={sidebar.findLabel}>Find anything</Text>
-            <Text style={sidebar.keys} aria-hidden>{FIND_KEYS}</Text>
-          </Pressable>
         ) : null}
         {links.map(item => (
           <React.Fragment key={item.key}>
@@ -225,10 +228,9 @@ export const sidebar = StyleSheet.create({
   selected: { backgroundColor: "#213C32" },
   neutral: { backgroundColor: "#2A3033" },
   edge: { position: "absolute", left: 0, top: 6, bottom: 6, width: 3, borderRadius: 2 },
-  find: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36, marginBottom: 8, paddingHorizontal: 9, borderRadius: radius.nav,
-    borderWidth: 1, borderColor: C.mist, backgroundColor: C.void },
-  findLabel: { ...body(500), flex: 1, color: C.sand, fontSize: 13, lineHeight: 18 },
-  keys: { ...body(600), color: C.sand, fontSize: 11, lineHeight: 16 },
+  find: { position: "absolute", right: 3, top: 2, height: 26, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8,
+    borderRadius: 8, borderWidth: 1, borderColor: C.mist, backgroundColor: C.void },
+  findLabel: { ...body(600), color: C.paper, fontSize: 12.5, lineHeight: 16 },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
