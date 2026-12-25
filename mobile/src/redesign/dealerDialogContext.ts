@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext } from "react";
 import { useFocusEffect } from "expo-router";
 
-export type DealerDialog = "profile" | "help";
+export type DealerDialog = "profile" | "help" | "settings";
 export const DealerDialogContext = createContext<((dialog: DealerDialog) => void) | null>(null);
 export const useDealerDialog = () => useContext(DealerDialogContext);
 
