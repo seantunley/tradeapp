@@ -448,22 +448,21 @@ def main():
         expect(page.get_by_test_id("reports-sheet")).to_be_visible()
         expect(page.get_by_test_id("cover-vehicle-details")).to_be_visible()
         details = page.get_by_test_id("cover-vehicle-details")
-        mileage = details.get_by_test_id("cover-mileage-heatmap")
-        expect(mileage.get_by_text("48 200 km")).to_be_visible()
-        assert mileage.bounding_box()["x"] > details.get_by_text("Colour", exact=True).bounding_box()["x"]
-        assert abs(mileage.bounding_box()["y"] - details.get_by_text("Colour", exact=True).bounding_box()["y"]) < 5
-        expect(mileage.get_by_text("48 200 km")).to_have_css("font-size", "27px")
+        expect(details.get_by_text("48 200 km")).to_be_visible()
+        for label in ("VIN", "Plate", "Engine no."):  # in view, with nothing to open (#1530)
+            expect(details.get_by_text(label, exact=True)).to_be_visible()
         expect(page.get_by_test_id("cover-condition-panels")).to_be_visible()
         page.keyboard.press("Escape")
         bid = page.get_by_test_id("cover-panel").bounding_box()
         listings = page.get_by_test_id("cover-live-listings").bounding_box()
         bottom = page.get_by_test_id("cover-condition-panels").bounding_box()
-        value_strip = page.get_by_test_id("tu-strip").bounding_box()
+        gallery = page.get_by_test_id("cover-vehicle-gallery").bounding_box()
         details_box = details.bounding_box()
-        assert abs(bid["y"] - listings["y"]) < 1 and bid["x"] + bid["width"] < listings["x"]
-        assert abs(value_strip["y"] + value_strip["height"] - details_box["y"] - details_box["height"]) < 1
-        # The full condition panel must fit in the desktop reference viewport.
-        assert bottom["y"] + bottom["height"] <= page.viewport_size["height"], bottom
+        # The photo beside the cover form, both in full on the first screen; the details and listings under them (#1530).
+        assert abs(gallery["y"] - bid["y"]) < 1 and abs(gallery["height"] - bid["height"]) < 1
+        assert gallery["x"] + gallery["width"] < bid["x"] and bid["y"] + bid["height"] <= page.viewport_size["height"]
+        assert abs(details_box["y"] - listings["y"]) < 1 and details_box["y"] > gallery["y"] + gallery["height"]
+        assert bottom["y"] > details_box["y"] + details_box["height"]
         page.set_viewport_size({"width": 1440, "height": 900})
         page.get_by_test_id("web-nav-giveCover").click()
         expect(row).to_be_visible()

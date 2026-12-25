@@ -6,7 +6,7 @@ The owner's submission route `/vehicle/[id]` is rebuilt around the supplied refe
 
 ![Supplied vehicle detail reference](reference.webp)
 
-The desktop layout uses a full-width workspace with the title and four tabs above a gallery, vertical submission timeline, vehicle facts, current trade/retail values, open-cover outcome panel, gauge and compact cover comparison table. It stacks the main columns below 1440px so prices and actions remain readable. The phone route retains its existing mobile layout.
+The reference is where the page started. Since 25 December 2026 (#1530) the desktop page follows the owner's approved cover detail mockup instead: a values row, a large photo beside the covers, then details, timeline, listings, condition and reports, all in view with no tabs. It is one arrangement scaled to the window, the same on a laptop and a wide screen. The phone route retains its existing mobile layout.
 
 All production content comes from the existing authenticated vehicle view model. No example dealers, amounts, photos or timestamps are embedded in application code. The image crops in `fixtures/` are test-only crops of the supplied reference.
 
@@ -22,11 +22,11 @@ These are lossless captures of the app with browser-intercepted fixtures. Real v
 
 - Navigation and Back to Submissions use the existing routes. The active navigation state follows the route, with Rewards following its feature flag.
 - Thumbnail selection and previous/next arrows change the hero image; enlarge opens a keyboard-dismissable photo dialog.
-- Market, Recon, Reports and History show the existing data and report actions.
+- Live market listings, Condition & recon and Reports show the existing data and report actions.
 - Deal done and No deal use the existing outcome sheets, permission checks, validation and API. Reopening an outcome remains available.
 - Contact opens the actual dealer's phone and WhatsApp options; it is disabled when no phone is available.
-- Trust Report invokes the existing PDF download action.
-- VIN, M&M code, private purchase offer and market listing links remain below the primary workspace.
+- Trust Report opens its options; the PDF is asked for only from there.
+- VIN and M&M code are in Vehicle details.
 
 ## Data semantics
 
@@ -48,7 +48,7 @@ From the repository root:
 python scripts/check_vehicle_detail_mockup.py http://localhost:8081
 ```
 
-Set `CHROMIUM_PATH` if using an existing Chromium executable. The script intercepts the API in the browser using deterministic fixtures and does not write to a real account. It checks gallery interaction, contact dialog, tabs, outcome validation and saves, PDF request, read-only/empty states, desktop and phone containment. Screenshots are renders of the actual Expo route, not a separate HTML mockup. This verifies frontend behavior; it does not replace live-backend integration checks.
+Set `CHROMIUM_PATH` if using an existing Chromium executable. The script intercepts the API in the browser using deterministic fixtures and does not write to a real account. It checks gallery interaction, contact dialog, the same layout at four window widths, outcome validation and saves, PDF request, read-only/empty states, desktop and phone containment. Screenshots are renders of the actual Expo route, not a separate HTML mockup. This verifies frontend behavior; it does not replace live-backend integration checks.
 
 ## Validation — 10 December 2026
 

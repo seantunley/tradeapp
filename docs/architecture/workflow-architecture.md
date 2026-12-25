@@ -522,8 +522,8 @@ the live feed for the car's own number of days and queues dealer notices. The de
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
-Managers open that log on a computer from the Deal log row under the car page's valuation timeline (#1101); the phone
-car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
+Managers open that log on a computer from the Deal log row at the foot of the car page's Valuation timeline card, which
+shows the four steps with their dates and is always in view (#1101, #1530); the phone car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
 The log gives no line of its own to bookkeeping fields that travel with a TransUnion value, such as when it was
 fetched, its M&M code and, from #1120, how the car was found (`tu_values_found_by`, and from #1182
 `price_found_by` for the set valuation): the value's own line covers them.

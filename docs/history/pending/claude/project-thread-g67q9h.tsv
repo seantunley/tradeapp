@@ -1,0 +1,6 @@
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Both desktop vehicle pages rebuilt from the owner's approved mockup: one layout scaled to the window, a larger photo with every photo under it, nothing folded away (#1530). Only the two vehicle page sections were checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-25 | {version} | What the by-hand vehicle page check covers after the new layout (#1530). Only these paragraphs were checked. |
+docs/architecture/performance-architecture.md	| 2026-12-25 | {version} | Transfer cost of showing every photo on the dealer's own vehicle page (#1530). Only this section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Where the Deal log opens on the new desktop vehicle page; the route is unchanged (#1530). Only this paragraph was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Where the Deal log opens on the new desktop vehicle page (#1530). Only this paragraph was checked. |
+docs/modules/cover-certificates.md	| 2026-12-25 | The locked certificate button and the reports on the new desktop Give cover page (#1530). Only these paragraphs were checked. |
