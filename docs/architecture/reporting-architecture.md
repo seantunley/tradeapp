@@ -409,6 +409,10 @@ The valuation PDF is the "TradeApp Trust Report" in its title, terms, seal and f
 
 A report built after the car is completed reads its recon photos from the same manifest as before. Those saved while the car was unseen stay with their lines in the [photo store](../../backend/core/photo_store.py), so they are printed beside the ones added on completion. Inspection photos are not printed. The details are part of what a report is built from, so the next request builds a new version; one already stored does not change.
 
+## The services in the service book (#1569, in review)
+
+When the dealer ticked the services due by the car's mileage, the [Trust Report](../../backend/pdf_valuation/service.py) prints "Services done" and, when any are missing, "Not in the book" with the service history, in the words the app uses. Nothing is printed when the dealer skipped them. The record is part of what a report is built from, so a stored version doesn't change and the next request builds a new one.
+
 ## Revision history
 
 | Date | Version | Change |

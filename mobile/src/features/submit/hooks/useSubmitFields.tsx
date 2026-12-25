@@ -1,4 +1,4 @@
-import type { WarrantyStatus } from "@/src/features/submit/submitTypes";
+import type { ServiceRecord, WarrantyStatus } from "@/src/features/submit/submitTypes";
 import { useCallback, useRef, useState } from "react";
 import { useNavigation, useLocalSearchParams } from "expo-router";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
@@ -23,7 +23,7 @@ export function useSubmitFields() {
   const [yearOfProduction, setYearOfProduction] = useState<number | null>(null);
   const [transmission, setTransmission] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
-  const [derivative, setDerivative] = useState<string | null>(null);
+  const [derivative, setDerivativeName] = useState<string | null>(null);
   const [yearRegistered, setYearRegistered] = useState<number | null>(null);
   // Identity (license-disc-scan-fed or manual)
   const [licenseDisk, setLicenseDisk] = useState<string | null>(null);
@@ -59,6 +59,9 @@ export function useSubmitFields() {
   const [serviceHistory, setServiceHistory] = useState<ServiceHistory | null>(null);
   const [lastServiceDate, setLastServiceDate] = useState<string>("");
   const [lastServiceMileage, setLastServiceMileage] = useState<string>("");
+  const [serviceRecord, setServiceRecord] = useState<ServiceRecord | null>(null);
+  // Every change of car sets its derivative again, and another version can be serviced at another distance (#1569).
+  const setDerivative = useCallback((name: string | null) => { setDerivativeName(name); setServiceRecord(null); }, []);
   // Photos + mileage
   const [photos, setPhotos] = useState<Record<PhotoKey, string>>({ front_quarter: "", front: "", driver_side: "", passenger_side: "", rear: "", interior: "" });
   const [mileage, setMileage] = useState<string>("");
@@ -193,7 +196,7 @@ export function useSubmitFields() {
     setError(null);
     setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     clearDraft();
-  }, [clearDraft, bumpForm, inspectionNotes]);
+  }, [clearDraft, bumpForm, inspectionNotes, setDerivative]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -219,6 +222,7 @@ export function useSubmitFields() {
     service_history: serviceHistory,
     last_service_date: lastServiceDate,
     last_service_mileage: lastServiceMileage,
+    service_record: serviceRecord,
     photos,
     mileage,
     paint_evidence: paintEvidence,
@@ -238,7 +242,7 @@ export function useSubmitFields() {
     marked_panels: markedPanels,
     ...(recordingIds.length ? { inspection_recording_ids: recordingIds } : {}),
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [recordingIds, make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, province, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [recordingIds, make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, serviceRecord, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, province, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -290,6 +294,8 @@ export function useSubmitFields() {
     setLastServiceDate,
     lastServiceMileage,
     setLastServiceMileage,
+    serviceRecord,
+    setServiceRecord,
     photos,
     setPhotos,
     mileage,

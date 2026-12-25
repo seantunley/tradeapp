@@ -9,6 +9,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 
 from core.media_execution import reports as report_pool
 from core.pdf_support import _compute_service_gap, _fmt_zar
+from models.submission import SERVICED_KM_MAX
 from .theme import (
     BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table, section,
     side_by_side, small, val_style,
@@ -26,6 +27,22 @@ def recon_total(sub: dict) -> float:
     """The car's reconditioning total, as the Reconditioning section and the condition block (#1037) both print it."""
     items = sub.get("reconditioning_items") or []
     return (sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in items)) if items else 0
+
+
+def _services(sub: dict) -> list:
+    """The services due by the car's mileage, and which aren't in its service book, when the dealer ticked them (#1569).
+    As the app words them (mobile redesign/vehicle/model.ts serviceRows)."""
+    record = sub.get("service_record") or {}
+    every, done = record.get("interval_km"), record.get("done") or []
+    mileage = int(sub.get("mileage") or 0)
+    if not every or mileage > SERVICED_KM_MAX or sub.get("service_history") == "No Service History":
+        return []
+    due = range(record.get("first_km") or every, mileage + 1, every)
+    missing = [km for km in due if km not in done]
+    if len(missing) == len(due):
+        return []
+    return [["Services done", f"{len(due) - len(missing)} of {len(due)}"],
+            *([["Not in the book", ", ".join(f"{km:,}" for km in missing) + " km"]] if missing else [])]
 
 
 async def add_service_and_reconditioning(ctx: PdfContext) -> None:
@@ -60,6 +77,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
         last = sub.get("last_service_date")
         service = [
             ["History", sub.get("service_history")],
+            *_services(sub),
             ["Last service", fmt_date(last) if last and last != "TBC" else "To be confirmed"],
             ["Service mileage", f"{int(sub.get('last_service_mileage')):,} km" if sub.get("last_service_mileage")
              else "To be confirmed"],

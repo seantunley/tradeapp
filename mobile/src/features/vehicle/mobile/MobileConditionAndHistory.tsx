@@ -5,6 +5,7 @@ import ConditionSection from "@/src/components/vehicle/ConditionSection";
 import IdentityLicenseSection from "@/src/components/vehicle/IdentityLicenseSection";
 import { computeServiceGap, formatMonthsAgo, formatKm } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { serviceRows } from "@/src/redesign/vehicle/model";
 
 /** Condition, reconditioning, service history and warranty (phone). */
 export function MobileConditionAndHistory({ view }: { view: VehicleDetailView }) {
@@ -103,6 +104,7 @@ export function MobileConditionAndHistory({ view }: { view: VehicleDetailView })
             <Text style={styles.sectionTitle}>Service History</Text>
             <View style={styles.detailsList}>
               <DetailRow label="History" value={sub.service_history} />
+              {serviceRows(sub).map(([label, value]) => <DetailRow key={label} label={label} value={value} />)}
               <DetailRow
                 label="Last Service"
                 value={sub.last_service_date && sub.last_service_date !== "TBC" ? sub.last_service_date : "TBC"}

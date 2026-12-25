@@ -223,6 +223,7 @@ Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../
 | vin, license_number, engine_number, colour, license_disk_data, license_disk_photo | Vehicle identity; VIN/engine can be TBC; registration normalized; media representation varies with cutover |
 | unseen, mechanical_condition, cosmetic_condition, interior_condition, history_condition, exterior_condition, tyre_condition, windscreen_condition, condition, overall_condition | Inspected four ratings 1–10; rounded weighted score 30/25/25/20; legacy fields |
 | service_history, last_service_date, last_service_mileage | Service evidence; TBC/null behavior |
+| service_record | Optional (#1569, in review): `interval_km`, `done` (the services in the service book) and, when the first service isn't at the interval, `first_km`, all in km. Null when skipped. No table, index or migration |
 | paint_evidence, paint_quality, accident_damage, accident_damage_types, rim_size | Conditional damage attributes |
 | reconditioning_items, reconditioning_total_zar | Embedded lines, category/label, amount_zar, photo references; rounded sum |
 | factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state; legacy boolean mirrors active |

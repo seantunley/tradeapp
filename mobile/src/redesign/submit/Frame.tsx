@@ -19,6 +19,7 @@ import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk, CONTROL } from "../tokens";
 import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows, Seg } from "../ui";
+import { serviceRows } from "../vehicle/model";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
@@ -53,6 +54,8 @@ export function Bars({ step, mint = false, labels = stepsFor(false) }: { step: S
 
 export const photoOf = (vm: SubmitVehicleVM) => PHOTO_ORDER.map((p) => vm.photos[p.key]).find(Boolean) || null;
 
+const services = (vm: SubmitVehicleVM) =>
+  serviceRows({ service_history: vm.serviceHistory, service_record: vm.serviceRecord, mileage: Number(digits(vm.mileage)) });
 const yesNo = (b: boolean | null | undefined) => (b ? "Yes" : "No");
 const plan = (v: string | null | undefined) => (v === "active" ? "Active" : v === "expired" ? "Expired" : "");
 
@@ -73,7 +76,8 @@ export function PhoneReview({ vm, edit }: { vm: SubmitVehicleVM; edit: (n: Step)
     const marked = vm.markedPanels?.length ?? 0;
     sections.push(
       [3, "Recon", [`${marked} ${marked === 1 ? "part" : "parts"} marked · ${vm.reconTotal ? rand(vm.reconTotal) : "No costs"}`]],
-      [4, "Service history", [SERVICE.find(([key]) => key === vm.serviceHistory)?.[1] ?? "Not selected"]],
+      [4, "Service history", [SERVICE.find(([key]) => key === vm.serviceHistory)?.[1] ?? "Not selected",
+        ...services(vm).map(([label, value]) => `${label}: ${value}`)]],
     );
   }
   return (
@@ -115,6 +119,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
     ]],
     [4, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
       ["Service history", SERVICE.find(([v]) => v === vm.serviceHistory)?.[1] ?? ""],
+      ...services(vm),
       ["Last service", [monthYear(vm.lastServiceDate), digits(vm.lastServiceMileage) ? km(Number(digits(vm.lastServiceMileage))) : ""].filter(Boolean).join(" · ")],
       ["Factory warranty", plan(vm.factoryWarrantyStatus)], ["Maintenance plan", plan(vm.maintenancePlanStatus)], ["Service plan", plan(vm.servicePlanStatus)],
     ]],

@@ -18,7 +18,7 @@ import { Btn, Tag } from "../ui";
 import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { VehicleRecon } from "./Tabs";
-import { serviceLabel, stripItems } from "./model";
+import { serviceLabel, serviceRows, stripItems } from "./model";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable } from "./DesktopCovers";
 import { MileageForAge } from "./MileageForAge";
@@ -69,6 +69,7 @@ function Details({ x, now }: { x: VehicleScreen; now: number }) {
     <Card title="Vehicle details" testID="vehicle-facts">
       <Facts testID="vehicle-additional-details" items={[
         { label: "Service history", value: serviceLabel(x.sub) ?? "Not recorded", color: serviceTone(x.sub?.service_history), testID: "service-history" },
+        ...serviceRows(x.sub).map(([label, value]) => ({ label, value })),
         ...["Year", "Province", "Transmission", "Fuel", "Colour"].map(label => ({ label, value: spec(label) })),
         ...(vin ? [{ label: "VIN", value: vin, code: true, span: 2 as const }] : []),
         ...(code ? [{ label: "M&M code", value: code, code: true }] : []),

@@ -38,6 +38,7 @@ import { draftStep, FORM_STEPS, type FormStep, provinceFor, type Step, stepsFor 
 import { StepCondition } from "./StepCondition";
 import { StepPhotos } from "./StepPhotos";
 import { StepRecon } from "./StepRecon";
+import { serviceInterval } from "@/src/features/submit/serviceIntervals";
 import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
@@ -269,7 +270,8 @@ function DealerWizard() {
             onPress={() => { go(3); if (!desk && step === last) setReviewing(true); }} />
         </Callout>
       ) : null}
-      {step === 4 ? <StepService vm={vm} cols={cols} /> : null}
+      {step === 4 ? <StepService vm={vm} cols={cols} interval={serviceInterval({ make_name: vm.make,
+        model_name: vm.model, derivative_name: vm.derivative, fuel_type: vm.fuelType, year_of_production: vm.yearOfProduction })} /> : null}
       {step === 5 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
       {step === last && !desk ? (
         <>

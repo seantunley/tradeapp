@@ -378,7 +378,7 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 
 ## Advert details in the market listings (#1529)
 
-**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts and the warning labels leave the module; phone numbers, sales people and everything else on the page are dropped.
+**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts, the warning labels and the service interval leave the module; phone numbers, sales people and everything else on the page are dropped.
 
 - The connection to a site stays open for a minute after a read, so the next advert doesn't set one up again (#1540).
 - One read serves every dealer for 24 hours. A failed read is remembered for 2 minutes. Details are kept in memory, or in Redis with the shared worker, and never in the vehicle market database.
@@ -411,6 +411,44 @@ The save values nothing and orders nothing: no call to a valuation, history or m
 ## After the UX check of 25 December 2026 (#1536)
 
 Text added to the ownership report spells the brand "TradeApp". Supplier calls, their claims and their cached answers are unchanged.
+
+## Service intervals (#1569, in review)
+
+How often a car is serviced comes from a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), by make, model, engine and, where a maker changed it, year. Nothing is looked up when a car is loaded, so there is no request, no waiting and no cost. The list was checked on 25 December 2026. It answers 21 483 of the 27 916 cars in the catalogue (77%). For the others the dealer is asked how often the car is serviced, and the dealer can change any figure.
+
+The sources are the maker's own South African pages and booklets first, then dealers and the motoring press. Used-car adverts only benchmark prices; they are not a source for facts about a car (owner, 25 December 2026). When a maker changes an interval, change the rule and its line here together.
+
+| Make | Distance in the list | Source |
+| --- | --- | --- |
+| Volkswagen | 15 000 km | Maker: [service questions](https://www.vw.co.za/en/owners-services/service-and-parts.html/__layer/layers/service---frequently-asked-questions/master.layer) |
+| Suzuki | 15 000 km | Maker: [guide](https://content.suzukiauto.co.za/hubfs/Service%20Maintenance%20Pillar%20Page%20CO%20-%20May%202020/Guide%20to%20extending%20the%20lifespan%20of%20your%20car.pdf?hsLang=en) |
+| Isuzu KB, D-Max, MU-X | 15 000 km | Maker: [news](https://isuzu.co.za/newsroom/isuzu-extends-service-plans-by-two-months) |
+| Hyundai | 15 000 km; light commercial vehicles 10 000 km; Tucson 1.7 diesel 30 000 km. The booklet doesn't say which group the H-1 and Staria people carriers are in, so the dealer is asked | Maker: [2025 booklet](https://cdn.hyundai.co.za/Hyundai_Service_Passport_-_Passenger_Vehicles_2025.pdf) |
+| Kia | 15 000 km | Maker: [manual, petrol engines in South Africa](https://ownersmanual.kia.com/docview/webhelp/doc/af7a2e9f-2fe6-45c3-ba58-4ff01242ce3f/topics/chapter8_4.html). Diesel engines were not confirmed |
+| Nissan | 15 000 km; Magnite 10 000 km | Maker: [Magnite](https://www.nissan.co.za/content/dam/Nissan/za/Maintenance/Magnite-Service-Schedule.pdf), [NP200](https://www.nissan.co.za/content/dam/Nissan/za/Maintenance/NP200.pdf). Dealer: [Navara](https://www.group1nissan.co.za/nissan-navara-service/) |
+| GWM, Haval | 15 000 km | Maker: [2024 guide](https://www.autocitygwm.co.za/wp-content/uploads/sites/7/2024/09/GWM-South-Africa_Vehicle-Warranty-and-Service-Guide_Jan-2024.pdf) |
+| Omoda, Jaecoo | 10 000 km, then every 15 000 km | Maker: [Omoda](https://www.omoda.co.za/owners-guide/warranty), [Jaecoo](https://www.jaecoo.co.za/owners-guide/warranty) |
+| Chery | 15 000 km | Dealer: [Tiggo 4 Pro](https://www.group1chery.co.za/chery-tiggo-4-pro-service) |
+| JAC T8 and T9, 2.0 turbodiesel | 10 000 km, then every 15 000 km. The T9 of 2024, except the Hunter: 10 000 km, then every 20 000 km. Cars from before 2024: every 10 000 km. The T9 plug-in hybrid has no published figure, so the dealer is asked | Maker: brochures for the [T9, December 2026](https://jacmotors.co.za/wp-content/uploads/2026/12/JAC-T9-Brochure-Spec-Brochure-Dec-2026.pdf), the [Hunter, October 2025](https://jacmotors.co.za/wp-content/uploads/2025/10/JAC-T9-Hunter-Spec-Brochure-Oct-2025.pdf) and the [T8, September 2026](https://jacmotors.co.za/wp-content/uploads/2026/09/JAC-T8-2.0-CTi-Spec-Brochure-Sept-2026.pdf); [change of 1 July 2024](https://jacmotors.co.za/jac-motors-extends-service-intervals/). When the T9 went from 20 000 to 15 000 km wasn't announced: 2025 follows the Hunter's brochure of that year |
+| Mahindra Pik Up | 10 000 km, then every 20 000 km | Maker: [S11 brochure](https://www.rolamahindra.co.za/wp-content/uploads/2026/08/20430-Mahindra-Karoo-DC-S11AT-PikUp-Brochure-Nov-2025.pdf). Press, for the S6 |
+| Mahindra XUV 3XO | 15 000 km | New-car specification: [cars.co.za](https://www.cars.co.za/newcars/Mahindra/XUV-3XO/1.2T-AX7L/) |
+| LDV, MG, BAIC, Changan | 15 000 km | Maker: [LDV](https://ldvsouthafrica.co.za/book-a-service/), [MG](https://www.mgmotor.co.za/service-maintenance-plan.html), [BAIC](https://baicwestrand.co.za/wp-content/uploads/2024/06/BAIC-Warranty-Manual-South-Africa-20221014.pdf), [Changan](https://www.changanmotors.co.za/service-plans/) |
+| Subaru, Mitsubishi, Opel | 15 000 km | Maker: [Subaru](https://www.subaru.co.za/owners/maintainence-plan/), [Mitsubishi](https://mitsubishi-motors.co.za/?p=6571) (Triton and Outlander Sport), [Opel](https://opel.co.za/owners.html) |
+| Land Rover | About 26 000 km; Si4 petrol engines about 16 000 km; Defender 2.2 diesel 20 000 km | Maker: [interval change](https://www.landrover.co.za/ownership/service-and-maintenance/faq-service-interval-change.html) for 26 000 km. The figures by engine were read in search results of the same site, not on a page. Its [general questions](https://www.landrover.co.za/ownership/contact-us/faq.html) say newer cars work out their own service, so it is a guide |
+| BMW | About 15 000 km | Retailer: [15 000 km or 12 months](https://www.cfaomobility.co.za/bmw/blog/bmw-service-plans-maintenance-costs-and-ownership-guide/). The [maker](https://www.bmw.co.za/en/service-portal.html) says the car works it out |
+| Mercedes-Benz | About 15 000 km | Maker, other markets: [15 000 km](https://www.mercedes-benz-mena.com/static/pdfs/1-2&3-years-warranty_booklet-ice.pdf), [25 000 km](https://mercedes-benz.com.au/passengercars/services/maintenance.html). [15 000 to 25 000 km](https://www.warrantyextender.co.za/extended-service-plans/mercedes-benz/) is usual in South Africa |
+| Audi | About 15 000 km | Maker, not only South Africa: [oil service 15 000 km, inspection 30 000 km](https://emea-dam.audi.com/adobe/assets/urn:aaid:aem:1a4901c1-9a50-41e9-964f-c9b24983dd6f/original/as/MY23_Audi_Service_Intervals_website.pdf) |
+| Mini | About 20 000 km | Press: [CAR magazine](https://www.carmag.co.za/news/7-cheapest-cars-in-sa-with-a-maintenance-plan-as-standard/) |
+| Toyota | 10 000 km for Hilux, Fortuner diesel, FJ Cruiser, Prado, Land Cruiser 200, Quantum and Etios; 15 000 km for the other cars. The list gives the Land Cruiser 300 the 200's figure. The Land Cruiser 70 and Dyna ask the dealer | Press: [CAR magazine](https://www.carmag.co.za/news/heres-how-toyota-sas-revamped-service-plans-work/), [Corolla Cross](https://citizen.co.za/motoring/2637342/toyota-corolla-cross-video-preview-price-south-africa-2021) |
+| Ford | 15 000 km | Press: [Dealerfloor](https://dealerfloor.co.za/dont-underestimate-the-value-of-a-good-service?token=n9) |
+| Honda | 15 000 km; CR-V 1.5 turbo 10 000 km | Press: [HR-V](https://www.cars.co.za/motoring-news/honda-hr-v-2022-review/127518/). New-car specification: [CR-V](https://www.car-specs.za.net/honda/cr-v/1-5t-exclusive-cvt-february-2024/) |
+| Mazda, Peugeot | 15 000 km | Workshops: [Mazda](https://www.autoworks.co.za/car-services/mazda-service/), [Peugeot](https://www.propeugeotspares.co.za/blog/peugeot-service-schedule-intervals-costs-sa/) |
+| Volvo | 20 000 km | Press: [CAR magazine](https://www.carmag.co.za/news/volvo-south-africa-introduces-extended-maintenance-plan-for-new-xc60-models/) |
+| Renault, Lexus, Abarth, Alfa Romeo, Foton Tunland, Proton X50, Jeep Wrangler | 15 000 km | Press: [Lexus](https://autoworld.co.za/result/Articles/LEXUS-LC-500-WELCOMES-A-SPEC-CHANGE-IN-SOUTH-AFRICA-2507), [Abarth and Alfa Romeo](https://www.carmag.co.za/news/7-cheapest-cars-in-sa-with-a-maintenance-plan-as-standard/), [Foton](https://topchinesecarbrands.co.za/articles/foton-service-plan-cost-south-africa/), [Jeep](https://www.cars.co.za/motoring-news/jeep-wrangler-2021-review/85087/). New-car specification: [Proton](https://newcars.changecars.co.za/buy/proton/x50-15t/1196). Renault is from reviews of the Duster and Clio |
+| Jetour Dashing and X70 | 10 000 km | Dealer: [Jetour](https://williamsimpsonjetour.co.za/news/jetour-after-sales-support/) |
+| Electric cars: Audi, Porsche, Volvo 30 000 km; BYD, Mercedes-Benz 20 000 km; GWM 15 000 km | As shown. Any other electric car asks the dealer | Press: [MyBroadband](https://mybroadband.co.za/news/motoring/588676-electric-car-service-problem-in-south-africa.html) |
+
+Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan say the normal services still fall at 15 000, 30 000 and 45 000 km after it, so it isn't listed.
 
 ## Revision history
 

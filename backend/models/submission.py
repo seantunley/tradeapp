@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.config import MAX_FEED_DAYS
 from models.registration import PROVINCES
@@ -109,6 +109,26 @@ ServiceHistory = Literal[
     "Partial Service History",
     "No Service History",
 ]
+INTERVAL_KM = (5_000, 50_000)  # the shortest and longest service interval taken as one
+SERVICED_KM_MAX = 1_000_000  # no services are listed for a car beyond this (mobile redesign/vehicle/model.ts too)
+
+
+class ServiceRecord(BaseModel):
+    """Which of the services due by the car's mileage are in its service book: 15 000 and 30 000 of a car serviced every
+    15 000 km (#1569). `first_km` is where they start when that isn't the interval itself: 10 000, then 25 000 and 40 000.
+    Left out altogether when the dealer skips it."""
+    model_config = ConfigDict(extra="forbid")
+    interval_km: int = Field(ge=INTERVAL_KM[0], le=INTERVAL_KM[1])
+    first_km: int | None = Field(default=None, ge=INTERVAL_KM[0], le=INTERVAL_KM[1])
+    done: list[int] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def _due(self):
+        first = self.first_km or self.interval_km
+        if any(km < first or km > SERVICED_KM_MAX or (km - first) % self.interval_km for km in self.done):
+            raise ValueError("Each service must fall on the interval")
+        self.done = sorted(set(self.done))
+        return self
 
 
 def clean_extras(value) -> list[str]:
@@ -323,6 +343,7 @@ class Inspection(BaseModel):
     service_history: Optional[ServiceHistory] = None
     last_service_date: Optional[str] = None   # ISO date or None → "TBC"
     last_service_mileage: Optional[int] = None
+    service_record: Optional[ServiceRecord] = None
 
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
