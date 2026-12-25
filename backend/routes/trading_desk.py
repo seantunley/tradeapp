@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -19,11 +19,12 @@ from core.list_thumbnails import reuse_thumbnails
 from core.read_pair import read_pair
 from core.tenancy import dealership_scope
 from core.util import parse_iso
+from core.value_estimate import estimate, latest_no_price
 from core.vehicle_page import DeadlinePage, receiving_times
 from docstore import Via, read_together
 from routes.cover import (GIVEN_CAP, _LATER_FIELDS, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures,
                           cards_of, deadline_page, photo_later, waiting_ids)
-from routes.submissions import MY_CAP, my_submissions_scope
+from routes.submissions import _LIST_VALUE_FIELDS, MY_CAP, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
 
@@ -31,6 +32,10 @@ IDENTITY = ("id", "reference", "make_name", "model_name", "derivative_name", "ye
 GIVING = IDENTITY + ("dealership_province", "open_until", "created_at", "submitted_at", "can_place_cover", "tu_values_trade", "tu_values_retail", "value_estimate", "has_trust_report")
 OFFER_FIELDS = {"_id": 0, **dict.fromkeys(("id", "submission_id", "price_zar", "status", "created_at", "updated_at", "history",
     "agent_user_id", "agent_dealership_id", "original_price_zar", "last_price_change", "declined_at"), 1)}
+# What a dealer's own car needs for the board (#1544): its trade and retail, or the estimate standing in, and its closing time.
+# The guide behind an estimate is read here and never sent.
+OWN_VALUES = ("tu_values_trade", "tu_values_retail")
+_OWN_INPUTS = (*OWN_VALUES, "derivative_name", "mm_code", "cover_relisted_at", "feed_days", *_LIST_VALUE_FIELDS)
 EARLIEST = datetime.min.replace(tzinfo=timezone.utc)
 
 
@@ -72,6 +77,7 @@ def _summarize(covers: list[dict]):
     top = None
     top_rank = None
     open_count = 0
+    amounts = Counter()
     for cover in covers:
         if not cover.get("id"):
             complete = False
@@ -85,14 +91,23 @@ def _summarize(covers: list[dict]):
         if (cover.get("status") or "active") == "active":
             open_count += 1
             if valid_cover_price(cover.get("price_zar")):
+                amounts[cover["price_zar"]] += 1
                 rank = (-cover["price_zar"], parse_iso(cover.get("created_at")) or EARLIEST, cover["id"])
                 if top_rank is None or rank < top_rank:
                     top = cover
                     top_rank = rank
     placement, revision = _latest(placements), _latest(revisions)
     latest = _latest([e for e in (placement, revision) if e])
-    return {"open_cover_count": open_count, "top": {"cover_id": top["id"], "amount": top["price_zar"]} if top else None,
+    # Each different price once, with how many covers stand at it: [[400000, 2], [410000, 1]].
+    return {"open_cover_count": open_count, "open_amounts": sorted(amounts.items()), "top": {"cover_id": top["id"], "amount": top["price_zar"]} if top else None,
             "latest_placement": placement, "latest_revision": revision, "latest": latest, "activity_complete": complete}
+
+
+def _own_facts(car: dict) -> dict:
+    """The car as its own dealership's board shows it: the values every other screen shows for it, and when its covers close."""
+    values = {key: None if latest_no_price(car) else car.get(key) for key in OWN_VALUES}
+    return {**{key: car[key] for key in (*IDENTITY, "thumbnail_rev", "updated_at", "created_at", "submitted_at") if key in car},
+            **values, "value_estimate": estimate(car), "open_until": feed_until(car)}
 
 
 async def _cards_and_covers(query, ids, pictures) -> tuple[dict, dict]:
@@ -102,7 +117,8 @@ async def _cards_and_covers(query, ids, pictures) -> tuple[dict, dict]:
         ("users", {"id": Via(0, "agent_user_id")}), ("dealerships", {"id": Via(0, "agent_dealership_id")}),
         ("dealerships", {"id": Via(2, "dealership_id")})],
         projections=[OFFER_FIELDS, {"_id": 0, "created_at": 1, "submitted_at": 1,
-                                    **dict.fromkeys(IDENTITY if pictures else (*IDENTITY[:-1], "updated_at", "thumbnail_rev"), 1)},
+                                    **dict.fromkeys(IDENTITY if pictures else (*IDENTITY[:-1], "updated_at", "thumbnail_rev"), 1),
+                                    **dict.fromkeys(_OWN_INPUTS, 1)},
                      {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealership_id": 1},
                      *[{"_id": 0, "id": 1, "name": 1}] * 2])
     users = {u["id"]: u for u in users}
@@ -118,7 +134,7 @@ async def _cards_and_covers(query, ids, pictures) -> tuple[dict, dict]:
             info = agent.get("dealer_info") or {}
             fact["dealer"] = dealers.get(offer.get("agent_dealership_id") or agent.get("dealership_id"))
             fact["agent"] = " ".join(info.get(key) or "" for key in ("first_name", "last_name")).strip() or None
-    return {car["id"]: car for car in cars}, summaries
+    return {car["id"]: _own_facts(car) for car in cars}, summaries
 
 
 def _by_car(ids, covers) -> dict:
