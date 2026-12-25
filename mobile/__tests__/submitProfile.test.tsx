@@ -9,7 +9,7 @@ import { CarCard } from "@/src/redesign/submit/CarCard";
 import { stepProgress, WizardSteps } from "@/src/redesign/submit/Progress";
 import { StepPhotos } from "@/src/redesign/submit/StepPhotos";
 
-jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
+jest.mock("@/src/redesign/tokens", () => ({ ...(jest.requireActual("@/src/redesign/tokens") as object), useDesk: () => true }));
 
 const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
 const ALL = { front_quarter: PHOTO, front: PHOTO, driver_side: PHOTO, passenger_side: PHOTO, rear: PHOTO, interior: PHOTO };
