@@ -273,7 +273,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | MAX_REQUEST_BYTES | Railway | 48 MiB, for photo and file endpoints with a session; otherwise 1 MB, or 64 KB without a session, checked before the body is read (#1508) |
 | TURNSTILE_HOSTNAMES / TURNSTILE_TEST_BYPASS_TOKEN | Railway | production no test bypass |
 
-The [web policy](../../infrastructure/cloudflare/web/policy.json) restricts script, frame and connection sources, uses frame-ancestors 'self' and object-src 'none', upgrades insecure requests and sets X-Frame-Options DENY and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
+The [web policy](../../infrastructure/cloudflare/web/policy.json) restricts script, frame and connection sources, uses frame-ancestors 'self' and object-src 'none', upgrades insecure requests and sets X-Frame-Options DENY and nosniff. Camera, microphone and geolocation permitted for self only. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
 
 ## 8. Assurance matrix and incident runbook
 Test sources under backend/tests_docstore: test_origin_guard, test_origin_visitor_ip, test_sec03_field_encryption, test_sec05_sessions, test_sec11_cookie_session, test_passkeys_mfa, test_mfa_races, test_session_binding, test_sensitive_reads, test_trust_report_privacy, test_api_no_store, test_audit_integrity, test_log_leaks. Presence verified, not executed.
@@ -705,6 +705,12 @@ The [condition route](../../backend/routes/submission_condition.py) takes the sa
 ## After the UX check of 25 December 2026 (#1536)
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
+
+## Where a car was loaded (#1563, in review)
+
+The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `geolocation=(self)`; frames and other origins stay refused, and the browser still asks the dealer. The separate recovery site keeps `geolocation=()`, so cars loaded there have the reason "denied".
+
+A car's position is shown to TradeAPP admins only. [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) reads the dealer answers of the loading and a covering dealership and fails if one holds it. The position is what the device reports: it can be wrong or faked, and is no proof of where a car stood.
 
 ## Revision history
 

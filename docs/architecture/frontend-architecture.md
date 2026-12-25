@@ -1148,6 +1148,10 @@ No app code changed, so app versions already installed show the same. The phone 
 - **One mapping.** [inspectionAnswers.ts](../../mobile/src/features/submit/inspectionAnswers.ts) turns the fields into the request for both Submit and this page, so the two can't drift.
 - **Code size.** The offer and button are in their own small file, so a car's page does not load Submit's steps. The page's code loads when it is opened; it is in the [page list](../../mobile/src/navigation/pageCode.ts) but is not fetched ahead for everyone.
 
+## Where a car was loaded (#1563, in review)
+
+[useCarLocation](../../mobile/src/features/submit/carLocation.ts) asks the device once, when the dealer moves past the vehicle step of a new car. Back on that step, or with another draft opened, the position is read afresh. Submit waits at most 3 seconds for an answer still on its way, then sends `timeout`. An edited car isn't asked for. The [browser version](../../mobile/src/features/submit/deviceLocation.web.ts) uses the browser's own API and adds no library to the web app; the [native version](../../mobile/src/features/submit/deviceLocation.ts) uses `expo-location`, which needs a new iOS and Android build. The admin car page's Summary shows it as "Loaded from", with a map link that opens Google Maps only when it is pressed.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -578,6 +578,10 @@ No new setting, secret or server switch. Dealers get one more notification choic
 
 The app's display name, the register's descriptions and the default labels spell the brand "TradeApp". No setting was added, renamed or given a new default, and the app identity stays `za.co.tradeapp.app`. An entry of the secrets register opens in the cockpit's one pop-up instead of a side sheet.
 
+## Where a car was loaded (#1563, in review)
+
+No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
+
 ## Revision history
 
 | Date | Version | Change |

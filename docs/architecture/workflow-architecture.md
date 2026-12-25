@@ -851,6 +851,13 @@ On the desktop Give cover page, declining a car opens the next one in the queue.
 
 Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Trading Desk says "active" for a cover that stands, and "Closing times" for the days left. These are wording changes only: the stored statuses and the rules behind them are the same.
 
+## Where a car was loaded (#1563, in review)
+
+1. The vehicle step of a new car says that the device's location is saved with it.
+2. Moving on asks the device once. The dealer keeps working while it answers.
+3. Submit sends the position, or the reason there is none: refused, not available, or too slow (after 3 seconds).
+4. The car is saved either way. An edit keeps the position of the first version.
+
 ## Revision history
 
 | Date | Version | Change |

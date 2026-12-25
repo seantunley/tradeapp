@@ -265,6 +265,10 @@ An earlier valuation of the same VIN is now matched in PostgreSQL on the light c
 
 No collection, field or index was added or changed. Startup labels the first admin account of an empty database "TradeApp".
 
+## Where a car was loaded (#1563, in review)
+
+In `submissions`, `loaded_location` holds where the device was when the car was loaded, or the reason there is no position (about 120 bytes). It is null on a car sent by an older app, and missing on cars from before this change. No table or index changed.
+
 ## Revision history
 
 | Date | Version | Change |

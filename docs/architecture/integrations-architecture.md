@@ -406,6 +406,10 @@ The save values nothing and orders nothing: no call to a valuation, history or m
 
 Text added to the ownership report spells the brand "TradeApp". Supplier calls, their claims and their cached answers are unchanged.
 
+## Where a car was loaded (#1563, in review)
+
+No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
+
 ## Revision history
 
 | Date | Version | Change |

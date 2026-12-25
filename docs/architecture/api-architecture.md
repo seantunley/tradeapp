@@ -1271,6 +1271,14 @@ Recon, marks and inspection photos can be saved by `PATCH` while a car is still 
 
 Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
 
+## Where a car was loaded (#1563, in review)
+
+`POST /api/submissions` accepts an optional [`loaded_location`](../../backend/models/submission.py): `status` (`ok`, `denied`, `unavailable` or `timeout`) and, for `ok`, `lat`, `lng`, `accuracy_m` and `read_at` (by the device's clock). A value that can't be read is dropped and the car is still saved, so it never causes a 422. It takes no part in the Idempotency-Key comparison: a retry that reads another position is the same car.
+
+`POST /api/submissions/{id}/resubmit` ignores the field and carries over the one of the version it replaces.
+
+`GET /api/submissions/{id}` returns it to admins only. No answer to a dealer holds it, not even to the one who loaded the car: [`ADMIN_ONLY`](../../backend/core/cover_view.py) is removed from the owner's view, and the covering dealer's view is an allowlist without it.
+
 ## Revision history
 
 | Date | Version | Change |

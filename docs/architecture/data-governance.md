@@ -324,6 +324,10 @@ Completing a car loaded unseen stores the same vehicle details as an ordinary su
 
 New log findings, reports and business events spell the brand "TradeApp"; stored rows keep the wording they were written with. Rule names, categories and retention are unchanged. The cockpit's audit screens show dates in one style.
 
+## Where a car was loaded (#1563, in review)
+
+`loaded_location` can say where a person was, so it is personal data. It is kept on the car record with the same trash and retention, and is shown to admins only. The permanent audit trail never copies it (`AUDIT_OMIT_FIELDS` in [governance](../../backend/governance.py)). The dealer is told on Submit's vehicle step, and the device asks for permission. The privacy policy does not name precise location yet; #247 must cover it before production.
+
 ## Revision history
 
 | Date | Version | Change |
