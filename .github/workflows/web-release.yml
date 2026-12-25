@@ -3,7 +3,8 @@
 #
 # It can't wait inside ci.yml, nor in any run that is still going: Railway starts the API only when every workflow run on
 # the commit has finished, so each would wait for the other. Railway marks the commit "success" when the API is live, and
-# also when it had nothing to deploy ("No deployment needed"). That mark starts this. If the API release fails there is no
+# also when it had nothing to deploy ("No deployment needed"). That mark starts this. With nothing to deploy it comes before
+# CI has finished, so the first step waits for CI (#1573); Railway has decided by then. If the API release fails there is no
 # such mark and the web app stays as it is; run this by hand on main to publish anyway.
 #
 # The name must stay "CI": the AWS sign-in of the archive job trusts only a workflow of that name
@@ -27,7 +28,7 @@ jobs:
       && (github.event_name == 'workflow_dispatch' || (github.event.context == 'tradeapp-dev - tradeapp-api'
       && github.event.state == 'success' && github.event.sha == github.sha)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     environment: cloudflare-web-dev
     concurrency:
       group: web-release-dev
@@ -51,6 +52,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          for _ in $(seq 60); do  # at most 20 minutes; a commit the API was released for has finished CI already
+            state=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 1 --json status --jq '.[0].status // empty')
+            if [ "$state" = completed ]; then break; fi
+            sleep 20
+          done
           run=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -z "$run" ]; then
             echo "::error::CI has no green run for $GITHUB_SHA. Once it has, run this workflow by hand on main."
