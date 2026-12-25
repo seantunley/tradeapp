@@ -1,7 +1,7 @@
 // Live listings for this vehicle on one site, read by the backend (/api/live-listings) and summarised: price and
 // mileage spread, colours, and each listing as a card with its photo and details (tap to open the advert). Results
 // load inside the app; the site's own search page is offered as a link.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Image as RNImage, Linking, Platform, StyleSheet, Text, View } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Image } from "expo-image";
@@ -16,8 +16,10 @@ import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, ty
 import { sastLocaleString } from "@/src/utils/sast";
 import { InfoTip } from "@/src/redesign/InfoTip";
 import { MATCH_TIP } from "@/src/redesign/keyTerms";
-import { useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
+import { AUTO_ADVERTS, useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
+import { placeOf } from "@/src/features/vehicle/carPlace";
 import { AdvertFacts, AdvertSheet, warningPill, type ListingCondition } from "@/src/redesign/vehicle/AdvertDetails";
+import { PlaceNote, PlaceRow, type PlacedCar } from "@/src/redesign/vehicle/CarPlace";
 
 export type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -175,6 +177,8 @@ export type LiveListingsResultsProps = {
   carYear?: number | null;
   /** The car being viewed, sent so the backend can keep re-checking its search while it is open for cover (#345). */
   submissionId?: string | null;
+  /** The car on screen, shown at its place among the exact matches of its year (#1532). */
+  placed?: PlacedCar | null;
   colors: any;
   /** Desktop-width layout: bigger photos and a wider summary grid. */
   wide?: boolean;
@@ -190,7 +194,7 @@ const openSafe = (url: unknown, site: ListingsSite) => {
 const asAt = (t?: number) => (t ? sastLocaleString(t * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
-  site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide, skin,
+  site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, placed, colors, wide, skin,
 }: LiveListingsResultsProps) {
   const styles = React.useMemo(() => skin?.styles(!!wide) ?? makeStyles(colors, !!wide), [colors, wide, skin]);
   const meta = SITE_META[site];
@@ -242,8 +246,21 @@ export function LiveListingsResults({
   const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
   const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
   const rows = applyFilters(all, f);
-  // AutoTrader's own pages: the exact matches on screen, cheapest first. The results never wait for them.
-  const details = useAdvertDetails(key, site === "autotrader" ? rows.filter((l) => l.match === "exact" && safeListingUrl(l.url, site)).map((l) => l.url) : []);
+  // The car has a place only among the adverts it is placed by: the exact matches of its own year.
+  const ownView = f.match === "exact" && !!carYear && f.year === String(carYear);
+  const mileage = placed?.mileage ?? null;
+  const place = useMemo(() => (r?.status === "ok" && Array.isArray(r.listings) && ownView && mileage != null
+    ? placeOf(applyFilters(r.listings, defaultFilters(carYear)), mileage) : null), [r, ownView, carYear, mileage]);
+  const placeRow = useRef<View>(null);
+  const showPlace = () => { // a DOM element on the web
+    const el = placeRow.current as unknown as HTMLElement | null;
+    el?.scrollIntoView({ block: "center" });
+    el?.focus({ preventScroll: true });
+  };
+  // AutoTrader's own pages: the exact matches on screen, those around this car first, or the cheapest when it
+  // has no place. The results never wait for them.
+  const pages = site === "autotrader" ? rows.filter((l) => l.match === "exact" && safeListingUrl(l.url, site)).map((l) => l.url) : [];
+  const details = useAdvertDetails(key, pages.slice(Math.max(0, Math.min((place?.at ?? 0) - AUTO_ADVERTS / 2, pages.length - AUTO_ADVERTS))));
   const [reading, setReading] = useState<{ open: boolean; l: Listing } | null>(null);
   const nameOf = (l: Listing) => `${l.year ?? ""} ${names?.make} ${names?.model} ${l.variant}`.trim();
   const card = (l: Listing, testID?: string) => (
@@ -396,8 +413,15 @@ export function LiveListingsResults({
             <Text style={styles.note}>Colours: {s.colours.map((c) => `${c.colour} ${c.count}`).join(" · ")}</Text>
           ) : null}
 
+          {/* ponytail: the jump is web only (phones use the web app); a store build needs the sheet's ScrollView ref. */}
+          {place && placed ? <PlaceNote place={place} own={placed.own} listed={rows.length} onShow={Platform.OS === "web" ? showPlace : undefined} /> : null}
           <Text style={styles.sectionTitle}>{rows.length} listing{rows.length === 1 ? "" : "s"}</Text>
-          {rows.map((l) => card(l))}
+          {rows.slice(0, place?.at ?? rows.length).map((l) => card(l))}
+          {place?.at != null && placed ? (
+            <PlaceRow place={place} car={placed} rowRef={placeRow} styles={styles} wide={!!wide}
+              specs={[km(mileage), transmission, fuel].filter((t): t is string => !!t)} />
+          ) : null}
+          {place?.at != null ? rows.slice(place.at).map((l) => card(l)) : null}
         </>
       )}
       {similar.length ? (
