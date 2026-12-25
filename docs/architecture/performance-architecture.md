@@ -293,17 +293,20 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
-## Advert details in the market listings (#1529)
+## Advert details in the market listings (#1529, #1540)
 
 The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:
 
 | What | Cost |
 | --- | --- |
 | One AutoTrader advert page | About 29 KB compressed from the site and 0.4 s (12 adverts), then kept 24 hours for every dealer |
-| Opening the AutoTrader results for a car nobody opened that day | One more request from the app and at most 10 advert pages, about 290 KB from the site, read one at a time: 1.3 s on a local server |
+| Opening the AutoTrader results for a car nobody opened that day | At most 8 advert pages, about 230 KB from the site. The first six were on their cards 0.4 s after the list, on a local server |
+| Scrolling on through 50 adverts nobody opened that day | One page per advert reached, 8 at a time. No card was still waiting when it came on screen, on a local server |
 | WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
 
-The balance is on purpose. Loading every advert would cost up to 75 pages per search, so only the first 10 exact matches load by themselves and the others load when a dealer asks.
+The balance is on purpose. Every card shows its details without a press, but an advert is read only when the dealer scrolls near it. Reading them all at once would cost up to 75 pages per search.
+
+A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
 ## What the report order fixes cost (#1499, in review)
 
