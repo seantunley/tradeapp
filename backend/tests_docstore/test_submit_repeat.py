@@ -141,8 +141,49 @@ def test_a_car_sent_before_it_had_a_draft_is_known_again_from_that_draft(monkeyp
         theirs = await send("form-one-key", who=auth(tokens["b"]))
         assert theirs.status_code == 200 and not theirs.json().get("duplicate"), theirs.text
 
-        # A car kept under the key as it was sent, by a server from before this: still known.
+        # A car kept under the key as it was sent, by a server still running beside this one: still known.
         await db.submissions.update_one({"id": first.json()["id"]}, {"$set": {"idempotency_key": "older-app-key"}})
         assert (await send("older-app-key")).json()["id"] == first.json()["id"]
+
+    run(monkeypatch, scenario)
+
+
+def test_a_car_kept_as_its_form_sent_it_is_known_again_from_its_draft(monkeypatch):
+    """The server before this kept a car under the form's create key. Its answer was lost, the draft was saved after it, and
+    the app is opened again after the update: the draft's key alone comes. `keep_by_draft` ties the two, once."""
+    async def scenario(api, tokens, db):
+        from core import save_runs
+        from routes import submission_ai as ai
+        from services.submission_builder import keep_by_draft
+        from unique_indexes import ensure_unique_indexes
+        assert not await ensure_unique_indexes(db, migrate=set())
+        a = auth(tokens["a"])
+        await _dealer(db)
+        send = lambda key, car: api.post("/api/submissions", headers={**a, "Idempotency-Key": key}, json=car)  # noqa: E731
+        older = lambda sid, **sets: db.submissions.update_one({"id": sid}, {"$set": sets})  # noqa: E731
+        ids = [(await send(f"form-key-{n}", car)).json()["id"] for n, car in enumerate((CAR_A, CAR_B))]
+        for n, sid in enumerate(ids):
+            await older(sid, idempotency_key=f"form-key-{n}")  # as that server kept them
+        car = await db.submissions.find_one({"id": ids[0]})
+        await older(ids[0], ad_blurb={"copy": "x", "input_fp": ai._input_fp(car, await ai._reports(car))})
+        # The second was already loaded twice. An older one has no mark: its key was never a draft's.
+        twice = {**CAR_B, "license_number": "BBB 222 GP"}
+        assert (await send(f"draft-{save_runs.created_id('ua', 'form-key-1')}", twice)).json().get("duplicate") is None
+        old = (await send("form-key-2", {**CAR_A, "vin": "WVWZZZ6RZEY000003", "license_number": "CCC 333 GP"})).json()["id"]
+        await db.submissions.update_one({"id": old}, {"$set": {"idempotency_key": "form-key-2"}, "$unset": {"idempotency_details": ""}})
+
+        saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "form-key-0", "data": {"vin": CAR_A["vin"]}})
+        draft = f"draft-{saved.json()['draft']['id']}"
+        assert await keep_by_draft() == 1
+        again = await send(draft, CAR_A)
+        assert again.status_code == 200, again.text
+        assert again.json()["duplicate"] is True and again.json()["id"] == ids[0]
+        assert (await send("form-key-0", CAR_A)).json()["id"] == ids[0]  # and still under the form's own
+        kept = {r["id"]: r["idempotency_key"] async for r in db.submissions.find({"dealer_id": "ua"}, {"id": 1, "idempotency_key": 1})
+                if r.get("idempotency_key")}
+        assert (kept[ids[0]], kept[ids[1]], kept[old]) == (draft, "form-key-1", "form-key-2")
+        car = await db.submissions.find_one({"id": ids[0]})
+        assert car["ad_blurb"]["input_fp"] == ai._input_fp(car, await ai._reports(car))  # its advert text isn't made again
+        assert await keep_by_draft() == 0
 
     run(monkeypatch, scenario)

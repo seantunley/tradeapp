@@ -81,6 +81,35 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     return answer
 
 
+async def keep_by_draft() -> int:
+    """Cars kept under the key as their form sent it, from before `save_runs.submit_key`: kept under their draft's from
+    here on, so one whose answer was lost is known again when it comes from Saved drafts (#1499). Only cars with
+    `idempotency_details`: before those, a key was never a draft's. Each is changed on its locked row, and what was
+    made from it stays current. One already loaded twice is left as it is. Safe to run again. Returns how many."""
+    import docstore
+    from services import cartrust_files
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    done, last = 0, ""
+    while rows := await db.submissions.find(
+            {"id": {"$gt": last}, "idempotency_details": {"$exists": True},
+             "idempotency_key": {"$type": "string", "$not": {"$regex": "^draft-"}}},
+            {"_id": 0, "id": 1}).sort("id", 1).limit(200).to_list(200):
+        last = rows[-1]["id"]
+        for row in rows:
+            try:
+                async with docstore.transaction(db):
+                    car = (await db.submissions.find_locked({"id": row["id"]}) or [None])[0]
+                    key = (car or {}).get("idempotency_key")
+                    if not key or not car.get("dealer_id") or (kept := save_runs.submit_key(car["dealer_id"], key)) == key:
+                        continue
+                    sets = await cartrust_files._restamped(car, {**car, "idempotency_key": kept})
+                    await db.submissions.update_one({"id": car["id"]}, {"$set": {"idempotency_key": kept, **sets}})
+                    done += 1
+            except docstore.DuplicateKeyError:
+                logger.info("submit keys: %s was loaded twice before; both stay as they are", row["id"])
+    return done
+
+
 async def next_version_reference(base_ref: str) -> str:
     """Return the next `-vN` reference for a chain of re-submitted
     valuations (Aug 2026 Edit & Re-submit feature).

@@ -240,6 +240,32 @@ def _start_photo_move() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
+def _start_submit_keys() -> None:
+    """Once per database (#1499): cars kept under the key as their form sent it are kept under their draft's. Again ten
+    minutes later, for a car the server before this one still took while it was being replaced. In the background; a
+    server stopped before that starts over."""
+    from core.config import APP_ENV
+    if APP_ENV == "test":  # tests call keep_by_draft themselves
+        return
+
+    async def run():
+        import governance
+        from services import submission_builder
+        try:
+            if await db.migrations.find_one({"id": "submit-keys-by-draft"}, {"_id": 1}):
+                return
+            with governance.system_actor("submit-keys"):
+                done = await submission_builder.keep_by_draft()
+                await asyncio.sleep(600)
+                done += await submission_builder.keep_by_draft()
+                await db.migrations.insert_one({"id": "submit-keys-by-draft", "at": now_utc(), "cars": done})
+        except Exception:
+            logger.exception("Submit keys: stopped; it starts over on the next start (#1499)")
+    task = asyncio.create_task(run(), name="submit-keys")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 def _start_r2_sweep() -> None:
     """Stored PDFs in R2 that no row names (pruned versions, cars purged from the trash) are deleted, in the
     background, when R2 is configured (#148). Photos are swept by the photo move above."""
@@ -299,6 +325,7 @@ async def _seed_and_migrate():
     await cartrust_files.load_cutover()  # #588: and supplier PDFs, once it is recorded by a build whose sweep knows them
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
     _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
+    _start_submit_keys()  # #1499: cars kept under the key as their form sent it, once; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
