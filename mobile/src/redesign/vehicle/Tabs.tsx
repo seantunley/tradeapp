@@ -14,7 +14,7 @@ import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Row, Rows } from "../ui";
 import { ds } from "./desktopStyles";
-import { BodyPanels } from "./BodyPanels";
+import { BodyPanels, captured } from "./BodyPanels";
 import { ReconManagement } from "../recon/management/Entry";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -94,8 +94,10 @@ export function ReconTab({ items, condition, extras, panels, unseen, compact, pa
   const name = (v: string) => compact ? <Text style={ds.rowLabel}>{v}</Text> : v;
   const figure = (v: string) => compact ? <Text style={ds.rowValue}>{v}</Text> : v;
   const fitted = <Row compact={compact} label={name("Extras fitted")} value={long(extras)} testID="recon-extras" />;
-  const marked = <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} editedAt={panelsEditedAt}
-    photoIds={photoIds} photoSubId={photoSubId} />;
+  // The desktop page shows the whole condition in its own card (ConditionMap, #1543); its row stays only when there is none.
+  const marked = compact && captured({ panels, unseen, editedAt: panelsEditedAt }) ? null
+    : <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} editedAt={panelsEditedAt}
+      photoIds={photoIds} photoSubId={photoSubId} />;
   return (
     <Rows>
       {/* Left out (undefined) where the fact blocks above already show them (phone vehicle page, #1342). */}
@@ -162,11 +164,15 @@ export function HistoryTab({ history }: { history: any[] }) {
   );
 }
 
+/** The car whose condition photos this person may open: their own dealership's, or any for an admin. */
+export const conditionPhotos = (x: VehicleScreen): string | undefined =>
+  !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
+
 /** Condition & recon on the vehicle page. No edit buttons (owner, 18 Dec 2026, #1330); a car loaded as "Vehicle unseen" shows
  *  only "Subject to View". Both pages show the service history with the car's facts, so it is not repeated here (#1342, #1530);
  *  `noFacts`, on the phone, leaves the condition word to those facts too. */
 export function VehicleRecon({ x, compact, noFacts }: { x: VehicleScreen; compact?: boolean; noFacts?: boolean }) {
-  const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
+  const photoSubId = conditionPhotos(x);
   const edited = photoSubId && x.sub?.condition_edited_at && !x.sub.unseen;
   return <>
     {edited ? <Text style={[s.editNote, compact && ds.small]}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}

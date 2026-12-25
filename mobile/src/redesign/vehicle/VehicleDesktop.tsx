@@ -8,6 +8,7 @@ import { DealLogRow } from "./DealLog";
 import { ShareButton } from "./ShareCar";
 import { feedUntil } from "../carStatus";
 import { valueTip } from "../keyTerms";
+import { manualValet } from "@/src/features/submit/options";
 import { valueLabel, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { SubmissionAttention } from "../SubmissionAttention";
@@ -17,7 +18,8 @@ import { useNow } from "../useNow";
 import { Btn, Tag } from "../ui";
 import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
-import { VehicleRecon } from "./Tabs";
+import { ConditionMap } from "./ConditionMap";
+import { conditionPhotos, VehicleRecon } from "./Tabs";
 import { serviceLabel, stripItems } from "./model";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable } from "./DesktopCovers";
@@ -128,6 +130,8 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
         <DesktopCoverTable key={x.sub.id} x={x} now={now} />
       </Split>
       <Details x={x} now={now} />
+      {x.sub?.unseen ? null : <ConditionMap panels={x.sub?.marked_panels} valet={manualValet(x.sub?.reconditioning_items ?? [])}
+        editedAt={x.sub?.body_panels_edited_at} photoIds={x.sub?.panel_photo_ids} photoSubId={conditionPhotos(x)} />}
       <Bottom x={x} />
     </DetailFrame>
     <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} /><Overlays v={x.v} />
