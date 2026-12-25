@@ -1,6 +1,6 @@
 /**
  * A dealership's cars for a regional manager, view only (#1054): the cars behind the Overview's numbers for the same
- * period, and the chosen car beside them (over the list on the phone): photos, trade value, outcome, covers and
+ * period, and the chosen car beside them (over the list on the phone): photos, TransUnion trade, outcome, covers and
  * condition. There is nothing to press that changes a car; the server refuses it as well (routes/regional_cars).
  */
 import React, { useEffect, useState } from "react";
@@ -30,7 +30,7 @@ const KINDS: { key: Outcome; label: string; of: (d: Site) => number }[] = [
   { key: "all", label: "All", of: (d) => d.submissions }, { key: "deal", label: "Deals done", of: (d) => d.deals_done },
   { key: "none", label: "No deal", of: (d) => d.no_deal }, { key: "open", label: "No outcome yet", of: (d) => d.unanswered }];
 const BUYER = { cover: "Sold for a cover", outside: "Sold outside TradeApp", stock: "Kept for stock" };
-const COVER: Record<string, { label: string; tone: TagTone }> = { active: { label: "Open", tone: "line" }, accepted: { label: "Accepted", tone: "green" },
+const COVER: Record<string, { label: string; tone: TagTone }> = { active: { label: "Active", tone: "line" }, accepted: { label: "Accepted", tone: "green" },
   declined: { label: "Declined", tone: "dim" }, cancelled: { label: "Cancelled", tone: "dim" }, expired: { label: "Expired", tone: "dim" } };
 
 const outcomeTag = (o: Recorded) => (o?.kind === "deal" ? <Tag label="Deal done" tone="green" /> : o ? <Tag label="No deal" tone="amber" /> : <Tag label="No outcome yet" tone="line" />);
@@ -45,9 +45,9 @@ function Photo({ car }: { car: Car }) {
 }
 
 const COLUMNS: Col<Car>[] = [
-  { key: "car", label: "Car", flex: 1, render: (c) => <View style={s.row}><Photo car={c} /><View style={s.fill}><VehicleListName small vehicle={c} /></View></View> },
+  { key: "car", label: "Car", flex: 1, render: (c) => <View style={s.row}><Photo car={c} /><View style={s.fill}><VehicleListName small badge={false} vehicle={c} /></View></View> },
   { key: "loaded", label: "Loaded", width: 52, render: (c) => dayMonth(c.created_at) },
-  { key: "trade", label: "Trade value", width: 84, align: "right", render: (c) => rand(carValues(c).trade) },
+  { key: "trade", label: "TransUnion trade", width: 112, align: "right", render: (c) => rand(carValues(c).trade) },
   { key: "covers", label: "Highest cover", width: 92, align: "right",
     render: (c) => <View style={{ alignItems: "flex-end" }}><Text style={s.label}>{highest(c)}</Text>{c.covers ? <Text style={s.note}>{count(c.covers, "cover")}</Text> : null}</View> },
   { key: "outcome", label: "Outcome", width: 118, render: (c) => outcomeTag(c.outcome) },
@@ -75,13 +75,14 @@ function Covers({ covers }: { covers: Cover[] }) {
 }
 
 /** Everything a regional manager sees of one car. */
-function CarView({ id, title }: { id: string; title: string }) {
+function CarView({ id, title: known }: { id: string; title: string }) {
   const desk = useDesk();
   const [zoom, setZoom] = useState(false);
   const { data, error, reload } = useCar(id);
   if (error) return <Empty text={error}><Btn small label="Retry" onPress={reload} testID="regional-car-retry" /></Empty>;
   if (!data) return <Empty text="Loading the car…" />;
   const { car, covers } = data;
+  const title = known || carTitle(car as never);
   const v = carValues(car);
   const facts = [["Mileage", km(car.mileage)], ["Colour", car.colour], ["Gearbox and fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(", ")], ["Body type", car.body_type],
     ["VIN", car.vin], ["Loaded", [dayMonthYear(car.created_at), car.submitted_by_name].filter(Boolean).join(" by ")]].filter(([, text]) => text);
@@ -112,18 +113,22 @@ function CarView({ id, title }: { id: string; title: string }) {
   );
 }
 
-export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; onBack: () => void }) {
+export function RegionalCars({ site, days, picked, pick, onBack }: {
+  site: Site; days: Days; picked: string | null; pick: (id: string | null) => void; onBack: () => void;
+}) {
   const desk = useDesk();
   const { width } = useWindowDimensions();
   const [kind, setKind] = useState<Outcome>("all");
-  const [picked, pick] = useState<string | null>(null);
   const { cars, loaded, error, reload, more, moreError, loadMore } = useCars(site.id, days, kind);
   useEffect(() => { // the phone's own Back returns to the Overview; an open car closes first (Sheet)
     const back = BackHandler.addEventListener("hardwareBackPress", () => { onBack(); return true; });
     return () => back.remove();
   }, [onBack]);
 
-  const chosen = cars.find((c) => c.id === picked) ?? (desk ? cars[0] : undefined);
+  // A car opened from its address may be on a page not loaded yet: it is read by its id all the same.
+  const chosen = picked ?? (desk ? cars[0]?.id : undefined);
+  const listed = cars.find((c) => c.id === chosen);
+  const chosenTitle = listed ? carTitle(listed as never) : "";
   const empty = error ? <Empty text={error}><Btn small label="Retry" onPress={reload} testID="regional-cars-retry" /></Empty>
     : <Empty text={loaded ? "No cars with this outcome." : "Loading…"} />;
   const rest = more ? <View style={{ alignItems: "center", gap: 6, paddingVertical: 10 }}>
@@ -144,13 +149,13 @@ export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; o
       <View style={[s.row, { justifyContent: "space-between", alignItems: "flex-end" }]}>{head}{chips}</View>
       <View style={[s.columns, s.fill]}>
         <Panel title="Cars" sub={loaded ? `${cars.length} of ${KINDS.find((k) => k.key === kind)!.of(site)}` : undefined} style={[s.fill, { paddingBottom: 0 }]}>
-          <DTable flat label={`Cars at ${site.name}`} columns={width < 1400 ? COLUMNS.filter((c) => c.key !== "loaded") : COLUMNS} rows={cars} rowKey={(c) => c.id} onOpen={(c) => pick(c.id)} selected={chosen?.id}
+          <DTable flat label={`Cars at ${site.name}`} columns={COLUMNS} rows={cars} rowKey={(c) => c.id} onOpen={(c) => pick(c.id)} selected={chosen}
             onEnd={moreError ? undefined : () => { void loadMore(); }} empty={empty} testID="regional-cars-table" />
           {rest}
         </Panel>
         {chosen ? (
-          <View style={{ width: Math.max(380, Math.min(680, width * 0.31)) }}>
-            <ScrollRegion key={chosen.id} style={s.fill}><CarView id={chosen.id} title={carTitle(chosen as never)} /></ScrollRegion>
+          <View style={{ width: Math.max(320, Math.min(620, width * 0.27)) }}>
+            <ScrollRegion key={chosen} style={s.fill}><CarView id={chosen} title={chosenTitle} /></ScrollRegion>
           </View>
         ) : null}
       </View>
@@ -172,7 +177,7 @@ export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; o
           </Pressable>))}
         {cars.length ? rest : empty}
       </Panel>
-      {chosen ? <Sheet open title={carTitle(chosen as never)} onClose={() => pick(null)} testID="regional-car-sheet"><CarView id={chosen.id} title={carTitle(chosen as never)} /></Sheet> : null}
+      {chosen ? <Sheet open title={chosenTitle || "Car"} onClose={() => pick(null)} testID="regional-car-sheet"><CarView id={chosen} title={chosenTitle} /></Sheet> : null}
     </RegionalPage>
   );
 }

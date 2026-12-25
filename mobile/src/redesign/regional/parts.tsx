@@ -3,7 +3,7 @@ import React from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { body } from "../fonts";
+import { body, heading } from "../fonts";
 import { Page } from "../Page";
 import { C, HOME, useDesk } from "../tokens";
 import { Logo } from "../TopBar";
@@ -37,7 +37,7 @@ export function Panel({ title, sub, children, style }: { title: string; sub?: st
 
 export const s = StyleSheet.create({
   page: { backgroundColor: HOME.canvas },
-  pageDesk: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 20, gap: 10 },
+  pageDesk: { gap: 10 },
   pagePhone: { paddingHorizontal: 12, gap: 12 },
   fill: { flex: 1, minWidth: 0 },
   fillGap: { gap: 12, paddingTop: 12, paddingBottom: 6 },
@@ -51,7 +51,7 @@ export const s = StyleSheet.create({
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, borderRadius: 13, overflow: "hidden", boxShadow: HOME.panelShadow },
   head: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 10, rowGap: 2, paddingBottom: 9, borderBottomWidth: 1, borderColor: HOME.divider },
   tile: { flexGrow: 1, gap: 3, paddingHorizontal: 12, paddingTop: 11, paddingBottom: 9 },
-  title: { ...body(700), fontSize: 17, lineHeight: 23, color: C.white, letterSpacing: -0.5, flexShrink: 1 },
+  title: { ...heading(600), fontSize: 18, lineHeight: 23, color: C.white, flexShrink: 1 },
   strong: { ...body(700), fontSize: 15, lineHeight: 21, color: C.white, letterSpacing: -0.3 },
   label: { ...body(500), fontSize: 14, lineHeight: 20, color: C.paper, letterSpacing: -0.2 },
   note: { ...body(400), fontSize: 12.5, lineHeight: 18, color: HOME.muted },
