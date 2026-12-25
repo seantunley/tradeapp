@@ -300,7 +300,8 @@ def test_receiving_pages_by_latest_activity_as_when_every_cover_was_read(monkeyp
         assert len(rows) > 40 and [r["id"] for r in rows] == [sid for (_, sid), _ in want]
         for row, (_, facts) in zip(rows, want):
             shown = {k: row[k] and {f: v for f, v in row[k].items() if f not in ("dealer", "agent")} for k in ("top", "latest", "latest_placement", "latest_revision")}
-            assert {**shown, "open_cover_count": row["open_cover_count"], "activity_complete": row["activity_complete"]} == facts
+            assert {**shown, "open_cover_count": row["open_cover_count"], "activity_complete": row["activity_complete"],
+                    "open_amounts": [tuple(pair) for pair in row["open_amounts"]]} == facts
             assert not facts["latest"] or row["latest"]["dealer"] == "B Motors"
     _whole(monkeypatch, check)
 
