@@ -27,6 +27,7 @@ import statistics
 import time
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
+from functools import partial
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from anyio.lowlevel import RunVar
@@ -72,6 +73,7 @@ MAX_SEARCHES_WAITING = 188  # up to 200 distinct keys including active work, nev
 MAX_PENDING_PER_USER = 4  # two interactive comparisons across two sites
 QUEUE_WAIT_S = 2.0
 CARD_WAIT_S = 20.0  # nonblocking tiles can use more of the same 25-second total deadline
+SHARED_WAIT_S = 2.5  # how long one request waits for a search in the shared queue before it says "not yet" (#1565)
 _slots: RunVar[asyncio.Semaphore] = RunVar("live-listing-slots")
 _pending_by_user: Counter = Counter()
 FAILED_TTL_S = 120     # a site search that just failed is not retried for this long (the link is offered meanwhile)
@@ -85,6 +87,7 @@ _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _queued_names: "OrderedDict[tuple, tuple[float, None]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
+_shared_waits = 0  # requests waiting for the shared queue now
 _failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
 # Each fresh, validated site read is handed here (source, make, model, criteria, listings, submission_id, complete=): the
 # vehicle market database sets it at start-up (services.market_listings.start, #345). It must not raise or block.
@@ -287,15 +290,17 @@ def _count(v, default: Optional[int]) -> Optional[int]:
 # Each site fetcher returns (listings, total, exact): exact = the total is the site's own figure on every page read,
 # not a fallback count of what was parsed. Only then can a read be shown to cover all of the site's results.
 async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
-    listings, total, pages, exact = [], 0, 1, True
-    page = 1
-    while page <= min(pages, MAX_PAGES) and len(listings) < MAX_ROWS:
+    async def read(page: int):
         html = (await net.fetch("autotrader", "GET", autotrader_url(make, model, c, page))).decode("utf-8", "replace")
-        got, total, pages = parse_autotrader(html, exact=True)
-        exact = exact and total is not None
-        listings += got
-        page += 1
-    return listings, len(listings) if total is None else total, exact
+        return parse_autotrader(html, exact=True)
+
+    # The first page says how many there are; the others are read together (#1565). net.fetch still sends the site at
+    # most two requests at a time, and there are no more of them than one after another.
+    first = await read(1)
+    got = [first, *await asyncio.gather(*(read(page) for page in range(2, min(first[2], MAX_PAGES) + 1)))]
+    listings = [row for rows, _total, _pages in got for row in rows]
+    total = got[-1][1]
+    return listings, len(listings) if total is None else total, all(t is not None for _rows, t, _pages in got)
 
 
 # ---- WeBuyCars: the JSON search service its own page calls ----
@@ -845,6 +850,26 @@ def _finished(task, key, owner, release):
         _inflight.pop(key)
 
 
+async def _shared_answer(check: Callable) -> tuple[str, Optional[dict]]:
+    """A search in the shared queue mostly has its answer within a second or two, so the request waits for it. The app
+    asks again only after a fixed 1.25 seconds or more, which was most of what a dealer waited (#1565).
+    At most half of the market requests this server takes may wait at once. In a rush the others hear "not yet" at
+    once, as all of them did before, so lists that are already there are still answered straight away."""
+    global _shared_waits
+    state, fetched = "pending", None
+    if _shared_waits >= local_wait_limit() // 2:
+        return state, fetched
+    _shared_waits += 1
+    try:
+        end = time.monotonic() + SHARED_WAIT_S
+        while state == "pending" and time.monotonic() < end:
+            await asyncio.sleep(0.1)
+            state, fetched = await check()
+    finally:
+        _shared_waits -= 1
+    return state, fetched
+
+
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
                  drive_code: Optional[str] = None, *, card: bool = False, card_year: Optional[int] = None,
@@ -874,6 +899,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                 else:
                     state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
                                                                 poll=poll, defer=defer)
+            if state == "pending":
+                with timed("market_wait"):
+                    state, fetched = await _shared_answer(partial(
+                        market_queue.dispatch, source, make, model, c, user_id, dealership_id, poll=True))
         except Exception as exc:
             logger.warning("Shared listings unavailable (%s)", type(exc).__name__)
             state, fetched = "unavailable", None

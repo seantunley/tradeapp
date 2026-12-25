@@ -25,7 +25,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `DB_LOCK_TIMEOUT_MS` | Review classification | Private | 10000 | See source and feature-specific reference. |
 | `DB_IDLE_TX_TIMEOUT_MS` | Review classification | Private | 120000 | See source and feature-specific reference. |
 | `DB_ACQUIRE_TIMEOUT_S` | Review classification | Private | 10 | Seconds a request waits for a database connection before a 503 |
-| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503 |
+| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503. A quarter of them may be market requests, and half of that quarter may wait for a search in the shared queue (#1565, in review) |
 | `APP_ECONOMY_MODE` | Review classification | Private | false | DEVELOPMENT ONLY. Before commercial production: set APP_ECONOMY_MODE=false, remove the interval override, and disable EXPO_PUBLIC_APP_ECONOMY_MODE in the web build. Keep APP_ENV=production in hosted development; this flag never weakens security. |
 | `JWT_SECRET` | Yes / protect | Private | Secret / withheld | Auth and secrets: long random values, unique per environment |
 | `JWT_EXPIRES_IN` | Review classification | Private | 604800 | See source and feature-specific reference. |
@@ -574,7 +574,7 @@ This work adds no setting. The connection pool keeps statements of any length pr
 
 No new setting, secret or switch. A new valuation takes the dealership's present name from its record ([submission builder](../../backend/services/submission_builder.py)). An admin's existing Active switch on a dealership now also decides whether its cars are in Give Cover. The saved-search scan after a car's first Trust Report runs only while `STORED_DOCUMENTS_ENABLED` is on.
 
-## Completing a car loaded unseen (#1533, in review)
+## Completing a car loaded unseen (#1533)
 
 No new setting, secret or server switch. Dealers get one more notification choice, `cover_completed`, in Profile, Preferences ([account routes](../../backend/routes/account.py)).
 

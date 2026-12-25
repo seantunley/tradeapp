@@ -17,7 +17,7 @@ The History vehicle page and [Deal Outcomes](../../backend/routes/stats.py) use 
 
 ## Recon permissions (#1414, in review)
 
-Dealers can read estimates for one active dealership. POST `/api/recon/estimate` consumes the detail budget. POST `/api/recon/status` checks pending IDs and returns one boolean. These exact reads skip write tracking and successful request audit rows. Managers use `PUT /api/recon/network` with `enabled` and `revision` to manage provincial participation, initially off. The rate book includes current participation. Only aggregate prices are returned across dealerships. Research and photo calls can incur separate fees. Only administrators review evidence. See [recon estimates](../modules/recon-estimates.md).
+Dealers can read estimates for one active dealership. POST `/api/recon/estimate` consumes the detail budget. POST `/api/recon/status` checks pending IDs and returns one boolean. These exact reads skip write tracking and successful request audit rows. Managers use `PUT /api/recon/network` with `enabled` and `revision` to manage provincial participation, initially off. The rate book includes current participation. Only aggregate prices are returned across dealerships. Since #1568 an estimate queues a market search for every marked repair, whatever the dealership has saved for it, and a market price leads the answer. The dealership's own rates and invoices answer when none is found. Only a repair with no priced operation, or a tyre with no size, is never searched. Research and photo calls can incur separate fees. Only administrators review evidence. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. System boundaries and execution model
 
@@ -1262,7 +1262,7 @@ No route or field was added. These answers changed:
 - `GET /api/my-dealership/invoice-details.pdf` gives a file name of plain letters and digits, so a dealership name with a curly apostrophe or a long dash downloads.
 - `POST /api/admin/dealers/{id}/active` sets the user's own switch. Switching the dealership on later doesn't undo it.
 
-## The route that completes a car loaded unseen (#1533, in review)
+## The route that completes a car loaded unseen (#1533)
 
 `POST /api/submissions/{sub_id}/condition` ([condition route](../../backend/routes/submission_condition.py)) takes the recon, service history and condition of a car loaded "Vehicle unseen", once its deal is done. The body is Submit's own [inspection fields](../../backend/models/submission.py) plus `revision`; the four ratings, the overall word and the service history are required, and any other field is refused (422), so no price, quote or vehicle detail can come with it.
 

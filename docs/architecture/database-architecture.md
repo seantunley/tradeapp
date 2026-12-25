@@ -747,7 +747,7 @@ The API and the database are in different cities, so a statement costs about 9 m
 
 Tests count what crosses the wire with the `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py): [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) and [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py). No table, index or setting changed.
 
-## Fields written when a car loaded unseen is completed (#1533, in review)
+## Fields written when a car loaded unseen is completed (#1533)
 
 No table, index or new field. The save ([condition route](../../backend/routes/submission_condition.py)) updates the car's existing inspection fields, `unseen`, `reconditioning_items`, `reconditioning_total_zar`, `panel_photo_ids`, `condition_revision`, `cover_revision`, `condition_edited_at` and `body_panels_edited_at` in one transaction with its audit entry, its photos and the queued notices. It locks the car's cover state first, like a cover or an outcome. `condition` is worked out from the four ratings; `price` is never written. [submission_builder.py](../../backend/services/submission_builder.py) builds these fields for a new car and for this save.
 

@@ -13,7 +13,7 @@ import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
-import { useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
+import { priced, useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
 import { useReconPreference } from "../recon/preference";
 import { ReconContext } from "./ReconSuggestions";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
@@ -217,6 +217,8 @@ function DealerWizard() {
     && focused && !vm.unseen && (step === 3 || !!vm.markedPanels?.length)
     && !vm.submittedModalOpen && !vm.resubmitLoading && !vm.submitting && !vm.savingDraft;
   const suggestions = useReconSuggestions(vm, priceFor ?? null, estimate);
+  // The market takes about a minute, so prices often arrive after the dealer has moved on (#1568).
+  const toReview = estimate && step > 3 && !suggestions.busy ? suggestions.lines.filter(priced) : [];
   const previous = React.useCallback(() => {
     if (busy) return;
     if (step > 1) go((step - 1) as Step);
@@ -257,6 +259,16 @@ function DealerWizard() {
       <ReconContext.Provider value={estimate ? suggestions : null}>
         {step === 3 ? <StepRecon vm={vm} /> : null}
       </ReconContext.Provider>
+      {toReview.length ? (
+        <Callout tone="ok" lead={`${toReview.length} suggested repair ${toReview.length === 1 ? "price" : "prices"} to review`}
+          style={{ marginBottom: 14 }} testID="recon-ready">
+          <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}>
+            {`${rand(toReview.reduce((sum, line) => sum + line.amount, 0))} in total. Nothing is added until you use a price.`}
+          </Text>
+          <Btn small label="Go to Recon" style={{ alignSelf: "flex-start", minHeight: 44 }} testID="recon-ready-open"
+            onPress={() => { go(3); if (!desk && step === last) setReviewing(true); }} />
+        </Callout>
+      ) : null}
       {step === 4 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 5 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
       {step === last && !desk ? (

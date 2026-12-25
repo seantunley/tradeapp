@@ -38,6 +38,9 @@ CLAIM = timedelta(minutes=2)
 REVIEW_WINDOW = timedelta(days=30)
 GUIDE_WINDOW = timedelta(days=7)
 NEGATIVE = timedelta(days=3)
+# Goes up when results are read differently. An older "nothing found" is then looked up once more. Decisions, prices and
+# claims keep their identity, so nobody decides twice and nothing is paid for twice (#1568).
+READER = 2
 COOLDOWN = timedelta(minutes=5)
 MAX_OPERATIONS = 8
 RESEARCH_SECONDS = 90
@@ -115,7 +118,7 @@ def _vehicle(raw):
                 return {}
             # A check may depend on a mileage band. No need to share an exact odometer reading.
             public[field] = value if field == "year" else value // 10_000 * 10_000
-        elif (isinstance(value, str) and re.fullmatch(r"[\w ./()+&'-]{1,100}", value)
+        elif (isinstance(value, str) and re.fullmatch(r"[\w ./()+&'!#-]{1,100}", value)
               and minimise(value) == value and not re.search(r"\d{7}|(?:https?|www)\b", value, re.I)):
             public[field] = " ".join(value.split()).upper()
         else:
@@ -266,10 +269,13 @@ def _request(vehicle, operations):
 
 def _source_url(value):
     # Staff open citations directly. No backend URL fetches, redirects, tracker parameters or private networks.
-    if not isinstance(value, str) or len(value) > 512 or not re.fullmatch(
-            r"https://(?:[a-z0-9][a-z0-9-]*\.)+za(?:/[a-zA-Z0-9%._~+/&-]*)?(?:\?utm_source=chatgpt\.com)?", value):
+    # The search adds its own tag to an address (utm_source=openai, or chatgpt.com) and may point at a passage
+    # (#:~:text=). Both go, with a last slash, so a page matches however it was written (#1568).
+    if not isinstance(value, str) or len(value) > 1024:
         return None
-    return value.split("?")[0]
+    page = re.fullmatch(r"(https://(?:[a-z0-9][a-z0-9-]*\.)+za(?:/[a-zA-Z0-9%._~+/&-]*)?)"
+                        r"(?:\?utm_[a-z]+=[\w.%-]+(?:&utm_[a-z]+=[\w.%-]+)*)?(?:#.*)?", value, re.ASCII)
+    return page[1].rstrip("/") if page and len(page[1]) <= 512 else None
 
 
 def _site(url):
@@ -280,9 +286,12 @@ def _site(url):
 
 def _evidence(output, operations, today, guide_keys=()):
     # An instruction to search is not proof of a search. Match against the tool's own returned sources.
-    consulted = {_source_url(source.get("url")) for item in output
-                 if item.get("type") == "web_search_call" and item.get("status") == "completed"
-                 for source in (item.get("action") or {}).get("sources", []) if source.get("type") == "url"}
+    # A page it opened or read through is named by the action itself, not in a list of sources.
+    actions = [item.get("action") or {} for item in output
+               if item.get("type") == "web_search_call" and item.get("status") == "completed"]
+    consulted = {_source_url(source.get("url")) for action in actions
+                 for source in action.get("sources") or [] if source.get("type") == "url"}
+    consulted |= {_source_url(action.get("url")) for action in actions}
     grouped = {key: [] for key in operations}
     for row in _answer(output)["rows"]:
         group = grouped.get(row.get("operation"))
@@ -331,7 +340,7 @@ def _evidence(output, operations, today, guide_keys=()):
 
 def _candidate(key, sources, now):
     if not sources:
-        return {"status": "empty", **_expires(now + NEGATIVE)}
+        return {"status": "empty", "reader": READER, **_expires(now + NEGATIVE)}
     checks = [s["check"] for s in sources if s["check"]]
     prices = [{k: s[k] for k in ("low", "high", "as_of", "guide") if k in s} for s in sources if not s["check"]]
     expires = now + REVIEW_WINDOW
@@ -372,6 +381,9 @@ async def _research(user, dealer, vehicle, claimed):
             eligible = _guide_queries(vehicle, operations)
             grouped = _evidence(output, operations, _now().date(), eligible)
             allowances = _allowances(output, eligible, grouped)
+            # Counts only: no address, vehicle or dealership.
+            config.logger.info("Recon research finished: %d jobs, %d results offered, %d kept, %d allowances",
+                               len(operations), len(_answer(output)["rows"]), sum(map(len, grouped.values())), len(allowances))
     except Exception as exc:
         config.logger.warning("Recon evidence unavailable (%s)", type(exc).__name__)
         grouped = None
@@ -412,12 +424,13 @@ def _public_ids(vehicle, operations):
 
 
 async def _cached(dealer, ids, shared):
-    projection = dict.fromkeys(("status", "operation", "prices", "checks", "allowance", "allowance_until"), 1)
+    projection = dict.fromkeys(("status", "reader", "operation", "prices", "checks", "allowance", "allowance_until"), 1)
     where = [{"id": {"$in": list(ids.values())}, "dealership_id": dealer}]
     if shared:
         where.append({"id": {"$in": list(shared.values())}, "kind": "published", "status": "approved"})
     rows = await db.recon_research.find({"$or": where, "expires_at": {"$gt": _now().isoformat()}},
         {"_id": 0, **projection}).to_list(len(ids) + len(shared))
+    rows = [row for row in rows if row["status"] != "empty" or row.get("reader") == READER]
     # A reviewed price outranks a local miss. Do not mask a local rejection.
     priority = {"rejected": 3, "approved": 2, "review": 1}
     return {row["operation"]: row for row in sorted(rows, key=lambda r: priority.get(r["status"], 0))}

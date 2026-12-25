@@ -174,7 +174,7 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
   const waiting = answer?.busy && (answer.data?.search_required || answer.data?.research === "pending");
   // One slow lookup must not hide completed work for the other marked parts.
   const available = answer?.data?.lines.filter(line => marks.some(mark => mark.panel === line.panel))
-    .map(line => waiting && line.search_pending && !line.learned && !line.network && !line.market
+    .map(line => waiting && line.search_pending && !line.market
       ? { ...line, amount: null, reason: "Checking market prices…" } : line) ?? [];
   const apply = (lines: CostLine[]) => {
     if (vm.savingDraft || vm.submitting) return;
