@@ -84,8 +84,8 @@ describe("app layout", () => {
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
     expect(screen.getByText("Signed in as")).toBeTruthy();
     expect(screen.getByText("Valuation History")).toBeTruthy();
-    // Every destination is in the menu (#1536): nothing waits behind another page.
-    for (const label of ["Reports", "Recon suppliers", "Help & support"]) expect(screen.getByText(label)).toBeTruthy();
+    for (const label of ["Reports", "Recon suppliers", "External dealers"]) expect(screen.queryByText(label)).toBeNull(); // in Settings
+    expect(screen.getByText("Help & support")).toBeTruthy();
     expect(screen.getByText("Test User")).toBeTruthy();
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
