@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from PIL import Image
 
+from core.value_estimate import guide_inputs
 from test_api_core import URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via npm run test:backend)")
@@ -105,6 +106,7 @@ def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch
         car = first["submissions"][0]
         assert car["id"] == "sub-b" and car["open_cover_count"] == 103
         assert car["top"]["amount"] == 500101
+        assert car["open_amounts"][0] == 435000 and car["open_amounts"][-1] == 500101 and len(car["open_amounts"]) == 103
         assert car["latest_placement"]["amount"] == 425000
         change = car["latest_revision"]
         assert (change["dealer"], change["agent"], change["previous"], change["amount"]) == ("A Motors", "Ann A", 425000, 435000)
@@ -118,6 +120,32 @@ def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch
         await db.cover_offers.update_one({"id": change["cover_id"]}, {"$set": {"history": []}})
         renewed = (await api.get("/api/trading-desk/receiving?limit=1", headers=b)).json()["submissions"][0]
         assert renewed["latest_revision"] == change and renewed["latest_placement"]["amount"] == 425000
+
+    run(monkeypatch, scenario)
+
+
+def test_receiving_gives_the_values_and_closing_time_without_the_guide_behind_them(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+
+    async def scenario(api, tokens, db):
+        made = datetime.now(timezone.utc) - timedelta(hours=2)
+        car = {"dealer_id": "ub", "status": "priced", "created_at": made.isoformat(), "feed_days": 7}
+        details = {"make_name": "Kia", "model_name": "Rio", "year_of_production": 2020, "mileage": 5, "mm_code": "123"}
+        guide = {"status": "ok", "mm_code": "123", "resolved_year": 2020, "input_mileage": 5, "trade_price_zar": 90000,
+                 "inputs": guide_inputs(details)}
+        await db.submissions.insert_many([
+            {**car, "id": "valued", "tu_values_trade": 100000, "tu_values_retail": 120000},
+            {**car, "id": "guided", **details, "market_values": guide},
+            {**car, "id": "outdated", "tu_values_trade": 100000, "tu_values_fetched_at": "2026-01-01T00:00:00+00:00",
+             "tu_values_attempt": {"at": "2026-02-01T00:00:00+00:00"}}])
+        rows = (await api.get("/api/trading-desk/receiving", params={"pictures": 0}, headers=auth(tokens["b"]))).json()["submissions"]
+        rows = {row["id"]: row for row in rows}
+        assert (rows["valued"]["tu_values_trade"], rows["valued"]["tu_values_retail"], rows["valued"]["value_estimate"]) == (100000, 120000, None)
+        assert datetime.fromisoformat(rows["valued"]["open_until"]) == made + timedelta(days=7)
+        assert rows["guided"]["value_estimate"]["trade"] == 90000
+        assert rows["outdated"]["tu_values_trade"] is None  # an older price is never shown as the car's value now
+        for row in rows.values():
+            assert not {"market_values", "tu_values_attempt", "mm_code", "feed_days", "updated_at"} & set(row)
 
     run(monkeypatch, scenario)
 

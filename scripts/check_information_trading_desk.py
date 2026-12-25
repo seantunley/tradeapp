@@ -9,6 +9,7 @@ from check_vehicle_detail_mockup import BASE, install, launch, state
 
 
 BMW = {"id": "mock-car", "year_registered": 2022, "make_name": "BMW", "model_name": "320d", "mileage": 48200,
+       "tu_values_trade": 420000, "tu_values_retail": 470000, "open_until": "2026-12-14T12:00:00Z", "open_amounts": [410000, 425000, 435000],
        "reference": "TA-02418", "thumbnail": f"{BASE}/__mock_photos/front.png", "open_cover_count": 3,
        "top": {"amount": 435000, "dealer": "Ocean View Motors"}, "activity_complete": True,
        "latest_placement": {"kind": "placed", "at": "2026-12-10T11:00:00Z", "amount": 425000}}
@@ -79,12 +80,15 @@ def main():
         menu_links = page.get_by_role("navigation", name="Dealer navigation").get_by_role("link")
         expect(menu_links.get_by_text("Trading desk", exact=True)).to_be_visible()
         assert menu_links.all_text_contents()[1:4] == ["Home", "Trading desk", "Get cover"]
-        expect(owner).to_contain_text("R 425 000 → R 435 000")
-        expect(owner).to_contain_text("16:42 SAST")
-        expect(other).to_contain_text("42m left")
-        expect(other).to_contain_text("R 15 000 below estimated trade")
+        # The board (#1544): every cover against trade, the highest, the last change and the closing time on one row.
+        expect(owner.get_by_test_id("value-line-cover")).to_have_count(3)
+        for text in ("R 435 000", "+3.6%", "Raised R 10 000", "6 min ago", "3d 21h"):
+            expect(owner).to_contain_text(text)
+        for text in ("42m", "R 495 000", "−2.9%", "Estimated"):
+            expect(other).to_contain_text(text)
+        expect(other.get_by_test_id("value-line")).to_have_count(0)
         panels = [page.get_by_test_id(f"desk-pane-{pane}").bounding_box() for pane in ("receiving", "giving")]
-        assert abs(panels[0]["width"] - panels[1]["width"]) < 1
+        assert 1.2 < panels[0]["width"] / panels[1]["width"] < 1.45  # the receiving side has more to show
         assert panels[0]["x"] < panels[1]["x"] and panels[0]["y"] == panels[1]["y"]
         assert owner.evaluate("element => getComputedStyle(element).flexDirection") == "row"
         expect(page.get_by_text("Live", exact=True)).to_be_visible(timeout=15000)

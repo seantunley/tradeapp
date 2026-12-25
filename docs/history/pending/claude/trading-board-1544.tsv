@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Added the Trading desk’s board (#1544). Only that paragraph was checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | The new fields on `GET /api/trading-desk/receiving` (#1544). Only that paragraph was checked. |

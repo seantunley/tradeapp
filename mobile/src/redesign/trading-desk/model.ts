@@ -12,7 +12,7 @@ export type DeskCar = {
   id: string; reference?: string | null; make_name?: string | null; model_name?: string | null; derivative_name?: string | null;
   year?: number | null; year_registered?: number | null; year_of_production?: number | null; mileage?: number | null; thumbnail?: string | null;
   dealership_province?: string | null; open_until?: string | null; can_place_cover?: boolean | null;
-  open_cover_count?: number; has_trust_report?: boolean | null;
+  open_cover_count?: number; open_amounts?: number[]; has_trust_report?: boolean | null;
   listed_at?: string | null;
   top?: { amount: number; dealer?: string | null; agent?: string | null } | null;
   latest?: DeskEvent | null;
@@ -22,6 +22,10 @@ export type DeskCar = {
   my_cover?: { price_zar?: number | null; status?: string | null; placement?: DeskEvent | null;
     latest_revision?: DeskEvent | null; declined_at?: string | null; activity_complete?: boolean } | null;
 };
+
+/** What a refresh compares to tell that a car changed: its covers, or the caller's own. */
+export const deskMark = (car: DeskCar) => JSON.stringify([car.open_cover_count, car.top?.amount, car.latest?.at,
+  car.my_cover?.price_zar, car.my_cover?.status]);
 
 export const deskPanes = [{ key: "receiving", label: "Receiving" }, { key: "giving", label: "Giving" }] as const;
 export const deskTitle = (car: DeskCar) => carName(car.year_registered ?? car.year_of_production ?? car.year,
