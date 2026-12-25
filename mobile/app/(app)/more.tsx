@@ -29,7 +29,7 @@ function Item({ icon, label, onPress, chevron, testID }: { icon: IconName; label
 export default function MoreScreen() {
   const { user } = useAuth();
   const desk = useDesk();
-  // On the desktop every one of these is in the menu (#1536): an old link lands on Home.
+  // On the desktop every one of these is in the menu or its Settings (#1536): an old link lands on Home.
   if (desk) return <Redirect href="/" />;
   if (Platform.OS !== "web" || user?.role === "dealer") {
     const { MoreApp } = require("@/src/redesign/MoreApp") as typeof import("@/src/redesign/MoreApp");
