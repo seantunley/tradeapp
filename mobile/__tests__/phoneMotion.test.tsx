@@ -5,6 +5,8 @@ import React, { act } from "react";
 jest.mock("react-native", () => jest.requireActual("react-native-web"));
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}) }));
 jest.mock("@/src/components/feedback/dialog", () => ({ dialog: {} }));
+jest.mock("expo-router", () => ({ useRouter: () => null })); // the real one needs the phone runtime this file replaces
+jest.mock("@/src/redesign/vehicle/completeOffer", () => ({ offerCompletion: () => {} })); // completeVehicle.test.tsx covers it
 const mockApi = jest.fn<() => Promise<unknown>>();
 jest.mock("@/src/api", () => ({ apiFetch: () => mockApi() }));
 
