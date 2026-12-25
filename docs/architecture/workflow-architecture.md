@@ -752,6 +752,8 @@ A car's ownership data bought as finance history alone shows a dealer the title 
 
 Support agents and managers work from the ticket queue. [Session validation](../../backend/core/auth.py) skips the trading audience cache for these roles. The [change feed](../../backend/routes/changes.py) returns a null version for helpdesk credentials before opening a stream or calculating activity counters. The shared-store branch also checks the live role. This prevents a support session from observing dealership activity through the trading watcher. [Access tests](../../backend/tests_docstore/test_helpdesk_staff.py) check the poll response for both roles.
 
+The ticket's transaction also queues one notice for staff devices (#1562): everyone for a new ticket, the assignee and the managers for a dealer's reply, and only the new assignee when somebody else assigns it. The change and its notice commit together or not at all.
+
 ## Daily billing pass after a deploy (#1465)
 
 A deploy between two billing passes sends nothing early: the [sync worker](../../backend/billing/sync.py) waits for the next 15:00 SAST. The operator's view now matches that. The billing job shows the last finished pass and the next planned one instead of an unknown state. A pass that is due, stopped at its limit, or falls on a month's last day still runs at once, and shows as running. **Sync now** is unchanged.
