@@ -573,9 +573,14 @@ def vin_order_view(row: Any) -> Any:
     return out
 
 
+ADMIN_ONLY = ("loaded_location",)  # on the car's record, for TradeAPP admins only (#1563)
+
+
 def without_vendor_report(sub: dict) -> dict:
-    """A submission for its own dealership: the same record, with the ownership report through
-    ownership_report_view."""
+    """A submission for its own dealership: the same record, without what only admins see and with the ownership
+    report through ownership_report_view."""
+    for field in ADMIN_ONLY:
+        sub.pop(field, None)
     reports = sub.get("reports")
     if isinstance(reports, dict) and "kredo_cartrust" in reports:
         sub["reports"] = {**reports, "kredo_cartrust": ownership_report_view(reports["kredo_cartrust"])}

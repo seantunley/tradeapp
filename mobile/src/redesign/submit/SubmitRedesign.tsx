@@ -17,6 +17,7 @@ import { useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
 import { useReconPreference } from "../recon/preference";
 import { ReconContext } from "./ReconSuggestions";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
+import { useCarLocation } from "@/src/features/submit/carLocation";
 import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
@@ -110,6 +111,7 @@ function DealerWizard() {
   // On the render that schedules the restored step, autosave must already see that step.
   const restoring = vm.loadedDraftId && vm.loadedDraftId !== openedDraft;
   const draftStatus = useAutoDraft(vm, restoring ? Math.min(draftStep(vm.loadedWizardStep), last) as Step : step);
+  useCarLocation(step > 1 && !vm.resubmitFromId, vm.loadedDraftId);
   const [forId, setForId] = useState(submitDealershipId);
   // The one dealership this car is for, named the way the submit names it (useSubmitAction): an edited car's own (#1117),
   // else the scan link's, else the one picked. The TransUnion lookup, the VIN check and the submit all use it, so a

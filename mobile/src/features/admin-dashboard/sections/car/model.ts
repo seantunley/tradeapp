@@ -223,6 +223,19 @@ export function feedFacts(s: Car, now: number) {
   };
 }
 
+/** Where the car was loaded (#1563), in words, with a map link when the position is known. */
+export function loadedAt(s: Car): { text: string; map: string | null } {
+  const l = s.loaded_location;
+  if (l?.status === "ok" && Number.isFinite(l.lat) && Number.isFinite(l.lng)) {
+    const at = `${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}`;
+    const m = l.accuracy_m;
+    const near = typeof m !== "number" ? "" : m < 1000 ? ` (within ${m} m)` : ` (within ${Math.round(m / 1000)} km)`;
+    return { text: at + near, map: `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}` };
+  }
+  return { map: null, text: l?.status === "denied" ? "The dealer didn’t allow location"
+    : l?.status === "timeout" ? "The device didn’t answer in time" : l ? "The device couldn’t give a location" : "Not recorded" };
+}
+
 /** When the car archives: the server's date when it sends one, else loaded + ARCHIVE_AFTER_DAYS. */
 export function archivesOn(s: Car): string | null {
   const sent = text(s.valuation_valid_until);

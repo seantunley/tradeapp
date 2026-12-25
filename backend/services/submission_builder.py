@@ -25,10 +25,10 @@ from core.vin import vin_unknown
 
 
 # What one try to send a car may change without it being another car or an edit: its photos and recordings (sent by
-# reference or as they are), the lookup the value came from, and how the last VIN check ended.
+# reference or as they are), the lookup the value came from, how the last VIN check ended and where the device was.
 _NOT_DETAILS = {"photos", "panel_photos", "license_disk_photo", "license_disk_data", "inspection_recording_ids",
                 "inspection_recording_draft_id", "tu_quote_id", "vin_warning_skipped", "vin_check_unavailable",
-                "variant_manufacture_range", "registered_after_discontinued"}
+                "variant_manufacture_range", "registered_after_discontinued", "loaded_location"}
 
 
 def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str:
@@ -62,7 +62,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
     def car(**which):
         return db.submissions.find_one({**which, "dealer_id": current["id"]}, {
-            "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+            "_id": 0, "photos": 0, "loaded_location": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
     # As it is kept now, or as it was sent: kept so until save_runs.submit_key.
     keys = list(dict.fromkeys((save_runs.submit_key(current["id"], key), key)))
     prior = await car(idempotency_key={"$in": keys})
@@ -452,6 +452,8 @@ async def _build_submission_doc(
         # Reconditioning
         "reconditioning_items": recon_items_uploaded,
         "reconditioning_total_zar": round(float(total_recon), 2),
+        # Where the device was (#1563): admins only. Every answer to a dealer leaves it out (cover_view.ADMIN_ONLY).
+        "loaded_location": payload.loaded_location.model_dump(mode="json") if payload.loaded_location else None,
         # Photos & mileage
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
