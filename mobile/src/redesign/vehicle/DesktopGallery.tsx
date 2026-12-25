@@ -18,9 +18,8 @@ import { Btn } from "../ui";
 import { Lines } from "./detailDesktop";
 import { D, ds } from "./desktopStyles";
 
-/** The block is 3 to 2. A photo near that shape fills it; a tall or very wide one is shown whole. */
+/** The block is 3 to 2. The large photo is always shown whole, with plain edges where its shape differs; only the small ones are trimmed. */
 const SHAPE = 3 / 2;
-const fits = (ratio?: number) => !ratio || Math.abs(ratio / SHAPE - 1) < 0.12;
 
 export function DesktopGallery({ sub, testID = "vehicle-gallery" }: { sub: any; testID?: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -33,21 +32,16 @@ export function DesktopGallery({ sub, testID = "vehicle-gallery" }: { sub: any; 
   // The photo block and the enlarged window each load their own copy, so each says what it has on show.
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
-  const [ratios, setRatios] = useState<Record<string, number>>({});
   // The small photos wait for the large one, and stay names on a connection that saves data.
   const [opened, setOpened] = useState(false);
   const uris = photos.map(p => p.uri);
   const stage = { photos: uris, photo: current?.uri, ...photoAhead(uris, index, ahead, stepped), label: current?.label };
   const move = (step: number) => { setStepped(true); setAhead(step); if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
-  const loaded = (uri: string, width?: number, height?: number) => {
-    setOpened(true);
-    if (width && height) setRatios(known => known[uri] ? known : { ...known, [uri]: width / height });
-  };
   const place = `${index + 1} of ${photos.length}`;
   return <>
     <View style={[ds.panel, s.gallery]} testID={testID}>
       {current ? <View style={s.hero}>
-        <PhotoStage {...stage} visible={!expanded} onState={setHero} onLoad={loaded} resizeMode={uri => fits(ratios[uri]) ? "cover" : "contain"} />
+        <PhotoStage {...stage} visible={!expanded} onState={setHero} onLoad={() => setOpened(true)} resizeMode="contain" />
         {hero === "failed" ? null : <>
           <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button"
             accessibilityLabel={hero === "loading" ? "Enlarge photo" : `Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill} />
