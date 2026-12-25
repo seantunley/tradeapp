@@ -267,7 +267,7 @@ async def order_vin_report(
         raise
     except Exception:  # the check itself failed: say so, rather than claim the make isn't covered
         logger.exception("vin_reports: could not check whether %s covers make=%s", payload.report_type, make)
-        raise HTTPException(500, f"TradeAPP couldn't check whether {entry['label']} is available for {make} vehicles. "
+        raise HTTPException(500, f"TradeApp couldn't check whether {entry['label']} is available for {make} vehicles. "
                                  "Nothing was ordered or charged. Try again.")
     if entry["id"] == "outvin" and not outvin_configured():  # no account on this server: say so, order nothing (#368)
         raise HTTPException(503, OUTVIN_NOT_SET_UP)
@@ -763,7 +763,7 @@ async def get_order_pdf(
         raise
     except Exception:  # pragma: no cover
         logger.exception("vin_reports: PDF build failed")
-        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.",
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeApp.",
                             headers=NO_STORE) from None
     # The build can take a while: the caller (read again through every session check, admins too) and the order are
     # checked again, and the order must be the one that was built (its status and dates).

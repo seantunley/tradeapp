@@ -202,7 +202,7 @@ MAX_FEED_DAYS = ARCHIVE_AFTER_DAYS  # a car that has archived takes no covers
 # ============ TradeAPP Rewards ============
 # 1 point per submission that becomes billable. 50 points redeems for a
 # R500 Takealot voucher. Points are per USER (not per dealership).
-REWARD_POINT_LABEL = "TradeAPP Rewards"
+REWARD_POINT_LABEL = "TradeApp Rewards"
 
 
 def rewards_enabled() -> bool:

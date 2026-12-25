@@ -203,13 +203,13 @@ PUSH_BINDING_DAYS = 30
 # may hold text a dealer typed (a saved search's name). The message (who, how much) and the link are stored as a push
 # event; the app fetches them with its current session, so they reach only a signed-in recipient, never a lock screen,
 # a notification log, or a phone now signed in as someone else (#37 RR-7).
-NOTIFICATION_TITLE = "TradeAPP"
-LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
+NOTIFICATION_TITLE = "TradeApp"
+LOCK_SCREEN_BODY = "You have a new update. Open TradeApp to see it."
 EVENTS = "push_events"
 SAFE_TITLES = frozenset({
     "New Cover Offer", "Cover raised", "Cover reduced", "New cover after a condition change",
     "New price on a cover you declined", "Your cover was declined", "Your cover was accepted",
-    "Vehicle condition changed", "Vehicle details changed", "Valuation Update", "Outside sale", "Your week on TradeAPP",
+    "Vehicle condition changed", "Vehicle details changed", "Valuation Update", "Outside sale", "Your week on TradeApp",
     "New Voucher Request", "Voucher issued", "Voucher Request Rejected",
     # The NOC panels, to administrators (core/noc_alerts.TITLES)
     "Operations: needs attention", "Operations: back to normal", "Security: needs attention", "Security: back to normal",

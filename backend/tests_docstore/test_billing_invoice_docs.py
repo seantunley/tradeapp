@@ -6,9 +6,9 @@ from billing import config, invoice_docs, invoices
 from test_api_core import RECENT, auth
 from test_billing_payments import outbox, with_app
 
-SELLER = {"legal_name": "SAMPLE TradeAPP (Pty) Ltd", "vat_number": "4000000000", "registration_number": "2026/000000/07",
+SELLER = {"legal_name": "SAMPLE TradeApp (Pty) Ltd", "vat_number": "4000000000", "registration_number": "2026/000000/07",
           "address": "1 Sample Road, Sampletown"}
-LINES = [{"type": "subscription", "code": "monthly", "name": "TradeAPP monthly subscription", "units": 1.0,
+LINES = [{"type": "subscription", "code": "monthly", "name": "TradeApp monthly subscription", "units": 1.0,
           "amount_cents": 10000, "vat_cents": 1500}]
 
 
@@ -71,7 +71,7 @@ def test_an_invoice_is_drawn_once_kept_apart_announced_and_served(monkeypatch):
     assert "pdf_at" in out["inv"] and "pdf" not in out["inv"]  # the stored PDF is never in the invoice record
     assert out["bad"]["pdf_error"] and "pdf_at" not in out["bad"]
     assert out["wait"] == {}  # still waiting for its period: not drawn, no error
-    assert ("a@example.com", "Your TradeAPP invoice TRA-inv-1") in out["sent"]
+    assert ("a@example.com", "Your TradeApp invoice TRA-inv-1") in out["sent"]
     assert any(subject.startswith("Invoice TRA-inv-bad could not be drawn") for _, subject in out["sent"])
     assert out["own"] == (200, b"%PDF-", "no-store") and out["held"] == 200 and out["other"] == 404
     assert "pdf_at" in out["list"] and out["admin"] == 200 and out["not ready"] == 404

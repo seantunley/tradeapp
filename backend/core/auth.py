@@ -543,9 +543,9 @@ def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPExce
         return HTTPException(401, "Account has been deleted")
     if (user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False)
             or (user.get("role") == "dealer" and dealership is not None and dealership.get("active") is False)):
-        return HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+        return HTTPException(401, "This account is suspended. Please contact TradeApp.")
     if user.get("security_locked_at"):
-        return HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
+        return HTTPException(401, "This account is locked for security. Please contact TradeApp.")
     if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
         return HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
     return None

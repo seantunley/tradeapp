@@ -37,7 +37,7 @@ HASHING_WAIT = 5  # seconds an attempt waits for a hashing turn before it is ref
 MAX_ADMISSIONS = 200  # attempts admitted per process per minute, all keys together
 MAX_NOTICES = 50  # lock e-mails waiting to be sent; beyond that they are logged and dropped
 LOCKED = "Too many sign-in attempts. Try again in 15 minutes, or reset your password."
-BUSY = "TradeAPP is busy checking sign-ins. Try again in a few seconds."
+BUSY = "TradeApp is busy checking sign-ins. Try again in a few seconds."
 
 _indexed_for = None  # the database the indexes were created in (once per process and database)
 _per_loop: dict = {}  # the event loop's semaphore, admissions and index lock (one loop per process in production)
@@ -214,8 +214,8 @@ async def clear(key: str, attempt: str | None = None) -> None:
 
 async def _tell_owner(email: str) -> None:
     from core.util import send_email
-    html = ("<p>Someone tried to sign in to your TradeAPP account with the wrong password several times, so sign-in "
+    html = ("<p>Someone tried to sign in to your TradeApp account with the wrong password several times, so sign-in "
             "is paused for 15 minutes.</p><p>If this was you, wait and try again, or reset your password. If it "
-            "wasn't, reset your password now and tell TradeAPP.</p>")
-    if not await send_email(to=email, subject="TradeAPP sign-in paused", html=html):
+            "wasn't, reset your password now and tell TradeApp.</p>")
+    if not await send_email(to=email, subject="TradeApp sign-in paused", html=html):
         logger.warning("login_guard: lock notice e-mail not sent")

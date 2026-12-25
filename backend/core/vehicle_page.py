@@ -32,12 +32,14 @@ class ListPage(BaseModel):
 
 class VehiclePage(ListPage):
     history: bool = False
+    # Valuation History (#1536): the cars that left My Valuations, by when their deal was recorded. Without it, every car.
+    finished: bool = False
     current: bool = False  # Get cover's Current valuations: found and sorted by what that list shows (#1444)
     outcome: Outcome = "all"
     start: datetime | None = None
     end: datetime | None = None
     sort: Literal["submitted", "car", "ref", "plate", "km", "status", "top", "val", "covers", "source", "feed",
-                  "activity"] = "submitted"
+                  "activity", "closed"] = "submitted"
     export: bool = False
     pictures: bool = True  # False: rows say `thumbnail_pending`; the app asks for the photos on screen (#1459)
     inline_small_page: bool = False  # Allow up to two small thumbnails on opening My Valuations.
@@ -53,6 +55,13 @@ class DeadlinePage(ListPage):
     filter: Literal["all", "standing", "history"] = "all"
 
 
+# services.home_analytics._outcome_at, so every screen counts a deal in the same month. A car closed without an outcome
+# has only the date it was loaded.
+_ENDED = "coalesce(" + ", ".join(instant_sql(at) for at in (
+    "CASE WHEN deal->'done'='true'::jsonb THEN nullif(deal->>'sold_at','') END",
+    "CASE WHEN deal->'done'='true'::jsonb THEN nullif(deal->>'purchased_at','') END",
+    "CASE WHEN deal->'done' IN ('true'::jsonb,'false'::jsonb) THEN nullif(deal->>'updated_at','') END",
+    "created_at")) + ")"
 # core.deals.feed_until, and its archive rule (archives_at): pending and unreadable legacy dates never archive.
 _FEED_END = f"""coalesce({instant_sql('cover_relisted_at')}, {instant_sql("coalesce(nullif(created_at,''),submitted_at)")})
                  + interval '1 day' * CASE WHEN feed_days::text ~ '^[0-9]{{1,2}}$' THEN
@@ -131,6 +140,7 @@ async def _sources(db, query, value_fields):
 async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict):
     """Count the complete matching scope before the outcome filter. Sort ties by date and immutable ID."""
     r = request
+    finished = r.history and r.finished
     await docstore.prepare(db, ["submissions", "cover_offers"])
     cars = db.submissions
     w = cars._where()
@@ -181,7 +191,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     top = "active" if r.current else "standing" if r.history else f"CASE WHEN {live} THEN active ELSE standing END"
     count = "open_covers" if r.current else "covers" if r.history else f"CASE WHEN {live} THEN open_covers ELSE covers END"
     order = {
-        "submitted": "made", "car": "place" if r.current else title, "ref": "nullif(lower(trim(reference)),'')", "plate": plate,
+        "submitted": "made", "closed": "ended", "car": "place" if r.current else title, "ref": "nullif(lower(trim(reference)),'')", "plate": plate,
         "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
         "val": "CASE WHEN status='priced' AND jsonb_typeof(price)='number' THEN price::numeric END",
         "status": "CASE result WHEN 'done' THEN 1 WHEN 'progress' THEN 2 ELSE 3 END",
@@ -189,13 +199,15 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
         "activity": "changed",
         "feed": "feed_end" if r.current else """CASE WHEN result='progress' AND coalesce(status,'pending') IN ('pending','priced')
                  AND resubmit_in_progress IS DISTINCT FROM 'true'::jsonb AND feed_end > now() THEN feed_end END""",
-    }[r.sort]
+    }["closed" if finished and "sort" not in r.model_fields_set else r.sort]
     filters = [search]
     for bound, op in ((r.start, ">="), (r.end, "<")):
         if bound:
             at = bound if bound.tzinfo else bound.replace(tzinfo=timezone.utc)
-            filters.append(f"made {op} {w.arg(at)}::timestamptz")
-    if not r.history:
+            filters.append(f"{'ended' if finished else 'made'} {op} {w.arg(at)}::timestamptz")
+    if finished:
+        filters.append(f"(result <> 'progress' OR {_KEPT} IS NOT TRUE)")
+    elif not r.history:
         filters.append(_KEPT)
     limit = 500 if r.history and r.export else r.limit
     by = "ASC" if r.direction == 1 else "DESC"
@@ -205,7 +217,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     sql = f"""
       WITH eligible AS (
         SELECT f.*, CASE deal->'done' WHEN 'true'::jsonb THEN 'done' WHEN 'false'::jsonb THEN 'nodeal' ELSE 'progress' END AS result,
-               {instant_sql(stamp)} AS made, {_ANCHOR} AS anchor, {_FEED_END} AS feed_end
+               {instant_sql(stamp)} AS made, {_ANCHOR} AS anchor, {_FEED_END} AS feed_end, {_ENDED} AS ended
         FROM {cars._light_tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, declined_at text,
              priced_at text, cover_relisted_at text, feed_days jsonb, resubmit_in_progress jsonb, year_registered text,

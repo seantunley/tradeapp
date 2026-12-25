@@ -535,10 +535,10 @@ MAX_COLS = 12                  # columns in one JSON section
 MAX_CELLS = 20_000             # cells in all JSON sections together
 
 # Notes printed at the top of the report when the source could not be read in full. No vendor name.
-SHORTENED = ("This report was shortened: the source report is longer than TradeAPP reads, so its last part is not "
-             "shown. Contact TradeAPP if you need the full record.")
+SHORTENED = ("This report was shortened: the source report is longer than TradeApp reads, so its last part is not "
+             "shown. Contact TradeApp if you need the full record.")
 UNREADABLE_PAGES = ("Part of the source report could not be read ({n} page(s) hold no readable text, such as a "
-                    "scanned image), so it is not shown here. Contact TradeAPP if you need it.")
+                    "scanned image), so it is not shown here. Contact TradeApp if you need it.")
 UNREADABLE_PDF = ("The source report's document could not be read, so this report shows only the records delivered "
                   "with it.")
 UNREADABLE_JSON = "Some of the records delivered with the source report could not be read, so they are not shown."

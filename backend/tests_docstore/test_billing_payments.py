@@ -34,7 +34,7 @@ def _on(monkeypatch):
     import server  # noqa: F401
     for k, v in {"BILLING_ENABLED": "true", "LAGO_API_URL": "https://lago.test", "LAGO_API_KEY": "test-api-key",
                  "LAGO_WEBHOOK_HMAC_KEY": KEY, "BILLING_ADMIN_EMAIL": "owner@tradeapp.example",
-                 "BILLING_PAYMENT_DETAILS": "EFT to TradeAPP, reference your invoice number"}.items():
+                 "BILLING_PAYMENT_DETAILS": "EFT to TradeApp, reference your invoice number"}.items():
         monkeypatch.setenv(k, v)
 
 
@@ -86,7 +86,7 @@ class Lago(FakeLago):
 def lago_invoice(lago_id="inv-1", payer="dlr-DA", *, issuing="2026-12-01", units=None, payment_status="pending",
                  status="finalized", updated="2026-12-01T00:05:00Z", total=11500, vat=1500, number="TRA-0001"):
     """Lago v1.57's invoice as its webhooks send it (V1::InvoiceSerializer with customer, billing periods and fees)."""
-    fees = [{"lago_id": "f-sub", "item": {"type": "subscription", "code": config.plan_code(payer), "name": "TradeAPP monthly",
+    fees = [{"lago_id": "f-sub", "item": {"type": "subscription", "code": config.plan_code(payer), "name": "TradeApp monthly",
                                           "invoice_display_name": config.SUBSCRIPTION_NAME},
              "units": "1.0", "amount_cents": 10000, "taxes_amount_cents": 1500, "precise_unit_amount": "100.0",
              "events_count": None, "from_date": "2026-11-01T00:00:00+02:00", "to_date": "2026-11-30T23:59:59+02:00"}]
@@ -649,8 +649,8 @@ def test_a_manual_payment_marks_the_invoice_paid_reinstates_and_tells_lago(monke
     assert [p["reference"] for p in out["detail"]["payments"]] == ["EFT 1", "EFT 2"] and out["detail"]["hold"] is None
     assert fake.marked == [("inv-1", "succeeded")] and out["marked"] == "done"      # told once, the unlicensed way
     subjects = sorted(r["payload"]["subject"] for r in out["mail"] if r["to"] == "pay@a.example")
-    assert subjects == ["Payment received for TradeAPP invoice TRA-inv-1", "Payment received for TradeAPP invoice TRA-inv-1",
-                        "Your TradeAPP account is active again"]
+    assert subjects == ["Payment received for TradeApp invoice TRA-inv-1", "Payment received for TradeApp invoice TRA-inv-1",
+                        "Your TradeApp account is active again"]
     html = " ".join(r["payload"]["html"] for r in out["mail"])
     assert "R50.00" in html and "R115.00 (including VAT of R15.00)" in html and "Lago" not in html
 
@@ -674,8 +674,8 @@ def test_reminders_go_on_the_7th_and_the_14th_once_each(monkeypatch):
         return seen
 
     seen = with_app(monkeypatch, scenario)
-    due = "Your TradeAPP invoice TRA-inv-1 is due today"
-    overdue = "Your TradeAPP invoice TRA-inv-1 is overdue"
+    due = "Your TradeApp invoice TRA-inv-1 is due today"
+    overdue = "Your TradeApp invoice TRA-inv-1 is overdue"
     assert seen["6th"] == seen["7th early"] == []
     assert seen["7th"] == [("boss@a.example", due), ("pay@a.example", due)] == seen["7th again"] == seen["10th"]
     assert seen["14th"] == sorted([("boss@a.example", due), ("pay@a.example", due), ("boss@a.example", overdue),
@@ -742,8 +742,8 @@ def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(m
     assert out["21st"] == [True, True, False]                 # the group's invoice: both its dealerships
     assert out["22nd"] == [True, True, True]                  # the lone dealership's, due a day later
     assert out["lift"] == 200 and out["after lift"] == [False, False, True]
-    assert out["mail"] == ["Account on hold: dlr-DC", "Account on hold: grp-G1", "Your TradeAPP account is active again",
-                           "Your TradeAPP account is on hold"]
+    assert out["mail"] == ["Account on hold: dlr-DC", "Account on hold: grp-G1", "Your TradeApp account is active again",
+                           "Your TradeApp account is on hold"]
 
 
 def test_voiding_the_overdue_invoice_lifts_its_hold(monkeypatch):

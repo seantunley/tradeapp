@@ -33,7 +33,7 @@ async def ensure_catalogue(lago: Lago, cat: dict) -> dict:
         if m is None:
             m = (await lago.ok("POST", "/billable_metrics", {"billable_metric": {
                 "name": name, "code": code, "aggregation_type": "count_agg",
-                "description": "One for each charge TradeAPP records."}}))["billable_metric"]
+                "description": "One for each charge TradeApp records."}}))["billable_metric"]
         metric_ids[code] = m["lago_id"]
     return metric_ids
 

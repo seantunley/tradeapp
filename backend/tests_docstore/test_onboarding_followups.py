@@ -136,7 +136,7 @@ def test_receipt_once_with_a_short_reference_and_no_details(monkeypatch):
     ref, row_id, receipts = with_governance(monkeypatch, scenario)
     assert ref == "AP-" + row_id[:8].upper() and len(receipts) == 1 and receipts[0]["status"] == "accepted"
     msg = cap.messages[-1]
-    assert msg.subject == "We have your TradeAPP application" and ref in msg.text and "Example Motors" in msg.text
+    assert msg.subject == "We have your TradeApp application" and ref in msg.text and "Example Motors" in msg.text
     assert "1234567890" not in msg.html and "0821234567" not in msg.html
 
 

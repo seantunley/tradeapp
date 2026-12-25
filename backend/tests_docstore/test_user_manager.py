@@ -363,7 +363,7 @@ def test_a_removed_dealers_covers_close_and_the_owners_hear(monkeypatch, by):
                      "gone-leaver": "closed", "gone-stays": "active"}
     assert refused == 409
     assert [(t["to"], t["payload"]["message"], t["payload"]["dealership_id"]) for t in told] == [
-        (["ub"], "The cover of R150,000 on 2021 VW Polo has closed, because that dealer's TradeAPP account was closed.", "DB")]
+        (["ub"], "The cover of R150,000 on 2021 VW Polo has closed, because that dealer's TradeApp account was closed.", "DB")]
     assert "A cover has closed" in alerts
     assert reopened == {"sold-leaver": "active" if by == "archive, then restore" else "closed", "sold-stays": "active"}
     assert any(w.startswith("Cover from ") and w.endswith(" closed") for w in log), log

@@ -192,7 +192,7 @@ def test_data_handling_rules_and_the_email_digest(monkeypatch):
     assert by_rule["collection_dropped"]["severity"] == "critical"
     assert by_rule["cross_dealership_change"]["evidence"]["entity_id"] == "s-b"  # not s-c: same dealer group
     assert sorted(m["to"] for m in mail) == ["admin@example.com", "second@example.com"]  # one digest each, once
-    assert mail[0]["payload"]["subject"] == "TradeAPP: 3 serious finding(s) in the logs"
+    assert mail[0]["payload"]["subject"] == "TradeApp: 3 serious finding(s) in the logs"
     assert all(f["emailed"] for f in findings) and again["emails_queued"] == 0 and first["emails_queued"] == 2
 
 
@@ -507,7 +507,7 @@ def test_an_audit_event_written_late_by_the_retry_queue_with_its_original_time_i
 
     kept, written, later, stored = run(monkeypatch, scenario)
     assert written == 1 and stored["at"] == kept                 # written with its original time, after the scan moved on
-    assert [f["title"] for f in later["new"]] == ["TradeAPP created an admin or staff account"]  # recorded outside a request
+    assert [f["title"] for f in later["new"]] == ["TradeApp created an admin or staff account"]  # recorded outside a request
 
 
 def scans_come_back(result) -> bool:
@@ -665,7 +665,7 @@ def test_old_findings_are_not_starved_of_their_email_and_an_acknowledged_one_is_
 
     failed, sent, mail, acked, still_owed, dead, gone = run(monkeypatch, scenario)
     assert (failed["emails_queued"], failed["emails_failed"], failed["coverage"]["notices_owed"]) == (0, 1, 20)
-    assert sent["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeAPP: 20 serious finding(s) in the logs"
+    assert sent["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeApp: 20 serious finding(s) in the logs"
     assert "finding 0" in mail[0]["payload"]["html"] and "finding 3 (already acknowledged)" in mail[0]["payload"]["html"]
     assert acked["notice_complete"] is True and acked["status"] == "acknowledged" and still_owed == 0
     assert dead == "undeliverable"
@@ -1114,7 +1114,7 @@ def test_an_email_whose_savepoint_fails_part_way_leaves_no_finding_marked_as_sen
     failed, mid, outbox_mid, ok, after, mail = run(monkeypatch, scenario)
     assert failed["emails_failed"] == 1 and failed["emails_queued"] == 0 and outbox_mid == 0
     assert [(f["notice_complete"], f["notices"]) for f in mid] == [(False, [])] * 3   # nothing half-recorded
-    assert ok["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeAPP: 3 serious finding(s) in the logs"
+    assert ok["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeApp: 3 serious finding(s) in the logs"
     assert all(f["notice_complete"] and [n["to"] for n in f["notices"]] == ["admin@example.com"] for f in after)
 
 
@@ -1142,7 +1142,7 @@ def test_findings_say_who_did_what_to_whom_and_keep_the_technical_detail(monkeyp
         # a finding stored in the old words, before #1149
         await db.audit_findings.insert_one({"id": "old", "key": "privilege_change:old", "rule": "privilege_change", "category": "security",
                                             "severity": "medium", "status": "acknowledged", "note": "checked",
-                                            "title": "An admin reset a dealer's password", "detail": "By TradeAPP Admin.",
+                                            "title": "An admin reset a dealer's password", "detail": "By TradeApp Admin.",
                                             "evidence": {"entry_id": reset["id"]}, "first_seen": night.isoformat(), "count": 1})
         await scans.scan(db, night + timedelta(minutes=2))
         return {f["rule"] if f["id"] != "old" else "old": f for f in await db.audit_findings.find({}, {"_id": 0}).to_list(None)}

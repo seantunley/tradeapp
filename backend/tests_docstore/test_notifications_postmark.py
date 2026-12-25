@@ -127,7 +127,7 @@ def test_postmark_sends_one_message_with_the_server_token(monkeypatch):
     assert str(req.url) == "https://api.postmarkapp.com/email" and req.method == "POST"
     assert req.headers["X-Postmark-Server-Token"] == TOKEN and req.headers["Accept"] == "application/json"
     body = json.loads(req.content)
-    assert body["From"] == "TradeAPP <notify@tradeapp.example>" and body["To"] == "ann@example.com"
+    assert body["From"] == "TradeApp <notify@tradeapp.example>" and body["To"] == "ann@example.com"
     assert body["TextBody"] == "Hello" and body["HtmlBody"] == "<p>Hello</p>" and body["ReplyTo"] == "help@tradeapp.example"
     assert body["MessageStream"] == "outbound" and body["Metadata"] == {"delivery_id": "d-1"}
     assert body["TrackOpens"] is False and body["TrackLinks"] == "None"
@@ -211,9 +211,9 @@ from test_threat import strong, with_governance  # noqa: E402
 
 db_only = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 BASE = "/api/admin/notifications"
-INSTALL = {"server_token": TOKEN, "from_address": "notify@tradeapp.example", "from_name": "TradeAPP"}
+INSTALL = {"server_token": TOKEN, "from_address": "notify@tradeapp.example", "from_name": "TradeApp"}
 SMTP = {"host": "mail.tradeapp.example", "port": 587, "security": "starttls", "username": "notify@tradeapp.example",
-        "password": "pw-not-real", "from_address": "notify@tradeapp.example", "from_name": "TradeAPP"}
+        "password": "pw-not-real", "from_address": "notify@tradeapp.example", "from_name": "TradeApp"}
 
 
 class Fake:
@@ -270,7 +270,7 @@ def test_postmark_is_installed_sealed_and_is_the_default_email_provider(monkeypa
         row = await db.notification_settings.find_one({"id": "notifications"}, {"_id": 0})
         view = (await api.get(f"{BASE}/settings", headers=strong())).json()
         kept = await api.put(f"{BASE}/providers/postmark/credentials", headers=strong(),
-                             json={**INSTALL, "server_token": None, "from_name": "TradeAPP Notices", "revision": view["revision"]})
+                             json={**INSTALL, "server_token": None, "from_name": "TradeApp Notices", "revision": view["revision"]})
         delivery_id = await _test(api, "postmark")
         from core import notify_outbox
         await notify_outbox.drain()

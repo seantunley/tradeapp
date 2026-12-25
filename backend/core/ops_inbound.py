@@ -32,7 +32,7 @@ def classify(method, template, headers, origins):
         agent = headers.get("user-agent", "")
         if agent.startswith("okhttp/") or (agent.startswith("Dalvik/") and "Android" in agent):
             return "android"
-        if agent.startswith(("TradeAPP/", "Expo/")) and "CFNetwork/" in agent:
+        if agent.startswith(("TradeApp/", "TradeAPP/", "Expo/")) and "CFNetwork/" in agent:
             return "ios"
     return "other"
 

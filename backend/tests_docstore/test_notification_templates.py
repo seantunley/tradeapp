@@ -44,7 +44,7 @@ def test_wording_rules_refuse_what_could_break_or_mislead(part, text, says):
     assert any(says in p for p in problems), problems
     assert catalogue.lint("cover_offer_received", "email", GOOD) == []
     # TradeAPP, TransUnion and NaTIS are fine; a button on an email without one is not.
-    assert catalogue.lint("cover_offer_received", "email", {**GOOD, "text": "TradeAPP, TransUnion and NaTIS"}) == []
+    assert catalogue.lint("cover_offer_received", "email", {**GOOD, "text": "TradeApp, TransUnion and NaTIS"}) == []
     declined = {"subject": "About it", "heading": "About it", "text": "Hello {name}", "button": "Go"}
     assert catalogue.lint("application_declined", "email", declined) == ["This email has no button."]
 

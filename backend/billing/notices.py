@@ -20,12 +20,12 @@ from core.util import SAST
 from billing import clients, config, suspension
 
 KINDS = {
-    "issued": "Your TradeAPP invoice {number}",
-    "due": "Your TradeAPP invoice {number} is due today",
-    "overdue": "Your TradeAPP invoice {number} is overdue",
-    "suspended": "Your TradeAPP account is on hold",
-    "reinstated": "Your TradeAPP account is active again",
-    "paid": "Payment received for TradeAPP invoice {number}",
+    "issued": "Your TradeApp invoice {number}",
+    "due": "Your TradeApp invoice {number} is due today",
+    "overdue": "Your TradeApp invoice {number} is overdue",
+    "suspended": "Your TradeApp account is on hold",
+    "reinstated": "Your TradeApp account is active again",
+    "paid": "Payment received for TradeApp invoice {number}",
 }
 
 
@@ -91,7 +91,7 @@ async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:
         gone = payer.startswith("grp-") and (await clients.group_of(payer)).get("deleted")  # nobody can open it: see below
         body = _page(f"Your invoice {number} for {_amount(inv)} is ready. It is due on {sast(inv.get('due_date'))}.",
                      "TradeApp will send you the tax invoice." if gone else
-                     "Managers can view and download the tax invoice in TradeAPP, under Profile, Billing.", _how_to_pay())
+                     "Managers can view and download the tax invoice in TradeApp, under Profile, Billing.", _how_to_pay())
         if gone:
             await to_owner("deleted-group-invoice", ref, f"Send invoice {inv.get('number')} to the client", [
                 f"{payer}: this dealer group was deleted, so none of its managers can open invoice {inv.get('number')} in the "

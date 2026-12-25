@@ -480,7 +480,7 @@ async def _actor_words(names: Names, e: dict) -> tuple[str, str]:
     """(short, full) for whoever made an audit entry, as the entry recorded them."""
     if e.get("actor_type") == "system":
         name = e.get("actor_name") or "a background task"
-        return "TradeAPP", f"TradeAPP itself ({name})"
+        return "TradeApp", f"TradeApp itself ({name})"
     a = _actor_of(e)
     short, full = await names.who(e.get("actor_id"), **a)
     return (short or "Someone"), (full or "Someone whose account was not recorded")
@@ -509,7 +509,7 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
     on = f" on {when} SAST" if when else ""
     summary = (e.get("summary") or "").rstrip(".")
     if event == "admin.dealer_password_reset":
-        how = ("TradeAPP made up the new password and showed it once to the admin." if details.get("generated")
+        how = ("TradeApp made up the new password and showed it once to the admin." if details.get("generated")
                else "The admin typed in the new password." if details.get("generated") is False else "")
         title = f"{actor} reset {them}'s password{at_place}"
         detail = (f"{actor_full} reset the password of {them_full}{on}. {target or 'They'} was signed out on every device "
@@ -949,7 +949,7 @@ async def undelivered_notices(p: Pass) -> list[dict]:
         total = int(earlier.get("count") or 0) + len(ds)
         out.append(_finding("notices_given_up", "system", "medium", key,
                             f"Notices could not be delivered ({ds[0].get('channel')})",
-                            f"TradeAPP gave up on {total} notice(s) today after its retries: {str(ds[0].get('last_error'))[:200]}. "
+                            f"TradeApp gave up on {total} notice(s) today after its retries: {str(ds[0].get('last_error'))[:200]}. "
                             "More that fail the same way today are added here.",
                             count=total, keys=[*(earlier.get("keys") or []), *(d["id"] for d in ds)][-NOTICE_SAMPLE:]))
     return out
@@ -1243,7 +1243,7 @@ async def queue_notices(db, now: datetime) -> dict:
         for i in range(0, len(mine), DIGEST_MAX):
             part = mine[i:i + DIGEST_MAX]
             rows = "".join(_digest_row(f, address in admins) for f in part)
-            payload = {"subject": f"TradeAPP: {len(part)} serious finding(s) in the logs"[:120],
+            payload = {"subject": f"TradeApp: {len(part)} serious finding(s) in the logs"[:120],
                        "html": f"<p>The log scan at {now.astimezone(SAST):%Y-%m-%d %H:%M} SAST found:</p><table cellpadding='6'>{rows}</table>"
                                "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
             key = (f"finding-digest:{hashlib.sha256('|'.join(sorted(f['id'] for f in part)).encode()).hexdigest()[:20]}:"

@@ -21,7 +21,7 @@ from core.db import db
 from models.submission import area_word
 
 MAX_ENTRIES = 1000
-TRADEAPP = "TradeAPP"
+TRADEAPP = "TradeApp"
 
 # Plain submission fields: label and how to show a value. Anything not named here is never shown by name.
 _KM, _ZAR, _TEXT, _DATE, _BOOL, _AREA, _NONE = "km", "zar", "text", "date", "bool", "area", "none"
@@ -142,8 +142,8 @@ def device(user_agent: Optional[str]) -> str:
     system = ("iPhone" if "iPhone" in ua else "iPad" if "iPad" in ua else "Android" if "Android" in ua
               else "Windows" if "Windows" in ua else "Mac" if "Mac OS X" in ua or "Macintosh" in ua
               else "Linux" if "Linux" in ua else "")
-    if re.search(r"Expo|okhttp|CFNetwork|Darwin/|TradeAPP/", ua):
-        return f"TradeAPP app on {system}" if system else "TradeAPP app"
+    if re.search(r"Expo|okhttp|CFNetwork|Darwin/|TradeApp/|TradeAPP/", ua):
+        return f"TradeApp app on {system}" if system else "TradeApp app"
     browser = ("Edge" if "Edg/" in ua else "Opera" if "OPR/" in ua else "Chrome" if "Chrome/" in ua or "CriOS/" in ua
                else "Firefox" if "Firefox/" in ua or "FxiOS/" in ua else "Safari" if "Safari/" in ua else "")
     return " on ".join(p for p in (browser, system) if p)
@@ -258,19 +258,19 @@ def _deal_lines(old: dict, new: dict, names: _Names) -> list[tuple[str, Optional
         if new.get("done") is True:
             buyer = new.get("buyer") or {}
             to = (f"sold to {names.cover(buyer.get('cover_id'))}" if buyer.get("kind") == "cover"
-                  else "sold to a dealer outside TradeAPP" if buyer.get("kind") == "outside"
+                  else "sold to a dealer outside TradeApp" if buyer.get("kind") == "outside"
                   else "kept for stock" if buyer.get("kind") == "stock" else None)
-            lines.append(("Recorded the outcome: Deal Done", to))
+            lines.append(("Recorded the outcome: Deal done", to))
         elif new.get("done") is False and new.get("auto_expired") is True:
             lines.append((AUTO_CLOSED, None))
         elif new.get("done") is False:
-            lines.append(("Recorded the outcome: No Deal Done", new.get("no_deal_reason") or None))
+            lines.append(("Recorded the outcome: No deal", new.get("no_deal_reason") or None))
         else:
             lines.append(("Opened the outcome again", None))
     elif new.get("done") is True and (old.get("buyer") or {}) != (new.get("buyer") or {}):
         buyer = new.get("buyer") or {}
         lines.append(("Changed the buyer", names.cover(buyer.get("cover_id")) if buyer.get("kind") == "cover"
-                      else "A dealer outside TradeAPP" if buyer.get("kind") == "outside" else "Kept for stock"))
+                      else "A dealer outside TradeApp" if buyer.get("kind") == "outside" else "Kept for stock"))
     for key, (label, kind) in DEAL_FIELDS.items():
         if key == "no_deal_reason" and old.get("done") != new.get("done"):
             continue

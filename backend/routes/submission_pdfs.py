@@ -229,7 +229,7 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # The sealing certificate is configured and cannot be used (review of #492): nothing is served, and no stored
         # copy is looked up, because the fingerprint that would find it includes the certificate.
         logger.exception("the Trust Report cannot be sealed")
-        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeApp.") from None
     # Only a first delivery during processing hours can block the report.
     held = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **{f"reports.kredo_cartrust.{k}": 1 for k in (
         "status", "ordered_at", "ownership_status", "hold.open", "hold.phase", "hold.resumes_at",
@@ -253,10 +253,10 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # Use the authorised record's internal key, never the request URL or a photo grant.
         record = sub_id if re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", sub_id) else "unknown"
         logger.exception("Trust Report media incomplete for submission %s", record)
-        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeApp.") from None
     except Exception:
         logger.exception("PDF generation failed")
-        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeApp.") from None
     if bill:  # the car's own dealership, the first time any dealer version is built: once per car (billing, #863)
         car = {"id": sub_id, "report_car_id": sub.get("report_car_id")}  # an edited car is the same car (#1499)
         await billing_capture.trust_report({"id": report_carry.charge_id(car), "dealership_id": sub.get("dealership_id")},
@@ -282,8 +282,8 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
                                        "cover_offers", certificate["id"],
                                        dealership_id=certificate["dealership_id"], submission_id=sub_id,
                                        price_zar=certificate["price_zar"], cover_at=certificate["at"], fingerprint=fp)
-    filename = (f"TradeAPP_Cover_Certificate_{reference}.pdf" if certificate
-                else f"TradeAPP_Trust_Report_{reference}{suffix}.pdf")
+    filename = (f"TradeApp_Cover_Certificate_{reference}.pdf" if certificate
+                else f"TradeApp_Trust_Report_{reference}{suffix}.pdf")
     # Owner PDFs keep the inline response. Private certificates are attachments only.
     return Response(
         content=pdf_bytes,
@@ -529,7 +529,7 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
         raise
     except Exception:
         logger.exception("Reconditioning PDF generation failed")
-        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeApp.") from None
 
     filename = f"reconditioning_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(

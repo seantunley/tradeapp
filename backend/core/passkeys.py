@@ -27,7 +27,7 @@ from core.db import db
 
 logger = logging.getLogger("passkeys")
 
-RP_NAME = "TradeAPP"
+RP_NAME = "TradeApp"
 TTL = 180  # seconds to finish the browser prompt
 TIMEOUT_MS = 120_000
 MAX_PER_USER = 20
@@ -183,13 +183,13 @@ async def authenticate(challenge_id: str, credential: dict) -> tuple[dict, str]:
     else:
         pk, user = await read
     if not pk:
-        raise HTTPException(401, "This passkey isn't registered with TradeAPP. Sign in with your password.")
+        raise HTTPException(401, "This passkey isn't registered with TradeApp. Sign in with your password.")
     resp = credential.get("response")
     handle = resp.get("userHandle") if isinstance(resp, dict) else None
     if handle and handle != bytes_to_base64url(pk["user_id"].encode()):
         raise HTTPException(401, "This passkey doesn't match its account.")
     if not user:
-        raise HTTPException(401, "This passkey isn't registered with TradeAPP.")
+        raise HTTPException(401, "This passkey isn't registered with TradeApp.")
     try:
         v = verify_authentication_response(
             credential=credential, expected_challenge=base64url_to_bytes(ch["challenge"]),

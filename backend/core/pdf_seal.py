@@ -35,7 +35,7 @@ from typing import Optional
 from core.config import APP_ENV, APP_STAGE
 
 SEAL_FIELD = "TradeAPPSeal"
-REASON = "Issued by TradeAPP. Any change to this document breaks this seal."
+REASON = "Issued by TradeApp. Any change to this document breaks this seal."
 
 
 class SealError(RuntimeError):
@@ -118,7 +118,7 @@ async def seal(pdf: bytes, *, page: int = 0, box: Optional[tuple] = None) -> byt
     from pyhanko.stamp import TextStampStyle
 
     meta = signers.PdfSignatureMetadata(
-        field_name=SEAL_FIELD, name="TradeAPP", reason=REASON, md_algorithm="sha256",
+        field_name=SEAL_FIELD, name="TradeApp", reason=REASON, md_algorithm="sha256",
         certify=True, docmdp_permissions=fields.MDPPerm.NO_CHANGES,
     )
     spec = fields.SigFieldSpec(SEAL_FIELD, on_page=page, box=tuple(round(v) for v in box)) if box \

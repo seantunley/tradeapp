@@ -295,13 +295,15 @@ async def organisation_sites(group_id, independent_id):
 async def people(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                  group_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"), independent_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                  branch_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"), unassigned: bool = False,
+                 person_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                  view: Literal["all", "home", "office", "reporting"] = "all",
                  role: Literal["all", "network", "admin", "regional_manager", "dealer", "group", "manager", "cover"] = "all",
                  state: Literal["all", "active", "invited", "suspended", "archived"] = "all",
                  sort: Literal["name", "role", "status", "access", "email", "base", "grouped"] = "name",
                  descending: bool = False, offset: int = Query(0, ge=0, le=100000), limit: int = Query(40, ge=1, le=100),
                  current: dict = Depends(require_admin)):
-    """One admin-only directory. Return display fields for a page, never password or factor data."""
+    """One admin-only directory. Return display fields for a page, never password or factor data.
+    `person_id` reads one person, for a page opened from its own address (#1536)."""
     response.headers["Cache-Control"] = "private, no-store"
     await docstore.prepare(db, ("users", "dealerships", "dealer_groups"))
     if sum(map(bool, (group_id, independent_id, unassigned))) > 1:
@@ -313,7 +315,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
         raise HTTPException(400, "Choose a dealership in the selected organisation")
     # Sort the same distinct live dealerships displayed in the editor, across pages.
     coverage = """CASE WHEN reporting_group_id = $8 AND mode <> 'none' THEN
-              (SELECT count(*) FROM unnest($14::text[], $15::text[]) s(id, province)
+              (SELECT count(*) FROM unnest($15::text[], $16::text[]) s(id, province)
                WHERE mode = 'group' OR s.id = ANY(direct) OR (mode = 'province' AND s.province = ANY(provinces)))
               ELSE 0 END"""
     order = {"base": "lower(base)", "grouped": "external_reader, office DESC, lower(base), lower(name)","name": "lower(name)", "role": "role_label", "status": "status", "access": coverage,
@@ -349,6 +351,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
             LEFT JOIN {db.dealerships._tbl} d ON (d.doc->>'id') COLLATE "C" = u.doc->>'dealership_id'
             LEFT JOIN operational_groups g ON g.id = u.doc->>'dealer_group_id'
             WHERE u.doc->>'role' IN ('admin','regional_manager','dealer') AND coalesce(u.doc->>'deleted_at','') = ''
+              AND ($14 = '' OR (u.doc->>'id') COLLATE "C" = $14)
               AND (NOT $6::boolean
                 OR (u.doc->>'role' = 'dealer' AND (u.doc->>'dealership_id') COLLATE "C" = ANY($7::text[]))
                 OR (u.doc->>'role' = 'regional_manager' AND ($8 <> '' OR $9::boolean)
@@ -381,7 +384,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
     async with docstore._acquire(await db.users._conn_pool()) as conn:
         rows = await conn.fetch(sql, role, state, q.strip(), limit, offset, bool(group_id or independent_id or unassigned),
                                 ids, group_id, unassigned, branch_id, bool(group_id and branch and live(branch)),
-                                (branch or {}).get('province') or '', view, *extra)
+                                (branch or {}).get('province') or '', view, person_id, *extra)
         if ids:
             counts = await conn.fetch(f"""
                 SELECT (doc->>'dealership_id') COLLATE "C" AS site_id, count(*) AS users
@@ -518,7 +521,7 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
     url = f"{base}/reset-password?token={token}"
     link = html.escape(url, quote=True)
     # The text part carries the same link: a client that shows only text must still be able to set the password.
-    sent = await send_email(to=email, subject="Your TradeAPP regional manager invitation",
+    sent = await send_email(to=email, subject="Your TradeApp regional manager invitation",
                             html=('<p>You’ve been invited to join TradeApp as a regional manager.</p>'
                                   '<p>Choose a password within 30 minutes. This link works once. '
                                   'Set up two-factor authentication when you sign in.</p>'

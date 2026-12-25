@@ -403,7 +403,7 @@ COVER_ORDER_FIELDS = {"_id": 0, **dict.fromkeys((*_ORDER_SPEC, "ordered_by", "re
 # PDF (pdf_b64), its callback (callback_payload), links, acknowledgement or download error: the dealer gets the
 # report only as TradeAPP's own PDF. Admins see the stored record as it is.
 # A stored error can hold a vendor's own words: a dealer gets one fixed message, admins the stored text (#404 review).
-REPORT_FAILED = "This report couldn't be completed. Please try again, or contact TradeAPP if it keeps failing."
+REPORT_FAILED = "This report couldn't be completed. Please try again, or contact TradeApp if it keeps failing."
 _failed = lambda v: REPORT_FAILED if v else None  # noqa: E731
 
 
@@ -537,7 +537,7 @@ FAILED_BECAUSE = {
     "invalid": "{label} couldn't be ordered with these details. Nothing was charged. Check the VIN and details, "
                "then order it again.",
     "unavailable": "{label} couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; "
-                   "if it keeps failing, contact TradeAPP.",
+                   "if it keeps failing, contact TradeApp.",
     # An order that ended without its report (#1499, routes/vin_reports._ended): the next order finishes it.
     "not_saved": NOT_SAVED,
     "cut_off": "{label} was cut off before it came back. Nothing was charged. Please order it again.",

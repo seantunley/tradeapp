@@ -138,7 +138,7 @@ async def rewards_me(current: dict = Depends(get_current_user)):
         info = u.get("dealer_info") or {}
         first = (info.get("first_name") or "").strip()
         last = (info.get("last_name") or "").strip()
-        name = (first + " " + last).strip() or "TradeAPP dealer"
+        name = (first + " " + last).strip() or "TradeApp dealer"
         if u.get("archived_at"):
             status = "archived"
         elif u.get("active") is False:
@@ -347,8 +347,8 @@ async def admin_fulfill_redemption(
         await notify_outbox.enqueue(f"reward-voucher-email:{redemption_id}", "email",
                                     r.get("requested_email") or r.get("user_email"), {
             "subject": f"Your {voucher}",
-            "html": f"<p>Your TradeAPP Rewards {html.escape(voucher)} has been issued.</p>"
-                    f"<p>Voucher code: <b>{html.escape(code)}</b></p><p>You can also see it under Rewards in TradeAPP.</p>",
+            "html": f"<p>Your TradeApp Rewards {html.escape(voucher)} has been issued.</p>"
+                    f"<p>Voucher code: <b>{html.escape(code)}</b></p><p>You can also see it under Rewards in TradeApp.</p>",
         })
         await business_events.emit("rewards.fulfilled", "Redemption fulfilled: voucher issued", "reward_redemptions", redemption_id)
     notify_outbox.kick()

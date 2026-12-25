@@ -36,7 +36,7 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,100}$")  # a UUID, or POSTMARK_API_TEST
 class PostmarkSettings:
     server_token: str
     from_address: str
-    from_name: str = "TradeAPP"
+    from_name: str = "TradeApp"
     reply_to: Optional[str] = None
     message_stream: str = "outbound"  # Postmark's default transactional stream
 

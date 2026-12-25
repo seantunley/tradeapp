@@ -71,7 +71,7 @@ async def _network(db, user, *, count):
             result = frozenset(row["id"] for row in rows)
             size = len(result)
     if size > REGIONAL_SCOPE_LIMIT:
-        raise HTTPException(503, "Regional scope exceeds the current service limit. Contact TradeAPP.")
+        raise HTTPException(503, "Regional scope exceeds the current service limit. Contact TradeApp.")
     return result
 
 

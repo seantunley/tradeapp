@@ -209,8 +209,8 @@ async def _tell_support(key: str, error: str) -> None:
     from core.util import send_email
     try:
         sent = await asyncio.wait_for(send_email(
-            to=SUPPORT_EMAIL, subject=f"TradeAPP notice not delivered: {key}",
-            html=f"<p>TradeAPP gave up on a notice after {MAX_ATTEMPTS} attempts.</p>"
+            to=SUPPORT_EMAIL, subject=f"TradeApp notice not delivered: {key}",
+            html=f"<p>TradeApp gave up on a notice after {MAX_ATTEMPTS} attempts.</p>"
                  f"<p><b>Key:</b> {html.escape(key)}<br><b>Last error:</b> {html.escape(error)}</p>"
                  "<p>The notice is kept in notify_outbox with status \"dead\".</p>"), SEND_TIMEOUT_S)
     except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead  # silent-ok: logged just below when the notice wasn't sent

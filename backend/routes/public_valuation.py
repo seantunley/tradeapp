@@ -425,7 +425,7 @@ async def public_valuation_pdf(reference: str, t: str = ""):
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="TradeAPP_Trust_Report_{reference}.pdf"',
+            "Content-Disposition": f'inline; filename="TradeApp_Trust_Report_{reference}.pdf"',
             # The link is the credential (?t=): no shared cache may keep the seller's PDF (DS-06)
             "Cache-Control": "private, no-store",
         },
@@ -749,7 +749,7 @@ async def admin_deliver_public(sub_id: str, payload: DeliverIn, admin_user: dict
         # Only a successful send is recorded as delivered; a failure is logged and reported to the admin.
         from html import escape as _html_escape
         from core.util import send_email
-        subject = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
+        subject = payload.email_subject or f"Your TradeApp valuation for {sub['reference']}"
         body_text = (payload.email_body or "").replace("{{pdf_url}}", pdf_url)
         if pdf_url not in body_text:
             body_text += f"\n\nYour valuation: {pdf_url}"

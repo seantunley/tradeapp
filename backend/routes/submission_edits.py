@@ -324,7 +324,7 @@ async def close_covers_of(user_id: str) -> None:
             await notify_outbox.enqueue(f"cover-account-removed:{cover['id']}", "push", [sub["dealer_id"]], {
                 "title": "A cover has closed",
                 "message": f"The cover of {business_events.rand(cover.get('price_zar'))} on {name or sub.get('reference') or 'your vehicle'} "
-                           "has closed, because that dealer's TradeAPP account was closed.",
+                           "has closed, because that dealer's TradeApp account was closed.",
                 "action_url": f"/vehicle/{sid}", "kind": "lost", "pref": "cover_offer_received",
                 "dealership_id": sub.get("dealership_id")})
         docstore.after_commit(lambda scope=f"d:{sub.get('dealership_id')}": live_changes.bump({scope}))

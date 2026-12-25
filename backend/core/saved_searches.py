@@ -267,7 +267,7 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
         from core.util import send_email
         return await send_email(to=user["email"], subject=f"New match · {name}"[:120],
                                 html=f"<p>A car matching your saved search <b>{html.escape(name)}</b> is waiting for your cover:</p>"
-                                     f"<p><b>{html.escape(car)}</b></p><p>Open Give cover in TradeAPP to place your cover.</p>",
+                                     f"<p><b>{html.escape(car)}</b></p><p>Open Give cover in TradeApp to place your cover.</p>",
                                 queued=True)
     return await _whatsapp((user.get("dealer_info") or {}).get("phone", ""), name, car)
 

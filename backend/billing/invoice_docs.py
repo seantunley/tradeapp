@@ -44,7 +44,7 @@ def document(inv: dict) -> dict:
     lines = []
     for ln in inv.get("lines") or []:
         units, amount = float(ln.get("units") or 0), int(ln.get("amount_cents") or 0)
-        lines.append({"description": ln.get("name") or "TradeAPP", "quantity": units or 1,
+        lines.append({"description": ln.get("name") or "TradeApp", "quantity": units or 1,
                       "unit_price_cents": round(amount / units) if units else amount, "amount_cents": amount})
     return {"number": inv["number"], "issue_date": inv["issuing_date"], "due_date": inv["due_date"],
             "period_from": days.get("period_from") or inv["issuing_date"],
@@ -64,7 +64,7 @@ async def build_missing() -> int:
         return 0
     seller = config.seller()
     if not seller:
-        await notices.to_owner("seller-missing", "seller", "Tax invoices are waiting for TradeAPP's details",
+        await notices.to_owner("seller-missing", "seller", "Tax invoices are waiting for TradeApp's details",
                                [f"{len(rows)} invoice(s) can't be issued as tax invoices until BILLING_SELLER is set "
                                 "(legal name, VAT number, registration number, address, and the bank details to print)."])
         return 0

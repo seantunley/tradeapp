@@ -36,7 +36,7 @@ def test_the_estimate_follows_lagos_own_month_when_it_bills_in_utc():
     out = balances.month_so_far(utc, 31000, NOON)
     assert (out["from"], out["to"]) == ("2026-12-12", "2026-12-31") and out["lines"][0]["units"] == 5  # 12th to 16th
     late = balances.month_so_far(utc, 31000, datetime(2027, 1, 1, 1, 30, tzinfo=SAST))  # still 31 Dec for Lago
-    assert late["lines"][0]["name"] == "TradeAPP monthly subscription (20 of 31 days)"
+    assert late["lines"][0]["name"] == "TradeApp monthly subscription (20 of 31 days)"
     with pytest.raises(ValueError):                                          # Lago's January has begun
         balances.month_so_far(utc, 31000, datetime(2027, 1, 1, 2, 0, 1, tzinfo=SAST))
     assert invoices.lago_zone("2026-12-31T21:59:59Z").utcoffset(None) == timedelta(hours=2)  # a licensed, SAST Lago
@@ -46,7 +46,7 @@ def test_the_estimate_follows_lagos_own_month_when_it_bills_in_utc():
 def test_the_estimate_adds_the_subscription_to_date_and_checks_every_field():
     out = balances.month_so_far(USAGE, 31000, NOON)
     assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-31")            # a SAST period, as SAST dates
-    assert out["lines"][0] == {"name": "TradeAPP monthly subscription (16 of 31 days)", "units": 16,
+    assert out["lines"][0] == {"name": "TradeApp monthly subscription (16 of 31 days)", "units": 16,
                                "amount_cents": 16000, "vat_cents": 2400}
     assert out["lines"][1:] == [{"name": "VIN report", "units": 3.0, "amount_cents": 7500, "vat_cents": None}]  # unused: left out
     assert (out["subtotal_cents"], out["vat_cents"], out["total_cents"]) == (23500, 3525, 27025)

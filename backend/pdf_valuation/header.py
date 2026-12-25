@@ -138,7 +138,7 @@ def add_header(ctx: PdfContext) -> None:
             '<font name="Helvetica-Bold" size="10" color="#B91C1C">'
             "VEHICLE UNSEEN — SUBJECT TO VIEW &amp; LESS TO SPEND</font><br/>"
             '<font name="Helvetica" size="8" color="#555555">'
-            "This valuation is desktop-only. TradeAPP has NOT physically inspected the vehicle. The final trade "
+            "This valuation is desktop-only. TradeApp has NOT physically inspected the vehicle. The final trade "
             "cover will be adjusted at inspection to reflect actual condition.</font>",
             rl_colors.HexColor("#FEEEEE"), box=DANGER,
         )

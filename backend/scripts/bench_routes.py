@@ -370,7 +370,7 @@ def routes(ids: dict) -> list:
         ("Own car", m, f"/api/submissions/{own}/deal-log"), ("Own car", m, f"/api/submissions/{own}/condition"),
         ("Own car", m, f"/api/submissions/{own}/panel-photos"), ("Own car", m, f"/api/submissions/{own}/external-covers"),
         ("Own car", m, f"/api/submissions/{own}/trust-report/sections"), ("Own car", m, "/api/recon/actuals/" + ids["sold"]),
-        ("History", m, "/api/vehicle-page", {**page, "history": True, "outcome": "all", "inline_small_page": False}),
+        ("History", m, "/api/vehicle-page", {**page, "history": True, "finished": True, "outcome": "all", "inline_small_page": False}),
         ("History", m, "/api/history?worklist=1"), ("History", m, "/api/stats/deal-outcomes/list?pictures=0"),
         ("History", m, "/api/stats/deal-outcomes/page", {}), ("History", m, "/api/stats/deal-outcomes/page", {"q": "toyota", "sort": "car", "snapshot": True}),
         ("History", m, "/api/cover/mine?all=1&page=0&limit=50&pictures=0"),

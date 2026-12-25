@@ -189,7 +189,7 @@ def test_desk_and_history_lists_take_few_trips_and_match_give_cover(monkeypatch,
             answer = (await api.get(path, headers=headers)).json()
             assert len(sent) == trips, sent
             return answer
-        queue = (await get("/api/cover/submissions?queue_only=1", 3))["ids"]
+        queue = (await get("/api/cover/submissions?queue_only=1", 4))["ids"]  # the fourth reads the saved marks (#1536)
         assert queue == [s["id"] for s in (await api.get("/api/cover/submissions", headers=a)).json()["submissions"]]
         assert queue == ["g2", "g3", "g4", "g0", "g6", "g7"]
         desk = await get("/api/trading-desk/giving", 6)

@@ -398,8 +398,8 @@ RENDER_TIMEOUT_S = 45
 _render_slots = threading.BoundedSemaphore(RENDER_SLOTS)
 NO_STORE = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
 REPORT_BUSY = "Ownership reports are busy just now. Please try again in a minute."
-REPORT_FAILED = "The ownership report could not be built. Please try again; if it keeps failing, contact TradeAPP."
-REPORT_EMPTY = "This ownership report holds no readable information, so it can't be shown. Please contact TradeAPP."
+REPORT_FAILED = "The ownership report could not be built. Please try again; if it keeps failing, contact TradeApp."
+REPORT_EMPTY = "This ownership report holds no readable information, so it can't be shown. Please contact TradeApp."
 
 
 
@@ -498,7 +498,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False, 
         return vendor_pdf
     ct_raw = payload_content(report.get("callback_payload")).get("cartrust_json")  # stored sealed (#466)
     if not (isinstance(b64, (str, bytes)) and b64) and not ct_raw:
-        raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
+        raise HTTPException(404, "This ownership report has no stored data. Please contact TradeApp.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})

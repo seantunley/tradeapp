@@ -332,7 +332,7 @@ async def weekly_summary(db, now: Optional[datetime] = None) -> int:
     rows = "".join(f"<tr><td>{html.escape(k)}</td><td align='right'><b>{html.escape(str(v))}</b></td></tr>" for k, v in numbers)
     head = verified.get("head") or {}
     anchor = head.get("anchor") if not stale and verified.get("status") != "failed" else None
-    payload = {"subject": f"TradeAPP audit and logs: week {week}",
+    payload = {"subject": f"TradeApp audit and logs: week {week}",
                "html": f"<p>The last 7 days, to {local.strftime('%A %d %B %Y %H:%M')}.</p><table cellpadding='6'>{rows}</table>"
                        "<p>The full reports are in the admin cockpit under Audit and logs, Reports.</p>"
                        + (f"<p>Audit trail anchor, as of {html.escape(as_of or '')}: <code>{html.escape(anchor)}</code><br><small>Keep "

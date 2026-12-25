@@ -75,18 +75,18 @@ def test_deal_log_is_for_managers_and_tells_who_what_where_when(monkeypatch, sen
     rows = [(e["who"], e["dealership"], e["what"], e["detail"], e["kind"], e["device"]) for e in body["entries"]]
     expected = [  # in this order (other rows, such as the test's own inserts, may sit between them)
         ("Pieter Botha", "B Motors", "Submitted the vehicle", None, "vehicle", "Chrome on Windows"),
-        ("TradeAPP", None, "Completed the checks", None, "checks", ""),
-        ("TradeAPP", None, "Updated vehicle history reports", None, "vehicle", ""),
-        ("Lesedi Moloi", "A Motors", "Placed a cover", "R 260 000", "covers", "TradeAPP app on iPhone"),
-        ("Lesedi Moloi", "A Motors", "Raised the cover", "R 260 000 → R 265 000", "covers", "TradeAPP app on iPhone"),
-        ("TradeAPP", None, "Changed mileage", "88 000 km → 90 000 km", "vehicle", ""),
-        ("TradeAPP", None, "Updated factory options", None, "vehicle", ""),
+        ("TradeApp", None, "Completed the checks", None, "checks", ""),
+        ("TradeApp", None, "Updated vehicle history reports", None, "vehicle", ""),
+        ("Lesedi Moloi", "A Motors", "Placed a cover", "R 260 000", "covers", "TradeApp app on iPhone"),
+        ("Lesedi Moloi", "A Motors", "Raised the cover", "R 260 000 → R 265 000", "covers", "TradeApp app on iPhone"),
+        ("TradeApp", None, "Changed mileage", "88 000 km → 90 000 km", "vehicle", ""),
+        ("TradeApp", None, "Updated factory options", None, "vehicle", ""),
         ("Pieter Botha", "B Motors", "Downloaded the Dealer File", None, "documents", "Chrome on Windows"),
     ]
     assert [r for r in rows if r in expected] == expected, rows
     assert not any(r[2] == "Downloaded the Trust Report" for r in rows)  # a refused download didn't happen
     assert ("Pieter Botha", "B Motors", "Set My Offer", "R 249 000", "deal", "Chrome on Windows") in rows
-    assert ("Pieter Botha", "B Motors", "Recorded the outcome: Deal Done", "sold to Lesedi Moloi · A Motors", "deal",
+    assert ("Pieter Botha", "B Motors", "Recorded the outcome: Deal done", "sold to Lesedi Moloi · A Motors", "deal",
             "Chrome on Windows") in rows
     text = json.dumps(body)
     for hidden in ("10.1.2.3", "@example.com", "kredo", "cartrust", "outvin", "\"Jan\"", "idempotency", "admin@"):
@@ -148,7 +148,7 @@ def test_every_accident_and_claim_history_lookup_shows_once(monkeypatch):
 
 def test_an_automatic_close_is_nobodys_doing(monkeypatch):
     """Review M19 (#1499). A car past its time closes by itself when somebody opens a list of outcomes. The log said that
-    person had recorded "No Deal Done". It is TradeAPP's now, in entries recorded before the fix too."""
+    person had recorded "No deal". It is TradeAPP's now, in entries recorded before the fix too."""
     from datetime import datetime, timedelta, timezone
     import docstore
     import governance
@@ -188,8 +188,8 @@ def test_an_automatic_close_is_nobodys_doing(monkeypatch):
     assert {(e["actor_type"], e["actor_id"], e["actor_name"], e.get("ip"), e.get("user_agent")) for e in kept
             if e["collection"] in ("submissions", "cover_offers")} == {("system", None, "outcome-expiry", None, None)}
     assert [line(e) for e in new if e["kind"] in ("deal", "covers")] == [
-        ("TradeAPP", "Closed automatically, no outcome recorded", ""), ("TradeAPP", closed, ""), ("TradeAPP", closed, "")]
+        ("TradeApp", "Closed automatically, no outcome recorded", ""), ("TradeApp", closed, ""), ("TradeApp", closed, "")]
     old = [line(e) for e in old]
-    assert old[:2] == [("TradeAPP", "Closed automatically, no outcome recorded", ""), ("TradeAPP", closed, "")]
-    assert ("Pieter Botha", "Recorded the outcome: No Deal Done", "Chrome on Windows") in old
-    assert not any(who == "TradeAPP" for who, _, _ in old[2:])
+    assert old[:2] == [("TradeApp", "Closed automatically, no outcome recorded", ""), ("TradeApp", closed, "")]
+    assert ("Pieter Botha", "Recorded the outcome: No deal", "Chrome on Windows") in old
+    assert not any(who == "TradeApp" for who, _, _ in old[2:])
