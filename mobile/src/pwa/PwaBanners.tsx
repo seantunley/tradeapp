@@ -5,9 +5,11 @@
  */
 import React, { useEffect, useState } from "react";
 import { Image, Platform, Text, View, useWindowDimensions } from "react-native";
+import { usePathname } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
+import { atHelpdesk, isHelpdesk } from "@/src/navigation/helpdesk";
 import { LAYOUT } from "@/src/redesign/tokens";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { promptInstall, useInstallState, useOnline } from "./pwa";
@@ -42,16 +44,18 @@ function OfflineBar() {
   );
 }
 
-function InstallBanner() {
+/** `desk`: the page is the help desk, which installs as its own app (#1554). Each app is offered only to its own people. */
+function InstallBanner({ desk }: { desk: boolean }) {
+  const key = desk ? "helpdesk.install.dismissedUntil" : DISMISS_KEY;
   const c = useThemeColors();
   const { user } = useAuth();
   const state = useInstallState();
   const { width } = useWindowDimensions();
-  const [hidden, setHidden] = useState(dismissedNow);
-  if (!user || hidden || (state !== "prompt" && state !== "ios" && state !== "android-chrome")) return null;
+  const [hidden, setHidden] = useState(() => dismissedNow(key));
+  if (!user || hidden || isHelpdesk(user.role) !== desk || (state !== "prompt" && state !== "ios" && state !== "android-chrome")) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
+    try { window.localStorage.setItem(key, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const install = async () => { if (await promptInstall()) setHidden(true); };
@@ -63,9 +67,9 @@ function InstallBanner() {
         backgroundColor: c.cardElev ?? c.card, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
         bannerPlace(width)]}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-        <Image source={{ uri: "/icons/icon-192.png" }} style={{ width: 44, height: 44, borderRadius: 10 }} accessibilityIgnoresInvertColors />
+        <Image source={{ uri: desk ? "/icons/helpdesk/icon-192.png" : "/icons/icon-192.png" }} style={{ width: 44, height: 44, borderRadius: 10 }} accessibilityIgnoresInvertColors />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>Install TradeApp</Text>
+          <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>{desk ? "Install TradeApp Helpdesk" : "Install TradeApp"}</Text>
           <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 2 }}>
             {state === "ios"
               ? "Tap Share, then “Add to Home Screen”. It opens in its own window, like an app."
@@ -107,7 +111,8 @@ function PushBanner() {
     return () => { live = false; };
   }, [user]);
   const installShowing = (install === "prompt" || install === "ios" || install === "android-chrome") && !dismissedNow();
-  if (!user || hidden || state !== "default" || installShowing) return null;
+  // Its alerts are about covers: nothing the help desk receives.
+  if (!user || isHelpdesk(user.role) || hidden || state !== "default" || installShowing) return null;
 
   const dismiss = () => {
     try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
@@ -148,11 +153,12 @@ function PushBanner() {
 }
 
 export function PwaBanners() {
+  const desk = atHelpdesk(usePathname());
   if (Platform.OS !== "web") return null;
   return (
     <>
       <OfflineBar />
-      <InstallBanner />
+      <InstallBanner key={desk ? "helpdesk" : "tradeapp"} desk={desk} />
       <PushBanner />
     </>
   );

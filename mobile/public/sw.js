@@ -17,11 +17,14 @@ function strategyFor(url, method, mode, origin) {
       /^\/assets\/.+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg)$/i.test(url.pathname)) {
     return "immutable";
   }
-  if (/^\/(assets|icons)\//.test(url.pathname) || url.pathname === "/favicon.ico" || url.pathname === "/manifest.webmanifest") {
+  if (/^\/(assets|icons)\//.test(url.pathname) || url.pathname === "/favicon.ico" || /^\/(manifest|helpdesk)\.webmanifest$/.test(url.pathname)) {
     return "refresh";
   }
   return "network";
 }
+
+/** The help desk's page carries its own app's name and icon (#1554): kept apart from TradeApp's. */
+const shellKey = (request) => /^\/helpdesk\/?$/.test(new URL(request.url).pathname) ? "/helpdesk" : "/";
 
 function storable(res) {
   return res && res.status === 200 && res.type === "basic" && !res.redirected &&
@@ -43,7 +46,7 @@ function download(request, event, shell) {
     if (shell ? !/^text\/html(?:;|$)/i.test(type) : /^text\/html/i.test(type)) return;
     const copy = res.clone();
     const cache = await caches.open(shell ? SHELL : STATIC);
-    await cache.put(shell ? "/" : request, copy);
+    await cache.put(shell ? shellKey(request) : request, copy);
     if (!shell) {
       const keys = await cache.keys();
       await Promise.all(keys.slice(0, Math.max(0, keys.length - STATIC_LIMIT)).map((k) => cache.delete(k)));
@@ -61,7 +64,7 @@ async function page(request, event) {
     if (res) return res;
   } catch { /* offline: fall through to the cached shell */ }
   finally { clearTimeout(timer); }
-  const shell = await lookup(SHELL, "/");
+  const shell = (await lookup(SHELL, shellKey(request))) || (await lookup(SHELL, "/"));
   if (shell) return shell;
   try { return await network; } catch { return (await lookup(SHELL, OFFLINE_URL)) || Response.error(); }
 }

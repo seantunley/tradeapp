@@ -4,7 +4,7 @@
  * TradeAPP. The second step (authenticator or recovery code, required in production) is SecondStepRedesign.
  */
 import React, { useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -33,7 +33,7 @@ import { signInMotion } from "./signInMotion";
 /** Original Hilux for the other signed-out screens. */
 export { SIGN_IN_PHOTO } from "./AccessLayout";
 
-function useSignIn() {
+function useSignIn(helpdesk: boolean) {
   const { login, passkeyLogin, notice } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -50,7 +50,7 @@ function useSignIn() {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(null);
-    warmDealerRoute("/"); // Code only while credentials are verified.
+    if (!helpdesk) warmDealerRoute("/"); // Code only while credentials are verified.
     try { await work(); } finally {
       inFlight.current = false;
       setBusy(false);
@@ -90,7 +90,7 @@ function useSignIn() {
   // A stale error goes as soon as the dealer retypes (#401).
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
   return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error, hint, notice, second, setSecond,
-    signIn, passkey, home, router, check, quick, showPassword };
+    signIn, passkey, home, router, check, quick, showPassword, helpdesk };
 }
 
 /** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
@@ -152,14 +152,18 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
       ) : (
         <PasswordForm x={x} />
       )}
-      <View style={[s.row, s.access]}>
-        <Text style={[TYPE.textSm, { color: silver }]}>New to TradeApp?</Text>
-        <SignInLink icon="access" label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
-      </View>
-      <View style={[s.row, s.footer]}>
-        <SignInLink icon="help" label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
-        <SignInLink icon="info" label="Why TradeApp?" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
-      </View>
+      {x.helpdesk ? null : (
+        <>
+          <View style={[s.row, s.access]}>
+            <Text style={[TYPE.textSm, { color: silver }]}>New to TradeApp?</Text>
+            <SignInLink icon="access" label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
+          </View>
+          <View style={[s.row, s.footer]}>
+            <SignInLink icon="help" label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
+            <SignInLink icon="info" label="Why TradeApp?" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
+          </View>
+        </>
+      )}
     </FormTag>
   );
 }
@@ -170,7 +174,7 @@ function PasswordForm({ x }: { x: ReturnType<typeof useSignIn> }) {
     <>
       <Labelled label="Email" labelStyle={s.label}>
         <View style={s.field}>
-          <Field value={x.email} onChangeText={x.setEmail} placeholder="you@dealer.co.za" autoCapitalize="none" keyboardType="email-address"
+          <Field value={x.email} onChangeText={x.setEmail} placeholder={helpdesk ? "you@tradeapp.co.za" : "you@dealer.co.za"} autoCapitalize="none" keyboardType="email-address"
             autoComplete="username" returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} testID="login-email-input"
             style={s.input} placeholderTextColor="#a1a8ae" />
           <View style={s.inputIcon} pointerEvents="none"><Mail size={20} color={silver} /></View>
@@ -195,7 +199,7 @@ function PasswordForm({ x }: { x: ReturnType<typeof useSignIn> }) {
       {passkeysAvailable() && <SignInAction passkey label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} />}
       {x.hint ? (
         <Text role="status" style={[TYPE.textSm, { color: silver }]} testID="login-passkey-hint">
-          {"You can try again or sign in with your password. Add a passkey in Profile under Sign-in security."}
+          {`You can try again or sign in with your password. Add a passkey ${x.helpdesk ? "under Your sign-in" : "in Profile under Sign-in security"}.`}
         </Text>
       ) : null}
     </>
@@ -222,22 +226,37 @@ function Photo({ desk }: { desk: boolean }) {
   );
 }
 
+/** The help desk's own app (#1554): its icon and name, where dealers see the car. */
+function HelpdeskBrand({ desk }: { desk: boolean }) {
+  return (
+    <LinearGradient colors={["#0f3a2a", "#0c1a15", C.void]} start={{ x: 0, y: 0 }} end={{ x: 0.9, y: 1 }}
+      style={[s.deskBrand, desk ? s.deskBrandWide : s.deskBrandPhone]} testID="login-helpdesk">
+      <Image source={{ uri: "/icons/helpdesk/icon.svg" }} accessibilityIgnoresInvertColors aria-hidden
+        style={desk ? { width: 168, height: 168, borderRadius: 38 } : { width: 72, height: 72, borderRadius: 17 }} />
+      <View style={{ gap: desk ? 10 : 2, flexShrink: 1 }}>
+        <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : s.mobileTitle, { color: C.white }]}>TradeApp Helpdesk</Text>
+        <Text style={[desk ? TYPE.textMd : TYPE.textSm, { color: silver }]}>Every support ticket in one place.</Text>
+      </View>
+    </LinearGradient>
+  );
+}
+
 /**
  * One tree for every width (review of #505): the desktop and the phone differ only in styles, so crossing the
  * breakpoint never unmounts the form or the second step. The sign-in state and its in-flight lock (useSignIn) sit
  * here, above the layout, and the second step's own state (set-up, recovery codes) stays mounted with it.
  */
-function SignIn() {
+function SignIn({ helpdesk }: { helpdesk: boolean }) {
   const desk = useWide();
   const { width } = useWindowDimensions();
   const small = !desk && width < 360;
-  const x = useSignIn();
+  const x = useSignIn(helpdesk);
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.void }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
         <View style={[s.si, desk && s.siDesk]}>
           {desk && Platform.OS === "web" && <style>{signInMotion}</style>}
-          <Photo desk={desk} />
+          {helpdesk ? <HelpdeskBrand desk={desk} /> : <Photo desk={desk} />}
           <View style={desk ? s.formDesk : [s.formPhone, small && { paddingHorizontal: 6 }]}>
             <LinearGradient colors={["#eef6fb", "#788790", "#343b40", "#69777e"]} locations={[0, 0.18, 0.55, 1]}
               start={{ x: 0.06, y: 0 }} end={{ x: 0.85, y: 1 }} style={[s.rim, desk && s.rimDesk]} testID="login-panel" nativeID="signin-panel">
@@ -254,8 +273,8 @@ function SignIn() {
   );
 }
 
-export function SignInRedesign() {
-  return <FontGate><SignIn /></FontGate>;
+export function SignInRedesign({ helpdesk = false }: { helpdesk?: boolean }) {
+  return <FontGate><SignIn helpdesk={helpdesk} /></FontGate>;
 }
 
 const s = StyleSheet.create({
@@ -266,6 +285,9 @@ const s = StyleSheet.create({
   accent: { width: 46, height: 4, borderRadius: 2, backgroundColor: mint, marginBottom: 16 },
   brand: { position: "absolute", alignItems: "flex-start" },
   mobileTitle: { ...TYPE.displayMd, fontSize: 32, lineHeight: 36 },
+  deskBrand: { overflow: "hidden" },
+  deskBrandWide: { flex: 1, justifyContent: "flex-end", padding: 40, gap: 28 },
+  deskBrandPhone: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 22, paddingTop: 40, paddingBottom: 24 },
   formDesk: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
   formPhone: { paddingHorizontal: 12, paddingBottom: 22 },
   rim: { width: "100%", borderRadius: 20, padding: 1.5 },

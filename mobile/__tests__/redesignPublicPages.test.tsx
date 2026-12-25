@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 const mockApi = jest.fn<any>();
-const mockRouter = { push: jest.fn(), replace: jest.fn() };
+const mockRouter: Record<string, jest.Mock> = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({}) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
@@ -52,6 +52,18 @@ describe("Request dealer access", () => {
 });
 
 describe("Reset your password", () => {
+  it("goes back to the sign-in it was opened from, or to the usual one on a direct visit (#1554)", async () => {
+    await render(<ForgotRedesign />);
+    await fireEvent.press(screen.getByTestId("forgot-back"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/login");
+    mockRouter.replace.mockClear();
+    mockRouter.canGoBack = jest.fn(() => true);
+    await fireEvent.press(screen.getByTestId("forgot-back"));
+    delete mockRouter.canGoBack;
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
   it("asks for a valid email, sends it trimmed and lower case, and says the same whatever the answer", async () => {
     mockApi.mockResolvedValue({ ok: true });
     await render(<ForgotRedesign />);

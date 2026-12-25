@@ -61,7 +61,8 @@ async function serve(request, env, url, policy) {
   // Service bindings may call the script directly. Resolve file requests against ASSETS too.
   const file = /^\/(?:assets|_expo)\//.test(path) || /\.[^/]+$/.test(path);
   const asset = new URL(url.origin);
-  asset.pathname = file ? path : "/index.html";
+  // The help desk installs as its own app (#1554), so its address has its own page.
+  asset.pathname = file ? path : /^\/helpdesk\/?$/.test(path) ? "/helpdesk.html" : "/index.html";
   // A navigation can revalidate the shell. Leave Range/If-Range to partial() and keep identity out.
   const headers = new Headers();
   for (const key of ["If-None-Match", "If-Modified-Since"]) {
@@ -71,7 +72,7 @@ async function serve(request, env, url, policy) {
   const revalidated = res.status === 304 && (headers.has("If-None-Match") || headers.has("If-Modified-Since"));
   if (res.status !== 200 && !revalidated) return error(res.status === 404 ? 404 : 502);
   const out = new Response(res.body, res);
-  if (asset.pathname === "/index.html") {
+  if (["/index.html", "/helpdesk.html"].includes(asset.pathname)) {
     out.headers.set("Cache-Control","no-cache, must-revalidate");
     if (request.method === "GET" && Object.hasOwn(policy.hints || {}, path)) {
       out.headers.set("Link", policy.hints[path]);

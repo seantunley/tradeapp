@@ -14,7 +14,7 @@ let mockTicket = { id: "HD-ABCDEF1234567890", version: 4, status: "open", subjec
 const mockCalls: { path: string; method: string; generation?: number; body?: object }[] = [];
 const team = "/api/helpdesk/staff";
 const ticketPath = "/api/helpdesk/tickets/" + mockTicket.id;
-jest.mock("expo-router", () => ({ useIsFocused: () => true }));
+jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({}) }));
 jest.mock("@/src/utils/appVisible", () => ({
   isAppVisible: () => mockVisible,
   onAppVisible: (fn: () => void) => { mockForeground = fn; return () => { mockForeground = undefined; }; },

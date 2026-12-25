@@ -45,7 +45,8 @@ function Forgot() {
     }
   };
   const failure = error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="forgot-error">{error}</Text> : null;
-  const toSignIn = () => router.replace("/(auth)/login");
+  // Back to the sign-in it was opened from: the help desk has its own (#1554).
+  const toSignIn = () => (router.canGoBack?.() ? router.back() : router.replace("/(auth)/login"));
   return (
     <AccessLayout phoneStyle={[s.page, { paddingHorizontal: LAYOUT.gutter }]}>
         {sent ? (
