@@ -146,7 +146,7 @@ wheelarch mudflap folding trip gauge speedometer odometer reading dim flickering
 multimedia pad touchpad headlining cushioning recliner bootlid spring seals spider stone pitting denting hail theft
 toolbox spanner wheelbrace triangle winch tongue ball towball loadbox bullbar nudgebar sidestep roofrack board rails rollers
 shudder judder white blue black dipstick drive serpentine whine play rackend control arms linkage damper
-aircon expansion bottle thermostat seepage clamp drips
+aircon expansion bottle thermostat seepage clamp drips kerbed oxidised
 km mm cm ml l r rand zar bmw vw suv ppf gti tsi tdi dsg vtec tdci cvt cambelt aircon
 bald regulator parcel shelf bull dead dpf dog hooter inch inches hairline cracks
 horn indicators reflectors windscreen washer jets bearings balljoint track rod ends
@@ -166,7 +166,10 @@ faded corroded perforated detached defective obstructed worn excessive free play
 
 # Some Afrikaans workshop terms are also English dictionary entries with a
 # different sense. Prefer a reminder over publishing "Die band is pap".
-_AMBIGUOUS = frozenset("die pap plat lek roes rook rat rem kap los weg nie moet".split())
+_AMBIGUOUS = frozenset("""
+die pap plat lek roes rook rat rem kap los weg nie moet
+gat glad dun vas vol erg vet hare op om toe en ja nee nog sal oud slap
+""".split())
 
 
 @cache
@@ -179,7 +182,10 @@ def _dictionary():
 def english_label(text: str) -> bool:
     if not re.fullmatch(r"[a-zA-Z0-9 .,:;/()&+%·'–’-]+", text):
         return False
-    words = re.findall("[a-z]+", text.lower())
+    # Expand only for the vocabulary check. Keep the dealer's English wording.
+    lookup = re.sub(r"\bdoesn['’]t\b", "does not", text.lower())
+    lookup = re.sub(r"\bm[ -]sport\b", "sport", lookup)
+    words = re.findall("[a-z]+", lookup)
     return bool(words) and all(
         word not in _AMBIGUOUS and (word in _WORDS or (word.endswith("s") and word[:-1] in _WORDS)
                                     or word.encode("ascii") in _dictionary())

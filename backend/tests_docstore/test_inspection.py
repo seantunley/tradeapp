@@ -489,6 +489,8 @@ def test_english_output_boundary_includes_recovered_and_fallback_text():
     "Renault badge missing", "Mazda badge missing", "Honda badge missing", "Isuzu badge missing",
     "Chery badge missing", "GWM badge missing", "Mahindra badge missing", "Jeep badge missing",
     "Volvo badge missing", "Corsa badge missing",
+    "Bull bars bent", "M Sport badge missing", "Kerbed", "Paint oxidised",
+    "Window doesn't close", "Window doesn’t close",
 ])
 def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description):
     result = inspection.condition_result({"marks": [
@@ -501,9 +503,16 @@ def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description)
 @pytest.mark.parametrize("text", [
     "Die band is pap", "Band plat", "Olie lek", "Rat los", "Kenteken weg", "Die rem", "Die kar rook",
     "Isibani siphukile", "Kyk na die bande", "Bonnet badge weg", "Lemati le robehile",
+    "Gat in band", "Band is glad", "Tyre dun", "Brake pads dun", "Boot slot vas", "Oil leak erg",
+    "Tank vol", "Vet op mat", "Hare in boot", "Slot toe", "Badge en trim", "Ja", "Nee",
+    "Nog water", "Sal check", "Tyre oud", "Belt slap", "Om boot",
 ])
 def test_broader_dictionary_still_flags_untranslated_descriptions(text):
     assert not inspection.languages.english_label(text)
+    mark, = inspection.condition_result({"marks": [
+        {"panel": "body_other", "state": "Other", "other": text, "recon_zar": 450}]})["marks"]
+    assert mark["other"] == "Check description 1"
+    assert mark["recon_zar"] == 450
 
 
 def test_named_accessory_reminders_survive_preview_until_the_dealer_edits_them():
