@@ -20,7 +20,7 @@ import { isVin, typedVin } from "@/src/utils/vin";
 
 export type TuQuote =
   | { state: "missing" | "loading" | "none" | "error"; trade: null; id: null }
-  | { state: "ok"; trade: number; id: string };
+  | { state: "ok"; trade: number; retail?: number | null; id: string };
 
 /** `mm`: the car's M&M code. The server asks TransUnion by it only when the VIN finds no car (#1120). */
 export type QuoteInputs = {
@@ -80,8 +80,9 @@ export function lookUp(key: string, dealership: string | null): Promise<TuQuote>
       if (generation !== authGeneration()) return ERROR; // answered for another session: never shown
       if (dealership && r?.dealership_id && r.dealership_id !== dealership) return ERROR; // another dealership's
       const trade = typeof r?.trade === "number" && Number.isFinite(r.trade) && r.trade > 0 ? r.trade : null;
+      const retail = typeof r?.retail === "number" && Number.isFinite(r.retail) && r.retail > 0 ? r.retail : null;
       const quote: TuQuote = !trade ? { state: "none", trade: null, id: null }
-        : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, id: r.quote_id }
+        : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, retail, id: r.quote_id }
           : ERROR; // a value without a recorded quote can't be accepted: not offered
       if (quote.state !== "error") keep(full, quote);
       return quote;

@@ -153,7 +153,7 @@ export function RegionalWorkspace() {
             <View style={sidebar.spacer} />
             <Pressable role="button" accessibilityLabel="Sign out" onPress={() => { void logout(); }} testID="regional-nav-sign-out"
               style={({ hovered }) => [sidebar.link, hovered && sidebar.signOutHover]}>
-              <LogOut size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+              <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
               <Text style={sidebar.label}>Sign out</Text>
             </Pressable>
           </ScrollView>
