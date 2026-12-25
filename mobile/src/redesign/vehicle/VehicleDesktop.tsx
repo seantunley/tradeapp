@@ -1,17 +1,12 @@
-/** Receiving dealer workspace. The customer offer and market references remain independent of dealer covers. */
+/** Get cover detail on a computer (owner, 25 Dec 2026, #1530): the values, the photos beside the covers, then the car's
+ *  details, all open. The customer offer and market references remain independent of dealer covers. */
 import React from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import Clock from "lucide-react-native/icons/clock";
-import Fuel from "lucide-react-native/icons/fuel";
-import Palette from "lucide-react-native/icons/palette";
-import Wrench from "lucide-react-native/icons/wrench";
 import { DealLogRow } from "./DealLog";
 import { ShareButton } from "./ShareCar";
 import { feedUntil } from "../carStatus";
-import Svg, { Path } from "react-native-svg";
-import { InfoTip } from "../InfoTip";
 import { valueTip } from "../keyTerms";
 import { valueLabel, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
@@ -19,164 +14,134 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
-import { FOCUS_ROOM, Tag } from "../ui";
+import { Btn, Tag } from "../ui";
 import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
-import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
+import { VehicleRecon } from "./Tabs";
 import { serviceLabel, stripItems } from "./model";
-import { mono } from "../fonts";
-import { TransUnionLogo } from "../TransUnionLogo";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable } from "./DesktopCovers";
-import { ScrollRegion } from "../ScrollRegion";
-import { feedCountdown } from "./desktopModel";
+import { MileageForAge } from "./MileageForAge";
+import { BAND_COLOR, feedCountdown, pricePosition } from "./desktopModel";
+import { BackLink, Card, DetailFrame, Facts, Figure, Lines, ListingLines, ReportLine, Split, Thirds } from "./detailDesktop";
 import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
-
-const displayedSpecs = new Set(["Transmission", "Fuel", "Colour", "Service history", "Mileage"]);
 
 /** Service history tone: full is green, partial amber, none red; not recorded stays neutral. */
 function serviceTone(raw: unknown) {
   const v = String(raw ?? "");
-  return v.startsWith("Full") ? D.green : v.startsWith("Partial") ? D.amber : v.startsWith("No") ? D.red : D.muted;
+  return v.startsWith("Full") ? D.green : v.startsWith("Partial") ? D.amber : v.startsWith("No") ? D.red : undefined;
 }
 
-/** The middle block (owner, 15 Dec 2026, #1101): service history, identifiers, the timeline and the deal log, all open. */
-function DetailsBlock({ x, now }: { x: VehicleScreen; now: number }) {
-  const details = stripItems(x.specs, x.sub).filter(sp => !displayedSpecs.has(sp.k));
-  const service = serviceLabel(x.sub);
-  const tone = serviceTone(x.sub?.service_history);
-  return <View style={[ds.panel, ds.middle]} testID="vehicle-details-block">
-    <View style={[ds.service, { borderColor: tone + "73", backgroundColor: tone + "1A" }]} testID="service-history">
-      <Wrench size={26} color={tone} aria-hidden />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[ds.eyebrow, { color: tone }]}>Service history</Text>
-        <Text style={ds.serviceValue}>{service ?? "Not recorded"}</Text>
+/** One row of figures, in the owner's order (25 Dec 2026): trade, retail, the highest cover against trade, the highest cover,
+ *  then My offer. */
+function Values({ x }: { x: VehicleScreen }) {
+  const note = [!x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
+  const against = pricePosition(x.highest, x.tu.trade);
+  return <View style={[ds.panel, s.values]} testID="vehicle-valuation">
+    <View style={s.cells}>
+      <View style={[s.group, s.over, { flexGrow: 2.16 }]} testID="desktop-valuation">
+        {x.tu.trade == null && x.tu.retail == null ? <View style={s.cell}><Text style={ds.text}>Reference figures unavailable</Text></View> :
+          (["trade", "retail"] as const).map(key => <View key={key} style={[s.cell, s.over, key === "retail" ? s.next : s.first]} testID={`valuation-${key}`}>
+            {/* An estimate is not TransUnion's: no mark, and its own explanation. */}
+            <Figure label={x.tu.estimate ? valueLabel(key, true) : `TransUnion ${key}`} labelID={key === "trade" && x.tu.estimate ? "spec-estimate" : undefined}
+              source={!x.tu.estimate} value={rand(x.tu[key])}
+              tip={!x.tu.estimate ? valueTip(key) : key === "trade" ? { label: "About this estimate", text: estimateLine(x.tu.answered), testID: "estimate-info" } : undefined} />
+          </View>)}
       </View>
-    </View>
-    <View style={ds.block}>
-      <Text accessibilityRole="header" style={ds.eyebrow}>Identifiers</Text>
-      <View style={ds.identifiers} testID="vehicle-additional-details">
-        {details.map(sp => <View key={sp.k} style={[ds.identifier, sp.k === "VIN" && ds.identifierWide]}>
-          <Text style={ds.identifierLabel}>{sp.k}</Text>
-          <Text selectable style={[ds.text, sp.mono && mono, sp.mono && { fontSize: 15 }]}>{sp.v}</Text>
-        </View>)}
-      </View>
-    </View>
-    <View style={ds.block}><DesktopTimeline bare sub={x.sub} now={now} headingStyle={ds.eyebrow} /></View>
-    <DealLogRow sub={x.sub} />
-  </View>;
-}
-
-function VehicleFacts({ x }: { x: VehicleScreen }) {
-  const spec = (key: string) => x.specs.find(s => s.k === key)?.v || "—";
-  return <View style={ds.facts} testID="vehicle-facts">
-    <Text accessibilityRole="header" style={ds.factsHeading}>Vehicle details</Text>
-    <View style={ds.quickFacts}>
-      <View style={ds.spec}><Svg width={17} height={17} viewBox="0 0 24 24" aria-hidden><Path d="M5 3v18M12 3v18M19 3v18M5 9h14M5 15h14" stroke={D.text} strokeWidth={1.4} fill="none" /></Svg><Text style={ds.fact}>{spec("Transmission")}</Text></View>
-      <View style={ds.spec}><Fuel size={17} color={D.text} /><Text style={ds.fact}>{spec("Fuel")}</Text></View>
-      <View style={ds.spec}><Palette size={17} color={D.text} /><Text style={ds.fact}>{spec("Colour")}</Text></View>
-    </View>
-    <MyOffer x={x} inline />
-  </View>;
-}
-
-/** Trade and retail in their own block directly above Covers received (owner, 23 Dec 2026; was under My offer). */
-function Valuation({ x }: { x: VehicleScreen }) {
-  const valuationNote = [!x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
-  return <View style={[ds.panel, ds.valuation]} testID="vehicle-valuation">
-    <View style={ds.references} testID="desktop-valuation">
-      {x.tu.trade == null && x.tu.retail == null ? <Text style={ds.text}>Reference figures unavailable</Text> :
-        (["trade", "retail"] as const).map(key => (
-          <View key={key} style={[ds.value, key === "retail" && ds.retail]} testID={`valuation-${key}`}>
-            <View style={ds.referenceLabel} testID={key === "trade" && x.tu.estimate ? "spec-estimate" : undefined}>
-              <Text style={ds.fact}>{valueLabel(key, x.tu.estimate)}</Text>
-              {/* `start`: centred, trade's ran past the left edge (#726). `below`: this
-                  block can be the first in the scroll area, which cuts off a tooltip that opens upwards. */}
-              {key === "trade" && x.tu.estimate ? <InfoTip label="About this estimate" text={estimateLine(x.tu.answered)} testID="estimate-info" start below />
-                : !x.tu.estimate ? <InfoTip {...valueTip(key)} start below /> : null}
-            </View>
-            <Text style={ds.valueAmount}>{rand(x.tu[key])}</Text>
-          </View>
-        ))}
-      {/* TransUnion's one-colour logo beside its figures (owner, 15 Dec 2026, #1101). The slot keeps its width when the values
-          are an estimate, which is not TransUnion's, so the figures never shift. */}
-      {x.tu.trade == null && x.tu.retail == null ? null : <View style={ds.sourceLogo} testID="valuation-source-logo">
-        {x.tu.estimate ? null : <TransUnionLogo height={20} color={D.text} />}
+      {x.committed ? null : <View style={[s.group, { flexGrow: 2 }]} testID="cover-summary">
+        <View style={[s.cell, s.next]}>
+          <Figure label={x.tu.estimate ? "vs estimated trade" : "vs trade value"} valueID="cover-percent" color={against ? BAND_COLOR[against.side] : D.muted}
+            value={!against ? "—" : against.percent === 0 ? "At trade" : `${Math.abs(against.percent).toFixed(1)}% ${against.percent > 0 ? "above" : "below"}`} />
+        </View>
+        <View style={[s.cell, s.next]}><Figure label="Highest cover" value={rand(x.highest)} valueID="highest-cover" /></View>
       </View>}
+      <View style={[s.cell, s.next, { flexGrow: 1.6 }]}><MyOffer x={x} inline /></View>
     </View>
-    {valuationNote ? <Text style={ds.small} testID="spec-tu-latest">{valuationNote}</Text> : null}
+    {note ? <Text style={[ds.small, s.note]} testID="spec-tu-latest">{note}</Text> : null}
   </View>;
 }
 
-function DetailPanel({ title, id, children }: { title?: string; id: string; children: React.ReactNode }) {
-  return (
-    <View style={[ds.panel, ds.detailPanel]} testID={id}>
-      {title ? <Text accessibilityRole="header" style={ds.heading}>{title}</Text> : null}
-      {children}
-    </View>
-  );
+function Details({ x, now }: { x: VehicleScreen; now: number }) {
+  const spec = (key: string) => x.specs.find(sp => sp.k === key)?.v;
+  const [vin, code] = ["VIN", "M&M code"].map(key => stripItems([], x.sub).find(sp => sp.k === key)?.v);
+  return <Split testID="vehicle-details-block">
+    <Card title="Vehicle details" testID="vehicle-facts">
+      <Facts testID="vehicle-additional-details" items={[
+        { label: "Service history", value: serviceLabel(x.sub) ?? "Not recorded", color: serviceTone(x.sub?.service_history), testID: "service-history" },
+        ...["Year", "Province", "Transmission", "Fuel", "Colour"].map(label => ({ label, value: spec(label) })),
+        ...(vin ? [{ label: "VIN", value: vin, code: true, span: 2 as const }] : []),
+        ...(code ? [{ label: "M&M code", value: code, code: true }] : []),
+      ]} />
+      <MileageForAge sub={x.sub} now={now} />
+    </Card>
+    <Card title="Valuation timeline">
+      <DesktopTimeline sub={x.sub} now={now} />
+      <DealLogRow sub={x.sub} />
+    </Card>
+  </Split>;
 }
 
-function DetailPanels({ x }: { x: VehicleScreen }) {
+/** The owner's order (25 Dec 2026): listings, condition, reports. */
+function Bottom({ x }: { x: VehicleScreen }) {
   const reports = x.reportRows.filter(report => report.key !== "pdf");
-  return (
-    <View style={ds.detailRow}>
-      <DetailPanel title="Live market listings" id="vehicle-market">
-        <SiteButtons compact sites={x.market} onOpen={site => x.openListings(site.site)} />
-      </DetailPanel>
-      <DetailPanel id="vehicle-recon">
-        <VehicleRecon x={x} compact heading={<Text accessibilityRole="header" style={ds.heading}>Condition & recon</Text>} />
-      </DetailPanel>
-      <DetailPanel title="Reports" id="vehicle-reports">
-        {reports.length ? <ReportsTab compact rows={reports} /> : <Text style={ds.small}>No reports available for this vehicle.</Text>}
-      </DetailPanel>
-    </View>
-  );
+  return <Thirds>
+    <Card title="Live market listings" testID="vehicle-market">
+      <ListingLines sites={x.market} onOpen={site => x.openListings(site.site)} />
+    </Card>
+    <Card title="Condition & recon" testID="vehicle-recon"><VehicleRecon x={x} compact /></Card>
+    <Card title="Reports" testID="vehicle-reports">
+      {reports.length ? <Lines fill>
+        {reports.map(r => <ReportLine key={r.key} title={r.title} sub={r.sub} action={<Btn small label={r.cta} onPress={r.onPress} disabled={r.disabled}
+          testID={`report-${r.key}`} accessibilityLabel={`${r.cta}: ${r.title}`} style={ds.button} textStyle={ds.buttonText} />} />)}
+      </Lines> : <Text style={[ds.small, { paddingTop: 10 }]}>No reports available for this vehicle.</Text>}
+    </Card>
+  </Thirds>;
 }
 
 export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const router = useRouter();
   const now = useNow();
-  const { width } = useWindowDimensions();
-  const stacked = width < 1180;
-  const medium = !stacked && width < 1400; // a narrower window gives the covers table room before the photos
   const live = !x.committed && !x.needsCheck && x.sub.can_place_cover !== false &&
     (x.sub.can_place_cover === true || x.sub.status === "priced") && (feedUntil(x.sub) ?? 0) > now;
   const feed = feedCountdown(x.sub?.feed_until, now).replace(" left open for covers", " left");
-  const covers = <><Valuation x={x} /><DesktopCoverTable key={x.sub.id} x={x} now={now} /></>;
   return <>
-    <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
-      <VehicleDetailHeader modelInTitle testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
+    <DetailFrame testID="vehicle-detail-desktop" scrollID="vehicle-detail-scroll" header={
+      <VehicleDetailHeader testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
         make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
-        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" {...FOCUS_ROOM} style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
-        report={null}
-        actions={<View style={ds.headerActions}>
-          {live ? <ShareButton sub={x.sub} /> : null}
-          <TrustReportButton simple preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
-        </View>}>
+        back={<BackLink testID="back" label={backToDesk ? "Back to Trading desk" : "Back to My Valuations"}
+          onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} />}
+        actions={<>
+          {live ? <ShareButton sub={x.sub} tall /> : null}
+          <TrustReportButton flat preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
+        </>}>
         <View style={ds.meta}>
-          <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
-          <View style={ds.pills}>
-            {live ? <Tag label="Open for covers" tone="green" testID="vehicle-status" /> : <Tag {...x.statusBadge} testID="vehicle-status" />}
-            {x.needsCheck ? <SubmissionAttention /> : null}
-            {!x.committed && (live || feed === "Covers closed") ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
-          </View>
+          <Text style={ds.text}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
+          {live ? <Tag label="Open for covers" tone="green" testID="vehicle-status" /> : <Tag {...x.statusBadge} testID="vehicle-status" />}
+          {x.needsCheck ? <SubmissionAttention /> : null}
+          {!x.committed && (live || feed === "Covers closed") ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
         </View>
-      </VehicleDetailHeader>
-      <ScrollRegion style={ds.tableFill} contentContainerStyle={{ gap: 12 }} testID="vehicle-detail-scroll">
-        <View style={[ds.columns, stacked && ds.columnsStack]}>
-          {stacked ? covers : null}
-          <View key={`vehicle-${x.sub.id}`} style={[ds.panel, ds.left, !stacked && ds.leftWide, medium && ds.leftMedium]}>
-            <DesktopGallery sub={x.sub} />
-            <VehicleFacts x={x} />
-          </View>
-          <View style={!stacked ? ds.middleWide : null}><DetailsBlock x={x} now={now} /></View>
-          {!stacked ? <View style={[ds.coversWide, medium && ds.coversMedium]}>{covers}</View> : null}
-        </View>
-        <DetailPanels x={x} />
-      </ScrollRegion>
-    </View>
+      </VehicleDetailHeader>}>
+      <Values x={x} />
+      <Split>
+        <DesktopGallery key={x.sub.id} sub={x.sub} />
+        <DesktopCoverTable key={x.sub.id} x={x} now={now} />
+      </Split>
+      <Details x={x} now={now} />
+      <Bottom x={x} />
+    </DetailFrame>
     <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} /><Overlays v={x.v} />
   </>;
 }
+
+const s = StyleSheet.create({
+  // Above the cards below it, so its ⓘ opens over them.
+  values: { paddingVertical: 11, paddingHorizontal: 2, zIndex: 4 },
+  cells: { flexDirection: "row", alignItems: "stretch" },
+  group: { flexDirection: "row", flexShrink: 1, flexBasis: 0, minWidth: 0 },
+  over: { zIndex: 1 }, // an open explanation lies over the figures after it
+  first: { zIndex: 2 },
+  cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 14, justifyContent: "center" },
+  next: { borderLeftWidth: 1, borderColor: D.border },
+  note: { paddingHorizontal: 14, paddingTop: 7 },
+});

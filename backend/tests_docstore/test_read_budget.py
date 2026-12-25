@@ -6,7 +6,7 @@ import time
 import pytest
 from test_api_core import RECENT, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
-APP_UA = {"User-Agent": "Mozilla/5.0 (iPhone) TradeAPP"}
+APP_UA = {"User-Agent": "Mozilla/5.0 (iPhone) TradeApp"}
 OFFICE = "203.0.113.10"
 DIGEST = "0" * 32
 

@@ -28,10 +28,10 @@ needs_db = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `np
 
 
 class FakeS3(BaseHTTPRequestHandler):
-    """Just enough of S3 (path-style): PUT, GET, HEAD, DELETE of an object, and ListObjectsV2. Refuses an unsigned
-    request or one signed with another key, checks Content-MD5, fails on demand (`fail`: name part -> times), holds a
-    call until released (`hold`: name part -> threading.Event) and counts the calls running at once (`inflight`,
-    `peak`). An object's ETag is the MD5 of its bytes, as R2's is for a single-part upload."""
+    """Just enough of S3 (path-style): PUT (and its If-Match), GET, HEAD, DELETE of an object, and ListObjectsV2. Refuses
+    an unsigned request or one signed with another key, checks Content-MD5, fails on demand (`fail`: name part ->
+    times), holds a call until released (`hold`: name part -> threading.Event) and counts the calls running at once
+    (`inflight`, `peak`). An object's ETag is the MD5 of its bytes, as R2's is for a single-part upload."""
     protocol_version = "HTTP/1.1"
     objects: dict = {}
     requests: list = []
@@ -93,6 +93,8 @@ class FakeS3(BaseHTTPRequestHandler):
             md5 = base64.b64encode(hashlib.md5(body).digest()).decode()
             if self.headers.get("Content-MD5") != md5:
                 return self._error(400, "BadDigest")
+            if (wanted := self.headers.get("If-Match")) and wanted != _etag(self.objects.get(name, (b"", ""))[0]):
+                return self._error(412, "PreconditionFailed")
             self.objects[name] = (body, self.headers.get("Content-Type"))
             return self._send(200, headers={"ETag": _etag(body)})
         if self.command == "DELETE":
@@ -137,7 +139,7 @@ def fake(monkeypatch):
     server.server_close()
 
 
-def _pdf(text="TradeAPP") -> bytes:
+def _pdf(text="TradeApp") -> bytes:
     from reportlab.pdfgen import canvas
     out = io.BytesIO()
     c = canvas.Canvas(out)
@@ -905,6 +907,69 @@ def test_the_key_check_counts_every_file_and_goes_on_where_it_stopped(fake, monk
         assert await rotation.unchecked(db, "all") == [rotation.ALWAYS_UNCHECKED]
         monkeypatch.delenv("R2_BUCKET")
         assert any("no access" in text for text in await rotation.unchecked(db, "all"))
+
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_an_apply_pass_moves_files_to_the_first_key_and_goes_on_where_it_stopped(fake, monkeypatch):
+    """S10 of #1499: a file on an earlier key is sealed again under its own name with the same bytes and type, at most
+    `limit` in a pass; one swept or changed meanwhile is never brought back; one that won't open is left alone and said.
+    Afterwards nothing needs the earlier key."""
+    import pytest
+    from test_api_core import run
+    from core import field_crypto as fc, key_rotation as rotation, r2, storage
+
+    async def scenario(api, tokens, db):
+        photos, documents = storage.r2_store("photos"), storage.documents()
+        old, new = b"o" * 32, b"n" * 32
+        monkeypatch.setattr(r2, "LABEL_PAGE", 2)
+        monkeypatch.setattr(fc, "KEYS", [old])
+        for n in range(5):
+            await photos.put(f"display/{n}", b"photo %d" % n, "image/jpeg")
+        await documents.put("pdf/a", b"%PDF", "application/pdf")
+        monkeypatch.setattr(fc, "KEYS", [new, old])
+        await photos.put("display/new", b"already", "image/png")
+        fake.objects["other/plain"] = (b"not sealed", "text/plain")
+        untouched = {n: fake.objects[n] for n in ("photos/display/new", "other/plain")}
+        with pytest.raises(RuntimeError):
+            await rotation.move_files(db, 0)
+
+        first = await rotation.move_files(db, 2)
+        assert dict(first) == {"files_key_2": 2, "files_updated": 2, "partial": 1}
+        assert rotation.verdict(first, [])[0] == 1
+        fake.fail["display/2"] = 99  # storage stops answering part of the way through
+        with pytest.raises(Exception, match="InternalError"):
+            await rotation.move_files(db, 100)
+        fake.fail.clear()
+        before = await rotation.scan_files(db)  # still needed, and an unfinished count is never trusted after a pass
+        assert before["files_key_2"] >= 1 and rotation.verdict(before, [rotation.ALWAYS_UNCHECKED])[0] == 1
+
+        # Swept between its read and its write: it stays gone. Damaged: left as it is, and the check says so.
+        put = fake._handle
+
+        def swept(self):
+            if self.command == "PUT" and self.path.endswith("display/3"):
+                self.objects.pop("photos/display/3", None)
+            return put(self)
+        monkeypatch.setattr(fake, "do_PUT", swept)
+        whole = fake.objects["photos/display/4"]
+        fake.objects["photos/display/4"] = (whole[0][:-1] + bytes([whole[0][-1] ^ 1]), whole[1])
+        second = await rotation.move_files(db, 100)
+        assert "photos/display/3" not in fake.objects and second["files_changed"] == 1
+        assert second["files_unreadable"] == 1 and rotation.verdict(second, [])[0] == 2
+        assert fake.objects["photos/display/4"][0].startswith(b"fe1:" + fc._kid(old).encode())
+        fake.objects["photos/display/4"] = whole
+        assert (await rotation.move_files(db, 100))["files_updated"] == 1
+        assert not await rotation.move_files(db, 100)  # nothing left: the pass counts instead
+
+        assert {n: fake.objects[n] for n in untouched} == untouched
+        monkeypatch.setattr(fc, "KEYS", [new])  # the earlier key is gone, and every file still opens
+        counts = await rotation.scan_files(db)
+        assert dict(counts) == {"files_key_1": 6, "files_not_sealed": 1}
+        assert rotation.verdict(counts, [rotation.ALWAYS_UNCHECKED])[0] == 0
+        assert [await photos.get(f"display/{n}") for n in (0, 1, 2, 4)] == [(b"photo %d" % n, "image/jpeg") for n in (0, 1, 2, 4)]
+        assert await documents.get("pdf/a") == (b"%PDF", "application/pdf")
 
     run(monkeypatch, scenario)
 

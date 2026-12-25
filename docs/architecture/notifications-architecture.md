@@ -512,6 +512,10 @@ When a car loaded unseen is completed after its deal, `tell_completed` ([conditi
 - **Once.** The keys carry the car, its condition revision and the cover, and the save itself is refused a second time.
 - **Recipients.** Active people who still act for the dealership the cover was given for, as for a cancelled cover. The email is a `TRADING` event: its dealership is checked again when it is sent.
 
+## After the UX check of 25 December 2026 (#1536)
+
+Emails, texts and push titles spell the brand "TradeApp". [The layout](../../backend/notifications/layout.py) recognises both spellings when it adds its signature, so a message queued or edited before the change still gets one signature. A provider is set up in the cockpit's one pop-up instead of a side sheet.
+
 ## Revision history
 
 | Date | Change | Source |

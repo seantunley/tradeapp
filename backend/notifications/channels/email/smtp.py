@@ -48,7 +48,7 @@ class SmtpSettings:
     username: str
     password: str
     from_address: str
-    from_name: str = "TradeAPP"
+    from_name: str = "TradeApp"
     reply_to: Optional[str] = None
     bounce_address: Optional[str] = None
 

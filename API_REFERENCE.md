@@ -191,7 +191,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/people` | admin | One admin-only directory. Return display fields for a page, never password or factor data. |
+| GET | `/api/admin/people` | admin | One admin-only directory. Return display fields for a page, never password or factor data. `person_id` reads one person, for a page opened from its own address  |
 
 ## admin/public-submissions
 
@@ -506,6 +506,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/live-listings` | signed in | `year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records them; they are normalised (Petrol, Diesel, Hybrid, El |
+| GET | `/api/live-listings/details` | signed in | What the AutoTrader adverts at these links say about the car: previous owners, service history, last updated, the seller's note, and a warning when the note say |
 
 ## my-dealership
 

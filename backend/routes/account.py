@@ -87,13 +87,13 @@ NOTIFICATION_PREF_KEYS = {
     },
     "valuation_declined": {
         "label": "Valuation declined",
-        "description": "When TradeAPP can't make an offer on one of your cars.",
+        "description": "When TradeApp can't make an offer on one of your cars.",
         "roles": ["dealer"],
         "channels": ["push"],
     },
     "outside_reply": {
         "label": "Outside buyer responded",
-        "description": "When a buyer answers your request to confirm a sale outside TradeAPP.",
+        "description": "When a buyer answers your request to confirm a sale outside TradeApp.",
         "roles": ["dealer"],
         "channels": ["push"],
     },

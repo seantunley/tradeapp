@@ -34,25 +34,42 @@ export function sameDraft(data: Values, saved?: Values) {
   return !!saved && Object.keys(a).every((k) => k === "wizard_step" || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
+/** What a form's writer hands to the next one when the app signs the person out over it (#714, #1499), so it is still the
+ *  same form for the server: the same draft, saved or not, and the same car. */
+export type KeptWriter = {
+  saved?: Snapshot; createKey: string; submitKey?: string; run: { run: string; sent: number }; lost: Values[];
+};
+
 /** One writer per form, for the person who opened it: never for the next one, nor for another dealership. Their own
  * renewed sign-in carries on (#1499); each request names the session it goes out under. A second save (including Save
- * draft) waits for the first ID/revision and sends only changes since that acknowledgement. */
-export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: string) {
+ * draft) waits for the first ID/revision and sends only changes since that acknowledgement. `kept`: goes on with the form
+ * another writer had. */
+export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   const person = personGeneration();
-  const createKey = newKey();
+  const opened = kept ? kept.saved : draft;
+  const createKey = kept?.createKey ?? newKey();
   let saved = opened;
   // The Idempotency-Key this car is submitted with (#1499): the same for each try, also when its draft is opened again
-  // after a lost answer. The next car has its own writer, so never this key.
-  let submitKey = usedKey;
+  // after a lost answer. The server knows a create key and `draft-<id>` of the draft it made as one (core/save_runs).
+  // The next car has its own writer, so never this key. Another car sent from this same form is numbered, not random:
+  // opened again from its draft, it comes to the same number.
+  let submitKey = kept?.submitKey;
+  const firstKey = () => (submitKey ??= saved?.id ? `draft-${saved.id}` : createKey);
+  const nextKey = () => {
+    const [form, number = "1"] = firstKey().split(".");
+    return (submitKey = `${form}.${Number(number) + 1}`);
+  };
   // Saves whose answer was lost, since the last one that came (#1499): the draft may hold any of them.
-  const run = saveRun();
-  let lost: Values[] = [];
+  const run = saveRun(kept?.run);
+  let lost: Values[] = kept ? [...kept.lost] : [];
+  let sending: Values | null = null;
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && person === personGeneration();
   const save = (data: Values) => {
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
+      sending = data;
       const result = await apiFetch("/api/drafts/checkpoint", {
         method: "POST", generation: authGeneration(), headers: run.next(), body: JSON.stringify({
           id: saved?.id, revision: saved?.updated_at, create_key: createKey,
@@ -61,7 +78,7 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
       }).catch((e: unknown) => {
         if (answerLost(e)) lost.push(data);
         throw e;
-      });
+      }).finally(() => { sending = null; });
       if (!result?.draft?.id || !result.draft.updated_at) throw new Error("Couldn’t confirm the draft.");
       saved = { id: result.draft.id, updated_at: result.draft.updated_at, data };
       lost = [];
@@ -81,9 +98,10 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };
   return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
-    submitKey: () => (submitKey ??= saved?.id ? `draft-${saved.id}` : createKey), usedKey: () => submitKey,
-    renewSubmitKey: () => (submitKey = newKey()),
+    submitKey: firstKey, nextSubmitKey: nextKey,
+    /** For the form this one becomes after a sign-out. A save still on its way counts as one whose answer was lost. */
+    keep: (): KeptWriter => ({ saved, createKey, submitKey, run: run.at(), lost: sending ? [...lost, sending] : [...lost] }),
     settled: () => pending, snapshot: () => saved, opened: !!opened,
-    openedStep: opened?.data?.wizard_step, interrupted };
+    openedStep: opened?.data?.wizard_step, interrupted: !!kept };
 }
 export type DraftWriter = ReturnType<typeof draftWriter>;

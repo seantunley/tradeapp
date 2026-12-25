@@ -33,7 +33,8 @@ jest.mock("@/src/redesign/Sheet", () => {
 });
 
 const { DesktopGallery } = require("@/src/redesign/vehicle/DesktopGallery");
-const { PhotoStage } = require("@/src/redesign/PhotoStage");
+const stage = require("@/src/redesign/PhotoStage") as typeof import("@/src/redesign/PhotoStage");
+const { PhotoStage } = stage;
 const { Overlays } = require("@/src/redesign/vehicle/Overlays");
 const VehicleRoute = require("@/app/(app)/vehicle/[id]").default;
 
@@ -59,15 +60,21 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
     expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Next photo"));
     expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Previous photo"));               // arrows on the photo, no thumbnails (#874)
+    await fireEvent.press(screen.getByLabelText("Previous photo"));
     expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
-    expect(screen.getByText("Front · 2 / 3")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("vehicle-thumb-front_quarter")); // the small photos (#1530, replacing #874)
+    expect(screen.getByLabelText("Enlarge Front Quarter photo")).toBeTruthy();
+    expect(screen.getByTestId("vehicle-thumb-front_quarter")).toBeSelected();
+    expect(screen.getByTestId("vehicle-thumb-front")).not.toBeSelected();
   });
 
-  it("a single photo shows its name, with no count and no arrows (#874)", async () => {
+  it("a single photo shows its name, with no count, arrows or small photos (#874)", async () => {
     await render(<DesktopGallery sub={{ photos: { rear: "https://example.test/rear.jpg" } }} />);
     expect(screen.getByText("Rear")).toBeTruthy();
+    expect(screen.queryByText("1 of 1")).toBeNull();
     expect(screen.queryByLabelText("Next photo")).toBeNull();
+    expect(screen.queryByTestId("vehicle-thumb-rear")).toBeNull();
   });
 
   it("photos: every photo with its label", async () => {
@@ -187,8 +194,37 @@ describe("no empty block between photos (#943)", () => {
     expect(screen.getByText("Loading Rear…")).toBeTruthy();
     expect(screen.queryByLabelText("Enlarge Rear photo")).toBeNull();
     await settle(B);
-    expect(screen.getByText("Rear · 2 / 2")).toBeTruthy();
+    expect(screen.queryByText("Loading Rear…")).toBeNull();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
     expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
+  });
+
+  it("the small photos wait for the large one, and stay names where data is saved (#1530)", async () => {
+    const small = () => screen.queryAllByTestId("vehicle-thumb-photo", all).length;
+    const view = await render(<DesktopGallery sub={{ photos: { front: A, rear: B } }} />);
+    expect(small()).toBe(0);
+    expect(uris()).toEqual([A]); // nothing competes with the photo on show
+    await settle(A);
+    expect(small()).toBe(2);
+    await view.unmount();
+    const saving = jest.spyOn(stage, "savesData").mockReturnValue(true);
+    try {
+      await render(<DesktopGallery sub={{ photos: { front: A, rear: B } }} />);
+      await settle(A);
+      expect(small()).toBe(0);
+      await fireEvent.press(screen.getByLabelText("Show Rear photo"));
+      expect(uris()).toEqual([A, B]); // a chosen one is still fetched
+    } finally {
+      saving.mockRestore();
+    }
+  });
+
+  it.each([[1000, 600], [800, 600], [600, 800], [1500, 1000]])("the large photo is never trimmed, at %i by %i (#1535 review)", async (width, height) => {
+    await render(<DesktopGallery sub={{ photos: { front: A, rear: B } }} />);
+    await fireEvent(layers()[0], "load", { nativeEvent: { source: { width, height } } });
+    expect(layers()[0].props.source.uri).toBe(A);
+    expect(layers()[0].props.resizeMode).toBe("contain");
+    expect(screen.getAllByTestId("vehicle-thumb-photo", all).map((n: any) => n.props.resizeMode)).toEqual(["cover", "cover"]);
   });
 
   it("never keeps another car's photo", async () => {
@@ -316,7 +352,7 @@ describe("a car a dealer can't open (#621)", () => {
     await fireEvent.press(screen.getByTestId("expired-download-pdf"));
     await waitFor(() => expect(mockGuardedPdf).toHaveBeenCalled());
     const [path, name, mode, opts] = mockGuardedPdf.mock.calls[0] as [string, string, string, { isCurrent: () => boolean }];
-    expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeAPP_Trust_Report_s1_expired.pdf", "download"]);
+    expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeApp_Trust_Report_s1_expired.pdf", "download"]);
     expect(opts.isCurrent()).toBe(true); // while the page is open; false once it closes
   });
 

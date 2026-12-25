@@ -165,7 +165,7 @@ async def create_link(current: dict = Depends(get_current_user)):
     base = base_url()
     url = f"{base}/scan?link={link['id']}"
     phone = (current.get("dealer_info") or {}).get("phone", "")
-    sent = bool(phone and base) and await _sms(phone, f"TradeAPP: scan the licence disc here: {url}")
+    sent = bool(phone and base) and await _sms(phone, f"TradeApp: scan the licence disc here: {url}")
     return {"id": link["id"], "url": url, "sent": sent, "to": masked(phone), "expires_at": link["expires_at"]}
 
 

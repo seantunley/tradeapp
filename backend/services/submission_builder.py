@@ -4,6 +4,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
+import time
+from collections import Counter
 from typing import Optional
 
 from fastapi import HTTPException
@@ -17,7 +20,7 @@ from core.photo_store import UPLOAD_PREFIX
 from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
-from core import report_carry
+from core import report_carry, request_admission, save_runs
 from core.vin import vin_unknown
 
 
@@ -57,8 +60,15 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     """The car this dealer already sent with this Idempotency-Key, or None. A repeat (a double tap, a retry after a lost
     answer) gets the first answer. A key used for other details, another dealership or another edited car is refused
     (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
-    prior = await db.submissions.find_one({"idempotency_key": key, "dealer_id": current["id"]}, {
-        "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+    def car(**which):
+        return db.submissions.find_one({**which, "dealer_id": current["id"]}, {
+            "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+    # As it is kept now, or as it was sent: kept so until save_runs.submit_key.
+    keys = list(dict.fromkeys((save_runs.submit_key(current["id"], key), key)))
+    prior = await car(idempotency_key={"$in": keys})
+    if not prior and key.startswith("draft-") and await older_keys_left():
+        if older := await kept_as_sent(key, current["id"]):
+            prior = await car(id=older)
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
@@ -77,6 +87,81 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     if replaces_id:  # said again, as the dealer may not have seen it: another VIN leaves the reports with the old version
         answer["reports_left"] = [] if prior.get("report_car_id") else await report_carry.left_behind(replaces_id)
     return answer
+
+
+BY_DRAFT = "submit-keys-by-draft"  # its row in `migrations`: every car is kept under its draft's key
+_by_draft = False  # this process has seen that row
+# How long the server being replaced may go on once this one gets requests: twice the 45 seconds that the hosting gives it in
+# development (its draining time, with no overlap; checked on 25 December 2026). The release steps check it again.
+OUTGOING_S = 90.0
+outgoing_s = 0.0  # set at start-up while cars under older keys may be left
+
+
+async def older_keys_left() -> bool:
+    """Whether a car may still be, or be put, under the key as its form sent it: while a server from before
+    `save_runs.submit_key` can still save cars, and until `keep_by_draft` is through. Asked for a car not found under its
+    own key only, and never again once it is over."""
+    global _by_draft
+    _by_draft = _by_draft or bool(await db.migrations.find_one({"id": BY_DRAFT}, {"_id": 0, "id": 1}))
+    return not _by_draft
+
+
+def outgoing_left() -> int:
+    """Seconds until the server being replaced can't save a car any more; 0 once it has stopped. Until then it may still
+    hold a car's first try, whose answer was lost, and keep it under a key that no index ties to this server's. Saved
+    here before that, the car would be in twice. So no new car is saved here until then, and one sent after that is
+    looked for when everything the older server saved is there to be found."""
+    if not outgoing_s:
+        return 0
+    now = time.monotonic()
+    return max(0, math.ceil((request_admission.first_request_at or now) + outgoing_s - now))
+
+
+async def _as_sent(**which):
+    """Cars kept under the key as their form sent it, read 200 at a time. Only cars with `idempotency_details`: before
+    those, a key was never a draft's."""
+    last = ""
+    while rows := await db.submissions.find(
+            {**which, "id": {"$gt": last}, "idempotency_details": {"$exists": True},
+             "idempotency_key": {"$type": "string", "$not": {"$regex": "^draft-"}}},
+            {"_id": 0, "id": 1, "idempotency_key": 1}).sort("id", 1).limit(200).to_list(200):
+        last = rows[-1]["id"]
+        for row in rows:
+            yield row
+
+
+async def kept_as_sent(key: str, dealer_id: str) -> Optional[str]:
+    """The id of this dealer's car that comes from the draft `key` names, but is still under the key as its form sent
+    it. A draft's key can't be turned back into its form's, so the dealer's few such cars are compared."""
+    async for row in _as_sent(dealer_id=dealer_id):
+        if save_runs.submit_key(dealer_id, row["idempotency_key"]) == key:
+            return row["id"]
+    return None
+
+
+async def keep_by_draft() -> Counter:
+    """Cars kept under the key as their form sent it, from before `save_runs.submit_key`: kept under their draft's from
+    here on, so one whose answer was lost is known again when it comes from Saved drafts (#1499). Until this is through,
+    `kept_as_sent` finds them. Each is changed on its locked row, and what was made from it stays current. One already
+    loaded twice is left as it is. Safe to run again. Returns how many were changed (`cars`) and left (`twice`)."""
+    import docstore
+    from services import cartrust_files
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    done = Counter(cars=0, twice=0)
+    async for row in _as_sent():
+        try:
+            async with docstore.transaction(db):
+                car = (await db.submissions.find_locked({"id": row["id"]}) or [None])[0]
+                key = (car or {}).get("idempotency_key")
+                if not key or not car.get("dealer_id") or (kept := save_runs.submit_key(car["dealer_id"], key)) == key:
+                    continue
+                sets = await cartrust_files._restamped(car, {**car, "idempotency_key": kept})
+                await db.submissions.update_one({"id": car["id"]}, {"$set": {"idempotency_key": kept, **sets}})
+                done["cars"] += 1
+        except docstore.DuplicateKeyError:
+            done["twice"] += 1
+            logger.warning("submit keys: %s was loaded twice; both stay as they are", row["id"])
+    return done
 
 
 async def next_version_reference(base_ref: str) -> str:

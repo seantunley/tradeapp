@@ -140,7 +140,7 @@ def test_the_weekly_summary_goes_out_once_on_monday_morning(monkeypatch):
 
     sunday, early, first, again, mail = run(monkeypatch, scenario)
     assert (sunday, early, first, again) == (0, 0, 1, 0)
-    assert mail[0]["to"] == "admin@example.com" and mail[0]["payload"]["subject"] == "TradeAPP audit and logs: week 2026-W50"
+    assert mail[0]["to"] == "admin@example.com" and mail[0]["payload"]["subject"] == "TradeApp audit and logs: week 2026-W50"
     assert "Failed sign-ins</td><td align='right'><b>1</b>" in mail[0]["payload"]["html"]
 
 
@@ -172,7 +172,7 @@ def test_the_weekly_summary_catches_up_after_downtime_and_stays_due_with_nobody_
     first_ever, nobody, caught_up, again, next_week, mail = run(monkeypatch, scenario)
     assert (first_ever, nobody, caught_up, again, next_week) == (0, 0, 1, 0, 1)
     assert any("has nobody to go to" in r.getMessage() for r in caplog.records)  # said, and the week stayed due
-    assert [m["payload"]["subject"] for m in mail] == ["TradeAPP audit and logs: week 2026-W50", "TradeAPP audit and logs: week 2026-W51"]
+    assert [m["payload"]["subject"] for m in mail] == ["TradeApp audit and logs: week 2026-W50", "TradeApp audit and logs: week 2026-W51"]
     body = mail[0]["payload"]["html"]
     assert "Records deleted</td><td align='right'><b>61</b>" in body  # the 60 in the bulk delete, and the one
     assert "Audit trail verification</td><td align='right'><b>passed (" in body  # with when it was checked

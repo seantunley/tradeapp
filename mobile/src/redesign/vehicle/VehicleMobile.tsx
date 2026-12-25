@@ -127,11 +127,11 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         ...(canClose ? [
           { key: "done", label: SUBMISSION_STATUS.done.label, icon: "check" as const, color: C.green,
             onPress: x.sheet.record, disabled: x.outcome.saving, testID: "record-sale" },
-          { key: "nodeal", label: "No Deal", icon: "x" as const, color: C.amber,
+          { key: "nodeal", label: "No deal", icon: "x" as const, color: C.amber,
             onPress: x.sheet.noDeal, disabled: x.outcome.saving, testID: "no-deal" },
         ] : []),
       ]}>
-        {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
+        {/* No deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
         {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
         <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={
           <View style={styles.actions} testID="vehicle-header-actions">

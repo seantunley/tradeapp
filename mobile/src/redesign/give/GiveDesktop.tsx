@@ -1,8 +1,8 @@
-/** Desktop Give cover. Rows expand in place, blocks share the filters and order. */
+/** Desktop Give cover: a table or blocks with the same filters and order. A car opens on its own page. */
 import React, { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
-import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
@@ -31,17 +31,12 @@ import { Recommendation } from "./Recommendation";
 import { autoName, type Saved } from "./useSaved";
 
 const sorts: Record<GiveSortKey, string> = {
-  left: "Cover deadline", car: "Vehicle", status: "Your status", trade: "Trade reference", retail: "Retail", ref: "Reference",
-  plate: "Plate", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
+  left: "Open for covers", car: "Vehicle", status: "Your status", trade: "Trade value", retail: "Retail value", ref: "TA number",
+  plate: "Registration", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
 };
 
-export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
-  /** The car opened under its row; a click on its row shuts it. */
-  openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
-}) {
+export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProps) {
   const now = useNow();
-  const compact = useWindowDimensions().width < 1360;
-  const [sortOpen, setSortOpen] = useState(false);
   const [searches, setSearches] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlines, setDeadlines] = useState(false);
@@ -67,13 +62,13 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports, g.f.newOnly].filter(Boolean).length;
   const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null, newOnly: false });
   const columns: Col<GiveCar>[] = [
-    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 252 : 320, render: c => (
-      <CoverPicture car={c}>{photo => <CoverVehicle target="cover_queue" car={c} photo={photo} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 3.15, minWidth: 252, render: c => (
+      <CoverPicture car={c}>{photo => <CoverVehicle target="cover_queue" car={c} photo={photo} compact>
         {g.savedCars.has(c.id) && !g.savedOnly ? <Tag label="Saved" tone="dim" /> : null}
         <Recommendation car={c} g={g} />
       </CoverVehicle>}</CoverPicture>
     ) },
-    { key: "left", label: "Cover deadline", tip: FEED_TIP, minWidth: compact ? 92 : 108,
+    { key: "left", label: "Open for covers", tip: FEED_TIP, minWidth: 134,
       render: c => <CoverDeadline until={c.open_until} ended={c.can_place_cover === false} now={now} clock /> },
     { key: "status", label: "Your status", minWidth: 96, flex: 1.23, render: c => {
       const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
@@ -83,7 +78,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {c.has_trust_report ? <Text style={[row.secondary, { color: C.green }]}>Trust Report</Text> : null}
       </View>;
     } },
-    { key: "trade", label: "Trade reference", tip: TRADE_TIP, minWidth: compact ? 89 : 118, align: "right", render: c => {
+    { key: "trade", label: "Trade value", tip: TRADE_TIP, minWidth: 140, align: "right", render: c => {
       const values = carValues(c);
       const source = valueSource(values);
       return <View style={[row.stack, { alignItems: "flex-end" }]}>
@@ -91,11 +86,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {source ? <Text style={row.secondary} testID="give-source">{source}</Text> : null}
       </View>;
     } },
-    { key: "retail", label: "Retail", tip: RETAIL_TIP, minWidth: 86, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
-    { key: "expand", label: "", width: 82, render: c => <OpenLabel expanded={c.id === openId} /> },
+    { key: "retail", label: "Retail value", tip: RETAIL_TIP, minWidth: 144, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
+    { key: "open", label: "", width: 62, render: () => <OpenLabel /> },
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
-  const sortLabel = g.sort.key === "left" ? g.sort.dir === 1 ? "Soonest first" : "Latest first" : `${sorts[g.sort.key]} ${g.sort.dir === 1 ? "↑" : "↓"}`;
   const empty = g.loading || (!g.hasData && g.error) ? null : (
     <Empty text={g.more ? "No matches in the cars loaded so far." : g.savedOnly && !g.savedN ? "No saved cars. Open a vehicle to save it for later." : g.savedOnly || g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : g.tab === "declined" ? "No declined cars. Cars you decline leave Waiting and show here." : "You're through the queue. New cars appear here as dealers submit them."}>
@@ -105,14 +99,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   return (
     <Page fit style={row.page}>
       <PageControls gap={14} testID="give-controls">
-        <PageHead style={{ alignItems: "center" }} title={searches ? "Saved searches" : "Give cover"}
+        <PageHead title={searches ? "Saved searches" : "Give cover"}
           sub={searches ? "Return to filters you use often." : `Vehicles from other dealers${g.updatedAt ? "   ·   Updated at " + localClock(g.updatedAt) : ""}`}
           right={searches ? undefined : <View style={s.tools}>
             {g.picks !== undefined && !g.savedOnly && g.tab === "waiting" ? (
               <Btn small kind="graphite" label="My picks" onPress={() => g.edit(true)} />
             ) : null}
             <Btn small kind="graphite" icon="refresh" label="Refresh" disabled={g.loading} onPress={g.reload} testID="give-refresh" />
-            <Btn small kind="graphite" icon="clock" label="Cover deadlines" onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />
+            <Btn small kind="graphite" icon="clock" label="Closing times" onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />
           </View>} />
         {searches ? (
             <View style={s.tools}>
@@ -145,8 +139,15 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" /> : null}
               <Btn small kind="graphite" icon="filter" label={panelFilterCount ? `Filters (${panelFilterCount})` : "Filters"}
                 expanded={filterOpen} onPress={() => setFilterOpen(true)} testID="give-filters" />
-              <Btn small kind="graphite" icon={g.sort.dir === 1 ? "downArrow" : "up"} label={g.forYou ? "For you" : sortLabel}
-                expanded={sortOpen} onPress={() => setSortOpen(true)} testID="give-sort" />
+              <SelectBox label="Sort by" value={g.forYou ? "for-you" : g.sort.key}
+                options={[...(g.personalised ? [{ value: "for-you", label: "For you" }] : []),
+                  ...(Object.keys(sorts) as GiveSortKey[]).map(key => ({ value: key as string, label: sorts[key] }))]}
+                onChange={key => {
+                  if (key === "for-you") g.restoreOrder();
+                  else if (key && (g.forYou || key !== g.sort.key)) g.sortBy(key as GiveSortKey);
+                }} testID="give-sort" />
+              {g.forYou ? null : <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
+                onPress={() => g.sortBy(g.sort.key)} testID="give-sort-direction" />}
               <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
             </View>
             {flash ? (
@@ -163,10 +164,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
           empty={<Empty text="No saved searches. Set filters in Give cover and save your search." />} />
       ) : vehicleLayout.layout === "grid" ? (
             <VehicleBlocks label={label} rows={rows} rowKey={c => c.id} empty={empty} testID="give-blocks"
-              openId={openId} renderOpen={renderOpen} renderBlock={c => {
+              renderBlock={c => {
                 const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
                 const values = carValues(c);
-                const expanded = c.id === openId;
                 const countdown = timeLeft(c, now);
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
@@ -175,8 +175,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
                     titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
                     plateAside={valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : null}
-                    action={expanded ? "Hide details" : "View details"} expanded={expanded}
-                    onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
+                    action="Open vehicle"
+                    onPress={() => open(c)} testID={`give-block-${c.id}`}>
                     <Recommendation car={c} g={g} />
                     {tag || g.savedCars.has(c.id) ? (
                       <View style={s.blockBadges}>
@@ -185,8 +185,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                       </View>
                     ) : null}
                     <VehicleBlockStats items={[
-                      { label: "Trade value", value: <Money v={values} what="trade" /> },
-                      { label: "Retail value", value: <Money v={values} what="retail" /> },
+                      { label: valueLabel("trade", values.estimate), value: <Money v={values} what="trade" /> },
+                      { label: valueLabel("retail", values.estimate), value: <Money v={values} what="retail" /> },
                       { label: "Covers", value: c.open_cover_count ?? "—" },
                     ]} />
                   </VehicleBlock>}</CoverPicture>
@@ -194,22 +194,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               }} />
           ) : (
             <DTable vehicleRows label={label} columns={columns}
-              rows={rows} rowKey={c => c.id} onOpen={onSelect}
+              rows={rows} rowKey={c => c.id} onOpen={open}
               sort={g.forYou ? undefined : g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
-              expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
+              empty={empty} testID="give-table" />
       )}
-      <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort vehicles" testID="give-sort-options">
-        <View style={s.tools}>
-          {g.personalised ? <Chip label="For you" on={g.forYou} onPress={() => { g.restoreOrder(); setSortOpen(false); }} /> : null}
-          {(Object.keys(sorts) as GiveSortKey[]).map(key => <Chip key={key} label={sorts[key]} on={!g.forYou && g.sort.key === key}
-            onPress={() => { if (g.forYou || g.sort.key !== key) g.sortBy(key); }} testID={`give-sort-${key}`} />)}
-        </View>
-        <View style={s.tools}>
-          {!g.forYou && ([1, -1] as const).map(dir => <Btn key={dir} small kind={dir === g.sort.dir ? "primary" : "graphite"}
-            label={g.sort.key === "left" ? (dir === 1 ? "Soonest first" : "Latest first") : (dir === 1 ? "Ascending" : "Descending")}
-            onPress={() => { if (dir !== g.sort.dir) g.sortBy(g.sort.key); setSortOpen(false); }} />)}
-        </View>
-      </Sheet>
       <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Vehicle filters" icon="filter" testID="give-filter-panel"
         actions={<>
           <Btn small kind="graphite" label="Clear filters" disabled={!panelFilterCount} onPress={clearPanelFilters} testID="give-clear-panel" />

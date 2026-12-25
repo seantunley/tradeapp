@@ -61,7 +61,7 @@ function Reply() {
   const alert = (text: string) => <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]}>{text}</Text>;
   const content = sent ? <>
     <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Answer sent</Text>
-    {copy("Thank you. The TradeAPP team will continue reviewing your application and will be in touch.")}
+    {copy("Thank you. The TradeApp team will continue reviewing your application and will be in touch.")}
     <Text selectable style={[TYPE.textMd, { color: C.white }]}>{`Reference ${sent}`}</Text>
     <Btn kind="primary" label="Go to sign in" onPress={() => router.replace("/(auth)/login")} />
   </> : !q ? <>
@@ -88,7 +88,7 @@ function Reply() {
     <View style={{ alignItems: wide ? "flex-end" : "stretch" }}>
       <ContinueButton label={busy ? "Sending…" : "Send answer"} disabled={busy || working} onPress={send} />
     </View>
-    {copy("You can send one answer with this link. It stays private to the TradeAPP team reviewing your application.")}
+    {copy("You can send one answer with this link. It stays private to the TradeApp team reviewing your application.")}
   </>;
 
   return <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#0c0f11" }}>

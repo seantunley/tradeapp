@@ -4,7 +4,7 @@ export function reportDraft(filename: string, base64: string) {
   const boundary = "----tradeapp-report";
   return [
     "X-Unsent: 1",
-    "Subject: TradeAPP Trust Report",
+    "Subject: TradeApp Trust Report",
     "MIME-Version: 1.0",
     'Content-Type: multipart/mixed; boundary="' + boundary + '"',
     "",

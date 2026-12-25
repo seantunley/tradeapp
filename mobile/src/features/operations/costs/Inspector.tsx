@@ -18,7 +18,7 @@ import {
   subtotal,
 } from "./model";
 
-type Input = { pane: Pane; close: () => void; save: (revision: number, p: Preferences) => Promise<string> };
+type Input = { pane: Pane; asking: boolean; close: () => void; save: (revision: number, p: Preferences) => Promise<string> };
 const titles = {
   ...names,
   ai: "AI token costs",
@@ -287,7 +287,7 @@ function Suppliers({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: 
     </>
   );
 }
-export default function Inspector({ pane, close, save, b, prod, trial, money, open }: Input & Context) {
+export default function Inspector({ pane, asking, close, save, b, prod, trial, money, open }: Input & Context) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [initial] = useState(b);
   const [edit, set] = useState(initial.preferences);
@@ -296,12 +296,14 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
   const r = b.rows.find((x) => x.key === pane);
   const view = subtotal(b, prod, trial);
   const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane) || (pane === "suppliers" && !!b.suppliers);
+  // A modal dialog covers everything else on the page, the passkey or code check too. It steps aside while that is
+  // open; what was typed stays.
   useEffect(() => {
     const d = dialog.current;
-    if (!d) return;
+    if (!d || asking) return;
     d.showModal();
     return () => d.close();
-  }, []);
+  }, [asking]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!adjustable || busy) return;

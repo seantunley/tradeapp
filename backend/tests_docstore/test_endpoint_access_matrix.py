@@ -170,6 +170,7 @@ ACCESS = {
         GET /api/drafts
         GET /api/history
         GET /api/live-listings
+        GET /api/live-listings/details
         GET /api/notifications/preferences
         PUT /api/notifications/preferences
         POST /api/operations/client-performance
@@ -596,7 +597,7 @@ NOTHING_HERE = {
     "DELETE /api/auth/mfa/totp": "no authenticator app set up",
     "DELETE /api/auth/passkeys/{passkey_id}": "no passkey set up",
     "DELETE /api/auth/devices/{device_id}": "these sign-ins are not listed devices",
-    "PATCH /api/auth/me": "details are changed by TradeAPP",
+    "PATCH /api/auth/me": "details are changed by TradeApp",
     "POST /api/admin/vehicle-specs/reseed": "loads the whole vehicle catalogue again",
 }
 # These tell a stranger what they tell everyone whose copy is out of date.
@@ -619,7 +620,8 @@ IDS.update(dict.fromkeys((  # admins only, and turned away by role before anythi
     "operator-actions", "findings", "recon-research", "reward-redemptions", "switches", "entries", "requests"), "none"))
 # What each required part of a query is asked for: dealership B again, where it names a record.
 QUERY = {"ids": SUB_B, "id": SUB_B, "dealership_id": "DB", "make": "VW", "model": "Polo", "year": 2020, "source": "autotrader",
-         "mode": "notes", "kind": "id", "panel": "Bonnet", "revision": 1, "condition_revision": 0}
+         "mode": "notes", "kind": "id", "panel": "Bonnet", "revision": 1, "condition_revision": 0,
+         "advert": "https://www.autotrader.co.za/car-for-sale/ford/ranger/raptor/1234567"}
 CONTACT = {"name": "West Motors", "person": "Test Buyer", "email": "buyer@example.org", "mobile": "0821234567", "permission": True}
 PERSON = {"first_name": "New", "last_name": "Person", "email": "new@example.org", "password": "Correct-Horse-2",
           "reason": "Access test"}

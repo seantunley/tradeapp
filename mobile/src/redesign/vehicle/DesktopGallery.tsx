@@ -1,5 +1,7 @@
+/** The photos on both desktop car pages: the whole car in one large photo, every other photo under it (owner, 25 Dec 2026,
+ *  #1530, replacing the single photo of #874), and the enlarged window. */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Maximize from "lucide-react-native/icons/maximize";
@@ -8,12 +10,21 @@ import Check from "lucide-react-native/icons/check";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { submissionTimeline } from "./desktopModel";
-import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
+import { PhotoStage, photoAhead, savesData, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
+import { body } from "../fonts";
+import { CONTROL } from "../tokens";
 import { Btn } from "../ui";
+import { Lines } from "./detailDesktop";
 import { D, ds } from "./desktopStyles";
+
+/** The car's photo links, in order. */
 export const photoList = (sub: any) => PHOTO_ORDER.map(p => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
-export function DesktopGallery({ sub }: { sub: any }) {
+
+/** The block is 3 to 2. The large photo is always shown whole, with plain edges where its shape differs; only the small ones are trimmed. */
+const SHAPE = 3 / 2;
+
+export function DesktopGallery({ sub, testID = "vehicle-gallery" }: { sub: any; testID?: string }) {
   const [expanded, setExpanded] = useState(false);
   const photos = PHOTO_ORDER.map(p => ({ ...p, uri: resolvePhoto(sub?.photos, p.key, p.fallback) })).filter(p => !!p.uri);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -24,25 +35,38 @@ export function DesktopGallery({ sub }: { sub: any }) {
   // The photo block and the enlarged window each load their own copy, so each says what it has on show.
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
+  // The small photos wait for the large one, and stay names on a connection that saves data.
+  const [opened, setOpened] = useState(false);
   const uris = photos.map(p => p.uri);
   const stage = { photos: uris, photo: current?.uri, ...photoAhead(uris, index, ahead, stepped), label: current?.label };
   const move = (step: number) => { setStepped(true); setAhead(step); if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
+  const place = `${index + 1} of ${photos.length}`;
   return <>
-    <View style={s.gallery} testID="vehicle-gallery">
-      {/* The photo fills the block as a hero; arrows on it move between photos (#874). */}
+    <View style={[ds.panel, s.gallery]} testID={testID}>
       {current ? <View style={s.hero}>
-        <PhotoStage {...stage} visible={!expanded} onState={setHero} />
+        <PhotoStage {...stage} visible={!expanded} onState={setHero} onLoad={() => setOpened(true)} resizeMode="contain" />
         {hero === "failed" ? null : <>
           <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button"
             accessibilityLabel={hero === "loading" ? "Enlarge photo" : `Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill} />
-          <View style={s.expand} pointerEvents="none"><Maximize size={18} color={D.text} /></View>
+          <View style={[s.over, s.expand]} pointerEvents="none"><Maximize size={18} color={D.text} /></View>
         </>}
         {photos.length > 1 ? <>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onHoverIn={() => setAhead(-1)} onPress={() => move(-1)} style={[s.arrow, { left: 10 }]}><ChevronLeft size={26} color={D.text} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onHoverIn={() => setAhead(1)} onPress={() => move(1)} style={[s.arrow, { right: 10 }]}><ChevronRight size={26} color={D.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onHoverIn={() => setAhead(-1)} onPress={() => move(-1)} style={[s.over, s.arrow, { left: 12 }]}><ChevronLeft size={20} color={D.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onHoverIn={() => setAhead(1)} onPress={() => move(1)} style={[s.over, s.arrow, { right: 12 }]}><ChevronRight size={20} color={D.text} /></Pressable>
         </> : null}
-        <View style={s.count} pointerEvents="none"><Text style={s.countText}>{hero === "loading" ? `Loading ${current.label}…` : photos.length > 1 ? `${current.label} · ${index + 1} / ${photos.length}` : current.label}</Text></View>
       </View> : <View style={[s.hero, s.empty]}><ImageOff size={28} color={D.muted} /><Text style={ds.text}>No vehicle photos yet</Text></View>}
+      {current ? <View style={s.strip}>
+        {photos.length > 1 ? photos.map((p, i) => <Pressable key={p.key} testID={`vehicle-thumb-${p.key}`} accessibilityRole="button"
+          accessibilityLabel={`Show ${p.label} photo`} accessibilityState={{ selected: i === index }} aria-current={i === index}
+          onPress={() => { setAhead(0); setSelectedKey(p.key); }} style={[s.thumb, i === index && s.chosen]}>
+          <Text style={s.thumbName}>{p.label}</Text>
+          {opened && !savesData() ? <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" aria-hidden testID="vehicle-thumb-photo" /> : null}
+        </Pressable>) : null}
+        <View style={s.caption}>
+          <Text style={ds.value}>{hero === "loading" ? `Loading ${current.label}…` : current.label}</Text>
+          {photos.length > 1 ? <Text style={ds.label}>{place}</Text> : null}
+        </View>
+      </View> : null}
     </View>
     <Sheet open={expanded} onClose={() => setExpanded(false)} title={!current ? "Vehicle photo" : large === "loading" ? `Loading ${current.label}…` : current.label} width={1000} testID="photos-sheet" actions={<><Btn small label="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} /><Btn small label="Next photo" disabled={photos.length < 2} onPress={() => move(1)} /><Btn small label="Close" onPress={() => setExpanded(false)} /></>}>
       {current ? <View style={{ width: "100%", aspectRatio: 16 / 9 }}><PhotoStage {...stage} visible={expanded} resizeMode="contain" onState={setLarge} /></View> : null}
@@ -50,30 +74,42 @@ export function DesktopGallery({ sub }: { sub: any }) {
     </Sheet>
   </>;
 }
-/** The valuation timeline; `bare` sits it open inside the desktop details block (#1101) instead of its own panel. */
-export function DesktopTimeline({ sub, now, bare, headingStyle }: { sub: any; now: number; bare?: boolean; headingStyle?: any }) {
-  return <View style={bare ? null : [ds.panel, s.timeline]} testID="submission-timeline">
-    <Text accessibilityRole="header" style={headingStyle ?? ds.heading}>Valuation timeline</Text>
-    <View accessibilityRole="list" style={{ marginTop: 10 }}>
+
+/** The valuation timeline's four steps, each with its date. */
+export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
+  return <View style={s.timeline} accessibilityRole="list" testID="submission-timeline">
+    <Lines fill>
       {submissionTimeline(sub, now).map((step, i) => <View key={step.label} role="listitem" style={s.step} accessibilityLabel={`${step.label}: ${step.detail}`}>
-        {i < 3 ? <View style={[s.connector, step.complete && { backgroundColor: "#4C9A63" }]} /> : null}
-        <View style={[s.dot, step.complete ? s.done : step.current ? s.current : s.pending]}>{step.complete ? <Check size={13} color="#102418" /> : <Text style={[ds.small, { color: step.current ? D.green : "#17191A", fontWeight: "700" }]}>{i + 1}</Text>}</View>
-        <View style={{ flex: 1, minWidth: 0 }}><Text style={[ds.text, { fontSize: 13, lineHeight: 17, fontWeight: "600", color: !step.current && !step.complete ? "#A0A0A0" : D.text }]}>{step.label}</Text><Text style={ds.small}>{step.detail}</Text></View>
+        <View style={[s.dot, step.complete ? s.done : step.current ? s.current : s.pending]}>
+          {step.complete ? <Check size={13} strokeWidth={3} color={CONTROL.selectedText} /> : <Text style={[s.number, step.current && { color: D.lime }]}>{i + 1}</Text>}
+        </View>
+        <Text style={[ds.value, s.stepName, !step.current && !step.complete && { color: D.muted }]}>{step.label}</Text>
+        <Text style={[ds.label, step.current && { color: D.lime }]}>{step.detail}</Text>
       </View>)}
-    </View>
+    </Lines>
   </View>;
 }
+
 const s = StyleSheet.create({
-  gallery: { flexGrow: 1, minWidth: 0, backgroundColor: D.bg, borderTopLeftRadius: 9, borderTopRightRadius: 9, overflow: "hidden" },
-  hero: { flexGrow: 1, width: "100%", aspectRatio: 1.9, minHeight: 240, backgroundColor: "#202426", overflow: "hidden" },
-  count: { position: "absolute", left: 10, bottom: 10, backgroundColor: "rgba(0,0,0,.6)", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  countText: { color: D.text, fontSize: 12, fontWeight: "600" },
+  gallery: { flexGrow: 1, overflow: "hidden" },
+  hero: { width: "100%", aspectRatio: SHAPE, backgroundColor: "#202426", overflow: "hidden" },
   empty: { alignItems: "center", justifyContent: "center", gap: 8 },
-  expand: { position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,.6)", padding: 5, borderWidth: 1, borderColor: "#777", borderRadius: 6 },
-  arrow: { position: "absolute", top: "50%", marginTop: -22, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,.55)" },
-  timeline: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 5 },
-  step: { flexDirection: "row", gap: 10, minHeight: 43, paddingBottom: 8, position: "relative" },
-  connector: { position: "absolute", top: 19, bottom: 0, left: 9, width: 2, backgroundColor: "#454A46" },
-  dot: { width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }, done: { backgroundColor: "#56BB7A" },
-  current: { borderWidth: 2, borderColor: "#B9DC62", backgroundColor: D.panel }, pending: { backgroundColor: "#727575" },
+  over: { position: "absolute", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,.28)", backgroundColor: "rgba(10,10,10,.66)" },
+  expand: { top: 12, right: 12, width: 36, height: 36, borderRadius: 8 },
+  arrow: { top: "50%", marginTop: -22, width: 44, height: 44, borderRadius: 22 },
+  // Up to four take a sixth of the row each; five or six share what the caption leaves.
+  strip: { flexDirection: "row", alignItems: "center", gap: 8, padding: 8 },
+  thumb: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, maxWidth: "15.6%", aspectRatio: SHAPE, borderRadius: 7, borderWidth: 2, borderColor: "transparent",
+    overflow: "hidden", backgroundColor: "#202426", alignItems: "center", justifyContent: "center" },
+  chosen: { borderColor: D.green },
+  thumbName: { ...body(500), fontSize: 10, lineHeight: 12, color: D.muted, textAlign: "center" },
+  caption: { minWidth: 104, flexShrink: 0, marginLeft: "auto", paddingRight: 4, alignItems: "flex-end" },
+  timeline: { flexGrow: 1, paddingVertical: 3 },
+  step: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 31 },
+  stepName: { flex: 1, minWidth: 0 },
+  dot: { width: 20, height: 20, flexShrink: 0, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  done: { backgroundColor: D.green },
+  current: { borderWidth: 2, borderColor: D.lime },
+  pending: { borderWidth: 1, borderColor: CONTROL.edge },
+  number: { ...body(700), fontSize: 11, lineHeight: 13, color: D.muted },
 });

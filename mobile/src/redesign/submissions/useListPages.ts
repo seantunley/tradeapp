@@ -5,7 +5,7 @@ import { useScopedLoad } from "../useScopedLoad";
 import type { TableSort } from "../Table";
 import type { Filter, Row } from "./board";
 
-type Options = { outcome: Filter; sort?: TableSort; history?: boolean; start?: string; end?: string };
+type Options = { outcome: Filter; sort?: TableSort; history?: boolean; finished?: boolean; start?: string; end?: string };
 export const VEHICLE_PAGE = "/api/vehicle-page";
 
 /** What is typed, and the term to ask the server for once typing rests. */
@@ -26,9 +26,9 @@ export function useSearchTerm() {
 }
 
 /** A page replaces its predecessor. Search terms are private, in-memory request keys, never URLs. */
-export function useListPages({ outcome, sort, history = false, start, end }: Options) {
+export function useListPages({ outcome, sort, history = false, finished, start, end }: Options) {
   const { q, setQ, term: settled, pending } = useSearchTerm();
-  const query = { history, outcome, start, end, q: settled, sort: sort?.key, direction: sort?.dir };
+  const query = { history, finished, outcome, start, end, q: settled, sort: sort?.key, direction: sort?.dir };
   const key = JSON.stringify(query);
   const [position, setPosition] = useState({ key, offset: 0, revision: 0 });
   const offset = position.key === key ? position.offset : 0;

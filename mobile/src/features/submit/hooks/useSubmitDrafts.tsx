@@ -191,7 +191,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const draft = collectDraftPayload();
     const notes = inspectionNotes.get();
     if (!uid || (JSON.stringify(draft) === blank && !notes)) return null;
-    return { uid, data: { draft, notes, saved: writer?.snapshot(), key: writer?.usedKey(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+    return { uid, data: { draft, notes, writer: writer?.keep(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
   }), [uid, blank, writer, collectDraftPayload, inspectionNotes, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
   // What the form holds that its draft doesn't: the page is not reloaded over it (#1499).
   useEffect(() => guardWork(() => {
@@ -206,8 +206,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     if (!kept) return;
     applyDraft(kept.draft);
     inspectionNotes.set(kept.notes ?? null);
-    setWriter(draftWriter(kept.saved, true, kept.key));
-    setLoadedDraftId(kept.saved?.id ?? kept.loadedDraftId);
+    setWriter(draftWriter(undefined, kept.writer));
+    setLoadedDraftId(kept.writer?.saved?.id ?? kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);
     setResubmitDealershipId(kept.resubmitDealershipId ?? null);

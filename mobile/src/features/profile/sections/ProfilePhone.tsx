@@ -191,7 +191,7 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
           <View style={styles.hintBox}>
             <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} />
             <Text style={styles.hintText}>
-              Your profile details, job title, photos and dealership branding are managed by TradeAPP. Please contact your TradeAPP administrator to request any changes.
+              Your profile details, job title, photos and dealership branding are managed by TradeApp. Please contact your TradeApp administrator to request any changes.
             </Text>
           </View>
         ) : null}
@@ -201,11 +201,11 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
             Reward point for every point they earn — indefinitely. */}
         {user.role === "dealer" && referralCode ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Share TradeAPP</Text>
+            <Text style={styles.sectionTitle}>Share TradeApp</Text>
             <Text style={styles.hintText}>
               {rewardsOn
-                ? "Invite another dealer to TradeAPP. When they're onboarded and earn a TradeAPP Rewards point, you earn one too — for the lifetime of their account."
-                : "Invite another dealer to TradeAPP with your code."}
+                ? "Invite another dealer to TradeApp. When they're onboarded and earn a TradeApp Rewards point, you earn one too — for the lifetime of their account."
+                : "Invite another dealer to TradeApp with your code."}
             </Text>
             {referredBy ? (
               <View style={styles.referredByRow} testID="profile-referred-by">
@@ -234,7 +234,7 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
                 style={styles.shareBtn}
                 testID="share-fourbuy-btn"
                 disabled={sharing}
-                accessibilityLabel="Share TradeAPP with a dealer"
+                accessibilityLabel="Share TradeApp with a dealer"
               >
                 <Ionicons name="share-outline" size={16} color={colors.onPrimary} />
                 <Text style={styles.shareBtnText}>Share</Text>
@@ -343,7 +343,7 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
               <View style={styles.dangerZoneDivider} />
               <Text style={styles.dangerZoneHeader}>DANGER ZONE</Text>
               <Text style={styles.dangerZoneBody}>
-                Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes. Contact <Text style={{ fontWeight: "700" }}>dave@fourbuy.co.za</Text> if you just need to update your details.
+                Your account is deactivated immediately. TradeApp retains your dealership records for legal and auditing purposes. Contact <Text style={{ fontWeight: "700" }}>dave@fourbuy.co.za</Text> if you just need to update your details.
               </Text>
               <TouchableOpacity
                 testID="delete-account-button"

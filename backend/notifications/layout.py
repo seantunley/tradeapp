@@ -127,7 +127,7 @@ class _Plain(HTMLParser):
 
 def direct(subject: str, fragment: str) -> tuple[str, str]:
     """Direct mail and queued reports supply escaped HTML fragments rather than catalogue events."""
-    fragment = fragment.removesuffix("<p>TradeAPP</p>")  # older billing notices in the queue
+    fragment = fragment.removesuffix("<p>TradeApp</p>").removesuffix("<p>TradeAPP</p>")  # older billing notices in the queue
     plain = _Plain()
     plain.feed(fragment)
     plain.close()

@@ -6,7 +6,7 @@
  * less its margins, it is moved sideways to stay inside them (a phone 320 wide, an ⓘ at the right edge of a long tag),
  * and it opens above the ⓘ unless there is no room there, then below.
  */
-import React, { useRef, useState } from "react";
+import React, { createContext, useContext, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
@@ -20,6 +20,14 @@ const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
  *  here would be "About this estimate" on top of the explanation this button shows itself: so it is switched off for the
  *  ⓘ, whose tooltip is the explanation (owner's screenshots, #715). The label is still read out by a screen reader. */
 export const NO_LABEL_BUBBLE = { dataSet: { tooltipOff: "1" } } as object;
+
+/** A hovered button is dimmed (public/index.html), and the explanation is drawn inside its ⓘ: kept solid, or the page behind
+ *  shows through the words. */
+const SOLID = Platform.OS === "web" ? { opacity: 1 } : null;
+
+/** How much the page around an ⓘ is enlarged (the desktop car pages, #1530): the window is measured in its own pixels, the
+ *  tooltip drawn in the page's. */
+export const PageScale = createContext(1);
 
 /** Where a tooltip goes, relative to its ⓘ: `at` is the ⓘ's box in the window, `win` the window. Pure. */
 export function placeTip(at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number },
@@ -41,8 +49,10 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
   label: string; text: string; testID?: string; below?: boolean; start?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const win = useWindowDimensions();
-  const size = isDesk(win.width) ? 28 : 44;
+  const scale = useContext(PageScale);
+  const screen = useWindowDimensions();
+  const win = { width: screen.width / scale, height: screen.height / scale };
+  const size = isDesk(screen.width) ? 28 : 44;
   const ref = useRef<View>(null);
   const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below }));
   // In a browser a tap or click focuses (or hovers) the ⓘ before its press arrives: the focus opens the tooltip and
@@ -59,14 +69,14 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
     setOpen(true);
     // measured on opening; where it can't be measured (a test, a view not on screen) the safe default stays
     ref.current?.measureInWindow?.((x, y, w, h) => {
-      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot({ ...placeTip({ x, y, w, h }, win, TIP_W, TIP_H, start), ...(below && { below }) });
+      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot({ ...placeTip({ x: x / scale, y: y / scale, w: w / scale, h: h / scale }, win, TIP_W, TIP_H, start), ...(below && { below }) });
     });
   };
   return (
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={reveal} onHoverOut={hide} onFocus={reveal} onBlur={hide}
-      onPress={press} style={[s.trigger, { minWidth: size, minHeight: size }]}>
+      onPress={press} style={[s.trigger, { minWidth: size, minHeight: size, ...SOLID }]}>
       <InfoIcon active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}

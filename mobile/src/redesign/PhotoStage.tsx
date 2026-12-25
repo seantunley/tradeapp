@@ -11,7 +11,7 @@ import React, { useLayoutEffect, useState } from "react";
 import { Image, Platform, StyleSheet, Text, View, type ImageProps } from "react-native";
 
 import { usePhotoWait } from "@/src/utils/usePhotoWait";
-import { photoPlan, type PhotoNetwork } from "./photoPlan";
+import { frugal, photoPlan, type PhotoNetwork } from "./photoPlan";
 import { TYPE } from "./fonts";
 import { C } from "./tokens";
 import { Btn } from "./ui";
@@ -23,11 +23,15 @@ export type StageState = "ready" | "loading" | "failed";
 const without = (list: string[], uri: string) => list.filter(known => known !== uri);
 const including = (list: string[], uri: string) => (list.includes(uri) ? list : [...list, uri]);
 
+const connection = () => Platform.OS === "web" && typeof navigator !== "undefined"
+  ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
+/** True on a connection that saves data: only the chosen photo is worth its bytes. */
+export const savesData = () => frugal(connection());
+
 /** Hover warms one. A completed step allows the faster two-photo window. */
 export function photoAhead(uris: (string | null | undefined)[], at: number, direction: number, stepped: boolean, warmFirst = false, phone = false) {
   const web = Platform.OS === "web" && typeof navigator !== "undefined";
-  const connection = web ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
-  return photoPlan(uris, at, direction, stepped, web, connection, warmFirst, phone);
+  return photoPlan(uris, at, direction, stepped, web, connection(), warmFirst, phone);
 }
 
 export function PhotoFailed({ onRetry }: { onRetry: () => void }) {

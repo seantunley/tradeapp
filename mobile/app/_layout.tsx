@@ -16,6 +16,7 @@ import { AuthProvider, useAuth, warmSession } from "@/src/context/AuthContext";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { HOME, clearReturn, rootRedirect } from "@/src/navigation/returnTo";
+import "@/src/redesign/regional/place"; // loaded with the app: it reads the address before the router tidies it
 import { isHelpdesk } from "@/src/navigation/helpdesk";
 import { loadPage, pageFor } from "@/src/navigation/pageCode";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";

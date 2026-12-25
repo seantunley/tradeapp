@@ -422,7 +422,7 @@ async def download_report_pdf(
         raise
     except Exception:
         logger.exception("Report PDF generation failed")
-        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeApp.") from None
     # Recorded once the PDF is built and the caller checked again: a failed build is not a view (#372 review).
     await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: {report_type}", "submissions",
                                  sub_id, view={"as": "pdf"}, reports=[f"{report_type}:{seen.get('order_id', '')}"],

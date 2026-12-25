@@ -247,6 +247,8 @@ A closure moves waiting submissions into the scheduled count. During an open win
 
 Two findings ask for a person (#1499, in review). `ownership_order_unknown` means that an ownership order was sent and never answered, so a dealer is waiting and can't order it again. `ownership_report_unmatched` means that a paid report arrived for no known order. Each is raised once, with one email to support, and is settled under [Ownership History](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review). Several unknown orders within minutes point to a supplier or network fault, not to single orders.
 
+**Automatic closing of cars** is a daily job (#1499). When it fails, the cars it couldn't close stay open for covers past their time. The system log names each one. The next pass, or opening the outcomes list, tries them again.
+
 ## Support queue signals (#1472, in review)
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
@@ -256,6 +258,10 @@ New and open tickets are overdue 24 elapsed hours after their latest visible upd
 When a cover is placed or its price changes, the owner's alert, push and email are committed with the cover and its audit entry. If the server stops right after its answer, the next worker still sends them. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
 
 The [security overview](../../backend/routes/security_ops.py) reads its findings and the locked or held accounts in two statements, whatever the period chosen. The [ownership panel](../../backend/routes/operations_ownership.py) reads only cars with a waiting report or one completed today. Its search still passes over every completed ownership report, so watch its time as that number reaches the thousands. The admin queue, its counts and the admin's outcome counts still read a small part of every car. They grow slowly with the number of cars, and a slow rise there is expected rather than a fault. The start-up check for ownership reports to derive again no longer reads every car, so a restart puts no lasting load on the database.
+
+## After the UX check of 25 December 2026 (#1536)
+
+[Inbound request counting](../../backend/core/ops_inbound.py) recognises the phone app by "TradeApp/" and the older "TradeAPP/", so its figures don't break while both versions are in use. Targets and alert rules are unchanged.
 
 ## Revision history
 

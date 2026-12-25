@@ -27,7 +27,7 @@ import { deadlineGroup, deskDestination, deskPanes, deskTitle, givingValues, hol
 import { useDeskFeed, type DeskFeed } from "./useDeskFeed";
 
 const SPLIT_WIDTH = 1000;
-const groupLabels = { live: "Open for covers", unknown: "Deadline unavailable", ended: "Covers closed · cover standing" };
+const groupLabels = { live: "Open for covers", unknown: "Closing time unavailable", ended: "Covers closed · cover active" };
 const eventLabels = { placed: "Cover placed", raised: "Cover raised", reduced: "Cover reduced" };
 const epoch = (value?: string | null) => parseTime(value)?.getTime();
 const eventAge = (event: DeskEvent | null | undefined, now: number, label: string) => {
@@ -68,7 +68,7 @@ function GivingFacts({ car, now }: { car: DeskCar; now: number }) {
   const ending = v.group === "live" && (epoch(car.open_until) ?? Infinity) - now <= 86_400_000;
   return <>
     <View style={s.amountLine}>
-      <Text style={s.caption}>{car.my_cover?.status === "declined" ? "Cover declined" : standing ? "Your standing cover" : "No cover placed"}</Text>
+      <Text style={s.caption}>{car.my_cover?.status === "declined" ? "Cover declined" : standing ? "Your active cover" : "No cover placed"}</Text>
       {v.amount != null ? <Text style={s.amount}>{rand(v.amount)}</Text> : null}
       <Text style={[s.eventLead, ending && s.urgent]}>{v.deadline}</Text>
     </View>
@@ -162,7 +162,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
       <View style={s.filterRow}>
         <View style={s.search}><ListSearch fluid value={query} onChangeText={setQuery} placeholder="Search vehicles"
           accessibilityLabel="Search vehicle or TA number" testID={`desk-search-${pane}`} /></View>
-        <SelectBox label={pane === "receiving" ? "Latest activity" : "Soonest deadline"} value={sort === "vehicle" ? "Vehicle name" : null}
+        <SelectBox label={pane === "receiving" ? "Latest activity" : "Closing soonest"} value={sort === "vehicle" ? "Vehicle name" : null}
           options={[{ value: "Vehicle name", label: "Vehicle name" }]} onChange={value => { setOrder(null); setSort(value ? "vehicle" : "priority"); }}
           testID={`desk-sort-${pane}`} />
       </View>
@@ -213,7 +213,7 @@ export function TradingDesk({ access }: { access: { receiving: boolean; giving: 
 
   const content = <>
     <PageHead title="Trading desk" sub={<Text role="status" style={[s.caption, status === "Live" && s.fresh]}>{status}</Text>}
-      right={access.giving && !giving.denied ? <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Cover deadlines"
+      right={access.giving && !giving.denied ? <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Closing times"
         onPress={() => setDeadlines(true)} testID="desk-feed-deadlines" /> : undefined} />
     {!split && authorised.length > 1 ? <TabsBar segmented tabs={authorised} label="Trading desk feed" value={active}
       onChange={key => setPane(key === "giving" ? "giving" : "receiving")} testID="desk-tabs" /> : null}

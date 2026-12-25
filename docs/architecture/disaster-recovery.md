@@ -61,7 +61,7 @@ Update after topology, storage, key, backup or restore changes. No provider sett
 | Neon | Project, branch, region, version, endpoint type, roles and backups, DATABASE_URL/DB_NAME | Restore isolated branch, compare schema and roles |
 | Cloudflare | Zone, DNS records, Worker source/routes, WAF/rate rules, bypass/origin secret | Recreate in isolated route, verify positive and negative routing |
 | R2 | Private bucket, jurisdiction, object inventory, access token, lifecycle | Recover objects matching database recovery point |
-| Keys | FIELD_ENCRYPTION_KEY ring, MFA_ENCRYPTION_KEY, JWT signing keys, the audit seal key and every earlier one, PDF signing material, public PDF secret | Validate decrypt/signature on synthetic samples; maintain key history. The [key check](deployment-and-release.md#protected-data-rollout-and-rollback-14-december-2026-362) shows which listed record keys the database and the stored files still need (#1499); it can't look inside backups |
+| Keys | FIELD_ENCRYPTION_KEY ring, MFA_ENCRYPTION_KEY, JWT signing keys, the audit seal key and every earlier one, PDF signing material, public PDF secret | Validate decrypt/signature on synthetic samples; maintain key history. The [key check](deployment-and-release.md#protected-data-rollout-and-rollback-14-december-2026-362) shows which listed record keys the database and the stored files still need (#1499); it can't look inside backups. After files were moved to a new key, a recovery point from before still needs the earlier one, and one from after needs the new one: the recovery verifier's own copy of the key list must hold both |
 | Suppliers | KREDO/OutVIN/other provider credentials, callback configuration, quotas | Verify with sandbox/approved test and reconciliation |
 | Notifications | Web Push VAPID key/contact, APNs/FCM credentials, email/SMS provider config | Re-register/reconcile devices if keys changed |
 
@@ -340,6 +340,10 @@ The admin's Home totals, the outcome counts and the [reward balances](../../back
 [Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.
 
 Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them.
+
+## After the UX check of 25 December 2026 (#1536)
+
+Alert and undelivered-notice emails spell the brand "TradeApp". [Request counting](../../backend/core/ops_inbound.py) recognises the phone app by both spellings of its name, so older installed apps are still told apart after a restore or a rollback.
 
 ## Revision history
 

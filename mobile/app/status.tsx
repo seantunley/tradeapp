@@ -1,5 +1,6 @@
 import React from "react";
 import { useIsFocused, useRouter } from "expo-router";
+import { CockpitFrame } from "@/src/features/admin-shell/CockpitFrame";
 import { useAuth } from "@/src/context/AuthContext";
 import { StatusScreen } from "@/src/features/noc-status/StatusScreen";
 
@@ -9,6 +10,8 @@ export default function Status() {
   const focused = useIsFocused();
   const router = useRouter();
   if (!focused || user?.role !== "admin") return null;
-  return <StatusScreen key={user.id} onOpen={(path) => router.push(path as never)}
-    onBack={() => (router.canGoBack() ? router.back() : router.replace("/(app)"))} />;
+  return <CockpitFrame key={user.id} active="status">
+    <StatusScreen onOpen={(path) => router.push(path as never)}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace("/(app)"))} />
+  </CockpitFrame>;
 }

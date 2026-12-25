@@ -23,7 +23,7 @@ from .theme import (
 )
 from .context import PdfContext
 
-REPORT_NAME = "TradeAPP Trust Report"
+REPORT_NAME = "TradeApp Trust Report"
 HEADER_BAND_MM = 17.0
 FOOTER_BAND_MM = 11.0
 _LOGO = str(ROOT_DIR.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png")
@@ -37,7 +37,7 @@ def page_doc(buf, title: str, subject: str) -> BaseDocTemplate:
         buf, pagesize=A4,
         leftMargin=MARGIN_MM * mm, rightMargin=MARGIN_MM * mm,
         topMargin=(HEADER_BAND_MM + 8) * mm, bottomMargin=(FOOTER_BAND_MM + 8) * mm,
-        title=title, author="TradeAPP", subject=subject,
+        title=title, author="TradeApp", subject=subject,
     )
     doc.addPageTemplates(PageTemplate(id="page", frames=[
         Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, leftPadding=0, rightPadding=0,
@@ -211,7 +211,7 @@ async def render(ctx: PdfContext) -> bytes:
     sub, story = ctx.sub, ctx.story
     ref = str(sub.get("reference") or sub.get("id") or "")[:24]
     buf = BytesIO()
-    report_name = "TradeAPP Cover Certificate" if ctx.certificate else REPORT_NAME
+    report_name = "TradeApp Cover Certificate" if ctx.certificate else REPORT_NAME
     doc = page_doc(buf, f"{report_name} {ref}", report_name)
 
     # ============ CLOSING BLOCK ============
@@ -225,7 +225,7 @@ async def render(ctx: PdfContext) -> bytes:
     inspection_note = (
         "Vehicle details and values are subject to confirmation by physical inspection. "
         if ctx.customer_copy or ctx.dealer_file else
-        "Offer prices are indicative and subject to a physical inspection at TradeAPP premises. "
+        "Offer prices are indicative and subject to a physical inspection at TradeApp premises. "
     )
     closing = [
         Spacer(1, SECTION_GAP),
@@ -233,7 +233,7 @@ async def render(ctx: PdfContext) -> bytes:
         Paragraph(
             ("" if ctx.customer_copy else "This document is prepared for the dealer's internal record. ")
             + inspection_note
-            + "TradeAPP — Quality Used Cars at Wholesale Prices.",
+            + "TradeApp — Quality Used Cars at Wholesale Prices.",
             small,
         ),
     ]
@@ -241,7 +241,7 @@ async def render(ctx: PdfContext) -> bytes:
 
     make_model = car_name(None, sub.get("make_name"), sub.get("model_name"))[:64]
     sealed = panel is not None
-    footer = ("TradeAPP  ·  " + ("Cover certificate · Private use only  ·  " if ctx.certificate else "Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
+    footer = ("TradeApp  ·  " + ("Cover certificate · Private use only  ·  " if ctx.certificate else "Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
               + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.")
     canvas = page_canvas(f"{report_name.upper()}  ·  {ref}", make_model, footer, dealer_file=ctx.dealer_file)
     await report_pool.run(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound

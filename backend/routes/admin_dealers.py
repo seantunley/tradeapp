@@ -417,7 +417,7 @@ async def admin_list_dealers(
             info = u.get("dealer_info") or {}
             first = (info.get("first_name") or "").strip()
             last = (info.get("last_name") or "").strip()
-            name = (first + " " + last).strip() or "a TradeAPP dealer"
+            name = (first + " " + last).strip() or "a TradeApp dealer"
             rb_dship_name = None
             if u.get("dealership_id") and u["dealership_id"] in ds_map:
                 rb_dship_name = ds_map[u["dealership_id"]].get("name")

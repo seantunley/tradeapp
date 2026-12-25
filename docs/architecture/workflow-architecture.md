@@ -133,7 +133,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Legacy dealer's first dealership | start-up, or a dealer request with no home | dealerships, users; bound ID numbers re-sealed in the linking write, matched on their ciphertext (#363) |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
 | Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
-| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media |
+| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media. A car sent before its first draft was saved is known again when that draft is sent later (#1499) |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
 | Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction; the same unique idempotency (#1499) |
@@ -149,7 +149,7 @@ Paths relative to /api; each route must apply its own authorization.
 
 ### Interrupted valuation (#1385)
 
-The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. A form whose last answer was lost numbers its saves, so its next save or cleanup is recognised as its own and goes on (#1499). A late save never replaces a newer one, and an edit from another device still wins. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
+The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. A form whose last answer was lost numbers its saves, so its next save or cleanup is recognised as its own and goes on, also after an automatic sign-out and signing in again (#1499). A late save never replaces a newer one, and an edit from another device still wins. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
 
 Generated titles follow vehicle details and include a registration or masked VIN suffix where available. An explicit custom label stays fixed. [API tests](../../backend/tests_docstore/test_draft_checkpoint.py) exercise ownership, repeated creates, stale updates and deletes, media reuse, tied page boundaries and labels.
 
@@ -522,8 +522,8 @@ the live feed for the car's own number of days and queues dealer notices. The de
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
-Managers open that log on a computer from the Deal log row under the car page's valuation timeline (#1101); the phone
-car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
+Managers open that log on a computer from the Deal log row at the foot of the car page's Valuation timeline card, which
+shows the four steps with their dates and is always in view (#1101, #1530); the phone car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
 The log gives no line of its own to bookkeeping fields that travel with a TransUnion value, such as when it was
 fetched, its M&M code and, from #1120, how the car was found (`tu_values_found_by`, and from #1182
 `price_found_by` for the set valuation): the value's own line covers them.
@@ -801,7 +801,7 @@ These rules correct lists and records that disagreed with the cover rules above.
 - **A removed dealer's covers close.** When an account is deleted, by an admin or by the dealer, or archived by an admin, the open covers close in the same transaction and each car's owner gets a push notice and an alert. A cover that an outcome had already settled is marked, so undoing that outcome leaves it closed. Restoring the account reopens nothing. After an archived account is restored, a cover that an outcome had settled follows that outcome again.
 - **A cover saved without a status is open.** The owner can decline it, as they could already sell to it.
 - **The dates of a sale belong to the sale that stands.** A correction keeps them. Undoing the outcome, or recording no deal, clears them, and the next sale gets its own.
-- **A car that closes by itself is nobody's doing.** The close still runs when somebody opens the outcomes list or the Overview, but it is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
+- **A car that closes by itself is nobody's doing.** A daily job closes every car whose time is over (#1499). Until then it happened only when somebody opened the outcomes list or the Overview, so a car nobody looked at kept its covers open. Those pages still run the close for their own cars, so their figures are right between two passes. It is recorded as the system's. The [deal log](../../backend/core/deal_log.py) reads "Closed automatically, no outcome recorded" by TradeAPP, also for closes recorded earlier under the reader's name. The rating trial doesn't count it as a recorded outcome.
 - **An edited car counts once.** The admin Overview leaves out the withdrawn version, in the day's count and in the week's.
 - **A stock sale needs a real date.** A date alone means that day. Other text is refused with 400. Every stock event names the dealership it belongs to.
 
@@ -835,6 +835,14 @@ flowchart LR
 - **Who sees it.** Every dealer who can open the car, in place of "Subject to View" (owner, 25 Dec 2026). A new Trust Report shows the details and no longer carries the "Vehicle unseen" banner; one already built is a stored version and does not change. The report is charged once per car, so a new one costs nothing more.
 - **Who is told.** The dealers whose covers stood until the deal: the one accepted and those closed by it. Covers declined, cancelled or withdrawn earlier are not told.
 - **If the outcome is reopened later,** the covers it closed reopen as they do for any car, although they were given on the car unseen. The car's `cover_revision` has moved, so a page opened before must be read again before a new cover is placed.
+
+## After the UX check of 25 December 2026 (#1536)
+
+My Valuations holds the cars still being worked on. Valuation History holds the ones that have left it: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
+
+On the desktop Give cover page, declining a car opens the next one in the queue. Without a queue it returns to the list. A declined car is left out of Previous and Next. The queue answer carries `saved_ids`, so Save for later works on the page as it does in the list.
+
+Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Trading Desk says "active" for a cover that stands, and "Closing times" for the days left. These are wording changes only: the stored statuses and the rules behind them are the same.
 
 ## Revision history
 

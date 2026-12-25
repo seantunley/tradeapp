@@ -71,7 +71,7 @@ const muted55 = (mode: string) => (mode === "dark" ? "rgba(244,244,242,0.55)" : 
 
 export function Identity({ sub, columns = 3, plate = true }: { sub: any; columns?: number; plate?: boolean }) {
   const t = useTokens();
-  const rows = [...(plate ? [["Plate", sub?.license_number]] : []), ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+  const rows = [...(plate ? [["Registration", sub?.license_number]] : []), ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
     ["VIN", sub?.vin], ["Engine no", sub?.engine_number],
     ["Colour", sub?.colour], ["Gearbox · fuel", [transOf(sub), fuelOf(sub)].filter(Boolean).join(" · ")], ["Year", yearOf(sub)]];
   return (

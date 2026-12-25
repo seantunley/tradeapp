@@ -240,6 +240,36 @@ def _start_photo_move() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
+async def _start_submit_keys() -> None:
+    """Once per database (#1499): cars kept under the key as their form sent it are kept under their draft's. Again ten
+    minutes later, for a car the server before this one still took while it was being replaced. Until both are through,
+    a car is also looked for under its form's key (`submission_builder.kept_as_sent`), and none is saved before the server
+    this one replaces has stopped (`outgoing_left`). In the background; a server stopped before that starts over."""
+    from core.config import APP_ENV
+    if APP_ENV == "test":  # tests call keep_by_draft themselves
+        return
+    from services import submission_builder
+    if not await submission_builder.older_keys_left():
+        return
+    # Before this server is ready for requests, and also when no car is there: the first one may be on its way in.
+    submission_builder.outgoing_s = submission_builder.OUTGOING_S
+
+    async def run():
+        import governance
+        try:
+            with governance.system_actor("submit-keys"):
+                first = await submission_builder.keep_by_draft()
+                await asyncio.sleep(600)
+                last = await submission_builder.keep_by_draft()
+                await db.migrations.insert_one({"id": submission_builder.BY_DRAFT, "at": now_utc(),
+                                                "cars": first["cars"] + last["cars"], "twice": last["twice"]})
+        except Exception:
+            logger.exception("Submit keys: stopped; it starts over on the next start (#1499)")
+    task = asyncio.create_task(run(), name="submit-keys")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 def _start_r2_sweep() -> None:
     """Stored PDFs in R2 that no row names (pruned versions, cars purged from the trash) are deleted, in the
     background, when R2 is configured (#148). Photos are swept by the photo move above."""
@@ -275,8 +305,8 @@ async def _seed_and_migrate():
             "email": ADMIN_EMAIL.lower(),
             "password_hash": await asyncio.to_thread(hash_password, ADMIN_PASSWORD),
             "role": "admin",
-            "dealer_info": {"first_name": "TradeAPP", "last_name": "Admin", "phone": ""},
-            "company_info": {"company_name": "TradeAPP", "company_address": ""},
+            "dealer_info": {"first_name": "TradeApp", "last_name": "Admin", "phone": ""},
+            "company_info": {"company_name": "TradeApp", "company_address": ""},
             "created_at": now_utc(),
         }
         await db.users.insert_one(admin_doc)
@@ -299,6 +329,7 @@ async def _seed_and_migrate():
     await cartrust_files.load_cutover()  # #588: and supplier PDFs, once it is recorded by a build whose sweep knows them
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
     _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
+    await _start_submit_keys()  # #1499: cars kept under the key as their form sent it, once; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
@@ -306,6 +337,8 @@ async def _seed_and_migrate():
     scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
     from core import make_popularity
     make_popularity.start(db, _BACKGROUND)
+    from core import deals
+    deals.start(_BACKGROUND)  # #1499: cars whose time is over and that have no outcome are closed, daily
     from notifications import deliveries as notification_deliveries
     notification_deliveries.start(_BACKGROUND)  # #866: the delivery log past its 180 days, daily
 

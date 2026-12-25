@@ -26,7 +26,7 @@ export const RUNBOOKS: Runbook[] = [
     "For one slow route, check its queries and locks in Database.",
     "Check whether a recent release or a repeated request explains the change. Confirm any saved work before retrying.",
     "Verify two complete minutes with at least five requests each and both the error rate and response time within limits." ] },
-  { id: "provider", title: "Provider outage (Kredo, TransUnion, CarTrust, e-mail, push)", seen: "Data flow errors or timeouts rise", view: "topology", steps: [
+  { id: "provider", title: "Provider outage (Kredo, TransUnion, CarTrust, email, push)", seen: "Data flow errors or timeouts rise", view: "topology", steps: [
     "Use data flows in Topology to identify the affected provider.",
     "Compare unsuccessful calls with the last success. Confirm existing orders or reports before retrying a billable request.",
     "Escalate persistent failures with the provider, time and affected workflow.",

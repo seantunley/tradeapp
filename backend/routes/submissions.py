@@ -20,7 +20,7 @@ from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 from routes import inspection_recordings
 
-from core import business_events, live_changes, photo_store, user_photos, vin_match
+from core import business_events, live_changes, photo_store, save_runs, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -37,7 +37,8 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_ope
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
-from services.submission_builder import _build_submission_doc, details_mark, next_version_reference, repeated
+from services.submission_builder import (
+    _build_submission_doc, details_mark, next_version_reference, outgoing_left, repeated)
 
 router = APIRouter()
 router.include_router(inspection_recordings.router)
@@ -53,13 +54,17 @@ async def create_submission(
         raise HTTPException(403, "Only dealers can submit vehicles")
     # The app sends one key per vehicle: a repeat (double click, retry after a timeout) returns the submission
     # already created instead of creating a second one (APP-4); other details under the same key are refused (#1499).
+    closed = outgoing_left() if idempotency_key else 0  # asked before the look: what is saved by then is found
     if idempotency_key and (first := await repeated(idempotency_key, payload, current)):
         return first
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP.",
+            "Your account has been suspended. Please contact TradeApp.",
         )
+    if closed:  # the server before this one may still be saving this very car, under another key (#1499)
+        raise HTTPException(503, f"TradeApp was just updated and is finishing the cars sent before that. Nothing is lost: keep this "
+                                 f"form open and submit again in {closed} seconds.", headers={"Retry-After": str(closed)})
     dealership_id = await _get_user_dealership_id(current)
     # Guardrail — every 1-10 rating we actually care about. Skipped when
     # the submission is flagged as `unseen` (dealer hasn't inspected).
@@ -87,7 +92,8 @@ async def create_submission(
         payload, current, sub_id=sub_id, reference=reference, total_recon=total_recon,
     )
     if idempotency_key:
-        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload))
+        doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
+                   idempotency_details=details_mark(payload))
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
@@ -181,7 +187,7 @@ async def upload_photo(request: Request, current: dict = Depends(get_current_use
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only dealers can add vehicle photos")
     if current.get("active") is False:
-        raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
+        raise HTTPException(403, "Your account has been suspended. Please contact TradeApp.")
     return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
                                            await _get_user_dealership_id(current))
 
@@ -256,7 +262,7 @@ async def resubmit_submission(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP.",
+            "Your account has been suspended. Please contact TradeApp.",
         )
     # As a new car (#1499): the answer to this same edit was lost, so it is answered with the version it already made.
     if idempotency_key and (first := await repeated(idempotency_key, payload, current, sub_id)):
@@ -411,7 +417,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     )
     days = feed_days(original)
     if idempotency_key:
-        doc.update(idempotency_key=idempotency_key, idempotency_details=details_mark(payload, days))
+        doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
+                   idempotency_details=details_mark(payload, days))
     doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
@@ -763,7 +770,8 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
               and not payload.offset and not payload.q and payload.outcome == "progress" and len(ids) <= 2)
     if payload.history and payload.export:
         fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",
-                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done"), 1)
+                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done",
+                                "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)
     else:
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
         if not payload.history:

@@ -73,9 +73,9 @@ def test_direct_links_survive_plain_text_and_billing_gets_one_signature():
     from notifications import layout
 
     text, page = layout.direct("A & B <demo>", '<p><a href="https://app.example/?a=1&amp;b=2">Review</a></p>'
-                              '<table><tr><td>A</td><td>B</td></tr></table><p>TradeAPP</p>')
+                              '<table><tr><td>A</td><td>B</td></tr></table><p>TradeApp</p>')
     assert "A &amp; B &lt;demo&gt;" in page and "A  B" in text
-    assert "Review (https://app.example/?a=1&b=2)" in text and "TradeAPP" not in text
+    assert "Review (https://app.example/?a=1&b=2)" in text and text.count("TradeApp") == 1  # the signature only
     assert text.count("The TradeApp Team") == page.count("The TradeApp Team") == 1
 
 

@@ -12,13 +12,14 @@ export type TermTip = { label: string; text: string; testID: string };
 const tip = (testID: string, label: string, text: string): TermTip => ({ testID, label, text });
 
 export const TRADE_TIP = tip("tip-trade", "About trade value",
-  "TransUnion's trade value: roughly what a dealer would pay for this car. It is accepted as the valuation when the car is submitted, and TradeAPP gives no valuation of its own.");
+  "TransUnion's trade value: roughly what a dealer would pay for this car. It is accepted as the valuation when the car is submitted, and TradeApp gives no valuation of its own.");
 
 export const RETAIL_TIP = tip("tip-retail", "About retail value",
   "TransUnion's retail value: roughly what a dealer would ask a customer for this car. It is a reference beside the trade value.");
 
 export const VALUATION_TIP = tip("tip-valuation", "About the recorded value",
-  "The valuation recorded when this car was submitted: TransUnion's trade value, accepted as it stood. TradeAPP gives no valuation of its own.");
+  "The value recorded on this car: TransUnion's trade value, accepted when the car was submitted. TradeApp gives no valuation of its own. "
+  + "An older car may show an offer recorded before that.");
 
 export const MATCH_TIP = tip("tip-match", "About match",
   "Which live adverts count in the figures. Exact match: the same trim, with the fuel and gearbox stated and nothing that differs. "

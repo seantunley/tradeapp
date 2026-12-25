@@ -107,12 +107,12 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     const epoch = vm.formEpoch.current;
     let out: Values;
     try { out = await settle(-1, values); } catch { return "Couldn't check the vehicle against the catalogue. Try again."; }
-    if (n !== latest.current || epoch !== vm.formEpoch.current) return "The vehicle changed while it was being checked. Submit again.";
+    if (n !== latest.current || epoch !== vm.formEpoch.current) return "The vehicle changed while it was being checked. Try again.";
     const changed = CATALOGUE.filter((f) => out[f.key] !== values[f.key]);
     for (const f of changed) setters[f.key](out[f.key]);
     const cleared = changed.filter((f) => out[f.key] == null);
     if (cleared.length) return `${cleared[0].label} no longer matches the catalogue. Choose it again.`;
-    return changed.length ? `${changed[0].label} was filled in from the catalogue. Check it and submit again.` : null;
+    return changed.length ? `${changed[0].label} was filled in from the catalogue. Check it and try again.` : null;
   };
 
   /** The field the catalogue has no value for on the chosen car (an electric car without a gearbox, say), or null. The

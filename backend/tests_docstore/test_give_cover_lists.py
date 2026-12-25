@@ -159,7 +159,7 @@ def test_standalone_queue_preserves_waiting_order_without_enrichment_or_visit(mo
         monkeypatch.setattr(cover, "_list_cards", unexpected)
         monkeypatch.setattr(cover, "_visit_baseline", unexpected)
         queue = await api.get(path + "?queue_only=1&visit=1", headers=headers)
-        assert queue.json() == {"ids": expected}
+        assert queue.json() == {"ids": expected, "saved_ids": []}
         assert len(queue.content) < len(cards.content)
 
     run(monkeypatch, scenario)

@@ -100,7 +100,7 @@ async function giveCover(amount: string) {
 beforeEach(() => {
   mockDesk = true;
   mockPhoneMotion = false;
-  mockMarket.mockClear();
+  mockMarket.mockReset().mockReturnValue([]);
   mockPending = [];
   mockUser = { id: "u1", role: "dealer", dealership_id: "DA" };
   mockParams = { id: "c1" };
@@ -243,36 +243,52 @@ describe("the covering dealer's car page (#621)", () => {
     const coverPanel = within(screen.getByTestId("cover-panel"));
     expect(coverPanel.getByTestId("tu-strip")).toBeTruthy();
     expect(coverPanel.getByText("New list price")).toBeTruthy();
-    const galleryReports = within(screen.getByTestId("gallery-reports-strip"));
-    expect(galleryReports.getByTestId("open-reports")).toBeTruthy();
-    expect(galleryReports.queryByTestId("tu-strip")).toBeNull();
+    expect(within(screen.getByTestId("cover-reports")).getByTestId("report-view-bmw_options")).toBeTruthy(); // on the page, no strip to open (#1530)
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
     const details = within(screen.getByTestId("cover-vehicle-details"));
-    expect(details.queryByText("VIN")).toBeNull();
-    await fireEvent.press(details.getByTestId("cover-identifiers"));
-    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy();
-    await fireEvent.press(details.getByTestId("cover-identifiers"));
-    expect(details.queryByText("VIN")).toBeNull();
+    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy(); // always in view, no longer behind a button (#1530)
+    expect(screen.queryByTestId("cover-identifiers")).toBeNull();
     expect(screen.getByText("Live listings")).toBeTruthy();
     expect(screen.getByText("Condition & service")).toBeTruthy();
     expect(screen.getByText("Reconditioning")).toBeTruthy();
     expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
     for (const k of ["cover-value", "cover-give", "cover-skip"]) expect(screen.getByTestId(k)).toBeTruthy();
-    expect(screen.queryByTestId("cover-decline")).toBeNull();
+    expect(screen.getByTestId("cover-decline")).toBeTruthy(); // the list no longer opens a car in place (#1536)
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
     expect(screen.getByTestId("open-trust-report")).toBeTruthy();
-    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /Order/]) {
+    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /^Order( |$)/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
   });
 
+  it.each([["computer", true], ["phone", false]])("a covering dealer sees where this car fits among the adverts, never as a cover to give (%s, #1532)", async (_size, desk) => {
+    mockDesk = desk;
+    mockMarket.mockReturnValue([{ site: "webuycars", label: "WeBuyCars", count: null, price: null }] as never);
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, derivative_name: "1.0 TSI", year: 2021 } });
+    if (!desk) await fireEvent.press(screen.getByTestId("tab-market"));
+    await fireEvent.press(screen.getByTestId("market-webuycars"));
+    const listings = Array.from({ length: 12 }, (_, i) => ({ year: 2021, variant: `1.0 TSI ${i}`, price: 200000 + i * 5000, mileage_km: 100000 - i * 8000,
+      url: `https://www.webuycars.co.za/buy-a-car/${i}`, match: "exact", exact: true }));
+    const search = mockPending.find((p) => p.path.startsWith("/api/live-listings?"))!;
+    await act(async () => { search.resolve({ status: "ok", site: "webuycars", search_url: "", total_on_site: 12, listings }); });
+    const row = within(screen.getByTestId("car-place-row"));
+    expect(row.getByText("This car would fit in about here")).toBeTruthy();
+    expect(row.getByText("THIS CAR")).toBeTruthy();
+    expect(row.getByText(/^6 adverts listed for less, 6 for more\./)).toBeTruthy(); // 54 000 km: after 60 000, before 52 000
+    for (const part of [row, within(screen.getByTestId("car-place-note"))]) {
+      expect(part.getByText(/It isn’t a suggested selling price or cover\./)).toBeTruthy();
+      expect(part.queryByText(/your car/i)).toBeNull();
+      expect(part.queryByText(/R\s?\d/)).toBeNull();
+    }
+    if (desk) expect(screen.getByTestId("cover-value").props.value).toBe(""); // nothing is filled in for the dealer
+  });
+
   it("reads only what the API gives a cover agent: never the owner's record or the other dealers' covers", async () => {
     await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     const asked = [...gets(), ...posts().map((p) => p.path)];
     expect(asked.filter((p) => /^\/api\/submissions\/c1(\?|$)/.test(p) || /\/covers$/.test(p) || /\/media$/.test(p))).toEqual([]);
-    expect(screen.getByTestId("reports-sheet")).toBeTruthy();
     expect(screen.getByText("BMW factory options")).toBeTruthy(); // the reports the seller ordered, read only
     expect(screen.queryByText(/Order a/)).toBeNull();
     await fireEvent.press(screen.getByTestId("report-view-bmw_options")); // the report's own Car Feed sheet
@@ -439,6 +455,32 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts()).toEqual([]);
   });
 
+  it("declining on the desktop moves on to the next car, and Previous and Next leave the declined one out (#1536)", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("cover-decline"));
+    expect(posts().map(p => p.path)).toEqual(["/api/cover/submissions/c1/decline"]);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await answer("/api/cover/submissions/c1/decline", {}, "POST");
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
+  });
+
+  it("a price given again after the owner declined it goes out as whole rands, cents dropped (#460, #1499)", async () => {
+    await open("c1", detail("c1", { my_cover: { price_zar: 240000, status: "declined" } }));
+    expect(screen.getByText(/The dealer declined your cover of R 240 000/)).toBeTruthy();
+    await giveCover("R 245 000,00");
+    expect(JSON.parse(posts()[0].body!)).toMatchObject({ price_zar: 245000 });
+  });
+
+  it("saves a car for later from its own page (#688)", async () => {
+    mockParams = { id: "c1" };
+    await render(<Route />);
+    await answer("/api/cover/submissions?queue_only=1", { ids: ["c0", "c1", "c2"], saved_ids: [] });
+    await answer("/api/cover/submissions/c1", detail("c1"));
+    await fireEvent.press(screen.getByTestId("cover-save"));
+    expect(mockPending.some(p => p.method !== "GET" && p.path.includes("c1"))).toBe(true);
+    expect(screen.getByLabelText("Saved for later. Remove")).toBeTruthy();
+  });
+
   it("distinguishes an estimated reference and checks the amount before posting", async () => {
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, tu_values_trade: null, tu_values_retail: null,
@@ -485,7 +527,6 @@ describe("the covering dealer's car page (#621)", () => {
   it("the same car again (A, B, A) is a new page: the first opening's sheets, report and late give never reach it", async () => {
     const view = await open();
     await giveCover("251 000"); // still in flight when the dealer moves on
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     expect(screen.getByTestId("report-sheet")).toBeTruthy();
     mockParams = { id: "c2" };
@@ -505,7 +546,6 @@ describe("the covering dealer's car page (#621)", () => {
 
   it("a report PDF goes through the guarded delivery, and one answering after the page closed says nothing", async () => {
     const view = await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     await fireEvent.press(screen.getByTestId("open-report-pdf"));
     const [path, name, mode, opts] = mockPdf[0].args as [string, string, string, { isCurrent: () => boolean }];
@@ -519,14 +559,12 @@ describe("the covering dealer's car page (#621)", () => {
 
   it("a PDF still on its way when its sheet closes, or the same report opens again, is dropped", async () => {
     await open();
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     await fireEvent.press(screen.getByTestId("open-report-pdf"));
     const opts = mockPdf[0].args[3] as { isCurrent: () => boolean };
     expect(opts.isCurrent()).toBe(true);
     await fireEvent.press(screen.getByText("Close"));
     expect(opts.isCurrent()).toBe(false);
-    await fireEvent.press(screen.getByTestId("open-reports"));
     await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
     expect(opts.isCurrent()).toBe(false); // the same report again is a new showing
   });

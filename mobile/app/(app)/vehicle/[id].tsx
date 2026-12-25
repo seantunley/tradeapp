@@ -30,7 +30,7 @@ if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimenta
  *  them, PDF only, dropped once this screen or the session moves on, and the phone's copy in its own folder, cleaned
  *  up. Called from the press. */
 function downloadSnapshot(id: string, isCurrent: () => boolean) {
-  void openGuardedPdf(`/api/submissions/${encodeURIComponent(id)}/valuation.pdf`, `TradeAPP_Trust_Report_${id}_expired.pdf`,
+  void openGuardedPdf(`/api/submissions/${encodeURIComponent(id)}/valuation.pdf`, `TradeApp_Trust_Report_${id}_expired.pdf`,
     "download", { isCurrent, title: "Archived Trust Report" })
     .catch((err) => { if (isCurrent()) toast.error("Couldn't download the PDF", err); });
 }

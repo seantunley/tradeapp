@@ -429,7 +429,7 @@ notifications. A cancelled confirmation writes no closure event.
 
 ## Work the system does during a request (#1499, in review)
 
-Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
+Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one: a daily job does it for every car (#1499), and the pages that show outcomes do it for their own cars in between. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
 
 ## Condition added after a deal (#1533, in review)
 

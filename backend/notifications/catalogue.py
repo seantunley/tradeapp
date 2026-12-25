@@ -25,11 +25,11 @@ EVENTS = {
         "required": True,  # sent even with the channel switched off: proving the settings comes before switching on
         "expires_s": 3600,
         "variables": ("name",),
-        "email": {"subject": "TradeAPP test email",
+        "email": {"subject": "TradeApp test email",
                   "heading": "Test email",
                   "text": "Hello {name},\n\nThis message confirms that TradeApp can send email using your current "
                           "settings.\n\nNo further action is needed."},
-        "sms": {"text": "TradeAPP test message. Your SMS settings work. No reply needed."},
+        "sms": {"text": "TradeApp test message. Your SMS settings work. No reply needed."},
     },
     "dealer_welcome": {
         # Accepting an application (routes/onboarding.py). The account's password is unknown to everyone until the
@@ -38,7 +38,7 @@ EVENTS = {
         "expires_s": WELCOME_LINK_S,
         "variables": ("name", "dealership"),
         "link": "password_setup",
-        "email": {"subject": "Welcome to TradeAPP",
+        "email": {"subject": "Welcome to TradeApp",
                   "heading": "Welcome to TradeApp",
                   "text": "Hello {name},\n\nWe’ve approved your application for {dealership}. Your TradeApp account "
                           "is ready.\n\nChoose a password to sign in for the first time.",
@@ -51,7 +51,7 @@ EVENTS = {
         "channels": ("email",),
         "expires_s": 3 * DAY,
         "variables": ("name", "dealership"),
-        "email": {"subject": "Your TradeAPP application",
+        "email": {"subject": "Your TradeApp application",
                   "heading": "An update on your application",
                   "text": "Hello {name},\n\nThank you for applying on behalf of {dealership}. We’re unable to approve "
                           "your application at this time.\n\nIf you have questions, please contact TradeApp support.",
@@ -62,7 +62,7 @@ EVENTS = {
         "channels": ("email",),
         "expires_s": 3 * DAY,
         "variables": ("name", "dealership", "reference"),
-        "email": {"subject": "We have your TradeAPP application",
+        "email": {"subject": "We have your TradeApp application",
                   "heading": "We’ve received your application",
                   "text": "Hello {name},\n\nThank you for applying on behalf of {dealership}. We’ll review your "
                           "application, usually within one working day.\n\nApplication reference · "
@@ -89,7 +89,7 @@ EVENTS = {
         "expires_s": DAY,
         "variables": ("name",),
         "link": "draft_resume",
-        "email": {"subject": "Continue your TradeAPP application",
+        "email": {"subject": "Continue your TradeApp application",
                   "heading": "Continue your application",
                   "text": "Hello {name},\n\nYou asked to continue your TradeApp application on another "
                           "device.\n\nOpen this link on the device you want to use.",
@@ -103,7 +103,7 @@ EVENTS = {
         "expires_s": 3600,
         "variables": ("name", "code"),
         "secret": "email_code",
-        "email": {"subject": "Your TradeAPP code",
+        "email": {"subject": "Your TradeApp code",
                   "heading": "Confirm your email address",
                   "text": "Hello {name},\n\nEnter this code in your TradeApp application to confirm your email "
                           "address.\n\nYour code is {code}.",

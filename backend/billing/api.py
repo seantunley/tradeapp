@@ -135,7 +135,7 @@ def _pdf(found: tuple[bytes, str] | None) -> Response:
     pdf, number = found
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", number or "invoice")
     return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="TradeAPP_Tax_Invoice_{safe}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="TradeApp_Tax_Invoice_{safe}.pdf"', "Cache-Control": "no-store"})
 
 
 @router.get("/admin/billing/invoices/{invoice_id}/pdf")

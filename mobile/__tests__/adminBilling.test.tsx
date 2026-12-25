@@ -91,7 +91,7 @@ jest.mock("@/src/api", () => ({
           known_cents: 127025, month_known: true, complete: false, charges_waiting: 2, final_invoices_due: 0, price_change_pending: true,
           by_hand: mockByHand,
           month: { state: "ok", from: "2026-12-01", to: "2026-12-31", subtotal_cents: 23500, vat_cents: 3525, total_cents: 27025, lines: [
-            { name: "TradeAPP monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
+            { name: "TradeApp monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
             { name: "VIN report", units: 3, amount_cents: 7500, vat_cents: null }] } },
         { payer: "dlr-d9", name: "South Cars", open_invoices: 1, unpaid_cents: 7000, overdue_cents: 0, total_cents: null,
           known_cents: 7000, month_known: false, complete: false, charges_waiting: 0, final_invoices_due: 0, price_change_pending: false,
@@ -364,7 +364,7 @@ describe("cockpit Billing", () => {
     expect(screen.getByTestId("billing-client-no-address")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("billing-client-start"));
     expect(screen.getByText(/This group has no billing address yet, so its tax invoices would go out without one\./)).toBeTruthy();
-    await fireEvent.press(screen.getByText("Back"));
+    await fireEvent.press(screen.getByText("Cancel"));
     await fireEvent.changeText(screen.getByTestId("billing-client-street"), " 5 Group Street ");
     await fireEvent.changeText(screen.getByTestId("billing-client-postal_code"), "2196");
     await fireEvent.press(screen.getByTestId("billing-client-save"));
@@ -494,7 +494,7 @@ describe("cockpit Billing", () => {
     expect(screen.getByTestId("billing-balance-month-note")).toHaveTextContent(/final invoice for the days used hasn't arrived/);
     await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
     const panel = screen.getByTestId("billing-balance-panel");
-    expect(panel).toHaveTextContent(/TradeAPP monthly subscription \(16 of 31 days\)/);
+    expect(panel).toHaveTextContent(/TradeApp monthly subscription \(16 of 31 days\)/);
     expect(panel).toHaveTextContent(/VIN report/);
     expect(panel).toHaveTextContent(/This month so far \(estimate\)/);
     expect(panel).toHaveTextContent(/A price change hasn't reached Lago yet/);
@@ -512,7 +512,7 @@ describe("cockpit Billing", () => {
     await fireEvent.press(await screen.findByTestId("billing-balance-row-dlr-d9"));
     expect(screen.queryByTestId("billing-by-hand")).toBeNull(); // nothing to invoice by hand
     await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
-    expect(screen.getByTestId("billing-by-hand")).toHaveTextContent(/Lago can't bill these charges, so no invoice will have them\.VIN report2026-11-30Trust Report2026-12-01/);
+    expect(screen.getByTestId("billing-by-hand")).toHaveTextContent(/Lago can't bill these charges, so no invoice will have them\.VIN report30 Nov 2026Trust Report1 Dec 2026/);
     await fireEvent.press(screen.getByTestId("billing-by-hand-open"));
     expect(screen.getByText("Mark 2 charges of North Motors as invoiced by hand?")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("billing-by-hand-confirm"));

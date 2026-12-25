@@ -1,7 +1,6 @@
 /** Shared vehicle identity, deadlines and actions for dealer lists. Each screen owns its data and navigation. */
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import Wrench from "lucide-react-native/icons/wrench";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import type { Target } from "@/src/utils/clientPerformance";
 import { carNameParts, modelName } from "@/src/utils/carName";
@@ -96,11 +95,10 @@ export function CoverStatus({ label, tone }: Status) {
 }
 
 /** The entire row is the action, including this visual label. */
-export function OpenLabel({ expanded, label, testID }: { expanded?: boolean; label?: string; testID?: string }) {
+export function OpenLabel({ label = "Open", testID }: { label?: string; testID?: string }) {
   return (
     <View style={s.open} testID={testID}>
-      {!label ? <Wrench color={C.white} size={15} aria-hidden /> : null}
-      <Text style={s.strong}>{label ?? (expanded ? "Close" : "Open")}</Text>
+      <Text style={s.strong}>{label}</Text>
     </View>
   );
 }
@@ -141,7 +139,7 @@ export function VehicleListCard({ status, feed, amount, footer, action, onPress,
 }
 
 export const coverList = StyleSheet.create({
-  page: { paddingHorizontal: 16, paddingTop: 16, gap: 16 },
+  page: { gap: 16 },
   stack: { gap: 4 },
   countdown: { flexDirection: "row", alignItems: "center", gap: 5 },
   strong: { ...body(600), fontSize: 13, lineHeight: 18, color: C.white },

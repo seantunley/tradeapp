@@ -240,7 +240,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | --- | --- |
 | cover_offers | id, submission_id, agent_user_id, agent_dealership_id, price_zar, note, status, created_at, updated_at, history, binding_caveat; unique submission/agent pair |
 | cover_declines | User's decline of a feed item, distinct from rejection of an offer |
-| submission_drafts | id, dealer_id, data, label, generated_label, created_at, updated_at, media, media_at. Checkpoints match dealer, ID and the previous updated_at in one conditional write. A listing sorts by updated_at then id descending and continues before that pair. Legacy rows without generated_label retain named titles. |
+| submission_drafts | id, dealer_id, data, label, generated_label, created_at, updated_at, media, media_at. Checkpoints match dealer, ID and the previous updated_at in one conditional write. A listing sorts by updated_at then id descending and continues before that pair. Legacy rows without generated_label retain named titles. The id of a draft made by a create key is worked out from the dealer and that key, and a submission's `idempotency_key` names it as `draft-<id>` (#1499) |
 | stock_items | id, dealership_id, dealership_name, dealer_id, submission_id, stock_number, target_sell_price_zar, year, make_name, model_name, derivative_name, mm_code, mileage, vin, colour, condition_score, my_offer_price_zar, sold, sold_at, sale_price_zar, recon_cost_zar, buyer_name, buyer_notes, days_to_sell, created_at, updated_at; unique submission_id |
 | submission_media | id = submission id; photos map and licence photo/recon references; original {key,prefix}, display {key,type,w,h}, url or text |
 | user_media | Profile and cover photo manifest by user |
@@ -744,6 +744,10 @@ Tests count what crosses the wire with the `sent` fixture in [conftest.py](../..
 ## Fields written when a car loaded unseen is completed (#1533, in review)
 
 No table, index or new field. The save ([condition route](../../backend/routes/submission_condition.py)) updates the car's existing inspection fields, `unseen`, `reconditioning_items`, `reconditioning_total_zar`, `panel_photo_ids`, `condition_revision`, `cover_revision`, `condition_edited_at` and `body_panels_edited_at` in one transaction with its audit entry, its photos and the queued notices. It locks the car's cover state first, like a cover or an outcome. `condition` is worked out from the four ratings; `price` is never written. [submission_builder.py](../../backend/services/submission_builder.py) builds these fields for a new car and for this save.
+
+## After the UX check of 25 December 2026 (#1536)
+
+The first admin account that startup creates in an empty database is labelled "TradeApp". Tables, indexes and existing rows are unchanged, so no owner job is needed.
 
 ## Revision history
 

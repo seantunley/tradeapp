@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { PopupModal } from "@/src/components/PopupModal";
+import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -66,7 +66,7 @@ type Dealership = { id: string; name: string; active?: boolean };
 const fmtDate = (iso?: string | null) => {
   if (!iso) return "—";
   try {
-    return sastLocaleDateString(iso, "en-ZA", { day: "2-digit", month: "short", year: "numeric" });
+    return sastLocaleDateString(iso, "en-ZA", { day: "numeric", month: "short", year: "numeric" });
   } catch { return iso; }
 };
 
@@ -303,7 +303,6 @@ function SlotEditorModal({
   const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
-  const isWide = width >= 720;
   const split = width >= 960;
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(slot.image_base64 || null);
@@ -401,35 +400,14 @@ function SlotEditorModal({
   }, [slot.slot_number, slot.has_image, onSaved, onClose]);
 
   return (
-    <PopupModal transparent visible onRequestClose={onClose}>
-      <View style={styles.modalBackdrop}>
-        <View
-          style={[
-            styles.modalCard,
-            isWide && styles.modalCardWide,
-            split && { maxWidth: 920 },
-            { backgroundColor: colors.cardElev },
-          ]}
-        >
-          {/* Modal header */}
-          <View style={styles.modalHeader}>
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-                <Text style={styles.modalEyebrow}>SLOT {slot.slot_number}</Text>
-                <BetaBadge />
-              </View>
-              <Text style={styles.modalTitle}>{slot.dealership_id ? "Edit advertising placement" : "Book slot"}</Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.iconClose} accessibilityLabel="Close">
-              <Ionicons name="close" size={22} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            contentContainerStyle={{ paddingBottom: spacing.md }}
-            style={{ maxHeight: isWide ? 620 : 500 }}
-            showsVerticalScrollIndicator
-          >
+    <AdminDialog size="wide" title={slot.dealership_id ? "Edit advertising placement" : "Book slot"} badge={<BetaBadge />}
+      description={`Slot ${slot.slot_number}`} onClose={onClose} closeDisabled={saving || deleting}
+      footer={<>
+        {slot.has_image ? <Button label="Clear slot" variant="danger" loading={deleting} disabled={saving} onPress={clear} /> : null}
+        <Button label="Cancel" onPress={onClose} disabled={saving} />
+        <Button label={isExtension ? "Extend placement" : "Save placement"} variant="primary" loading={saving}
+          disabled={!imageDataUrl || !dealershipId} onPress={save} />
+      </>}>
             <View style={split && { flexDirection: "row", gap: 28 }}>
               {/* Image preview + upload */}
               <View style={[styles.formSection, split && { flex: 1, minWidth: 0 }]}>
@@ -567,50 +545,7 @@ function SlotEditorModal({
                 ) : null}
               </View>
             </View>
-          </ScrollView>
-
-          {/* Footer buttons */}
-          <View style={styles.modalFooter}>
-            {slot.has_image ? (
-              <TouchableOpacity
-                style={styles.footerBtnDanger}
-                onPress={clear}
-                disabled={deleting || saving}
-              >
-                {deleting ? (
-                  <TradeAppLoading size="small" color={colors.danger} />
-                ) : (
-                  <>
-                    <Ionicons name="trash-outline" size={14} color={colors.danger} />
-                    <Text style={styles.footerBtnDangerTxt}>Clear slot</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            ) : null}
-            <View style={{ flex: 1 }} />
-            <TouchableOpacity style={styles.footerBtnSecondary} onPress={onClose} disabled={saving}>
-              <Text style={styles.footerBtnSecondaryTxt}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.footerBtnPrimary, (saving || !imageDataUrl || !dealershipId) && { opacity: 0.5 }]}
-              onPress={save}
-              disabled={saving || !imageDataUrl || !dealershipId}
-            >
-              {saving ? (
-                <TradeAppLoading size="small" color={colors.onPrimary} />
-              ) : (
-                <>
-                  <Ionicons name="checkmark" size={16} color={colors.onPrimary} />
-                  <Text style={styles.footerBtnPrimaryTxt}>
-                    {isExtension ? "Extend placement" : "Save placement"}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </PopupModal>
+    </AdminDialog>
   );
 }
 
@@ -654,28 +589,6 @@ function makeStyles(colors: CockpitPalette) {
     loadingWrap: { padding: spacing.xl, alignItems: "center" },
 
     // --- modal ---
-    modalBackdrop: {
-      flex: 1,
-      backgroundColor: "rgba(0,0,0,0.65)",
-      justifyContent: "center",
-      alignItems: "center",
-      padding: spacing.lg,
-    },
-    modalCard: {
-      backgroundColor: colors.paper,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      width: "100%",
-      maxWidth: 520,
-      padding: spacing.lg,
-      gap: spacing.md,
-    },
-    modalCardWide: { maxWidth: 640, maxHeight: "100%", borderRadius: 18 },
-    modalHeader: { flexDirection: "row", alignItems: "flex-start", paddingBottom: 14, borderBottomWidth: 1, borderColor: colors.borderLight },
-    modalEyebrow: { color: colors.primary, fontSize: 11, letterSpacing: 2, fontWeight: "800" },
-    modalTitle: { fontWeight: "700", color: colors.text, fontSize: 20, marginTop: 2 },
-    iconClose: { padding: 4 },
 
     formSection: { gap: 6, marginBottom: spacing.md },
     label: { color: colors.text, fontSize: 13, fontWeight: "700" },
@@ -777,37 +690,5 @@ function makeStyles(colors: CockpitPalette) {
     costLbl: { color: colors.textSecondary, fontSize: 11, letterSpacing: 1, fontWeight: "800" },
     costHint: { color: colors.textSecondary, fontSize: 12, marginTop: 4, lineHeight: 17 },
 
-    modalFooter: {
-      flexDirection: "row",
-      gap: spacing.sm,
-      alignItems: "center",
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      paddingTop: spacing.md,
-    },
-    footerBtnDanger: {
-      flexDirection: "row",
-      alignItems: "center", justifyContent: "center",
-      gap: 4,
-      paddingHorizontal: spacing.md, paddingVertical: 10,
-      borderRadius: radius.md,
-      borderWidth: 1, borderColor: "rgba(255,80,80,0.4)",
-    },
-    footerBtnDangerTxt: { color: colors.danger, fontSize: 13, fontWeight: "700" },
-    footerBtnSecondary: {
-      paddingHorizontal: spacing.md, paddingVertical: 10,
-      borderRadius: radius.md,
-      borderWidth: 1, borderColor: colors.border,
-    },
-    footerBtnSecondaryTxt: { color: colors.text, fontSize: 13, fontWeight: "700" },
-    footerBtnPrimary: {
-      flexDirection: "row",
-      alignItems: "center", justifyContent: "center",
-      gap: 6,
-      paddingHorizontal: spacing.lg, paddingVertical: 12,
-      borderRadius: radius.md,
-      backgroundColor: colors.primary,
-    },
-    footerBtnPrimaryTxt: { color: colors.onPrimary || "#000", fontSize: 14, fontWeight: "800" },
   });
 }

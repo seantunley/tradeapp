@@ -23,16 +23,24 @@ const css =
   '@font-face{font-family:BackupSchibsted;src:url("' +
   font +
   '") format("woff2");font-weight:400 900;font-display:swap}' +
-  styles + mapStyles;
+  // Sized by the room this page has, not by the window: the cockpit menu and header can stand around it.
+  (styles + mapStyles).replace(/@media\((?=(?:min|max)-(?:width|height))/g, "@container backup-room (") +
+  ".backup-room{container:backup-room / size;width:100%;height:100%;min-height:0}.backup-room>.backup-noc{height:100%}";
 type Props = {
   dom?: DOMProps;
-  input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; beat?: number };
+  input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; framed?: boolean; beat?: number;
+    /** The passkey or code check is on screen, above this console. */
+    asking?: boolean };
   onLogs: (filters: Filters) => Promise<Journal>;
   onCheck?: (source?: Probe) => Promise<void>;
+  /** Asks for the passkey or code when the last one is too old, then reads the overview again. */
+  onConfirm: () => Promise<void>;
+  /** `cancelled`: the passkey or code check was cancelled, and nothing was sent. */
   onControl: (command: Command) => Promise<{ result: string; request?: string }>;
   onExport: (filters: Filters) => Promise<{ csv: string }>;
   onRefresh: () => Promise<void>;
   onExit: () => Promise<void>;
+  onWall?: (on: boolean) => Promise<void>;
 };
 const links: [Page, string, Glyph][] = [
   ["overview", "Overview", "Boxes"],
@@ -55,19 +63,24 @@ function Sheet({
   title,
   busy,
   drawer,
+  asking,
 }: {
   children: React.ReactNode;
   close: () => void;
   title: string;
   busy: boolean;
   drawer: boolean;
+  asking: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // A modal dialog covers everything else on the page, the passkey or code check too. It steps aside while that is
+  // open; what was typed stays.
   useEffect(() => {
+    if (asking) return;
     const modal = ref.current;
     modal?.showModal();
     return () => modal?.close();
-  }, []);
+  }, [asking]);
   return (
     <dialog
       className={drawer ? "drawer" : undefined}
@@ -93,10 +106,10 @@ function Sheet({
     </dialog>
   );
 }
-export default function BackupSurface({ input, onLogs, onRefresh, onExit, onControl, onExport, onCheck }: Props) {
+export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall, onConfirm, onControl, onExport, onCheck }: Props) {
   const [page, setPage] = useState<Page>("overview"),
     [group, setGroup] = useState("all"),
-    [wall, toggle] = useState(false);
+    [wall, setWall] = useState(false);
   const [sheet, open] = useState<View | null>(null),
     [filters, filter] = useState<Filters>({}),
     [counter, reset] = useState(0);
@@ -107,7 +120,11 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
   const [previewAt, setPreviewAt] = useState<number | null>(null);
   const [monitoring, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const { data: s, disabled, failing, web, manual, beat } = input;
+  const { data: s, disabled, failing, web, manual, beat, framed, asking = false } = input;
+  function toggle(on: boolean) {
+    setWall(on);
+    void onWall?.(on);
+  }
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 30000);
     return () => clearInterval(timer);
@@ -156,6 +173,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     setBusy(true);
     try {
       const { result, request } = await onControl(cmd);
+      if (result === "cancelled") return;
       open(null);
       tell(
         result === "requested"
@@ -170,7 +188,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
       );
     } catch {
       warn(
-        "Could not confirm this change. Refresh and check Backup Logs, operator access, recent MFA and the 30-minute action limit before retrying.",
+        "Could not confirm this change. Refresh and check Backup Logs, operator access and the 30-minute action limit before retrying.",
       );
     } finally {
       setBusy(false);
@@ -183,13 +201,14 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
   const alertCount = s?.alerts.length ?? 0;
   const checksOnly = !!s && alertCount > 0 && s.alerts.every(item => responsePlan(s, item).color === "blue" && item.severity !== "critical");
   return (
+    <div className="backup-room">
     <div ref={root} className={"backup-noc" + (wall ? " wall" : "") + (page === "overview" ? " map-open" : "")}>
       <style>{css}</style>
       <header>
-        <button className="logo" aria-label="Backup overview" onClick={() => go("overview")}>
+        {!framed && <button className="logo" aria-label="Backup overview" onClick={() => go("overview")}>
           <img alt="TradeApp" src={logo} />
-        </button>
-        <div className="brandtitle">Backup NOC</div>
+        </button>}
+        {!framed && <div className="brandtitle">Backup NOC</div>}
         <nav>
           {links.map(([p, t, ic]) => (
             <button
@@ -219,9 +238,9 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
           <button className="square" aria-label="Alert thresholds" disabled={!s} onClick={() => open({ type: "limits" })}>
             <Icon name="SlidersHorizontal" />
           </button>
-          <button className="square" aria-label="Close Backup NOC" onClick={() => onExit()}>
+          {!framed && <button className="square" aria-label="Close Backup NOC" onClick={() => onExit()}>
             <Icon name="X" />
-          </button>
+          </button>}
         </div>
       </header>
       <main>
@@ -345,7 +364,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                   <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
                   <div className="stack">
                   {onCheck && !showingDemo && <BackupDiagnostic s={s} nav={nav} check={onCheck}
-                    apply={apply} disabled={paused || busy} now={clock / 1000} />}
+                    confirm={onConfirm} apply={apply} disabled={paused || busy} now={clock / 1000} />}
                   {!sheet && error && <p role="alert">{error}</p>}
                   {paused && !alertCount ? (
                     <section className="panel attention">
@@ -379,6 +398,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
               <Sheet
                 drawer={sheet.type === "route"}
                 busy={busy}
+                asking={asking}
                 close={() => {
                   open(null);
                   warn("");
@@ -397,7 +417,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                 {sheet.type === "route" ? (
                   <>
                     {onCheck && !showingDemo && (sheet.id === "media" || sheet.id === "vault") && (
-                      <BackupDiagnostic s={s} nav={nav} check={onCheck} apply={apply} disabled={paused || busy} now={clock / 1000} />
+                      <BackupDiagnostic s={s} nav={nav} check={onCheck} confirm={onConfirm} apply={apply} disabled={paused || busy} now={clock / 1000} />
                     )}
                     <RouteDetails id={sheet.id} s={snapshot ?? s} routes={routes} nav={nav} inspect={inspect} />
                   </>
@@ -436,6 +456,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
           <span>{s?.history_limited ? "Latest 750 events · " : ""}SAST · Dedicated backup logs</span>
         </footer>
       </main>
+    </div>
     </div>
   );
 }

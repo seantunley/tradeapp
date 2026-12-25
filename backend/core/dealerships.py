@@ -63,7 +63,7 @@ class IdentityUnreadable(HTTPException):
     """A legacy dealer's stored identity value fails verification, so no dealership is linked (#363 review)."""
 
     def __init__(self):
-        super().__init__(409, "Your account needs a quick check by TradeAPP support before it can be linked to a "
+        super().__init__(409, "Your account needs a quick check by TradeApp support before it can be linked to a "
                               "dealership. Please contact support.")
 
 

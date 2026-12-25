@@ -134,7 +134,7 @@ def test_text_that_looks_like_a_value_is_recognised():
                   "the key is hunter2!", "gAAAAABlY3J5cHRvZ3JhcGh5X2Zlcm5ldF9rZXlfMTIzNDU2Nzg5MA==",
                   "a8f3k2m9x7q1w5e4r6t8", "ghp_abcdEFGH1234", "-----BEGIN PRIVATE KEY-----"):
         assert register.looks_secret(value), value
-    for text in ("", "Sean", "Password manager > TradeAPP > Railway", "Password: in the password manager",
+    for text in ("", "Sean", "Password manager > TradeApp > Railway", "Password: in the password manager",
                  "See AUDIT_R2_SECRET_ACCESS_KEY and docs/architecture/hosting-configuration-2026-12-09.md",
                  "https://dashboard.example.com/servers/1234567/credentials", "The token is kept by Dave."):
         assert not register.looks_secret(text), text
@@ -166,12 +166,12 @@ def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch)
             "revision": 0, "name": "Bank", "where": "a8f3k2m9x7q1w5e4r6t8"})).status_code)
         out["unknown"] = (await api.put(f"{path}/entries/nope", headers=adm, json={"revision": 0, "owner": "Sean"})).status_code
         saved = await api.put(f"{path}/entries/jwt-signing", headers=adm, json={
-            "revision": 0, "owner": "Sean", "last_changed": "2026-12-01", "kept_in": "Password manager > TradeAPP",
+            "revision": 0, "owner": "Sean", "last_changed": "2026-12-01", "kept_in": "Password manager > TradeApp",
             "notes": "Rotate yearly."})
         out["saved"] = saved.json()
         out["stale"] = (await api.put(f"{path}/entries/jwt-signing", headers=adm, json={"revision": 0, "owner": "Dave"})).status_code
         out["same"] = (await api.put(f"{path}/entries/jwt-signing", headers=adm, json={
-            "revision": 1, "owner": "Sean", "last_changed": "2026-12-01", "kept_in": "Password manager > TradeAPP",
+            "revision": 1, "owner": "Sean", "last_changed": "2026-12-01", "kept_in": "Password manager > TradeApp",
             "notes": "Rotate yearly."})).status_code
         # A new account and its details are one save: a bad detail (31 February) leaves no account and no new revision.
         bank = {"name": "Business bank account", "purpose": "Receives client payments.", "where": "The bank's own site", "owner": "Sean"}
@@ -214,7 +214,7 @@ def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch)
     assert out["refused"] == [422] * 7 and out["unknown"] == 404
     saved = {e["id"]: e for e in out["saved"]["entries"]}["jwt-signing"]
     assert out["saved"]["revision"] == 1 and (saved["owner"], saved["last_changed"], saved["kept_in"], saved["notes"]) == (
-        "Sean", "2026-12-01", "Password manager > TradeAPP", "Rotate yearly.")
+        "Sean", "2026-12-01", "Password manager > TradeApp", "Rotate yearly.")
     assert saved["updated_by"] == "admin@example.com"
     assert out["stale"] == 409 and out["same"] == 422 and out["duplicate"] == 422
     assert out["half"] == 422 and out["after_half"] == (1, []), "a refused save leaves no account behind"

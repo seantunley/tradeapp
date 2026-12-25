@@ -36,7 +36,8 @@ function Choice({ name, active, disabled, pick, radio }: {
  *  their person page (Accounts, #1081), so they are changed in one place only. */
 export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }: {
   org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void;
-  /** The account as confirmed by the save (new scope version), so the page behind this one shows it (#1084 review). */
+  /** The account as invited, or as confirmed by a save (new scope version), so the page behind this one shows it
+   *  (#1084 review) and the address names it (#1536). */
   onSaved?: (person: Person) => void;
 }) {
   const { c } = useAdminUi();
@@ -88,8 +89,10 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
       run: async (generation) => {
         const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }), generation });
         if (generation !== authGeneration()) return; // answered under another session: shown nowhere
-        setUser({ ...result, name: form.first_name + " " + form.last_name, office: true, status: "invited", mode: "none", manager: false,
-          cover: false, provinces: [], direct: [], reporting_group_id: org.id, base: "Group office" });
+        const invited = { ...result, name: form.first_name + " " + form.last_name, office: true, status: "invited", mode: "none", manager: false,
+          cover: false, provinces: [], direct: [], reporting_group_id: org.id, base: "Group office" };
+        setUser(invited);
+        onSaved?.(invited);
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
           : "Email delivery failed. Ask the manager to request a password reset from the sign-in screen.");
       } });

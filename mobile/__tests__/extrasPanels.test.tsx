@@ -341,14 +341,14 @@ describe("car pages", () => {
     expect(extrasText({ extras_fitted: [] })).toBe("None");
     expect(panelsText({ marked_panels: [] })).toBe("None marked");
     expect(extrasText({})).toBe("");
-    await render(<ReconTab items={[]} condition="Good" service="Partial" extras={extrasText(sub)} />);
+    await render(<ReconTab items={[]} condition="Good" extras={extrasText(sub)} />);
     expect(screen.getByText("Canopy, Tow bar, Spotlights")).toBeTruthy();
     expect(screen.getByTestId("recon-panels")).toBeTruthy();
     expect(screen.getAllByText("—").length).toBe(1);
   });
 
   it("opens the stored panel map and keeps the captured marks read-only", async () => {
-    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+    await render(<ReconTab items={[]} condition="Good" extras=""
       panels={[{ panel: "bonnet", state: "Scratches", microns: null }, { panel: "roof", state: null, microns: 210 }]} />);
 
     await fireEvent.press(screen.getByTestId("view-body-panels"));
@@ -370,7 +370,7 @@ describe("car pages", () => {
 
   it("shows saved services read-only without counting the derived cost as another valet", async () => {
     await render(<ReconTab items={[{ category: "Valet", body_panel: "detail_polish", area: "Detailing · Polish", amount_zar: 650 }]}
-      condition="Good" service="Partial" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
+      condition="Good" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 1 marked");
     expect(screen.getByTestId("panel-detail_polish").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
@@ -382,7 +382,7 @@ describe("car pages", () => {
     const fetchPhoto = jest.mocked(apiFetch);
     fetchPhoto.mockClear();
     fetchPhoto.mockResolvedValue({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
-    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+    await render(<ReconTab items={[]} condition="Good" extras=""
       photoIds={["bonnet"]} photoSubId="car-1" panels={[{ panel: "bonnet", state: "Dents", microns: null }]} />);
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     await fireEvent.press(screen.getByTestId("panel-roof"));

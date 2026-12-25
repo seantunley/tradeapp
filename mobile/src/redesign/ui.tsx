@@ -359,15 +359,17 @@ type FieldProps = TextInputProps & {
   bad?: boolean;
   /** Money: an Antonio "R" before the value. */
   prefix?: string;
+  /** As high as a small desktop button, for a field in a row of figures. */
+  short?: boolean;
 };
 
 /** `.input`: 52 high (44 on desktop), ink fill, 1.5 mist stroke, 14 radius (10 on desktop); white stroke on focus. */
-export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldProps) {
+export function Field({ bad, prefix, short, style, onFocus, onBlur, ...props }: FieldProps) {
   const desk = useDesk();
   const info = useContext(FieldInfo);
   const [focus, setFocus] = useState(false);
   const invalid = !!(bad || info?.error);
-  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.fog }];
+  const box = [s.input, { minHeight: short ? 32 : desk ? 44 : 52, borderRadius: short ? 8 : desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.fog }];
   // The visible label names the field; a field given its own name keeps it (and never two names at once).
   const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"
@@ -382,14 +384,14 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
       {...props}
       onFocus={(e) => { setFocus(true); onFocus?.(e); }}
       onBlur={(e) => { setFocus(false); onBlur?.(e); }}
-      style={[body(400), s.inputText, prefix ? { flex: 1, minWidth: 0, minHeight: desk ? 41 : 49 } : box, webOnly({ outlineStyle: "none" }), style]}
+      style={[body(400), s.inputText, prefix ? { flex: 1, minWidth: 0, minHeight: short ? 29 : desk ? 41 : 49 } : box, webOnly({ outlineStyle: "none" }), style]}
     />
   );
   if (!prefix) return input;
   return (
     // The frame carries the focus ring (utils/focusFrame), not the bare input inside it.
     <View style={[box, s.prefixed]}>
-      <Text style={[heading(400), { fontSize: 24, lineHeight: 28, color: C.sand, marginRight: 6 }]}>{prefix}</Text>
+      <Text style={[heading(400), { fontSize: short ? 16 : 24, lineHeight: short ? 20 : 28, color: C.sand, marginRight: 6 }]}>{prefix}</Text>
       {input}
     </View>
   );

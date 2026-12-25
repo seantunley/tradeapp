@@ -1,5 +1,5 @@
 /**
- * The side panel for one entry of the secrets register (#1163), or for adding an outside account the code does not
+ * The pop-up for one entry of the secrets register (#1163), or for adding an outside account the code does not
  * know about. It shows what the secret is for, where its value lives and how to change it, and lets an admin record
  * who owns it, when its value last changed and where the backup copy is kept.
  *
@@ -10,8 +10,8 @@
  * older fields over their change. An added account and its details are one request: saved together or not at all.
  */
 import React, { useRef, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
-import { PopupModal } from "@/src/components/PopupModal";
+import { Text, TextInput, View, type TextInputProps } from "react-native";
+import { AdminDialog, FormGrid, FullRow } from "@/src/features/admin-shell/AdminDialog";
 import { Badge, Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import { MONO, Note } from "@/src/features/admin-notifications/parts";
 import { day, errorText, realDay, recordedDay, send, today, type Entry, type RegisterView } from "./api";
@@ -29,7 +29,7 @@ type Props = {
 function Input({ label, hint, mono, testID, ...input }: TextInputProps & { label: string; hint?: string; mono?: boolean }) {
   const { c } = useAdminUi();
   return (
-    <View style={{ gap: 5, marginBottom: 12 }}>
+    <View style={{ gap: 5 }}>
       <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>{label}</Text>
       <TextInput testID={testID} accessibilityLabel={label} placeholderTextColor={c.textDisabled} autoCorrect={false} {...input}
         style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
@@ -43,7 +43,7 @@ function Input({ label, hint, mono, testID, ...input }: TextInputProps & { label
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   const { c } = useAdminUi();
   return (
-    <View style={{ marginBottom: 16, gap: 6 }}>
+    <View style={{ gap: 6 }}>
       <Text accessibilityRole="header" style={{ color: c.textDisabled, fontSize: 12, fontWeight: "600" }}>{title}</Text>
       {children}
     </View>
@@ -52,7 +52,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export function EntrySheet({ entry, view, onClose, onSaved, onStale }: Props) {
   const { c } = useAdminUi();
-  const { width } = useWindowDimensions();
   const adding = entry === "new";
   const e = adding ? null : entry;
   const custom = adding || !!e?.custom;
@@ -123,128 +122,112 @@ export function EntrySheet({ entry, view, onClose, onSaved, onStale }: Props) {
     }
   };
 
-  const narrow = width < 700;
   const title = adding ? "Add an account or secret" : e!.name;
   const dismiss = () => { if (!busy) onClose(); };
+  const footer = conflict ? (
+    <Button testID="secrets-sheet-close" variant="primary" label="Close" disabled={busy} onPress={onClose} />
+  ) : removing ? (
+    <>
+      <Button label="Keep it" disabled={busy} onPress={() => setRemoving(false)} />
+      <Button testID="secrets-sheet-remove-confirm" variant="danger" label="Remove entry" loading={busy} onPress={remove} />
+    </>
+  ) : (
+    <>
+      {e?.custom ? (
+        <Button testID="secrets-sheet-remove" variant="danger" label="Remove entry" disabled={busy} onPress={() => setRemoving(true)} />
+      ) : null}
+      <Button testID="secrets-sheet-cancel" label="Cancel" disabled={busy} onPress={dismiss} />
+      <Button testID="secrets-sheet-save" variant="primary" label={adding ? "Add to the register" : "Save"} loading={busy} onPress={save} />
+    </>
+  );
   return (
-    <PopupModal visible transparent onRequestClose={dismiss}>
-      <Pressable onPress={dismiss} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
-        flexDirection: "row", justifyContent: "flex-end" }}>
-        <Pressable onPress={(ev) => ev.stopPropagation?.()} testID="secrets-sheet" accessibilityViewIsModal accessibilityLabel={title}
-          style={{ width: narrow ? "100%" : 520, height: "100%", backgroundColor: c.card, borderLeftWidth: 1, borderLeftColor: c.border }}>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: narrow ? 18 : 24, paddingVertical: 22 }} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>{title}</Text>
-            <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, marginBottom: 14 }}>
-              {adding ? "For an outside account or secret this deployment depends on that is not in the list yet." : e!.purpose}
-            </Text>
+    <AdminDialog size="form" testID="secrets-sheet" title={title} description={adding ? "For an outside account or secret this deployment depends on that is not in the list yet." : e!.purpose} onClose={dismiss} closeDisabled={busy} footer={footer}>
+      {e && !e.confirmed ? (
+        <Note tone="warn" testID="secrets-sheet-unconfirmed">
+          {`To confirm: ${e.unconfirmed} Record the answer in the notes.`}
+        </Note>
+      ) : null}
 
-            {e && !e.confirmed ? (
-              <Note tone="warn" testID="secrets-sheet-unconfirmed" style={{ marginBottom: 14 }}>
-                {`To confirm: ${e.unconfirmed} Record the answer in the notes.`}
-              </Note>
-            ) : null}
-
-            {e && !custom ? (
-              <>
-                <Section title="Where the value lives">
-                  {e.lives.map((p) => (
-                    <Text key={p} style={{ color: c.text, fontSize: 14 }}>{view.places[p] || p}</Text>
-                  ))}
-                  {e.installed_in_cockpit != null ? (
-                    <Text testID="secrets-sheet-installed" style={{ color: c.textSecondary, fontSize: 13 }}>
-                      {e.installed_in_cockpit ? `Installed in the cockpit on ${day(e.installed_at)}.` : "None is installed in the cockpit now."}
-                    </Text>
-                  ) : null}
-                </Section>
-                {e.settings.length || e.elsewhere.length ? (
-                  <Section title="Settings that carry it">
-                    {e.settings.map((s) => (
-                      <View key={s} style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <Text style={{ color: c.text, fontSize: 12.5, fontFamily: MONO }}>{s}</Text>
-                        <Badge testID={`secrets-set-${s}`} tone={e.set_here[s] ? "ok" : "neutral"}
-                          label={e.set_here[s] ? "Set on this server" : "Not set on this server"} />
-                      </View>
-                    ))}
-                    {e.elsewhere.map((s) => (
-                      <Text key={s} style={{ color: c.text, fontSize: 12.5, fontFamily: MONO }}>{s}</Text>
-                    ))}
-                  </Section>
-                ) : null}
-                {e.also.length ? (
-                  <Section title="Goes with (not secret)">
-                    <Text style={{ color: c.textSecondary, fontSize: 12.5, fontFamily: MONO, lineHeight: 19 }}>{e.also.join("  ")}</Text>
-                  </Section>
-                ) : null}
-                <Section title="How to change it">
-                  <Text testID="secrets-sheet-rotate" style={{ color: c.text, fontSize: 14, lineHeight: 21 }}>{e.rotate}</Text>
-                </Section>
-              </>
-            ) : null}
-
-            {custom ? (
-              <>
-                <Input testID="secrets-name" label="Name" value={name} onChangeText={setName} maxLength={80}
-                  placeholder="For example: Business bank account" />
-                <Input testID="secrets-purpose" label="What it is for" value={purpose} onChangeText={setPurpose} maxLength={300} multiline />
-                <Input testID="secrets-where" label="Where it lives" value={where} onChangeText={setWhere} maxLength={160}
-                  placeholder="For example: the bank's own site" />
-              </>
-            ) : null}
-
-            <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 16, marginTop: 2 }}>
-              <Input testID="secrets-owner" label="Owner" value={owner} onChangeText={setOwner} maxLength={80}
-                placeholder="Who can sign in and change it" />
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Input testID="secrets-changed" label="Value last changed" mono value={changed} onChangeText={setChanged}
-                    maxLength={10} placeholder="YYYY-MM-DD" autoCapitalize="none"
-                    hint={changed && recordedDay(changed) ? recordedDay(changed) : "Leave blank if you don't know."} />
-                </View>
-                <View style={{ marginBottom: 12 + 22 }}>
-                  <Button testID="secrets-changed-today" label="Today" onPress={() => setChanged(today())} />
-                </View>
-              </View>
-              <Input testID="secrets-kept-in" label="Where the backup copy is kept" value={keptIn} onChangeText={setKeptIn} maxLength={160}
-                placeholder="For example: password manager, vault TradeAPP, entry Railway" />
-              <Input testID="secrets-notes" label="Notes" value={notes} onChangeText={setNotes} maxLength={600} multiline
-                placeholder="Who to contact, when it expires, what else changes with it" />
-            </View>
-
-            <Note tone="dashed" style={{ marginBottom: 14 }}>
-              Never type the password, key or token itself here. Say where it is kept.
-            </Note>
-            {e?.updated_at ? (
-              <Text style={{ color: c.textDisabled, fontSize: 12, marginBottom: 12 }}>
-                {`Details last saved ${day(e.updated_at)}${e.updated_by ? ` by ${e.updated_by}` : ""}.`}
+      {e && !custom ? (
+        <>
+          <Section title="Where the value lives">
+            {e.lives.map((p) => (
+              <Text key={p} style={{ color: c.text, fontSize: 14 }}>{view.places[p] || p}</Text>
+            ))}
+            {e.installed_in_cockpit != null ? (
+              <Text testID="secrets-sheet-installed" style={{ color: c.textSecondary, fontSize: 13 }}>
+                {e.installed_in_cockpit ? `Installed in the cockpit on ${day(e.installed_at)}.` : "None is installed in the cockpit now."}
               </Text>
             ) : null}
-            {error ? (
-              <Text testID="secrets-sheet-error" accessibilityRole="alert" style={{ color: c.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>
-            ) : null}
-            {conflict ? (
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                <Button testID="secrets-sheet-close" variant="primary" label="Close" disabled={busy} onPress={onClose} />
-              </View>
-            ) : removing ? (
-              <View style={{ gap: 10 }}>
-                <Text style={{ color: c.text, fontSize: 14 }}>Remove this entry and its details from the register?</Text>
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Button testID="secrets-sheet-remove-confirm" variant="danger" label="Remove entry" loading={busy} onPress={remove} />
-                  <Button label="Keep it" disabled={busy} onPress={() => setRemoving(false)} />
+          </Section>
+          {e.settings.length || e.elsewhere.length ? (
+            <Section title="Settings that carry it">
+              {e.settings.map((s) => (
+                <View key={s} style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <Text style={{ color: c.text, fontSize: 12.5, fontFamily: MONO }}>{s}</Text>
+                  <Badge testID={`secrets-set-${s}`} tone={e.set_here[s] ? "ok" : "neutral"}
+                    label={e.set_here[s] ? "Set on this server" : "Not set on this server"} />
                 </View>
-              </View>
-            ) : (
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                <Button testID="secrets-sheet-save" variant="primary" label={adding ? "Add to the register" : "Save"} loading={busy} onPress={save} />
-                <Button testID="secrets-sheet-cancel" label="Cancel" disabled={busy} onPress={dismiss} />
-                {e?.custom ? (
-                  <Button testID="secrets-sheet-remove" variant="danger" label="Remove entry" disabled={busy} onPress={() => setRemoving(true)} />
-                ) : null}
-              </View>
-            )}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </PopupModal>
+              ))}
+              {e.elsewhere.map((s) => (
+                <Text key={s} style={{ color: c.text, fontSize: 12.5, fontFamily: MONO }}>{s}</Text>
+              ))}
+            </Section>
+          ) : null}
+          {e.also.length ? (
+            <Section title="Goes with (not secret)">
+              <Text style={{ color: c.textSecondary, fontSize: 12.5, fontFamily: MONO, lineHeight: 19 }}>{e.also.join("  ")}</Text>
+            </Section>
+          ) : null}
+          <Section title="How to change it">
+            <Text testID="secrets-sheet-rotate" style={{ color: c.text, fontSize: 14, lineHeight: 21 }}>{e.rotate}</Text>
+          </Section>
+        </>
+      ) : null}
+
+      {custom ? (
+        <FormGrid>
+          <Input testID="secrets-name" label="Name" value={name} onChangeText={setName} maxLength={80}
+            placeholder="For example: Business bank account" />
+          <Input testID="secrets-where" label="Where it lives" value={where} onChangeText={setWhere} maxLength={160}
+            placeholder="For example: the bank's own site" />
+          <FullRow><Input testID="secrets-purpose" label="What it is for" value={purpose} onChangeText={setPurpose} maxLength={300} multiline /></FullRow>
+        </FormGrid>
+      ) : null}
+
+      <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 16 }}>
+        <FormGrid>
+          <Input testID="secrets-owner" label="Owner" value={owner} onChangeText={setOwner} maxLength={80}
+            placeholder="Who can sign in and change it" />
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Input testID="secrets-changed" label="Value last changed" mono value={changed} onChangeText={setChanged}
+                maxLength={10} placeholder="YYYY-MM-DD" autoCapitalize="none"
+                hint={changed && recordedDay(changed) ? recordedDay(changed) : "Leave blank if you don't know."} />
+            </View>
+            <View style={{ marginTop: 20 }}>
+              <Button testID="secrets-changed-today" label="Today" onPress={() => setChanged(today())} />
+            </View>
+          </View>
+          <FullRow><Input testID="secrets-kept-in" label="Where the backup copy is kept" value={keptIn} onChangeText={setKeptIn} maxLength={160}
+            placeholder="For example: password manager, vault TradeApp, entry Railway" /></FullRow>
+          <FullRow><Input testID="secrets-notes" label="Notes" value={notes} onChangeText={setNotes} maxLength={600} multiline
+            placeholder="Who to contact, when it expires, what else changes with it" /></FullRow>
+        </FormGrid>
+      </View>
+
+      <Note tone="dashed">
+        Never type the password, key or token itself here. Say where it is kept.
+      </Note>
+      {e?.updated_at ? (
+        <Text style={{ color: c.textDisabled, fontSize: 12 }}>
+          {`Details last saved ${day(e.updated_at)}${e.updated_by ? ` by ${e.updated_by}` : ""}.`}
+        </Text>
+      ) : null}
+      {error ? (
+        <Text testID="secrets-sheet-error" accessibilityRole="alert" style={{ color: c.danger, fontSize: 13 }}>{error}</Text>
+      ) : null}
+      {removing && !conflict ? <Text style={{ color: c.text, fontSize: 14 }}>Remove this entry and its details from the register?</Text> : null}
+    </AdminDialog>
   );
 }

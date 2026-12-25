@@ -71,6 +71,39 @@ def test_complete_dealer_pages(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_valuation_history_holds_the_finished_cars(monkeypatch):
+    """#1536: a car is in My Valuations until its outcome, then in Valuation History in the month of its deal."""
+    async def scenario(api, tokens, db):
+        async def read(**body):
+            response = await api.post("/api/vehicle-page", headers=auth(tokens["a"]), json=body)
+            assert response.status_code == 200, response.text[:300]
+            return response.json()
+
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT}
+        old = {**car, "created_at": "2020-01-10T10:00:00Z", "submitted_at": "2020-01-10T10:00:00Z", "priced_at": "2020-01-10T10:00:00Z"}
+        await db.submissions.insert_many([
+            {**car, "id": "open"},
+            {**old, "id": "lapsed"},
+            {**old, "id": "sold", "deal": {"done": True, "sold_at": "2020-03-05T10:00:00Z", "updated_at": "2020-06-01T10:00:00Z"}},
+            {**old, "id": "stock", "deal": {"done": True, "purchased_at": "2020-03-31T21:59:00Z", "updated_at": "2020-06-01T10:00:00Z"}},
+            {**car, "id": "lost", "deal": {"done": False, "sold_at": "2020-01-01T10:00:00Z", "updated_at": "2020-04-01T10:00:00Z"}},
+        ])
+        mine = await read(outcome="progress")
+        assert [r["id"] for r in mine["submissions"]] == ["open"]
+        done = await read(history=True, finished=True)
+        assert [r["id"] for r in done["submissions"]] == ["lost", "stock", "sold", "lapsed"]  # the latest outcome first
+        assert done["facets"] == {"all": 4, "done": 2, "nodeal": 1, "progress": 1, "check": 0}
+        march = await read(history=True, finished=True, start="2020-03-01T00:00:00+02:00", end="2020-04-01T00:00:00+02:00")
+        assert [r["id"] for r in march["submissions"]] == ["stock", "sold"]
+        oldest = await read(history=True, finished=True, sort="closed", direction=1)
+        assert [r["id"] for r in oldest["submissions"]] == ["lapsed", "sold", "stock", "lost"]
+        exported = await read(history=True, finished=True, export=True, outcome="done")
+        assert exported["submissions"][0]["deal"]["purchased_at"] == "2020-03-31T21:59:00Z"
+        assert (await read(history=True))["total"] == 5  # an app from before this still reads every car
+
+    run(monkeypatch, scenario)
+
+
 def test_manager_scope_and_export(monkeypatch):
     from test_dealer_groups import acting, ids, with_group
 

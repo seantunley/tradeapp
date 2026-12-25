@@ -50,6 +50,7 @@ def install(context, data):
             route.fulfill(status=200, content_type="application/pdf", body=b"%PDF-1.4\n%%EOF")
             return
         elif path.endswith("/market-values"): value = {"status": "ok", "trade": 420000, "retail": 465000}
+        elif path.endswith("/trust-report/sections"): value = {"sections": [], "arriving": False}
         elif "cartrust" in path: value = {"report": None}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(value))
     context.route("**/api/**", api)
@@ -81,6 +82,53 @@ def equal_panels(page):
     assert len(boxes) == 3
     for axis in ("y", "width", "height"):
         assert max(box[axis] for box in boxes) - min(box[axis] for box in boxes) < 1, boxes
+
+def picture(page):
+    """Every block's place, and the text sizes, in the page's own units: the page is drawn for a 1280 window and scaled whole (#1530)."""
+    return page.evaluate("""() => {
+        const root = document.querySelector('[data-testid="vehicle-detail-desktop"]'), r = root.getBoundingClientRect();
+        const scale = r.width / (1280 - 200), out = [];
+        for (const id of ['vehicle-header', 'vehicle-valuation', 'vehicle-gallery', 'vehicle-hero', 'covers', 'vehicle-facts', 'submission-timeline',
+            'vehicle-market', 'vehicle-recon', 'vehicle-reports', 'highest-cover', 'covers-row-ocean']) {
+            const el = document.querySelector(`[data-testid="${id}"]`), b = el.getBoundingClientRect();
+            out.push([id, (b.x - r.x) / scale, b.y / scale, b.width / scale, b.height / scale]);
+        }
+        return out; }""")
+
+def same_picture(page):
+    """A laptop and a wide screen show one arrangement in two sizes (owner, 25 Dec 2026)."""
+    first = None
+    for width, height in ((1280, 720), (1440, 900), (1536, 900), (1920, 1080)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(400)
+        now = picture(page)
+        first = first or now
+        for a, b in zip(first, now):
+            assert all(abs(x - y) <= 4 for x, y in zip(a[1:], b[1:])), (width, a, b)  # a browser rounds each line of text
+
+def whole_photo(browser):
+    """A photo close to 3 to 2 keeps its ends (#1535 review): each edge of it carries its own colour, 20 px deep."""
+    edges = {"left": (255, 0, 0), "right": (0, 255, 0), "top": (0, 0, 255), "bottom": (255, 255, 0)}
+    for width, height in ((1000, 600), (1000, 750), (750, 1000)):
+        photo = Image.new("RGB", (width, height), (90, 90, 90))
+        photo.paste(edges["left"], (0, 20, 20, height - 20))
+        photo.paste(edges["right"], (width - 20, 20, width, height - 20))
+        photo.paste(edges["top"], (0, 0, width, 20))
+        photo.paste(edges["bottom"], (0, height - 20, width, height))
+        body = BytesIO()
+        photo.save(body, "PNG")
+        context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce", service_workers="block")
+        install(context, state())
+        context.route("**/__mock_photos/*.png", lambda route: route.fulfill(body=body.getvalue(), content_type="image/png"))
+        page = context.new_page()
+        page.goto(BASE + "/vehicle/mock-car", wait_until="domcontentloaded")
+        expect(page.get_by_test_id("vehicle-thumb-photo").first).to_be_attached(timeout=30000)  # they follow the large photo
+        page.wait_for_timeout(300)
+        shown = Image.open(BytesIO(page.screenshot(clip=page.get_by_test_id("vehicle-hero").bounding_box()))).convert("RGB")
+        colours = {colour: count for count, colour in shown.getcolors(shown.width * shown.height)}
+        for side, colour in edges.items():
+            assert colours.get(colour, 0) > 500, f"The {side} edge of a {width} by {height} photo is cut off"
+        context.close()
 
 def valuation_positions(page):
     strip = page.get_by_test_id("desktop-valuation")
@@ -131,8 +179,9 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
             page.wait_for_timeout(300)
             tips_in_full(page)
+        same_picture(page)
         page.set_viewport_size({"width": 1536, "height": 900})
-        page.wait_for_timeout(500)  # leaving the stacked layout remounts the columns; let them settle before measuring
+        page.wait_for_timeout(500)
         header = page.get_by_test_id("vehicle-header")
         title = header.get_by_role("heading")
         pdf = header.get_by_role("button", name="Open Trust Report PDF")
@@ -146,7 +195,7 @@ def main():
         assert share.bounding_box()["x"] < pdf.bounding_box()["x"]
         expect(header.get_by_test_id("deal-log-open")).to_have_count(0)
         facts = page.get_by_test_id("vehicle-facts")
-        # The details block (#1101): open, between the photo and the covers, nothing behind a toggle.
+        # The details and the timeline (#1101, #1530): open, under the photo and the covers, nothing behind a toggle.
         details = page.get_by_test_id("vehicle-details-block")
         expect(page.get_by_test_id("show-identifiers")).to_have_count(0)
         expect(details.get_by_test_id("service-history")).to_contain_text("Full, with agents")
@@ -155,28 +204,35 @@ def main():
         expect(details.get_by_test_id("submission-timeline")).to_be_visible()
         expect(details.get_by_test_id("deal-log-row")).to_be_visible()
         gallery_box, details_box = page.get_by_test_id("vehicle-gallery").bounding_box(), details.bounding_box()
+        hero_box = page.get_by_test_id("vehicle-hero").bounding_box()
         covers_box = page.get_by_test_id("covers").bounding_box()
-        assert gallery_box["x"] + gallery_box["width"] < details_box["x"] < details_box["x"] + details_box["width"] < covers_box["x"]
-        # Trade and retail sit in their own block directly above Covers received (owner, 23 Dec 2026).
+        # The photo beside the covers, as tall as each other, the photo the larger and 3 to 2 (owner, 25 Dec 2026, #1530).
+        assert gallery_box["x"] + gallery_box["width"] < covers_box["x"] and gallery_box["width"] > covers_box["width"] * 1.3
+        assert abs(gallery_box["y"] - covers_box["y"]) <= 1 and abs(gallery_box["height"] - covers_box["height"]) <= 1
+        assert abs(hero_box["width"] / hero_box["height"] - 1.5) < 0.01, hero_box
+        # The values are one row above both, in the owner's order.
         value_box = page.get_by_test_id("vehicle-valuation").bounding_box()
-        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - value_box["y"]) <= 1
-        assert abs(value_box["x"] - covers_box["x"]) <= 1 and 0 < covers_box["y"] - value_box["y"] - value_box["height"] <= 20
+        assert 0 < covers_box["y"] - value_box["y"] - value_box["height"] <= 20
+        assert abs(value_box["x"] - gallery_box["x"]) <= 1 and abs(value_box["width"] - details_box["width"]) <= 1
+        assert details_box["y"] > gallery_box["y"] + gallery_box["height"]
         expect(facts.get_by_test_id("desktop-valuation")).to_have_count(0)
-        assert covers_box["width"] > details_box["width"], (covers_box, details_box)
+        places = [page.get_by_test_id(key).bounding_box()["x"] for key in ("valuation-trade", "valuation-retail", "cover-percent", "highest-cover", "customer-offer")]
+        assert places == sorted(places), places
         expect(page.get_by_test_id("cover-mileage")).to_be_visible()
         expect(page.get_by_test_id("cover-mileage-band")).to_be_visible()
         details.get_by_test_id("deal-log-open").click()
         expect(page.get_by_test_id("deal-log-sheet")).to_be_visible()
         page.keyboard.press("Escape")
-        expect(facts.get_by_text("My offer to customer", exact=True)).to_be_visible()
-        facts.get_by_test_id("edit-my-offer").click()
-        expect(facts.get_by_test_id("my-offer")).to_have_attribute("aria-label", "My Offer")
-        facts.get_by_role("button", name="Cancel").click()
+        offer = page.get_by_test_id("vehicle-valuation")
+        expect(offer.get_by_text("My offer to customer", exact=True)).to_be_visible()
+        offer.get_by_test_id("edit-my-offer").click()
+        expect(offer.get_by_test_id("my-offer")).to_have_attribute("aria-label", "My Offer")
+        offer.get_by_role("button", name="Cancel").click()
         assert not data["writes"]
-        facts.get_by_test_id("edit-my-offer").click()
-        facts.get_by_test_id("my-offer").fill("180000")
-        facts.get_by_test_id("save-my-offer").click()
-        expect(facts.get_by_test_id("customer-offer")).to_have_text("R 180 000")
+        offer.get_by_test_id("edit-my-offer").click()
+        offer.get_by_test_id("my-offer").fill("180000")
+        offer.get_by_test_id("save-my-offer").click()
+        expect(offer.get_by_test_id("customer-offer")).to_have_text("R 180 000")
         assert data["writes"] == [{"dealer_offer_zar": 180000}]
         market, recon, reports = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports")]
         expect(market.get_by_test_id("market-autotrader")).to_be_visible()
@@ -188,32 +244,34 @@ def main():
         cover_table = page.get_by_test_id("covers")
         actions = [cover_table.get_by_test_id(key) for key in ("contact-ocean", "contact-metro", "contact-city")]
         expect(cover_table.get_by_test_id("open-cover-trading-desk")).to_be_visible()
-        expect(cover_table.get_by_test_id("highest-cover")).to_have_text("R 435 000")
-        expect(cover_table.get_by_test_id("cover-percent")).to_have_text("3.6% above")
+        expect(page.get_by_test_id("highest-cover")).to_have_text("R 435 000")
+        expect(page.get_by_test_id("cover-percent")).to_have_text("3.6% above")
         sizes = [action.bounding_box() for action in actions]
         for axis in ("x", "width", "height"):
             assert max(size[axis] for size in sizes) - min(size[axis] for size in sizes) < 1, sizes
         covers_box = cover_table.bounding_box()
         assert sizes[0]["x"] + sizes[0]["width"] <= covers_box["x"] + covers_box["width"]
-        details_box = details.bounding_box()
-        assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
-        assert abs(covers_box["y"] + covers_box["height"] - details_box["y"] - details_box["height"]) <= 1
+        assert covers_box["y"] < details.bounding_box()["y"] < market.bounding_box()["y"]
         equal_panels(page)
+        assert market.bounding_box()["x"] < recon.bounding_box()["x"] < reports.bounding_box()["x"]
         page.set_viewport_size({"width": 1024, "height": 768})
-        page.wait_for_timeout(500)  # the stacked layout remounts the columns
+        page.wait_for_timeout(500)
         expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
         equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
         gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()
         covers_box = cover_table.bounding_box()
-        assert 0 <= gallery_box["y"] - covers_box["y"] - covers_box["height"] <= 20
-        assert gallery_box["y"] < facts.bounding_box()["y"]
+        # Too narrow for two columns: the covers follow the photo.
+        assert 0 <= covers_box["y"] - gallery_box["y"] - gallery_box["height"] <= 20
+        assert covers_box["y"] < facts.bounding_box()["y"]
         page.set_viewport_size({"width": 960, "height": 768})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         equal_panels(page)
         page.set_viewport_size({"width": 1536, "height": 900})
         page.get_by_role("button", name="Next photo").click()
         expect(page.get_by_role("button", name="Enlarge Front photo")).to_be_visible()
+        page.get_by_test_id("vehicle-thumb-rear").click()
+        expect(page.get_by_role("button", name="Enlarge Rear photo")).to_be_visible()
         page.get_by_test_id("vehicle-hero").click()
         expect(page.get_by_test_id("photos-sheet")).to_be_visible()
         page.keyboard.press("Escape")
@@ -266,6 +324,8 @@ def main():
         browser.close()
         print("PASS: desktop screenshots, gallery, contact, cover comparison, detail panels, sale/no-deal and PDF", flush=True)
         browser = launch(p)
+        whole_photo(browser)
+        print("PASS: the large photo is shown whole at three shapes", flush=True)
         many = state()
         many["covers"].extend(
             {**COVERS[-1], "id": f"cover-{i}", "price_zar": 400000 - 1000 * i}
@@ -273,8 +333,8 @@ def main():
         )
         context, page, errors = opened(browser, many)
         table = page.get_by_test_id("covers").bounding_box()
-        details = page.get_by_test_id("vehicle-details-block").bounding_box()
-        assert abs(table["y"] + table["height"] - details["y"] - details["height"]) <= 1
+        gallery = page.get_by_test_id("vehicle-gallery").bounding_box()
+        assert abs(table["y"] + table["height"] - gallery["y"] - gallery["height"]) <= 1
         last_cover = page.get_by_test_id("covers-row-cover-11")
         expect(last_cover).not_to_be_in_viewport()
         last_cover.scroll_into_view_if_needed()

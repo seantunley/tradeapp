@@ -38,11 +38,11 @@ The certificate and owner Trust Report routes wait only for the vehicle report's
 
 On a direct car link [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) reads navigation IDs independently of the detail (#1385). An ID never enables certificate download. The fresh detail controls the button even if Previous and Next could not load, and the download still checks eligibility on the server.
 
-[Give Cover detail](../../mobile/src/redesign/give/CoverCar.tsx) and shared report button show the locked state and explicit download on phone PWA and desktop. Report shortcuts open the VIN list without auto-download. On phones the seller's VIN-linked reports and the certificate button sit in the car's Reports tab (`SellerReports`); desktop and direct links keep the "Reports" sheet (#1412). No new native sharing surface; signed-in mobile browser is required for native clients. The "Trust Report on file" badge ([TrustReportBadge.tsx](../../mobile/src/redesign/give/TrustReportBadge.tsx)) explains the lock in plain dealer wording: "The dealership that loaded this car has a full Trust Report for it. Give cover to unlock your private Cover Certificate." (#1403; it no longer says "generated").
+[Give Cover detail](../../mobile/src/redesign/give/CoverCar.tsx) and shared report button show the locked state and explicit download on phone PWA and desktop. Report shortcuts open the VIN list without auto-download. On phones the seller's VIN-linked reports and the certificate button sit in the car's Reports tab (`SellerReports`); on a computer the page lists those reports in its own Reports card, each with View, and direct links (`tab=reports`) keep the "Reports" sheet (#1412, #1530). The certificate button stands at the foot of the Your cover card there. While locked it has a dashed outline and a lock, stays readable and says "Submit an active cover to unlock" (#1530). No new native sharing surface; signed-in mobile browser is required for native clients. The "Trust Report on file" badge ([TrustReportBadge.tsx](../../mobile/src/redesign/give/TrustReportBadge.tsx)) explains the lock in plain dealer wording: "The dealership that loaded this car has a full Trust Report for it. Give cover to unlock your private Cover Certificate." (#1403; it no longer says "generated").
 
 ## Testing and deployment
 
-[Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. The desktop test also checks that the pricing context (TransUnion strip, new list price) sits in the cover panel and not in the gallery's report strip (#1374). Report lifecycle changes from #1371 are reconciled above; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
+[Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. The desktop test also checks that the pricing context (TransUnion strip, new list price) sits in the cover panel (#1374), and that the reports are on the page with nothing to open first (#1530). Report lifecycle changes from #1371 are reconciled above; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
 
 ## Certificate isolation from owner reports (#1444)
 
@@ -63,6 +63,14 @@ The sections are part of the copy's fingerprint, so a later pick by the owner re
 ## Fewer database round trips (#1444)
 
 The [pick list](../../backend/routes/submission_pdfs.py) finds the car's certificate order in the same statement as its other reports. The certificate itself stays admin-only and no link to it is answered.
+
+## After the UX check of 25 December 2026 (#1536)
+
+The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from the server and from the Give cover page. A failed download asks the dealer to contact TradeApp. Who can download it, its checks and its contents are unchanged.
+
+## Market listings on Give cover (#1532, in review)
+
+[CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) passes the car's name, mileage and first photo to the AutoTrader and WeBuyCars listings, which show where this car would fit among the adverts. The dealer uses it to judge what the car could retail for before pricing a cover. It shows no price for the car, fills in nothing on the cover form and says it isn't a suggested selling price or cover. It uses only what the page has already loaded, and the certificate, its permissions and its content don't change. The rules are in the [frontend architecture](../architecture/frontend-architecture.md), "Where a car fits in the market listings".
 
 ## Revision history
 

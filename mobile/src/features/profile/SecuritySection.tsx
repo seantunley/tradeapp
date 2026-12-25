@@ -285,7 +285,7 @@ export default function SecuritySection({ colors, openDevices = false }: { color
           </TouchableOpacity>
         </View>
       ) : (
-        <Text style={s.sub}>Add passkeys from TradeAPP on the web.</Text>
+        <Text style={s.sub}>Add passkeys from TradeApp on the web.</Text>
       )}
 
       <Text style={s.heading}>Authenticator app</Text>

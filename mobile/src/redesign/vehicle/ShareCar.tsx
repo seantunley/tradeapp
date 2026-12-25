@@ -19,6 +19,7 @@ import { linkEnds, whatsAppInvite } from "../share/invitation";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
+import { ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 type Link = { url: string; expires_at: string };
@@ -32,13 +33,13 @@ export function liveInFeed(x: VehicleScreen, now: number): boolean {
 }
 
 /** The Share button and its sheet; the sharer's name goes into the message. */
-export function ShareButton({ sub, compact = false }: { sub: any; compact?: boolean }) {
+export function ShareButton({ sub, compact = false, tall = false }: { sub: any; compact?: boolean; tall?: boolean }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const sharer = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].filter(Boolean).join(" ");
   return <>
     <Btn label={compact ? "" : "Share"} kind="ghost" small icon="share"
-      style={compact ? { width: 44, paddingHorizontal: 0, gap: 0 } : undefined} onPress={() => setOpen(true)}
+      style={compact ? { width: 44, paddingHorizontal: 0, gap: 0 } : tall ? [ds.button, ds.tall] : undefined} textStyle={tall ? ds.buttonText : undefined} onPress={() => setOpen(true)}
       accessibilityLabel="Share this car" testID="share-open" />
     <ShareCar sub={sub} sharer={sharer} open={open} onClose={() => setOpen(false)} />
   </>;
@@ -50,7 +51,7 @@ export function shareMessage(sub: any, sharer: string, url: string, expiresAt?: 
   const ends = linkEnds(expiresAt);
   return {
     subject: `Valuation details: ${name}`,
-    text: `${who} the valuation details of a ${name} with you on TradeAPP. Read only; the link works ${ends ? `until ${ends}` : "for a limited time"}: ${url}`,
+    text: `${who} the valuation details of a ${name} with you on TradeApp. Read only; the link works ${ends ? `until ${ends}` : "for a limited time"}: ${url}`,
   };
 }
 

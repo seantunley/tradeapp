@@ -215,6 +215,11 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 ## Measuring admission and completion (#1304)
 
+Admission also notes when a server got its first real request, once, in memory (`request_admission.first_request_at`). The
+hosting's readiness and liveness checks don't count. For 90 seconds from then, new cars are refused with 503 in the one release
+that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)). Those
+answers are fast and prepare nothing, so leave them out of submission response times and error counts for that release (#1499).
+
 Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
 
 ## Warm comparison and dealer budgets (#1306)
@@ -293,6 +298,21 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
+## Advert details in the market listings (#1529, #1540)
+
+The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:
+
+| What | Cost |
+| --- | --- |
+| One AutoTrader advert page | About 29 KB compressed from the site and 0.4 s (12 adverts), then kept 24 hours for every dealer |
+| Opening the AutoTrader results for a car nobody opened that day | At most 8 advert pages, about 230 KB from the site. The first six were on their cards 0.4 s after the list, on a local server |
+| Scrolling on through 50 adverts nobody opened that day | One page per advert reached, 8 at a time. No card was still waiting when it came on screen, on a local server |
+| WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
+
+The balance is on purpose. Every card shows its details without a press, but an advert is read only when the dealer scrolls near it. Reading them all at once would cost up to 75 pages per search.
+
+A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
+
 ## What the report order fixes cost (#1499, in review)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
@@ -305,6 +325,26 @@ What is sent for the first four no longer grows with the number of cars. Countin
 - **Lists, polls and the car page** read no new column. The ownership status read carries one more short field.
 
 These are counts from the code. No timing was measured, because no page or list read changed.
+
+## Every photo in view on the dealer's own vehicle page (#1530)
+
+The owner asked on 25 December 2026 for a bigger photo with the rest of the car's photos under it. Opening the page on a computer therefore asks for every photo of the car, six at most, where it asked for one. The Give cover vehicle page already did.
+
+| Opening one car on a computer | Before | After |
+| --- | --- | --- |
+| Photo requests, own vehicle page | 1 | 1, then the others once the first is on screen (3 more for the four-photo test car) |
+| Photo bytes, a car with six photos at about 82 KB each | about 82 KB | about 490 KB, the first time only |
+| Photo requests, Give cover vehicle page | all of them | all of them |
+| Other API reads | unchanged | unchanged |
+
+The 82 KB is the mean of eight sample photos made into display copies with the server's own settings (1,000 px, quality 80; 28 to 145 KB each). Real cars were not measured. What keeps the cost down:
+
+- The large photo is never held up: the small ones wait until it has loaded.
+- Stepping to another photo is then instant, and costs nothing more. Before, each step was its own download, so a dealer who looked at every photo paid the same.
+- Photos are private, so a browser keeps the copies but asks whether each is still allowed (`private, no-cache` with an ETag). A second visit sends up to six of those checks where it sent one, each answered 304 without the picture.
+- On a connection that saves data, or a very slow one, the small photos stay as names.
+
+The cost grows with the photos of the one car on screen, never with the number of cars, covers or dealers. The display copy stays 1,000 px. The photo is 943 px wide in a 1920 px window, so it is sharp on an ordinary screen and slightly soft on a high-density one; a larger copy would cost storage and transfer for every car.
 
 ## Revision history
 

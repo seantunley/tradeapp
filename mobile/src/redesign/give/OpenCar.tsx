@@ -1,41 +1,27 @@
 /**
- * A car opened in place under its row in the desktop table (Car Feed #478 / #615, app.js giveBody's `.xrow` and
- * exGallery, desktop.css `.ex`): the photo gallery, the facts with the link to the full car page, and the cover form
- * with the gauge, or what stands instead (your cover, a declined car, out of the feed). Giving asks first.
+ * What Give cover's car pages share (Car Feed #478): the car's name, its photo gallery, and the cover form with what
+ * stands instead of it (your cover, a declined car, out of the feed). Giving asks first.
  */
 import { carName } from "@/src/utils/carName";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
-import CalendarDays from "lucide-react-native/icons/calendar-days";
-import Fuel from "lucide-react-native/icons/fuel";
-import Settings2 from "lucide-react-native/icons/settings-2";
-import CarFront from "lucide-react-native/icons/car-front";
-import Palette from "lucide-react-native/icons/palette";
-import Gauge from "lucide-react-native/icons/gauge";
-import Wrench from "lucide-react-native/icons/wrench";
-import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
 import Maximize from "lucide-react-native/icons/maximize";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
-import { km, rand } from "../format";
+import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
-import { C, LAYOUT } from "../tokens";
-import { Btn, Callout, Plate } from "../ui";
-import { serviceLabel } from "../vehicle/model";
-import { CoverBox, ReferenceSource, ReferenceValues } from "./CoverBox";
+import { C } from "../tokens";
+import { Btn, Callout } from "../ui";
+import { CoverBox, ReferenceValues } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
-import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
-import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
-import type { Tab } from "./useGiveCover";
+import { yearOf, type GiveCar } from "./filters";
+import type { CarDetail } from "./useCarDetail";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
-import { reconTotal, takesCovers } from "./view";
 
 export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
@@ -208,33 +194,24 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
   );
 }
 
-const COVER_MIN = 280;
-
-/** Keep the gallery, facts and cover form side by side while all three have room. */
-export function layoutFor(width: number) {
-  if (width >= 874) return { cols: 3, photo: 232 } as const;
-  if (width >= 620) return { cols: 2, photo: 200 } as const;
-  return { cols: 1, photo: 220 } as const;
-}
-
 /**
- * What a covering dealer can do on a car (Give cover's open row and the car page, #621): the cover form with the gauge,
+ * What a covering dealer can do on a car (#621): the cover form with the gauge,
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app, amountRef }: {
+export function CoverAction({ d, title, takes = true, onGiven, onDeclined, onSkip, app, amountRef }: {
   amountRef?: React.Ref<TextInput>;
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean; app?: boolean;
+  d: CarDetail; title: string; takes?: boolean; onSkip?: () => void; app?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const [editing, setEditing] = useState(!!editingDraft);
+  const [editing, setEditing] = useState(false);
   const sub = d.sub;
   const mine = d.mine;
   const cancelled = mine?.status === "cancelled";
   const declinedMine = mine?.status === "declined" || cancelled;
-  const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline ? "Place cover" : "Give cover";
+  const label = declinedMine ? "Give another price" : mine ? "Review cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
@@ -251,137 +228,33 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
   } else if (!open && !(app && d.opening)) { // out of the live feed or concluded: the server's can_place_cover (#454)
     action = <Callout tone="dim" lead="No longer open for covers" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
-  } else if (declinedByYou && !mine) {
-    action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine && !editing) {
     action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>
       <Text style={[TYPE.textSm, { color: C.paper }]}>It stays open until the dealer records the outcome.</Text>
       {mine.status !== "closed" && mine.status !== "accepted" ? <Btn small kind="graphite" label="Revise or renew cover"
-        style={app ? { minHeight: 44 } : undefined} onPress={() => setEditing(true)} testID="revise-cover" /> : null}
+        style={app ? { minHeight: 44 } : onSkip ? { marginTop: 8, alignSelf: "flex-start" } : undefined} onPress={() => setEditing(true)} testID="revise-cover" /> : null}
     </Callout>;
   } else {
     action = (
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
           : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is open for covers.`}</Text> : null}
-        <CoverBox app={app} amountRef={amountRef} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
+        <CoverBox app={app} amountRef={amountRef} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} onSkip={onSkip} />
       </>
     );
   }
   return (
     <>
+      {onSkip && sub && !d.error ? <ReferenceValues sub={sub} /> : null}
       {action}
-      {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <><ReferenceSource sub={sub} /><ReferenceValues sub={sub} /></> : null}
       {!d.loading ? <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
         amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} /> : null}
     </>
   );
 }
 
-export function OpenCar({ car, tab, session, onProcessed, saved, draft }: {
-  car: GiveCar; tab: Tab; session: string;
-  /** Save for later (#687), when the page has it: the car's state and a toggle. */
-  saved?: { has: (id: string) => boolean; toggle: (id: string) => unknown };
-  draft?: CoverDraft;
-  /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
-  onProcessed: (id: string, message: string, session: string) => void;
-}) {
-  const router = useRouter();
-  const { width: win } = useWindowDimensions();
-  // Start with the available content width until the expanded row is measured.
-  const [measured, setMeasured] = useState(0);
-  const [photosOpen, setPhotosOpen] = useState(false);
-  const layout = layoutFor(measured || Math.min(win, 1600) - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - 16);
-  const d = useCarDetail(car.id, session, true, draft);
-  const title = carTitle(car);
-  const sub = d.sub;
-  const spec: GiveCar = { ...car, ...sub };
-  const facts = [
-    { icon: CalendarDays, label: "Year", value: yearOf(spec) },
-    { icon: CarFront, label: "Plate", value: spec.license_number, plate: true },
-    { icon: Settings2, label: "M&M code", value: spec.tu_values_mm_code ?? spec.mm_code },
-    { icon: Fuel, label: "Fuel", value: fuelOf(spec) },
-    { icon: Settings2, label: "Transmission", value: transOf(spec) },
-    { icon: CarFront, label: "Body type", value: spec.body_type },
-    { icon: Palette, label: "Colour", value: spec.colour },
-    { icon: Gauge, label: "Mileage", value: km(spec.mileage) },
-    { icon: ClipboardCheck, label: "Service history", value: serviceLabel(spec) },
-    { icon: Wrench, label: "Recon estimate", value: sub ? rand(reconTotal(sub)) : null },
-  ];
-
-  const photos = vehiclePhotos(sub?.photos);
-  if (!photos.length && car.thumbnail) photos.push({ uri: car.thumbnail, label: "Vehicle thumbnail" });
-  const widePanel = layout.cols === 3 && s.fillPanel;
-  const gallery = (
-    <View style={[s.panel, widePanel, s.galleryPanel]}>
-      <Gallery photos={photos} title={title} height={layout.photo} fill={layout.cols === 3}
-        preview={{ open: photosOpen, setOpen: setPhotosOpen }} />
-    </View>
-  );
-  const details = (
-    <View style={[s.panel, widePanel]} testID="give-open-details">
-      <Text accessibilityRole="header" style={[s.panelTitle, s.detailsTitle]}>Vehicle details</Text>
-      <View style={s.grow}>
-        {facts.map(({ icon: Icon, label, value, plate }) => (
-          <View key={label} style={s.fact}>
-            <Icon size={15} color={C.paper} aria-hidden />
-            <Text style={s.factLabel}>{label}</Text>
-            {plate && value ? <Plate small text={value} style={s.factPlate} /> : (
-              <Text style={[s.factValue, (!value || value === "—") && s.emptyFact]}>{value || "—"}</Text>
-            )}
-          </View>
-        ))}
-      </View>
-      <View style={s.links}>
-        <Btn small kind="graphite" icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
-          onPress={() => router.push(`/cover/${car.id}` as never)} />
-        <Btn small kind="graphite" icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
-          onPress={() => router.push({ pathname: "/cover/[id]", params: { id: car.id, tab: "reports" } })} />
-        <Btn small kind="graphite" icon="gallery" label={photos.length ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
-          style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length} onPress={() => setPhotosOpen(true)} />
-      </View>
-      {saved ? <Btn small kind="graphite" icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
-        style={s.button} textStyle={s.buttonText} onPress={() => void saved.toggle(car.id)} /> : null}
-    </View>
-  );
-  const cover = (
-    <View style={[s.panel, widePanel, s.coverPanel]}>
-      <Text accessibilityRole="header" style={s.panelTitle}>Place your cover</Text>
-      <CoverAction inline d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"} editingDraft={draft?.amount !== undefined}
-        onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />
-    </View>
-  );
-
-  return (
-    <View testID="open-car" onLayout={(e) => setMeasured(Math.round(e.nativeEvent.layout.width))}>
-      {layout.cols === 3 ? (
-        <View style={[s.row, s.panelRow]}>
-          <View style={{ flex: 1.18, minWidth: 310 }}>{gallery}</View>
-          <View style={{ flex: 0.92, minWidth: 244 }}>{details}</View>
-          <View style={{ flex: 1.02, minWidth: COVER_MIN }}>{cover}</View>
-        </View>
-      ) : layout.cols === 2 ? (
-        <View style={s.row}>
-          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>{gallery}{details}</View>
-          <View style={{ width: COVER_MIN }}>{cover}</View>
-        </View>
-      ) : (
-        <View style={{ gap: 8 }}>{gallery}{details}{cover}</View>
-      )}
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  panelRow: { alignItems: "stretch" },
-  fillPanel: { flex: 1 },
-  panel: { borderWidth: 1, borderColor: C.mist, borderRadius: 9, backgroundColor: C.ink, padding: 9 },
-  galleryPanel: { padding: 5 },
   grow: { flexGrow: 1 },
-  coverPanel: { gap: 8 },
-  panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
-  detailsTitle: { fontSize: 16, lineHeight: 22 },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
   round: { position: "absolute", top: "50%", transform: [{ translateY: -20 }], width: 40, height: 40, borderRadius: 20,
     borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
@@ -406,13 +279,5 @@ const s = StyleSheet.create({
   caption: { textAlign: "center", flexShrink: 1 },
   largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
   lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
-  fact: { flexDirection: "row", alignItems: "center", flexGrow: 1, gap: 8, minHeight: 25, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
   factLabel: { ...body(500), fontSize: 13, lineHeight: 18, color: C.paper },
-  factValue: { ...body(600), flex: 1, fontSize: 14, lineHeight: 18, color: C.white, textAlign: "right" },
-  factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
-  emptyFact: { color: C.dusk },
-  links: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 6 },
-  link: { flexGrow: 1 },
-  button: { minHeight: 36, paddingHorizontal: 6, gap: 6 },
-  buttonText: { fontSize: 13, lineHeight: 18 },
 });

@@ -30,7 +30,7 @@ export type PdfOpts = {
 
 /** What a blocked tab says: Download is named only where the screen has that button (#1499). */
 export const tabBlocked = (hasDownload?: boolean) =>
-  `Your browser blocked the new tab. Allow pop-ups for TradeAPP${hasDownload ? ", or use Download." : ", then try again."}`;
+  `Your browser blocked the new tab. Allow pop-ups for TradeApp${hasDownload ? ", or use Download." : ", then try again."}`;
 
 const isPdf = (type: string | null | undefined) => (type || "").toLowerCase().includes("application/pdf");
 const refused = (status: number) => new Error(FAILURES[status] ?? `The report couldn't be opened (the server answered ${status}).`);

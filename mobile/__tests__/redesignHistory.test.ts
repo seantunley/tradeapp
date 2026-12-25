@@ -17,7 +17,7 @@ const ROWS = [
 
 describe("history", () => {
   it("maps statuses onto the design's", () => {
-    expect(ROWS.map(statusOf)).toEqual(["In Progress", "In Progress", "Deal Done", "In Progress", "No Deal Done", "In Progress"]);
+    expect(ROWS.map(statusOf)).toEqual(["No outcome", "No outcome", "Deal done", "No outcome", "No deal", "No outcome"]);
   });
   it("names the timeframes as their chips do (prototype vHistory, #622)", () => {
     expect(range("this", NOW).label).toBe("This month");
@@ -30,23 +30,23 @@ describe("history", () => {
   it("counts this month, newest first, without retracted cars", () => {
     const v = view(ROWS, "this", "All", "", NOW);
     expect(v.shown.map((r) => r.raw.id)).toEqual(["a", "b"]);
-    expect(v.summary).toBe("This month · 2 vehicles submitted · 0 deals done");
+    expect(v.summary).toBe("This month · 2 vehicles closed · 0 deals done");
   });
   it("chips, counts and search over all time", () => {
-    const v = view(ROWS, "all", "Deal Done", "", NOW);
-    expect(v.counts).toEqual({ All: 5, "In Progress": 3, "Deal Done": 1, "No Deal Done": 1, "Check valuation": 1 });
+    const v = view(ROWS, "all", "Deal done", "", NOW);
+    expect(v.counts).toEqual({ All: 5, "No outcome": 3, "Deal done": 1, "No deal": 1, "Check valuation": 1 });
     expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
     expect(view(ROWS, "all", "Check valuation", "", NOW).shown.map(row => row.raw.id)).toEqual(["d"]);
-    expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
+    expect(v.summary).toBe("All time · 5 vehicles closed · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW).shown).split("\n");
-    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,In Progress`);
+    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},,712000,,No outcome`);
   });
   it("reuses the sorted period and the server counts across searches and chip changes", () => {
     const period = historyPeriod(ROWS, "all", NOW, { all: 250, done: 100, nodeal: 10, progress: 140, check: 20 }, true);
-    const result = filterHistory(period, "In Progress", "bmw");
+    const result = filterHistory(period, "No outcome", "bmw");
     expect(result.shown.map(r => r.raw.id)).toEqual(["b"]);
     expect(result.counts.All).toBe(250);
     expect(filterHistory(period, "Check valuation", "").shown.map(r => r.raw.id)).toEqual(["d"]);

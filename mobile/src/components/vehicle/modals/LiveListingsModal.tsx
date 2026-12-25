@@ -3,11 +3,12 @@
 // and summarised (LiveListingsResults). One site tab at a time; the backend caches each search for 30 minutes.
 // -----------------------------------------------------------------------------
 import React, { useMemo } from "react";
-import { View, Text, Modal, ScrollView, StyleSheet, Image, useWindowDimensions } from "react-native";
+import { View, Text, Modal, StyleSheet, Image, useWindowDimensions } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { LiveListingsResults } from "@/src/components/vehicle/LiveListingsResults";
+import { Scroller } from "@/src/redesign/ScrollRegion";
 import { SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { spacing, radius } from "@/src/theme";
 
@@ -89,7 +90,7 @@ export function LiveListingsModal({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={{ maxHeight: maxBodyHeight }} contentContainerStyle={styles.bodyContent}>
+          <Scroller style={{ maxHeight: maxBodyHeight }} contentContainerStyle={styles.bodyContent}>
             {visible ? (
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
                 // the derivative's production years when known, as the original buttons searched
@@ -103,7 +104,7 @@ export function LiveListingsModal({
                 {tab.advisory} Go through the listings carefully before drawing a conclusion.
               </Text>
             </View>
-          </ScrollView>
+          </Scroller>
         </View>
       </View>
     </PopupModal>

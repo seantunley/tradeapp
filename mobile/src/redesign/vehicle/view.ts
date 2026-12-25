@@ -26,7 +26,7 @@ export function coverStatus(c: Cover, deal: any): { text: string; tone: "green" 
     const text = c.status === "accepted" ? "Accepted" : c.status === "expired" ? "Expired" : "Closed";
     return { text, tone: "sand", bought: false, result: false };
   }
-  return { text: c.status === "declined" ? "Declined" : "Open", tone: c.status === "declined" ? "sand" : "white", bought: false, result: false };
+  return { text: c.status === "declined" ? "Declined" : "Active", tone: c.status === "declined" ? "sand" : "white", bought: false, result: false };
 }
 
 /**

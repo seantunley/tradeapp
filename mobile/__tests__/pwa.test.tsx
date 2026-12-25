@@ -157,13 +157,13 @@ describe("installable", () => {
     expect(html).toMatch(/perspective: \d+px/);
     expect(html).toMatch(/@keyframes boot-turn/);
     expect(html).toMatch(/@keyframes boot-line/);
-    expect(boot).toContain('<span class="sr">Loading TradeAPP</span>');
+    expect(boot).toContain('<span class="sr">Loading TradeApp</span>');
     expect(boot).toContain('<div class="lines" aria-hidden="true">');
     expect(boot).toContain('<div class="stage" aria-hidden="true">');
     expect(boot).toContain('src="/icons/icon-192.png" width="104" height="104" alt=""');
     const lines = boot.match(/<div class="lines" aria-hidden="true">([\s\S]*?)<\/div>/)?.[1] ?? "";
     expect([...lines.matchAll(/<span>(.*?)<\/span>/g)].map((m) => m[1])).toEqual([
-      "Loading TradeAPP…", "Kicking the tyres…", "Haggling with the numbers…",
+      "Loading TradeApp…", "Kicking the tyres…", "Haggling with the numbers…",
       "Polishing the bonnet…", "Checking the spare wheel…", "Warming up the showroom…",
     ]);
     expect(boot).not.toMatch(/\sstyle=/); // no inline style attributes required
@@ -262,9 +262,9 @@ describe("Android browsers that can only add a badged shortcut (#251)", () => {
 
 describe("web push notifications (#178)", () => {
   test("shows the server's generic message with its event id", () => {
-    const n = pushNotice({ title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it.", event_id: "aB3_-x9" });
-    expect(n.title).toBe("TradeAPP");
-    expect(n.options.body).toBe("You have a new update. Open TradeAPP to see it.");
+    const n = pushNotice({ title: "TradeApp", body: "You have a new update. Open TradeApp to see it.", event_id: "aB3_-x9" });
+    expect(n.title).toBe("TradeApp");
+    expect(n.options.body).toBe("You have a new update. Open TradeApp to see it.");
     expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
     expect(n.options.tag).toBe("aB3_-x9");
   });
@@ -272,7 +272,7 @@ describe("web push notifications (#178)", () => {
   test("anything odd falls back to the generic message and drops a malformed id", () => {
     for (const bad of [null, "text", 42, {}, { event_id: "../../admin" }, { event_id: "<script>" }, { title: 7, body: [] }]) {
       const n = pushNotice(bad);
-      expect(n.title).toBe("TradeAPP");
+      expect(n.title).toBe("TradeApp");
       expect(n.options.body).toMatch(/new update/);
       expect(n.options.data.event_id).toMatch(/^[\w-]*$/);
     }

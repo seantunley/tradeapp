@@ -30,7 +30,7 @@ export async function checkForRequiredUpdate(): Promise<void> {
     const prompt = () =>
       Alert.alert(
         "Update required",
-        `This version of TradeAPP (${current}) is no longer supported. Please update to continue.`,
+        `This version of TradeApp (${current}) is no longer supported. Please update to continue.`,
         [{ text: "Update", onPress: () => { if (url) Linking.openURL(url).catch(reportCaughtWithoutDetail("open the app store")); setTimeout(prompt, 500); } }],
         { cancelable: false },
       );

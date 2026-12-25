@@ -85,7 +85,7 @@ async def register_webhook(lago: Lago) -> None:
         return
     found = await lago.ok("GET", "/webhook_endpoints?per_page=100")
     have = next((e for e in found.get("webhook_endpoints") or [] if e.get("webhook_url") == url), None)
-    body = {"webhook_endpoint": {"webhook_url": url, "signature_algo": "hmac", "name": "TradeAPP",
+    body = {"webhook_endpoint": {"webhook_url": url, "signature_algo": "hmac", "name": "TradeApp",
                                  "event_types": list(webhooks.INVOICE_EVENTS)}}
     if have is None:
         await lago.ok("POST", "/webhook_endpoints", body)
@@ -381,7 +381,7 @@ async def _summary(now: datetime) -> None:
     lines += [f"Overdue: {i['payer']}, invoice {i['number']}, "
               f"{notices.rands(i['total_cents'] - int(i.get('paid_cents') or 0))} due." for i in late[:50]]
     lines += [f"On hold: {h['id']} since {notices.sast(h['since'])}." for h in held[:50]]
-    await notices.to_owner("summary", today_sast(now), f"TradeAPP billing summary, {notices.sast(today_sast(now))}", lines)
+    await notices.to_owner("summary", today_sast(now), f"TradeApp billing summary, {notices.sast(today_sast(now))}", lines)
 
 
 # ---------------------------------------------------------------- the loop

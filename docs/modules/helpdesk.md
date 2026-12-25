@@ -114,6 +114,10 @@ Issue status checks are manager-initiated. A dealer sees the support resolution,
 
 The [queue](../../backend/routes/helpdesk.py) reads its page and its counts at the same time. The latest-change timestamp is always read before them: a ticket that changes while they are read is newer than the timestamp, so the next check finds it.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The desk's own wording spells the brand "TradeApp". Queues, replies and permissions are unchanged.
+
 ## Revision history
 
 | Date | Change |

@@ -1,244 +1,164 @@
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import Barcode from "lucide-react-native/icons/barcode";
-import CalendarDays from "lucide-react-native/icons/calendar-days";
-import CarFront from "lucide-react-native/icons/car-front";
-import Fuel from "lucide-react-native/icons/fuel";
-import Gauge from "lucide-react-native/icons/gauge";
-import Palette from "lucide-react-native/icons/palette";
-import Settings2 from "lucide-react-native/icons/settings-2";
+/** Give cover detail on a computer (owner, 25 Dec 2026, #1530): the photos beside Your cover, then everything the covering dealer
+ *  may see about the car, all open. It shares its frame, photos and cards with Get cover detail (vehicle/VehicleDesktop). */
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import Clock from "lucide-react-native/icons/clock";
 
-import { km } from "../format";
-import { body, mono, TYPE } from "../fonts";
-import { NavIcon } from "../NavIcon";
-import { Page } from "../Page";
-import { ScrollRegion } from "../ScrollRegion";
-import { C, radius } from "../tokens";
+import { km, rand } from "../format";
+import { body } from "../fonts";
+import { C, CONTROL } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
-import { Back, Btn, Panel, Plate, Tag } from "../ui";
+import { Btn, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
+import { D, ds } from "../vehicle/desktopStyles";
+import { BackLink, Card, DetailFrame, Facts, Line, Lines, ListingLines, ReportLine, Split, Thirds } from "../vehicle/detailDesktop";
+import { DesktopGallery } from "../vehicle/DesktopGallery";
+import { MileageForAge } from "../vehicle/MileageForAge";
 import { conditionLabel } from "../vehicle/model";
-import { SiteButtons } from "../vehicle/Tabs";
 import type { SiteSummary } from "../vehicle/useMarket";
-import { ConditionService, Recalls, Recon, Section } from "./DetailSections";
-import { BAND_LABELS, fuelOf, mileageScale, transOf, yearOf } from "./filters";
-import { Gallery } from "./OpenCar";
+import { conditionRows } from "./DetailSections";
+import { fuelOf, transOf, yearOf } from "./filters";
 import type { CarDetail } from "./useCarDetail";
+import { reconTotal } from "./view";
 
 type QueueNavigation = { previous: () => void; next: () => void; position: string };
+type Sub = CarDetail["sub"];
 
-function ReportsStrip({ d, onReports }: { d: CarDetail; onReports: () => void }) {
-  return (
-    <Panel style={s.strip} testID="gallery-reports-strip">
-      <Btn small kind="graphite" icon="vinReports" label={`Reports (${d.reports.length})`} accessibilityLabel={`Reports (${d.reports.length})`}
-        onPress={onReports} style={[s.button, s.reportsButton]} textStyle={s.reportsLabel} testID="open-reports" />
-    </Panel>
-  );
+const gradeTone = (condition: string) => (condition === "Excellent" || condition === "Very good" ? "green" : "dim");
+/** A car loaded as "Vehicle unseen" says only this about its condition and recon (owner, 18 Dec 2026, #1330). */
+const subjectToView = <Text style={[ds.value, { paddingTop: 10 }]} testID="subject-to-view">Subject to View</Text>;
+
+function Condition({ sub }: { sub: Sub }) {
+  const condition = conditionLabel(sub);
+  const scores = [["Cosmetic", sub.cosmetic_condition], ["Interior", sub.interior_condition],
+    ["Mechanical", sub.mechanical_condition], ["General", sub.history_condition]].filter(([, score]) => score != null);
+  return <Card title="Condition & service" right={condition && !sub.unseen ? <Tag label={condition} tone={gradeTone(condition)} /> : null}>
+    {sub.unseen ? subjectToView : <>
+      <Lines>{conditionRows(sub, true).map(([label, value]) => <Line key={label} label={label} value={value} />)}</Lines>
+      {scores.length ? <View style={s.scores}>
+        {scores.map(([label, score]) => <View key={label} style={s.score}>
+          <Text style={ds.label}>{label}</Text>
+          <Text style={[s.scoreValue, score === 10 && { color: D.green }]}>{`${score}/10`}</Text>
+        </View>)}
+      </View> : null}
+    </>}
+  </Card>;
 }
 
-type VehicleFact = { Icon: typeof CarFront; label: string; value: string | number | null | undefined; code?: boolean; plate?: boolean };
-
-const mileageColors = [C.green, "#A9D97D", C.sand, C.amber, C.red];
-
-function MileageHeatmap({ sub, now }: { sub: CarDetail["sub"]; now: number }) {
-  const scale = mileageScale(sub, new Date(now));
-  return (
-    <View style={[s.specColumn, s.specDivider, s.mileage]} testID="cover-mileage-heatmap">
-      <View style={s.mileageTitle}>
-        <Gauge size={17} color={C.paper} aria-hidden />
-        <Text style={s.mileageLabel}>Mileage</Text>
-      </View>
-      <Text style={s.mileageValue}>{km(sub.mileage)}</Text>
-      {scale ? (
-        <>
-          <View style={s.heatRail} aria-hidden>
-            <View style={s.heatScale}>
-              {mileageColors.map((color, i) => (
-                <View key={color} style={[s.heatCell, { backgroundColor: color }, scale.band !== i && s.heatDim]}>
-                  <View style={s.heatHighlight} />
-                </View>
-              ))}
-              <View style={[s.heatMarker, { left: `${Math.max(2, Math.min(98, scale.position * 100))}%` }]} />
-            </View>
-          </View>
-          <Text style={[s.mileageBand, { color: mileageColors[scale.band], backgroundColor: `${mileageColors[scale.band]}1A` }]}>{BAND_LABELS[scale.band]} for its age</Text>
-        </>
-      ) : <Text style={s.label}>{sub.mileage == null ? "Mileage unavailable" : "Model year unavailable"}</Text>}
-    </View>
-  );
+function Recon({ sub }: { sub: Sub }) {
+  const items: any[] = sub.reconditioning_items ?? [];
+  return <Card title="Reconditioning" style={{ flexGrow: 0 }} right={sub.unseen ? null : <Text style={s.total}>{rand(reconTotal(sub))}</Text>}>
+    {sub.unseen ? subjectToView : items.length ? <Lines>
+      {items.map((r, i) => <Line key={i} strong label={r?.category || "Reconditioning"}
+        sub={r?.area || (r?.label !== r?.category ? r?.label : undefined)} value={rand(Number(r?.amount_zar) || 0)} />)}
+    </Lines> : <Text style={[ds.small, s.none]}>No items listed.</Text>}
+  </Card>;
 }
 
-function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: number; stretch: boolean }) {
-  const [expanded, setExpanded] = useState(false);
-  const identities: VehicleFact[] = [
-    { Icon: CarFront, label: "Plate", value: sub.license_number, plate: true },
-    { Icon: Barcode, label: "VIN", value: sub.vin, code: true },
-    { Icon: Settings2, label: "Engine no.", value: sub.engine_number, code: true },
-  ];
-  const specs: VehicleFact[] = [
-    { Icon: Palette, label: "Colour", value: sub.colour },
-    { Icon: Settings2, label: "Transmission", value: transOf(sub) },
-    { Icon: Fuel, label: "Fuel", value: fuelOf(sub) },
-    { Icon: CarFront, label: "Body type", value: sub.body_type },
-    { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
-    { Icon: Settings2, label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code },
-    ...(expanded ? identities : []),
-  ];
-  return (
-    <View style={stretch && s.grow}>
-      <Section compact title="Vehicle details" testID="cover-vehicle-details">
-        <View style={s.specs}>
-          <View style={s.specColumn}>
-            {specs.map(({ Icon, label, value, code, plate }) => (
-              <View key={label} style={[s.fact, plate && s.plateFact]}>
-                <Icon size={16} color={C.paper} aria-hidden />
-                <Text style={s.factLabel}>{label}</Text>
-                {plate && typeof value === "string" && value ? <Plate small text={value} style={s.factPlate} /> : (
-                  <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
-                )}
-              </View>
-            ))}
-            <Pressable testID="cover-identifiers" accessibilityRole="button" accessibilityState={{ expanded }}
-              onPress={() => setExpanded(!expanded)} style={s.identifiers}>
-              <NavIcon name="vinReports" size={17} color={C.paper} />
-              <Text style={s.toggle}>{expanded ? "Hide identifiers" : "View identifiers"}</Text>
-              <View style={expanded && { transform: [{ rotate: "180deg" }] }}><NavIcon name="down" size={18} color={C.green} /></View>
-            </Pressable>
-          </View>
-          <MileageHeatmap sub={sub} now={now} />
-        </View>
-      </Section>
-    </View>
-  );
+function Reports({ d, onReport }: { d: CarDetail; onReport: (report: any) => void }) {
+  return <Card title="Reports" testID="cover-reports">
+    {d.historyMessage ? <Text style={[ds.small, s.none]}>{d.historyMessage}</Text> : null}
+    {d.reports.length ? <Lines fill>
+      {d.reports.map((r: any) => <ReportLine key={r.id ?? r.type} title={r.name || r.type}
+        sub={r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}
+        action={r.status === "delivered" ? <Btn small label="View" onPress={() => onReport(r)} testID={`report-view-${r.type}`}
+          accessibilityLabel={`View ${r.name || r.type}`} style={ds.button} textStyle={ds.buttonText} /> : <Tag label="Processing" tone="dim" />} />)}
+    </Lines> : <Text style={[ds.small, s.none]}>{"The seller hasn't ordered any reports."}</Text>}
+  </Card>;
 }
 
-export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onReports, onListings, onTrustReport, queue, status, cover }: {
-  d: CarDetail; title: string; now: number; market: SiteSummary[];
-  onBack: () => void; fromDesk: boolean; onReports: () => void; queue: QueueNavigation | null;
+function Recalls({ sub }: { sub: Sub }) {
+  const found = sub.vehicle_insights;
+  const titles = (items: any[] | undefined) => (items ?? []).map(item => item.title);
+  const groups = [["Recalls", titles(found?.recalls)], ["Common issues", titles(found?.common_issues)],
+    ["Before you buy", found?.buying_checklist ?? []]].filter(([, items]) => items.length) as [string, string[]][];
+  return <Card title="Recalls & known issues">
+    {groups.length ? <>
+      {groups.map(([title, items], i) => <View key={title} style={i > 0 && ds.rule}>
+        <Text style={[ds.label, s.groupTitle]}>{title}</Text>
+        <Lines>{items.map((item, n) => <View key={n} style={ds.row}>
+          <View style={s.bullet} />
+          <Text style={[ds.rowLabel, { color: C.white, flex: 1 }]}>{item}</Text>
+        </View>)}</Lines>
+      </View>)}
+      <Text style={[ds.small, ds.rule, s.guidance]}>General guidance · confirm recall status with the manufacturer by VIN</Text>
+    </> : <Text style={[ds.small, s.none]}>No report available yet.</Text>}
+  </Card>;
+}
+
+export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, onListings, onTrustReport, queue, saved, status, cover }: {
+  d: CarDetail; now: number; market: SiteSummary[];
+  onBack: () => void; fromDesk: boolean; onReport: (report: any) => void; queue: QueueNavigation | null; saved: { on: boolean; toggle: () => void } | null;
   onListings: (site: SiteSummary) => void;
   onTrustReport: () => void;
   status: React.ReactNode; cover: React.ReactNode;
 }) {
-  const { width } = useWindowDimensions();
-  const stacked = width < 1280;
-  const [photosOpen, setPhotosOpen] = useState(false);
   const sub = d.sub;
   const condition = conditionLabel(sub);
-  const metadata = [sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join("  ·  ");
-  return (
-    <Page fit testID="cover-car" style={s.page}>
-      <VehicleDetailHeader modelInTitle testID="cover-vehicle-header" year={yearOf(sub)}
-        make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
-        back={<Back compact label={fromDesk ? "Back to Trading desk" : "Back to Give cover"} onPress={onBack} testID="cover-back" />}
-        report={<TrustReportButton simple certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="open-trust-report" onPress={onTrustReport} />}
-        actions={queue ? (
-          <View style={s.metadata} accessibilityLabel="Give cover queue">
-            <Btn small kind="graphite" icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />
-            <Text style={s.label}>{queue.position}</Text>
-            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={[s.button, s.nextButton]} testID="cover-next" />
-          </View>
-        ) : null}>
-        <View style={s.metadata}>
-          {metadata ? <Text style={s.metaText}>{metadata}</Text> : null}
-          {condition ? <Tag label={condition} tone={condition === "Excellent" || condition === "Very good" ? "green" : "dim"} /> : null}
-          {d.canPlace && d.feedUntil ? (
-            <View style={s.feed}>
-              <NavIcon name="clock" size={14} color={C.amber} />
-              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now).replace(" left open for covers", " left")}</Text>
-            </View>
-          ) : null}
-        </View>
-      </VehicleDetailHeader>
-      <ScrollRegion style={s.fill} contentContainerStyle={s.detailContent} testID="cover-detail-scroll">
-        {d.historyMessage ? <Text style={s.metaText}>{d.historyMessage}</Text> : null}
-        <View style={[s.columns, stacked && s.stacked]}>
-          <View style={[s.column, { gap: 0 }, !stacked && s.galleryColumn]}>
-            <View style={[s.gallery, !stacked && s.grow]} testID="cover-vehicle-gallery">
-              <Gallery sub={sub} title={title} aspectRatio={stacked ? 2.25 : 1.7} fill={!stacked}
-                preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
-            </View>
-            <ReportsStrip d={d} onReports={onReports} />
-          </View>
-          <View style={[s.column, !stacked && s.detailsColumn]}>
-            <View style={s.columns} testID="cover-and-listings">
-              <Panel style={[s.coverPanel, s.coverWidth]} testID="cover-panel">
-                <View style={s.coverHeader}>
-                  <Text accessibilityRole="header" style={s.coverTitle}>Your cover</Text>
-                  {status}
-                </View>
-                {cover}
-              </Panel>
-              <View style={s.listingsWidth} testID="cover-live-listings">
-                <Section title="Live listings" compact>
-                  <SiteButtons sites={market} onOpen={onListings} flat />
-                </Section>
-              </View>
-            </View>
-            <VehicleDetails sub={sub} now={now} stretch={!stacked} />
-          </View>
-        </View>
-        <View style={[s.columns, stacked && s.stacked]} testID="cover-condition-panels">
-          <View style={!stacked && s.conditionColumn}><ConditionService sub={sub} compact /></View>
-          <View style={!stacked && s.equalColumn}><Recon sub={sub} compact /></View>
-          <View style={!stacked && s.equalColumn}><Recalls sub={sub} compact /></View>
-        </View>
-      </ScrollRegion>
-    </Page>
-  );
+  return <DetailFrame testID="cover-car" scrollID="cover-detail-scroll" header={
+    <VehicleDetailHeader testID="cover-vehicle-header" year={yearOf(sub)}
+      make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
+      back={<BackLink label={fromDesk ? "Back to Trading desk" : "Back to Give cover"} onPress={onBack} testID="cover-back" />}
+      actions={<>
+        {saved ? <Btn small icon="bookmark" label={saved.on ? "Saved for later" : "Save for later"} on={saved.on} accessibilityLabel={saved.on ? "Saved for later. Remove" : "Save for later"}
+          onPress={saved.toggle} style={[ds.button, ds.tall]} textStyle={ds.buttonText} testID="cover-save" /> : null}
+        {queue ? <View style={s.queue} accessibilityLabel="Give cover queue">
+        <Btn small icon="back" label="Previous" onPress={queue.previous} style={[ds.button, ds.tall]} textStyle={ds.buttonText} testID="cover-prev" />
+        <Text style={ds.text}>{queue.position}</Text>
+        <Btn small icon="chevron" label="Next" onPress={queue.next} style={[ds.button, ds.tall, { flexDirection: "row-reverse" }]} textStyle={ds.buttonText} testID="cover-next" />
+        </View> : null}
+      </>}>
+      <View style={ds.meta}>
+        <Text style={ds.text}>{[sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join(" · ")}</Text>
+        {condition ? <Tag label={condition} tone={gradeTone(condition)} /> : null}
+        {d.canPlace && d.feedUntil ? <View style={ds.feed}>
+          <Clock size={13} color={D.amber} />
+          <Text style={ds.feedText}>{feedCountdown(d.feedUntil, now).replace(" left open for covers", " left")}</Text>
+        </View> : null}
+      </View>
+    </VehicleDetailHeader>}>
+    <Split>
+      <DesktopGallery key={sub.id} sub={sub} testID="cover-vehicle-gallery" />
+      <Card title="Your cover" right={status} testID="cover-panel">
+        <View style={s.cover}>{cover}</View>
+        <TrustReportButton flat block certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="open-trust-report" onPress={onTrustReport} />
+      </Card>
+    </Split>
+    <Split>
+      <Card title="Vehicle details" testID="cover-vehicle-details">
+        <Facts items={[
+          { label: "Year", value: yearOf(sub) },
+          { label: "Body type", value: sub.body_type },
+          { label: "Colour", value: sub.colour },
+          { label: "Transmission", value: transOf(sub) },
+          { label: "Fuel", value: fuelOf(sub) },
+          { label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
+          { label: "VIN", value: sub.vin, code: true },
+          { label: "Registration", value: sub.license_number, code: true },
+          { label: "Engine no.", value: sub.engine_number, code: true },
+        ]} />
+        <MileageForAge brief sub={sub} now={now} />
+      </Card>
+      <Card title="Live listings" testID="cover-live-listings"><ListingLines sites={market} onOpen={onListings} /></Card>
+    </Split>
+    <Thirds testID="cover-condition-panels">
+      <Condition sub={sub} />
+      <><Recon sub={sub} /><Reports d={d} onReport={onReport} /></>
+      <Recalls sub={sub} />
+    </Thirds>
+  </DetailFrame>;
 }
 
 const s = StyleSheet.create({
-  page: { paddingTop: 4, paddingHorizontal: 12, paddingBottom: 10, gap: 12 },
-  metadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  metaText: { ...TYPE.textSm, color: C.paper },
-  label: { ...body(500), fontSize: 13, color: C.paper },
-  feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.amber, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
-  feedText: { ...body(600), fontSize: 14, color: C.amber },
-  columns: { flexDirection: "row", alignItems: "stretch", gap: 12 },
-  stacked: { flexDirection: "column" },
-  column: { gap: 10, minWidth: 0 },
-  galleryColumn: { flex: 2.08 },
-  detailsColumn: { flex: 3 },
-  listingsWidth: { flex: 1, minWidth: 230 },
-  coverWidth: { flex: 1.38, minWidth: 324 },
-  conditionColumn: { flex: 1.38, minWidth: 0 },
-  equalColumn: { flex: 1, minWidth: 0 },
-  fill: { flex: 1, minHeight: 0 },
-  detailContent: { gap: 14, paddingBottom: 6 },
-  grow: { flexGrow: 1 },
-  gallery: { borderWidth: 1, borderBottomWidth: 0, borderColor: C.fog, borderTopLeftRadius: radius.block, borderTopRightRadius: radius.block, backgroundColor: C.ink, padding: 2 },
-  strip: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", borderColor: C.fog,
-    borderTopColor: C.mist, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 12, paddingVertical: 4, gap: 8, overflow: "visible" },
-  reportsButton: { paddingHorizontal: 8, gap: 6 },
-  reportsLabel: { fontSize: 13 },
-  button: { borderRadius: 7, minHeight: 36 },
-  nextButton: { flexDirection: "row-reverse" },
-  coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 10, borderColor: C.fog, backgroundColor: C.ink },
-  coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
-  coverTitle: { ...body(700), fontSize: 22, lineHeight: 27, color: C.white },
-  specs: { flexDirection: "row", alignItems: "stretch", gap: 10 },
-  specColumn: { flex: 1, minWidth: 0, gap: 5 },
-  identifiers: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 30, alignSelf: "flex-start" },
-  toggle: { ...body(600), color: C.green, fontSize: 15 },
-  specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
-  fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
-  plateFact: { alignItems: "center" },
-  factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
-  factLabel: { ...body(400), color: C.paper, fontSize: 15, lineHeight: 20, flexShrink: 0 },
-  factValue: { ...body(500), color: C.white, fontSize: 15, lineHeight: 20, flex: 1, minWidth: 0, textAlign: "right" },
-  code: { ...mono, letterSpacing: 0.3 },
-  mileage: { flex: 0.82, alignItems: "flex-start", paddingLeft: 20, gap: 10 },
-  mileageTitle: { flexDirection: "row", alignItems: "center", gap: 6 },
-  mileageLabel: { ...body(700), color: C.white, fontSize: 15, lineHeight: 20 },
-  mileageValue: { ...body(700), color: C.white, fontSize: 27, lineHeight: 32, fontVariant: ["tabular-nums"] },
-  mileageBand: { ...body(700), fontSize: 15, lineHeight: 20, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 5, overflow: "hidden" },
-  heatRail: { width: "100%", backgroundColor: "#0B0D10", paddingHorizontal: 4, borderWidth: 1, borderTopColor: "#101318",
-    borderBottomColor: "#48515A", borderLeftColor: "#2A3038", borderRightColor: "#2A3038", borderRadius: 7 },
-  heatScale: { flexDirection: "row", alignItems: "center", gap: 3, paddingVertical: 4 },
-  heatCell: { flex: 1, height: 14, borderRadius: 4, borderBottomWidth: 2, borderBottomColor: "#00000055", overflow: "hidden" },
-  heatHighlight: { height: 2, backgroundColor: "#FFFFFF55" },
-  heatMarker: { position: "absolute", top: 1, width: 6, height: 20, backgroundColor: C.white,
-    borderRadius: 3, borderWidth: 1, borderColor: "#474F54", transform: [{ translateX: -3 }] },
-  heatDim: { opacity: 0.7 },
+  queue: { flexDirection: "row", alignItems: "center", gap: 10 },
+  cover: { flexGrow: 1, justifyContent: "space-between", gap: 12, paddingTop: 12, paddingBottom: 10 },
+  none: { paddingTop: 10 },
+  total: { ...body(700), fontSize: 17, lineHeight: 23, color: C.white },
+  scores: { flexGrow: 1, flexDirection: "row", flexWrap: "wrap", alignContent: "flex-end", gap: 8, paddingTop: 8 },
+  score: { flexGrow: 1, flexBasis: "40%", backgroundColor: "#0D0E10", borderWidth: 1, borderColor: D.border, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 9 },
+  scoreValue: { ...body(700), fontSize: 15, lineHeight: 20, color: C.white },
+  groupTitle: { paddingTop: 12, paddingBottom: 2 },
+  bullet: { width: 5, height: 5, backgroundColor: CONTROL.inactiveThumb },
+  guidance: { marginTop: "auto", paddingTop: 10 },
 });

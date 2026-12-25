@@ -16,10 +16,10 @@ describe("covers", () => {
     expect(coverRange([covers[2]])).toBeNull();
   });
 
-  it("an open deal says Open or Declined; a closed one says what became of each cover (#462)", () => {
+  it("an open deal says Active or Declined; a closed one says what became of each cover (#462)", () => {
     const open = { done: null };
     expect(coverStatus({ id: "a", price_zar: 1, status: "declined" }, open)).toMatchObject({ text: "Declined", result: false });
-    expect(coverStatus({ id: "a", price_zar: 1 }, open)).toMatchObject({ text: "Open", tone: "white", result: false });
+    expect(coverStatus({ id: "a", price_zar: 1 }, open)).toMatchObject({ text: "Active", tone: "white", result: false });
     const sold = { done: true, sold: true, sale_price_zar: 335000, buyer: { kind: "cover", cover_id: "a" } };
     expect(coverStatus({ id: "a", price_zar: 338000, status: "accepted" }, sold)).toMatchObject({ text: "Bought for R 335 000", tone: "green", bought: true, result: true });
     expect(coverStatus({ id: "b", price_zar: 322000, status: "closed" }, sold)).toMatchObject({ bought: false, result: true, tone: "sand" });

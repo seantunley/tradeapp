@@ -173,6 +173,10 @@ The start screen waits for the saved-draft lookup and a fresh verification respo
 
 The review step mounts a new check before Submit application. Its response is consumed once. If verification fails, the dealer can retry in place without losing uploaded documents or entering information again. In Security NOC, Start application identifies the initial draft check. Access requests includes final submission.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The application form, its emails and the answer page spell the brand "TradeApp". Steps, documents and retention are unchanged.
+
 ## Revision history
 
 16 December 2026 — #991. Added optional purchase prefill and attribution after admin acceptance.

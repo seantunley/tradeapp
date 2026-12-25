@@ -9,6 +9,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { LAST_UPDATED } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
 import { TYPE } from "../fonts";
+import { DESK_TITLE } from "../Page";
 import { C, LAYOUT, radius } from "../tokens";
 import { SupportShell } from "./SupportShell";
 import { PolicyArticle, SECTIONS } from "./PolicyArticle";
@@ -20,7 +21,7 @@ function Privacy() {
   const at = useRef<number[]>([]);
   const head = (
     <>
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Privacy policy</Text>
+      <Text accessibilityRole="header" style={[wide ? DESK_TITLE : TYPE.displayMd, { color: C.white }]}>Privacy policy</Text>
       <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{`Last updated ${LAST_UPDATED} · POPIA compliant`}</Text>
     </>
   );

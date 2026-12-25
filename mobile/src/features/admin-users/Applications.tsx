@@ -5,7 +5,6 @@
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { useDialog, type Dialog } from "@/src/components/feedback/dialog";
-import { sastLocaleString } from "@/src/utils/sast";
 import { LABELS } from "@/src/redesign/onboarding/model";
 import { Badge, Button, PageHeader, Tabs, useAdminUi } from "../admin-shell/ui";
 import { useStepUp } from "../admin-shell/useStepUp";
@@ -13,6 +12,7 @@ import { useRead, useSearch } from "./access";
 import { openAcceptApplication, openDeclineApplication, openRequestInfo, type Applicant } from "./ApplicationDecision";
 import { SearchBox } from "./SearchBox";
 import { DocumentList, type FiledDocument } from "./VerificationDocuments";
+import { adminTime } from "@/src/features/admin-shell/dates";
 
 type Application = Applicant & {
   mobile: string; province: string; status: string; created_at: string; referral_code?: string; full_application?: boolean;
@@ -67,10 +67,10 @@ function History({ items }: { items: Exchange[] }) {
   return <View style={{ gap: 10, paddingVertical: 12 }} testID="application-history">
     <Text style={{ color: c.text, fontWeight: "600", fontSize: 15 }}>Questions and answers</Text>
     {items.map((item, i) => <View key={item.id} style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 10, gap: 6 }}>
-      <Text style={muted}>{"Asked " + sastLocaleString(item.asked_at, "en-ZA")}</Text>
+      <Text style={muted}>{"Asked " + adminTime(item.asked_at)}</Text>
       <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.message}</Text>
       {item.replied_at ? <>
-        <Text style={muted}>{"Answered " + sastLocaleString(item.replied_at, "en-ZA")
+        <Text style={muted}>{"Answered " + adminTime(item.replied_at)
           + (item.documents ? ` · ${item.documents} ${item.documents === 1 ? "document" : "documents"} added` : "")}</Text>
         <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.reply}</Text>
       </> : <Text style={muted}>{i < items.length - 1 ? "Not answered: a later question replaced it" : "No answer yet"}</Text>}
@@ -107,7 +107,7 @@ function ApplicationDetail({ dlg, row, back, decided, changed }:
     <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 32 }}>
       {entries.map(([key, value]) => <View key={key} style={{ flexGrow: 1, flexBasis: 280, gap: 4, borderTopWidth: 1, borderColor: c.border, paddingVertical: 12 }}>
         <Text style={muted}>{LABELS[key as keyof typeof LABELS] || capital(key.replace(/_/g, " "))}</Text>
-        <Text selectable style={{ color: c.text, fontSize: 15 }}>{key.endsWith("_at") && typeof value === "string" ? sastLocaleString(value, "en-ZA") : shown(value)}</Text>
+        <Text selectable style={{ color: c.text, fontSize: 15 }}>{key.endsWith("_at") && typeof value === "string" ? adminTime(value) : shown(value)}</Text>
       </View>)}
     </View>
     {data && <DocumentList title="Supporting documents" documents={data.documents || []}
@@ -156,7 +156,7 @@ export function Applications() {
         <Text selectable style={muted}>{a.mobile}</Text>
       </View>
       <View style={{ flexGrow: 1, flexBasis: 200, gap: 4 }}>
-        <Text style={muted}>{["AP-" + a.id.slice(0, 8).toUpperCase(), a.created_at && sastLocaleString(a.created_at, "en-ZA"), a.role, a.referral_code && "Referral " + a.referral_code].filter(Boolean).join(" · ")}</Text>
+        <Text style={muted}>{["AP-" + a.id.slice(0, 8).toUpperCase(), adminTime(a.created_at), a.role, a.referral_code && "Referral " + a.referral_code].filter(Boolean).join(" · ")}</Text>
       </View>
       {a.full_application ? <Badge label="Full application" tone="info" testID={"application-full-" + a.id} /> : null}
       <Badge label={statusBadge(a.status, a.answered).label} tone={statusBadge(a.status, a.answered).tone}

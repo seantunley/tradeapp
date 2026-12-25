@@ -10,7 +10,12 @@ import { EMPTY_COUNTS, inQueue, matchesSearch, readCounts, readReasons } from "@
 import { type AdminPage, useAdminPages } from "./useAdminPages";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
-export type CockpitNav = { view: CockpitView; setView: (view: CockpitView) => void };
+export type CockpitNav = {
+  view: CockpitView; setView: (view: CockpitView) => void;
+  /** The open car and the open person, from the address (#1536). */
+  car?: string | null; setCar?: (id: string | null) => void;
+  person?: string | null; setPerson?: (id: string | null) => void;
+};
 
 /** Admin cockpit state: the submissions queue by state (#1126), its counts, the selected car and VIN history. */
 export function useAdminDashboardData(nav?: CockpitNav) {
@@ -28,7 +33,16 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // Older cars are left out of the counts when the server says so (#1126 review): never read as an all-clear.
   const [countsTruncated, setCountsTruncated] = useState(false);
   const [countsReady, setCountsReady] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [ownCar, setOwnCar] = useState<string | null>(null);
+  const openCar = nav?.setCar;
+  const selectedId = openCar ? nav?.car ?? null : ownCar;
+  const openId = useRef(selectedId);
+  useEffect(() => { openId.current = selectedId; }, [selectedId]);
+  const setSelectedId = useCallback((to: string | null | ((open: string | null) => string | null)) => {
+    if (!openCar) { setOwnCar(to); return; }
+    const next = typeof to === "function" ? to(openId.current) : to;
+    if (next !== openId.current) openCar(next); // the same car again is not another step for Back
+  }, [openCar]);
   const selection = useMemo(() => ({ id: selectedId }), [selectedId]);
   const activeSelection = useRef(selection);
   useEffect(() => { activeSelection.current = selection; }, [selection]);

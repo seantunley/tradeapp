@@ -314,7 +314,7 @@ function HistoryScreen() {
           <View style={styles.offersBlock}>
             {item.status === "priced" && item.price != null ? (
               <View style={styles.offerRow}>
-                <Text style={styles.offerLabel}>TradeAPP Offer</Text>
+                <Text style={styles.offerLabel}>TradeApp Offer</Text>
                 <Text style={[styles.offerValue, { color: colors.success }]}>
                   {formatZAR(item.price)}
                 </Text>

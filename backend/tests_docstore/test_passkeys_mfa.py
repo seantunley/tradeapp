@@ -149,8 +149,8 @@ def test_admin_enrols_then_signs_in_with_code_and_recovery_code(monkeypatch):
     (first, start, as_session, wrong, done, reuse_ticket, stored, second, replayed, signed_in, ticket_again,
      with_recovery, recovery_again, status, events) = run(monkeypatch, scenario)
     assert first["mfa_required"] and first["method"] == "enrol" and "token" not in first  # password alone: no session
-    assert start["otpauth_uri"].startswith("otpauth://totp/TradeAPP:admin%40example.com?")
-    assert f"secret={start['secret']}" in start["otpauth_uri"] and "issuer=TradeAPP" in start["otpauth_uri"]
+    assert start["otpauth_uri"].startswith("otpauth://totp/TradeApp:admin%40example.com?")
+    assert f"secret={start['secret']}" in start["otpauth_uri"] and "issuer=TradeApp" in start["otpauth_uri"]
     assert as_session.status_code == 401  # a ticket is not a session
     assert wrong.status_code == 400
     assert done.status_code == 200 and done.json()["token"] and len(done.json()["recovery_codes"]) == 10

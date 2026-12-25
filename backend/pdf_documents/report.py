@@ -41,9 +41,9 @@ def _render_report(sub: dict, order: dict) -> bytes:
             report_date=sast_date(order.get("delivered_at") or order.get("ordered_at")), sample=bool(order.get("mocked")))
     provider_map = {
         # White-label (RPT-15): the provider is never named on a TradeAPP document.
-        "lightstone_verification": ("TradeAPP", rl_colors.HexColor("#111111"), rl_colors.HexColor("#8ec7ff")),
-        "lightstone_repair":       ("TradeAPP", rl_colors.HexColor("#111111"), rl_colors.HexColor("#f7c56e")),
-        "car_vertical":            ("TradeAPP", rl_colors.HexColor("#0f2540"), rl_colors.HexColor("#00b3ff")),
+        "lightstone_verification": ("TradeApp", rl_colors.HexColor("#111111"), rl_colors.HexColor("#8ec7ff")),
+        "lightstone_repair":       ("TradeApp", rl_colors.HexColor("#111111"), rl_colors.HexColor("#f7c56e")),
+        "car_vertical":            ("TradeApp", rl_colors.HexColor("#0f2540"), rl_colors.HexColor("#00b3ff")),
     }
     provider_name, header_bg, accent = provider_map.get(
         report_type, ("Report", rl_colors.black, rl_colors.grey)
@@ -55,7 +55,7 @@ def _render_report(sub: dict, order: dict) -> bytes:
         leftMargin=16*mm, rightMargin=16*mm,
         topMargin=10*mm, bottomMargin=14*mm,
         title=f"{order.get('name') or report_type} - {sub.get('reference') or ''}",
-        author="TradeAPP",
+        author="TradeApp",
     )
     styles = getSampleStyleSheet()
     body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10, leading=14)
@@ -461,7 +461,7 @@ def _render_report(sub: dict, order: dict) -> bytes:
     # Footer
     story.append(Spacer(1, 16))
     story.append(Paragraph(
-        f"Delivered via TradeAPP · Order ID: {order.get('id')}",  # no price on a report (billing rule, #848)
+        f"Delivered via TradeApp · Order ID: {order.get('id')}",  # no price on a report (billing rule, #848)
         small,
     ))
 

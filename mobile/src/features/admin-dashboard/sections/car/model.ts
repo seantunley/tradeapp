@@ -153,7 +153,7 @@ export function valuationInfo(s: Car): ValuationInfo {
     ? tu.state === "found" ? "No valuation set on the car; TransUnion's trade value is in the TransUnion card" : "No valuation set on the car"
     : s.price_source === "transunion"
       ? `TransUnion trade${s.price_found_by === "mm_code" ? ", found by M&M code" : s.price_found_by === "vin" ? ", found by VIN" : ""}`
-      : "An earlier TradeAPP offer";
+      : "An earlier TradeApp offer";
   return {
     price,
     source,

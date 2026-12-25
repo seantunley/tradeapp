@@ -30,7 +30,7 @@ PLACES = {
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
     "account": "The provider's own account (its sign-in)",
-    "issued": "Issued by TradeAPP (only a hash is stored)",
+    "issued": "Issued by TradeApp (only a hash is stored)",
     "tests": "Test machine only, never a hosted server",
 }
 
@@ -88,9 +88,10 @@ ENTRIES: tuple = (
            "Never replace it outright. Add the new key last in the comma-separated list and redeploy, so every server "
            "can read it. Then move it to first place and redeploy (the first encrypts, all read). Run python -m "
            "core.key_rotation: it checks every database store and the files in private storage, and says what it could "
-           "not check. Add --apply, with RECORD_ENCRYPTION_V2 on, to re-encrypt the database records. Files are "
-           "counted, not re-encrypted, so the old key stays listed while any file, backup or independent copy still "
-           "needs it. Keep an offline copy: losing this key loses the data.",
+           "not check. Add --apply, with RECORD_ENCRYPTION_V2 on, to re-encrypt the database records and the files, a "
+           "limited number at a time, and repeat it until the check is clean. The old key stays listed while anything "
+           "in that check, a backup or an independent copy still needs it. Keep an offline copy: losing this key loses "
+           "the data.",
            variables=("FIELD_ENCRYPTION_KEY",)),
     _entry("mfa-encryption", "core", "Authenticator secrets key",
            "Encrypts each person's authenticator-app secret. Without it nobody's authenticator code can be checked.",
@@ -121,7 +122,7 @@ ENTRIES: tuple = (
            "Replace the Railway variable and redeploy. Links issued before the change stop working.",
            variables=("PUBLIC_PDF_SECRET", "SECRET_KEY")),
     _entry("pdf-seal", "core", "Trust Report signing certificate",
-           "The certificate and private key that seal every TradeAPP Trust Report, and the passphrase that opens them.",
+           "The certificate and private key that seal every TradeApp Trust Report, and the passphrase that opens them.",
            ("railway", "account"),
            "Get the new certificate from the certificate authority, encode the .p12 file as one base64 line, replace "
            "both Railway variables and redeploy. Steps: docs/deployment/pdf-seal.md. Development uses a self-signed "
@@ -358,7 +359,7 @@ ENTRIES: tuple = (
 
     # ---- Billing ---------------------------------------------------------------------------------------------------
     _entry("lago-api", "billing", "Lago API key",
-           "Lets TradeAPP record charges and read invoices in the self-hosted Lago billing service.",
+           "Lets TradeApp record charges and read invoices in the self-hosted Lago billing service.",
            ("railway", "account"),
            "Create a new API key in Lago's developer settings, replace the Railway variable, redeploy, then delete the "
            "old key.",
@@ -392,7 +393,7 @@ ENTRIES: tuple = (
            "status is read from.",
            variables=("OPS_STATUS_TOKEN",)),
     _entry("ops-alert-webhook", "operations", "Alert receiver address and token",
-           "Where operations alerts are posted, and the token that proves they came from TradeAPP.",
+           "Where operations alerts are posted, and the token that proves they came from TradeApp.",
            ("railway", "account"),
            "Change the token at the receiver, replace the Railway variable and redeploy. Treat the address as private "
            "too.",
@@ -411,7 +412,7 @@ ENTRIES: tuple = (
            variables=("OPS_CF_SECURITY_TOKEN",), also=("OPS_CF_ZONE_ID", "OPS_CF_SECURITY_HOST"),
            provider="Cloudflare"),
     _entry("partner-api-keys", "operations", "Partner API keys",
-           "Keys TradeAPP issues to partners in Cockpit > Partner API. Each is shown once when it is created; only a "
+           "Keys TradeApp issues to partners in Cockpit > Partner API. Each is shown once when it is created; only a "
            "hash is stored, so it cannot be read back here or anywhere else.",
            ("issued",),
            "Issue a new key for the partner in Cockpit > Partner API and send it to them safely; the old key stops "

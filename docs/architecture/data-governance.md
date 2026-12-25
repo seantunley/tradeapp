@@ -310,13 +310,17 @@ A change to more than 50 records is written in parts inside one transaction. It 
 
 ## Automatic closes and removed accounts (#1499, in review)
 
-A car that closes by itself is recorded as the system's work (`outcome-expiry`), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
+A car that closes by itself is recorded as the system's work (`outcome-expiry`), whether the daily job or a screen closed it (#1499), without the name, address or device of the person whose screen set it off ([governance.py](../../backend/governance.py) `system_actor`). Earlier audit entries aren't rewritten; the dealer's deal log shows them as TradeAPP's.
 
 Deleting or archiving a dealer's account closes that dealer's open covers in the same transaction, with the reason `account removed`. The cover record stays with the car, as before. The notice to the car's owner gives the amount and the car, and no name or contact detail of the removed dealer.
 
 ## Condition added after a deal (#1533, in review)
 
 Completing a car loaded unseen stores the same vehicle details as an ordinary submission: condition, service history, recon and their photos. No personal data is added. They become visible to every dealer who can already open the car, through the existing cover view, which leaves out private notes to the detailer. The notice to covering dealers names the car only.
+
+## After the UX check of 25 December 2026 (#1536)
+
+New log findings, reports and business events spell the brand "TradeApp"; stored rows keep the wording they were written with. Rule names, categories and retention are unchanged. The cockpit's audit screens show dates in one style.
 
 ## Revision history
 

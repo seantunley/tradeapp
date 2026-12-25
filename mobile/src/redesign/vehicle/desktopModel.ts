@@ -1,4 +1,5 @@
 import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
+import { C } from "../tokens";
 import { bandSide } from "../give/view";
 import { isOpen, type Cover } from "./model";
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -18,6 +19,11 @@ export function coverTime(c: Pick<Cover, "updated_at" | "created_at">, now: numb
   const time = `${pad(d.hours)}:${pad(d.minutes)}`;
   return sastDay(value) === sastDay(now) ? time : `${d.day} ${months[d.month]}, ${time}`;
 }
+/** The same in the covers table's two lines: the day, then the time. */
+export function coverTimeLines(c: Pick<Cover, "updated_at" | "created_at">, now: number): [string, string?] {
+  const text = coverTime(c, now), at = text.indexOf(", ");
+  return at > 0 ? [text.slice(0, at), text.slice(at + 2)] : text === "—" ? [text] : ["Today", text];
+}
 export function feedCountdown(until: string | null | undefined, now: number, format: "remaining" | "open-for-cover" = "remaining") {
   const time = parseTime(until)?.getTime();
   if (time == null || !Number.isFinite(time)) return "Closing time unavailable";
@@ -27,6 +33,9 @@ export function feedCountdown(until: string | null | undefined, now: number, for
   const duration = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h ${minutes % 60}m`;
   return format === "open-for-cover" ? `Open for cover for ${duration}` : `${duration} left open for covers`;
 }
+/** Against trade, on every screen (#1536): red below the trade band, green inside it, amber above it. */
+export const BAND_COLOR = { below: C.red, inside: C.green, above: C.amber } as const;
+
 export function coverPosition(covers: Cover[], trade?: number | null) {
   const prices = covers.filter(isOpen).map(c => c.price_zar).filter(p => Number.isFinite(p) && p > 0);
   return pricePosition(prices.length ? Math.max(...prices) : undefined, trade);

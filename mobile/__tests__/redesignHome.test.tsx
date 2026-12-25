@@ -58,6 +58,10 @@ jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
     useLocalSearchParams: () => ({ view: mockView }),
+    Redirect: ({ href }: { href: string }) => {
+      const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+      return jest.requireActual<typeof import("react")>("react").createElement(Text, { testID: "redirect" }, href);
+    },
     useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
     useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn, mockFocus]); },
   };
@@ -94,10 +98,10 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("In Progress");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("In progress");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("In Progress");
+    expect(mineLabel(nv[0].s)).toBe("In progress");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -466,7 +470,7 @@ describe("Home dashboard", () => {
       expect(screen.getByTestId("dashboard-action-tu")).toBeTruthy();
       expect(mockApiFetch.mock.calls.some(([p]) => p.includes("tu-values"))).toBe(false);
       await fireEvent.press(screen.getByTestId("dashboard-link-cover"));
-      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/history", params: { tab: "given" } });
+      expect(mockPush).toHaveBeenLastCalledWith("/my-covers");
       expect(screen.queryByTestId("dashboard-details")).toBeNull();
       expect(mockApiFetch.mock.calls).toHaveLength(calls);
     } finally {
@@ -492,37 +496,12 @@ describe("Home dashboard", () => {
     expect(mockApiFetch.mock.calls).toHaveLength(calls);
   });
 
-  it.each([
-    ["dashboard-mine", "dashboard-car-early"],
-    ["dashboard-hasCover", "dashboard-car-early"],
-    ["dashboard-month", "dashboard-period-0"],
-    ["analytics-waiting", "followup-sheet"],
-    ["View all activity today", "Close Today on TradeApp"],
-  ])("lets %s take over while the My Covers shortcut waits for history", async (button, expected) => {
+  it("an older link to the covers on Home opens My Covers on the desktop (#1536)", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
     mockView = "covers";
     try {
-      const page = await render(<HomeRedesign />);
-      const requests = mockPending.splice(0);
-      const history = requests.find(p => p.path.includes("all=1"))!;
-      await act(async () => {
-        requests.filter(p => p !== history).forEach(p => p.resolve({
-          submissions: p.path.startsWith("/api/submissions/my") ? [car("early", 1)] : [],
-        }));
-      });
-      expect(screen.queryByTestId("dashboard-details")).toBeNull();
-      const calls = mockApiFetch.mock.calls.length;
-      const control = (key: string) => key.includes(" ") ? screen.getByLabelText(key) : screen.getByTestId(key);
-      await fireEvent.press(control(button));
-      expect(control(expected)).toBeTruthy();
-      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
-      await act(async () => { history.resolve({ submissions: [] }); });
-      expect(control(expected)).toBeTruthy();
-      mockView = undefined;
-      await page.rerender(<HomeRedesign />);
-      expect(control(expected)).toBeTruthy();
-      expect(screen.queryByText("Open history")).toBeNull();
-      expect(mockApiFetch.mock.calls).toHaveLength(calls);
+      await render(<HomeRedesign />);
+      expect(screen.getByTestId("redirect")).toHaveTextContent("/my-covers");
     } finally {
       desk.mockRestore();
     }
@@ -540,20 +519,12 @@ describe("Home dashboard", () => {
     expect(screen.queryByTestId("dashboard-details")).toBeNull();
   });
 
-  it("limits the My Covers sidebar destination to cover agents", async () => {
+  it("shows no cover actions to a dealer who doesn't give covers", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
-    mockView = "covers";
+    mockUser = { id: "other", role: "dealer", is_cover_agent: false };
     try {
-      const page = await render(<HomeRedesign />);
-      expect(mockSetParams).not.toHaveBeenCalled();
-      expect(screen.queryByTestId("dashboard-details")).toBeNull();
+      await render(<HomeRedesign />);
       await answer(0, 0);
-      expect(screen.getByTestId("dashboard-details")).toBeTruthy();
-      mockUser = { id: "other", role: "dealer", is_cover_agent: false };
-      await page.rerender(<HomeRedesign />);
-      await answer(0, 0);
-      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
-      expect(screen.queryByTestId("dashboard-details")).toBeNull();
       expect(screen.queryByTestId("dashboard-action-give")).toBeNull();
       expect(screen.queryByTestId("dashboard-link-cover")).toBeNull();
       expect(screen.queryByTestId("dashboard-viewed")).toBeNull();
@@ -580,7 +551,7 @@ describe("Home dashboard", () => {
       await fireEvent.press(screen.getByTestId("dashboard-car-own"));
       expect(mockPush).toHaveBeenLastCalledWith("/vehicle/own");
       await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
-      expect(screen.getByText(/Leaves .* SAST/)).toBeTruthy();
+      expect(screen.getByText(/Closes .* SAST/)).toBeTruthy();
       await fireEvent.press(screen.getByTestId("dashboard-car-other"));
       expect(mockPush).toHaveBeenLastCalledWith("/cover/other");
       expect(mockApiFetch).toHaveBeenCalledTimes(calls);
@@ -642,7 +613,7 @@ describe("Home dashboard", () => {
       expect(screen.getByText("50% viewed")).toBeTruthy();
       expect(screen.getByText("25% with cover")).toBeTruthy();
       // The four tiles' counts (owner, 23 Dec 2026)
-      for (const label of ["Get Cover, 5200 open", "Give Cover, 14000 waiting", "My Valuations, 6400 total", "My Covers, 0 open"]) {
+      for (const label of ["Get Cover, 5200 open", "Give Cover, 14000 waiting", "My Valuations, 6000 in progress", "My Covers, 0 open"]) {
         expect(screen.getByLabelText(label)).toBeTruthy();
       }
       await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
@@ -1058,9 +1029,9 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
     const bare = within(screen.getByTestId("home-row-bare"));
-    expect(bare.getByText("In Progress")).toBeTruthy();
+    expect(bare.getByText("In progress")).toBeTruthy();
     expect(bare.getByText("None yet")).toBeTruthy();
-    expect(bare.getByText("View Vehicle")).toBeTruthy();
+    expect(bare.getByText("Open")).toBeTruthy();
     expect(within(screen.getByTestId("home-row-ready")).getByText("Choose a cover")).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));

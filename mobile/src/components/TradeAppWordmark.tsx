@@ -19,7 +19,7 @@ export type TradeAppWordmarkProps = {
   accessibilityLabel?: string;
 };
 
-export default function TradeAppWordmark({ size = 64, tint = "#FFFFFF", accessibilityLabel = "TradeAPP" }: TradeAppWordmarkProps) {
+export default function TradeAppWordmark({ size = 64, tint = "#FFFFFF", accessibilityLabel = "TradeApp" }: TradeAppWordmarkProps) {
   const onDark = /^#?f{3}(f{3})?$/i.test(tint.replace("#", "")) || tint.toLowerCase() === "white";
   return (
     <View style={{ alignItems: "center", justifyContent: "center" }} accessibilityRole="image" accessibilityLabel={accessibilityLabel}>

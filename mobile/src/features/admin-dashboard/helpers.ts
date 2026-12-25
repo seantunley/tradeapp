@@ -10,7 +10,7 @@ export const PHOTO_ORDER: { key: string; fallback?: string; label: string }[] = 
 /** Where the car's valuation comes from (#331): its TransUnion trade value, none, or an offer made before that. */
 export function valuationSource(s: { price: number | null; price_source?: string | null }): string {
   if (s.price == null) return "No valuation set on the car"; // TransUnion's own answer is on the TransUnion card (#1126)
-  return s.price_source === "transunion" ? "TransUnion trade value" : "Earlier TradeAPP offer";
+  return s.price_source === "transunion" ? "TransUnion trade value" : "Earlier TradeApp offer";
 }
 
 /** Turn a report_orders type slug into a human title matching the mobile UI. */

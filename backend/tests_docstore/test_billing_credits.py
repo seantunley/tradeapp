@@ -80,7 +80,7 @@ class CreditLago(Lago):
                 "status": "finalized", "payment_status": "pending", "currency": b["currency"], "fees_amount_cents": net,
                 "taxes_amount_cents": vat, "total_amount_cents": net + vat, "updated_at": "2026-12-23T08:00:00Z",
                 "customer": {"external_id": b["external_customer_id"]}, "billing_periods": [],
-                "fees": [{"item": {"type": "add_on", "code": fee["add_on_code"], "name": "TradeAPP credits",
+                "fees": [{"item": {"type": "add_on", "code": fee["add_on_code"], "name": "TradeApp credits",
                                    "invoice_display_name": fee["invoice_display_name"]},
                           "units": "1.0", "amount_cents": net, "taxes_amount_cents": vat}],
                 "tax_codes": fee["tax_codes"]}

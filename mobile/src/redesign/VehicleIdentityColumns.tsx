@@ -12,7 +12,7 @@ export function vehicleIdentityColumns<T>(vehicle: (row: T) => VehicleIdentity, 
   return [
     { key: "ref", label: "TA number", ...(referenceWidth ? { width: referenceWidth } : { minWidth: 123, flex: 0.85 }), sortValue: row => vehicle(row).reference?.trim(),
       render: row => vehicle(row).reference?.trim() || "—" },
-    { key: "plate", label: "Plate", width: plateWidth, sortValue: row => plateSortValue(vehicle(row).license_number), render: row => {
+    { key: "plate", label: "Registration", width: plateWidth, sortValue: row => plateSortValue(vehicle(row).license_number), render: row => {
       const plate = vehicle(row).license_number?.trim();
       return plate ? <Plate small text={plate} /> : "—";
     } },

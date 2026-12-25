@@ -819,7 +819,8 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         scope = list(await dealership_scope(current) or [])
         ids, _ = await waiting_ids(current, scope)
         cars, _ = await _window_members(current, ids, "waiting", scope, dashboard=True)
-        return {"ids": [car["id"] for car in cars]}
+        # With the ids this agent saved for later, so the page can show and change its own car's mark (#1536).
+        return {"ids": [car["id"] for car in cars], "saved_ids": await _saved_ids(current["id"])}
     version = await live_changes.read_version(current)
     hint = getattr(request.state, "cover_window", None) if request and not visit else None
     read = hint.bind(db, current, version) if hint else None
@@ -1272,7 +1273,7 @@ async def place_cover_offer(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP to reactivate before placing covers.",
+            "Your account has been suspended. Please contact TradeApp to reactivate before placing covers.",
         )
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
