@@ -1,0 +1,5 @@
+docs/architecture/deployment-and-release.md	| 2026-12-25 | {version} | The web app is published after the API of the same commit is live (#1542). Only the changed section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Who uses the web export, and where to check it (#1542). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | The web publisher's new workflow file (#1542). Only the changed section was checked. |
+docs/architecture/background-processing.md	| 2026-12-25 | {version} | How background loops are stopped (#1539). Only the changed section was checked. |
+docs/modules/web-recovery.md	| 2026-12-25 | {version} | The archive job moved to the web release workflow (#1542). Only the changed section was checked. |

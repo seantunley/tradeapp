@@ -373,7 +373,7 @@ document; whether each hosted variable is set shows on the screen of that enviro
 
 ## Development web deployment (#1174)
 
-The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
+The development-only publisher is [web-release.yml](../../.github/workflows/web-release.yml); [ci.yml](../../.github/workflows/ci.yml) builds what it publishes. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
 
 | Name | Source | Behavior |
 | --- | --- | --- |

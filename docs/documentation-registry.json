@@ -392,6 +392,7 @@
         ".github/workflows/release-please.yml",
         ".github/workflows/schema-migration.yml",
         ".github/workflows/uptime.yml",
+        ".github/workflows/web-release.yml",
         ".gitignore",
         ".gitleaksignore",
         ".release-please-manifest.json",
@@ -1175,7 +1176,8 @@
       "doc": "docs/modules/web-recovery.md",
       "globs": [
         "infrastructure/web-recovery/**",
-        ".github/workflows/web-recovery.yml"
+        ".github/workflows/web-recovery.yml",
+        ".github/workflows/web-release.yml"
       ]
     },
     {
