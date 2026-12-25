@@ -54,14 +54,15 @@ export function AdvertFacts({ site, url, details, condition, load, wide }: {
   site: ListingsSite; url: string; details: HeldDetails; condition?: ListingCondition | null; load: (url: string) => void; wide: boolean;
 }) {
   const ref = useRef<View>(null);
-  const waiting = site === "autotrader" && details === undefined;
-  const on = useOnScreen(ref, !waiting);
+  const loads = site === "autotrader";
+  const on = useOnScreen(ref, !loads);
   useEffect(() => {
-    if (!on || !waiting) return;
+    if (!on || !loads) return; // a card that has its details still asks for the ones after it
     const settled = setTimeout(() => load(url), SETTLE_MS);
     return () => clearTimeout(settled);
-  }, [on, waiting, load, url]);
-  if (!condition && (site !== "autotrader" || details === null)) return null;
+  }, [on, loads, load, url]);
+  if (!condition && !loads) return null;
+  if (!condition && details === null) return <View ref={ref} />; // AdvertMore says so
   const facts = factsOf(details, condition);
   return (
     <View ref={ref} style={wide ? s.across : s.under} testID="advert-facts">
