@@ -206,6 +206,19 @@ it("uses the start of the unfinished guide sentence, including after a completed
   expect(stopped).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the first bonnet entry and shows the second dictation's price as a conflict", async () => {
+  mockApi.mockResolvedValue({ marks: [{ panel: "bonnet", state: "Other", other: "Check description 1", recon_zar: 800 }] });
+  await start();
+  await act(async () => {
+    changeMarks(() => [{ panel: "bonnet", state: "Other", other: "Check description 1", microns: null }]);
+  });
+  await press("stop-voice");
+  expect(accepted[0].recon_zar).toBeUndefined();
+  expect(screen.getByText(/Your entry for Bonnet was kept/)).toBeTruthy();
+  await press("transcript-toggle");
+  expect(screen.getByText(/R 800.*Existing value kept/)).toBeTruthy();
+});
+
 it("distinguishes saved prices needing a description from observations that could not be added", async () => {
   mockApi.mockResolvedValue({ marks: [
     { panel: "interior_other", state: "Other", other: "Check description 1", recon_zar: 500 },

@@ -651,13 +651,13 @@ def condition_result(answer):
                     separate = {**mark, "panel": section + "_other", "other": panel_name(panel) + ": " + mark["other"]}
                     slot = _other_slot(separate, occupied)
                     if slot not in occupied:
-                        occupied[slot] = clean_panels([{**separate, "panel": slot}])[0]
+                        occupied[slot] = clean_panels([{**separate, "panel": slot}], inspection_preview=True)[0]
                         continue
                     if occupied[slot].get("recon_zar") == mark.get("recon_zar"):
                         continue
                 raise ValueError("Conflicting duplicate finding")
             merged = {**prior, **mark, "state": states[0], "additional_states": states[1:]}
-            occupied[panel] = clean_panels([merged])[0]
+            occupied[panel] = clean_panels([merged], inspection_preview=True)[0]
         except (TypeError, ValueError):
             name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "Other"
             # Several invalid observations may share the same panel label.
@@ -712,7 +712,8 @@ async def conditions(request: Request, current=Depends(get_current_user)):
             "items, questions, advice, checks, missing categories, missing details, or unsupported parts there.",
             text)
         try:
-            return condition_result(answer)
+            # The first uncommon term can load the local dictionary from disk.
+            return await asyncio.to_thread(condition_result, answer)
         except (TypeError, ValueError):
             raise HTTPException(502, "The observations need manual review.") from None
     return await _once(identity, "conditions", text.encode(), work)

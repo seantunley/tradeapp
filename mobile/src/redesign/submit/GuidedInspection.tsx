@@ -4,8 +4,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, Ellipse, G, LinearGradient as ArtGradient, Path, Rect, Stop } from "react-native-svg";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
-import { INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, needsDescription, formatInspectionConversation, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment, emptyInspectionCoverage, inspectionResumeContext, inspectionPartName, readInspectionCues, updateSpokenFindings, type InspectionSectionState, type InspectionMode } from "@/src/features/submit/guidedInspection";
-import { panelText, panelCostTotal, type MarkedPanel } from "@/src/features/submit/options";
+import { INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, formatInspectionConversation, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment, emptyInspectionCoverage, inspectionResumeContext, inspectionPartName, readInspectionCues, updateSpokenFindings, type InspectionSectionState, type InspectionMode } from "@/src/features/submit/guidedInspection";
+import { panelText, panelCostTotal, needsDescription, type MarkedPanel } from "@/src/features/submit/options";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useInspectionMode } from "@/src/features/submit/inspectionModePreference";

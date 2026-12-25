@@ -1,7 +1,7 @@
 /** #1350: local inspection guide and strict boundary for untrusted spoken observations.
  * Never infer missing observations, costs, or a mechanically sound vehicle. No provider or persistence here.
  */
-import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, otherParts, isOtherPart, photoSlots, type OtherSection, type MarkedPanel, type PhotoKey } from "./options";
+import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, otherParts, isOtherPart, DESCRIPTION_REMINDER, needsDescription, photoSlots, type OtherSection, type MarkedPanel, type PhotoKey } from "./options";
 
 export const PHOTO_GUIDANCE: Record<(typeof PHOTO_ORDER)[number]["key"], string> = {
   front_quarter: "Stand diagonally in front of the vehicle. Include the complete front and side, with space around the edges.",
@@ -96,10 +96,6 @@ export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]
   return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[], skipped };
 }
 
-export function needsDescription(mark: MarkedPanel): boolean {
-  return [mark.other, mark.note].some(text => text && /(?:^|: )Check description \d+$/.test(text));
-}
-
 /** Add compatible observations to existing panels, without replacing manual values.
  * Conflicting findings stay visible for manual reconciliation. The original panel's photos/readings survive.
  */
@@ -121,9 +117,11 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
       const panel = same?.panel ?? slots.find(id => !marks.some(m => m.panel === id) && !photoSlots(id).some(key => photos[key]));
       if (!panel) { conflicts.push(finding.panel); continue; }
       let other = same?.other ?? finding.other!;
-      if (needsDescription(finding)) {
+      if (DESCRIPTION_REMINDER.test(other)) {
         let number = 1;
-        while (marks.some(m => m.other === other)) other = finding.other!.replace(/\d+$/, String(++number));
+        while (marks.some(m => m.other === other)) {
+          other = finding.other!.replace(DESCRIPTION_REMINDER, "Check description " + (++number));
+        }
       }
       proposal = { ...finding, panel, other };
     }
@@ -132,7 +130,10 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
     const prior = marks[index];
     const states = [...new Set([prior.state, ...(prior.additional_states ?? []), proposal.state, ...(proposal.additional_states ?? [])].filter((s): s is string => !!s))];
     const fields = ["other", "note", "recon_zar", "tread_mm"] as const;
-    if ((states.includes("No issues found") && states.length > 1) ||
+    // A reminder is not an item identity. Keep the old entry intact and
+    // surface the new proposal for review, even if the two numbers match.
+    if (needsDescription(prior) || (needsDescription(proposal) && (prior.state != null || prior.recon_zar != null)) ||
+      (states.includes("No issues found") && states.length > 1) ||
       fields.some(field => prior[field] != null && proposal[field] != null && prior[field] !== proposal[field])) {
       conflicts.push(finding.panel);
       continue;

@@ -484,6 +484,11 @@ def test_english_output_boundary_includes_recovered_and_fallback_text():
     "Toyota badge missing", "GTI badge missing", "Hilux badge missing", "Tyre bald",
     "Window regulator broken", "Parcel shelf missing", "Bull bar bent", "Dead battery",
     "DPF light on", "Dog hair", "Door handles faulty", "Hooter faulty", "17 inch rim cracked",
+    "Head gasket leak", "CV joint clicking", "Wheel wobble at speed", "Hubcap missing",
+    "Parcel tray missing", "Cigarette burn", "Water ingress", "Cambelt due", "Aircon needs gas",
+    "Renault badge missing", "Mazda badge missing", "Honda badge missing", "Isuzu badge missing",
+    "Chery badge missing", "GWM badge missing", "Mahindra badge missing", "Jeep badge missing",
+    "Volvo badge missing", "Corsa badge missing",
 ])
 def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description):
     result = inspection.condition_result({"marks": [
@@ -491,6 +496,24 @@ def test_vehicle_and_workshop_terms_keep_their_english_descriptions(description)
     assert not result["unresolved"]
     assert result["marks"][0]["other"] == description
     assert result["marks"][0]["recon_zar"] == 450
+
+
+@pytest.mark.parametrize("text", [
+    "Die band is pap", "Band plat", "Olie lek", "Rat los", "Kenteken weg", "Die rem", "Die kar rook",
+    "Isibani siphukile", "Kyk na die bande", "Bonnet badge weg", "Lemati le robehile",
+])
+def test_broader_dictionary_still_flags_untranslated_descriptions(text):
+    assert not inspection.languages.english_label(text)
+
+
+def test_named_accessory_reminders_survive_preview_until_the_dealer_edits_them():
+    result = inspection.condition_result({"marks": [
+        {"panel": "bonnet", "state": "Scratches", "recon_zar": 1000},
+        {"panel": "bonnet", "state": "Other", "other": "Kenteken weg", "recon_zar": 400},
+    ]})
+    assert not result["unresolved"]
+    assert result["marks"][1]["other"] == "Bonnet: Check description 1"
+    assert result["marks"][1]["recon_zar"] == 400
 
 
 def test_uncertain_wording_keeps_conditions_tread_prices_and_separate_slots():

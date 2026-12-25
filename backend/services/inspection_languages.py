@@ -1,11 +1,13 @@
 """The voice prompt and the phone use the same small, session-scoped phrase book."""
 from __future__ import annotations
 
+from functools import cache
+import gzip
+from pathlib import Path
 import re
 from typing import NamedTuple
 
 from models.submission import EXTRAS, PART_STATES, panel_name
-from vehicle_specs_seed import SEED_SPECS
 
 
 class Cues(NamedTuple):
@@ -96,7 +98,7 @@ REPORT = (
 # Only free descriptions need this check. IDs, conditions and measurements already
 # go through the form schema. A short label like "Badge weg" is too short for a
 # statistical language guess. Accept known English workshop words, including the
-# form's own terms and the small bundled vehicle list. An unfamiliar word only
+# form's own terms, then consult the English and vehicle index. An unfamiliar word only
 # affects that description, never the observation's validated fields.
 _WORDS = frozenset("""
 a an the and or of at in on with to from for by under behind near around above below between inside outside
@@ -145,7 +147,7 @@ multimedia pad touchpad headlining cushioning recliner bootlid spring seals spid
 toolbox spanner wheelbrace triangle winch tongue ball towball loadbox bullbar nudgebar sidestep roofrack board rails rollers
 shudder judder white blue black dipstick drive serpentine whine play rackend control arms linkage damper
 aircon expansion bottle thermostat seepage clamp drips
-km mm cm ml l r rand zar bmw vw suv ppf
+km mm cm ml l r rand zar bmw vw suv ppf gti tsi tdi dsg vtec tdci cvt cambelt aircon
 bald regulator parcel shelf bull dead dpf dog hooter inch inches hairline cracks
 horn indicators reflectors windscreen washer jets bearings balljoint track rod ends
 struts bushes mountings stabiliser dampers master cylinder handbrake lever hand grips
@@ -156,20 +158,33 @@ heater blower vents immobiliser demister wiper blades streaking loose insecure
 split frayed fraying cracked scuffed chafed severed disconnected faulty inoperative seized
 faded corroded perforated detached defective obstructed worn excessive free play
 """.split()) | frozenset(
-    word for row in SEED_SPECS for field in ("make", "model", "derivative")
-    for word in re.findall("[a-z]+", row[field].lower()) if len(word) >= 2
-) | frozenset(
     word for label in [*EXTRAS, *(panel_name(key) for key in PART_STATES),
                        *(state for states in PART_STATES.values() for state in states)]
     for word in re.findall("[a-z]+", label.lower())
 )
 
 
+# Some Afrikaans workshop terms are also English dictionary entries with a
+# different sense. Prefer a reminder over publishing "Die band is pap".
+_AMBIGUOUS = frozenset("die pap plat lek roes rook rat rem kap los weg nie moet".split())
+
+
+@cache
+def _dictionary():
+    """Only the API reads this prebuilt index, once, on the first uncommon term."""
+    with gzip.open(Path(__file__).with_name("inspection_words.gz"), "rb") as stream:
+        return frozenset(stream.read().splitlines())
+
+
 def english_label(text: str) -> bool:
     if not re.fullmatch(r"[a-zA-Z0-9 .,:;/()&+%·'–’-]+", text):
         return False
     words = re.findall("[a-z]+", text.lower())
-    return bool(words) and all(word in _WORDS or (word.endswith("s") and word[:-1] in _WORDS) for word in words)
+    return bool(words) and all(
+        word not in _AMBIGUOUS and (word in _WORDS or (word.endswith("s") and word[:-1] in _WORDS)
+                                    or word.encode("ascii") in _dictionary())
+        for word in words
+    )
 
 
 def review_label(message: str) -> str:

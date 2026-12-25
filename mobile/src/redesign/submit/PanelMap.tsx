@@ -477,7 +477,7 @@ function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, removePho
             Previously recorded: {panelDetails(cur ?? {}).join(" · ")}
           </Text> : null}
           </> : null}
-          {otherItem || (!tyre && conditions.includes("Other")) ? <>
+          {otherItem || conditions.includes("Other") ? <>
             <Text style={s.label}>{otherItem ? "Item and issue" : mechanical ? "Describe other issue" : "Describe other damage"}</Text>
             <Field value={cur?.other ?? ""} maxLength={OTHER_MAX} testID="panel-other" accessibilityLabel="Other description"
               placeholder="Required" bad={!!cur && !cur.other?.trim()}

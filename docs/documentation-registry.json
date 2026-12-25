@@ -1195,6 +1195,10 @@
       "globs": [
         "backend/routes/inspection.py",
         "backend/services/inspection_languages.py",
+        "backend/services/inspection_words.gz",
+        "backend/services/inspection_words.LICENSE",
+        "backend/scripts/build_inspection_words.py",
+        "mobile/src/features/submit/options.ts",
         "mobile/src/features/submit/guidedInspection.ts",
         "mobile/src/features/submit/inspectionVoice.ts",
         "mobile/src/features/submit/inspectionModePreference.ts",
