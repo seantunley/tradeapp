@@ -818,6 +818,28 @@ flowchart TD
   W -->|Swiped again| D
 ```
 
+## How a car loaded unseen is completed after its deal (#1533, in review)
+
+A car loaded "Vehicle unseen" is valued as if perfect and shown to others as "Subject to View". Once its deal is done the dealership has usually seen it, so the app offers the recon, service history and condition steps then (owner, 25 Dec 2026).
+
+```mermaid
+flowchart LR
+  A[Loaded unseen] --> B[Deal done] --> C{Add the condition and recon?}
+  C -->|Skip| D[Car unchanged. Button stays in Condition and recon]
+  D --> E
+  C -->|Add details| E[Recon, Service history, Condition]
+  E -->|Save| F[Same record completed. No valuation]
+  F --> G[Every dealer who can open the car sees it. Covering dealers are told]
+```
+
+- **Same record.** The [condition route](../../backend/routes/submission_condition.py) checks again, under the car's cover lock, that it was loaded unseen and its deal is done. It then sets `unseen` to false and stores the answers. The price, its history, the deal, the covers, the reference and the dates stay as they are, and no version is made.
+- **What was already recorded stays.** Recon, marks and inspection photos can be saved while the car is unseen. The save starts from them, under the lock: saved recon lines keep their photos, and saved inspection photos can be added to but not replaced.
+- **Once.** After that the car is an ordinary seen car: a second save is refused (409).
+- **Who sees it.** Every dealer who can open the car, in place of "Subject to View" (owner, 25 Dec 2026). A new Trust Report shows the details and no longer carries the "Vehicle unseen" banner; one already built is a stored version and does not change. The report is charged once per car, so a new one costs nothing more.
+- **Who is told.** The dealers whose covers stood until the deal: the one accepted and those closed by it. Covers declined, cancelled or withdrawn earlier are not told.
+- **Photos last.** The notices are written before the photos are stored, so the photo store's lock does not cover them. With 50 covering dealers it was held for 4 ms in place of 219 ms (local database, median of five).
+- **If the outcome is reopened later,** the covers it closed reopen as they do for any car, at the price and version they were given on the car unseen, and can be accepted without the dealer confirming them again. A [test](../../backend/tests_docstore/test_unseen_completed.py) records this. The car's `cover_revision` has moved, so a page opened before must be read again before a new cover is placed.
+
 ## After the UX check of 25 December 2026 (#1536)
 
 My Valuations holds the cars still being worked on. Valuation History holds the ones that have left it: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.

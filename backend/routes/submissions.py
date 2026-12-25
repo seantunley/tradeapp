@@ -148,7 +148,7 @@ async def create_submission(
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-async def _media(doc: dict, current: dict, panel_photos: dict) -> tuple[dict, dict]:
+async def _media(doc: dict, current: dict, panel_photos: dict, take_on: bool) -> tuple[dict, dict]:
     """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
     of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
     them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
@@ -173,7 +173,7 @@ async def _media(doc: dict, current: dict, panel_photos: dict) -> tuple[dict, di
     prepared = await photo_store.prepare(media, uploads)
     if panel_photos:
         slots = await photo_store.stamp_panel_photos(
-            prepared, current["id"], take_on=True, replaces_id=doc.get("replaces_id"),
+            prepared, current["id"], take_on=take_on, replaces_id=doc.get("replaces_id"),
         )
         doc["panel_photo_ids"] = sorted(slots)
     return prepared, uploads
@@ -209,12 +209,12 @@ async def _body_within(request: Request, limit: int) -> bytes:
     return bytes(body)
 
 
-async def _prepared_media(doc: dict, current: dict, panel_photos: dict) -> dict:
+async def _prepared_media(doc: dict, current: dict, panel_photos: dict, *, take_on: bool = True) -> dict:
     """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
     transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
     knows them); the lines keep them too in the compatible phase, as _media's fields do: the photos themselves, never
-    an upload's reference (#1029)."""
-    media, uploads = await _media(doc, current, panel_photos)
+    an upload's reference (#1029). `take_on`: whether the panel photos came with the car."""
+    media, uploads = await _media(doc, current, panel_photos, take_on)
     stored = photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON)))
     if stored:
         recon = await photo_store.prepare_recon(doc[photo_store.RECON], uploads)

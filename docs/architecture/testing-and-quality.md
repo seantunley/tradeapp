@@ -645,6 +645,10 @@ When you add an endpoint, put it in the `ACCESS` group that may call it, and add
 
 The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) records every statement the server sends, `BEGIN`, `SAVEPOINT` and `COMMIT` included. A test clears it, calls a route and asserts how many were sent, so a new query on a busy screen fails its test. [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py) does this for a car opened by its dealer, a covering dealer and an admin. For the whole picture run [bench_routes](../../backend/scripts/bench_routes.py) with `--compare`.
 
+## Completing a car loaded unseen (#1533, in review)
+
+The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover the refusals before the deal, for another dealership, for unknown or missing fields and for a repeat; that a failed audit entry saves nothing; that the price, deal and covers do not move and no valuation runs; what a covering dealer sees before and after; who is told, once; that recon, marks and photos saved while unseen are kept, whether the request repeats them or leaves them out, and a further photo can still be added; that an older line with only a name and a photo stays, beside a new line with its own photo; and that covers reopened with the deal stand at their old price and can be accepted. The [app tests](../../mobile/__tests__/completeVehicle.test.tsx) cover the offer and Skip, the three steps and their checks, the exact request, opening with saved details, saved lines that lack an amount or a category, a save held open on a computer and a phone, a photo still being added, leaving with and without answers, and the later button. In a browser, check 1440 x 900 and 390 x 844: Deal done on an unseen car, Skip, the button in Condition & recon, the three steps with a photo of a damaged part, and the completed panel.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -5,9 +5,9 @@ import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher
 import { Keyboard } from "react-native";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
+import { sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { MAX_RECON_PHOTOS, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { inspectionAnswers, inspectionPhotos, sentInspectionPhotos } from "@/src/features/submit/inspectionAnswers";
 import { feedDaysOf } from "@/src/redesign/carStatus";
 import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
@@ -38,30 +38,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     vin,
     engineNo,
     unseen,
-    mechanicalRating,
-    cosmeticRating,
-    interiorRating,
-    historyRating,
-    serviceHistory,
-    lastServiceDate,
-    lastServiceMileage,
     photos,
     mileage,
-    paintEvidence,
-    paintQuality,
-    accidentDamage,
-    accidentTypes,
     reconItems,
     bodyType,
-    overallCondition,
     feedDays,
     extrasFitted,
     extrasOther,
     markedPanels,
     panelPhotos,
-    factoryWarrantyStatus,
-    maintenancePlanStatus,
-    servicePlanStatus,
     variantYearRange,
     setSubmitting,
     setError,
@@ -112,6 +97,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         ? `/api/submissions/${encodeURIComponent(resubmitFromId)}/resubmit${confirmCovers ? `?confirm_covers=${encodeURIComponent(confirmCovers)}` : ""}`
         : "/api/submissions";
       if (prev.recordingIds?.length) await prev.writer.settled();
+      const answers = inspectionAnswers(prev);
+      const recon = unseen ? [] : answers.reconditioning_items;
       const payload = {
           ...(prev.recordingIds?.length ? {
             inspection_recording_ids: prev.recordingIds,
@@ -161,49 +148,23 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // fields. Backend relaxes validation and downstream renderers
           // stamp the valuation with the "Vehicle Unseen" banner.
           unseen,
-          // Unseen submissions are priced *as if in perfect condition*
-          // (10/10 across all four pillars), since the dealer hasn't
-          // physically inspected the car and the valuation is on a
-          // desktop/subject-to-view basis. Physical inspection fields
-          // (service history, damage, recon) still get skipped below.
-          mechanical_condition: unseen ? 10 : mechanicalRating,
-          cosmetic_condition: unseen ? 10 : cosmeticRating,
-          interior_condition: unseen ? 10 : interiorRating,
-          history_condition: unseen ? 10 : historyRating,
-          service_history: unseen ? null : serviceHistory,
-          last_service_date: unseen ? null : (lastServiceDate || null),
-          last_service_mileage: unseen ? null : (lastServiceMileage ? parseInt(lastServiceMileage.replace(/,/g, "")) : null),
           photos, mileage: parseInt(mileage.replace(/,/g, "")),
-          paint_evidence: unseen ? null : paintEvidence,
-          paint_quality: unseen ? null : (paintEvidence ? paintQuality : null),
-          accident_damage: unseen ? null : accidentDamage,
-          accident_damage_types: unseen ? [] : (accidentDamage ? accidentTypes : []),
-          reconditioning_items: unseen
-            ? []
-            : reconItems
-                .filter((r) => r.category && parseFloat((r.amount || "").replace(/,/g, "")) > 0)
-                .map((r) => ({
-                  // `category` is the new canonical tag; `label` is also
-                  // set for backwards compat with existing PDF/admin views.
-                  category: r.category,
-                  label: r.category as string,
-                  area: r.area?.trim() || null,
-                  amount_zar: parseFloat((r.amount || "").replace(/,/g, "")),
-                  photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
-                })),
-          // Warranty & Maintenance Plan status. Unseen submissions leave
-          // these unanswered so we don't record a guess for the AI.
-          factory_warranty_status: unseen ? null : factoryWarrantyStatus,
-          maintenance_plan_status: unseen ? null : maintenancePlanStatus,
-          service_plan_status: unseen ? null : servicePlanStatus,
+          // What a look at the car gives. Unseen, it's valued *as if in perfect condition* (10/10 across all four
+          // pillars), on a desktop/subject-to-view basis, and nothing else is answered: no guess is recorded.
+          ...(unseen ? {
+            mechanical_condition: 10, cosmetic_condition: 10, interior_condition: 10, history_condition: 10,
+            service_history: null, last_service_date: null, last_service_mileage: null,
+            paint_evidence: null, paint_quality: null, accident_damage: null, accident_damage_types: [],
+            factory_warranty_status: null, maintenance_plan_status: null, service_plan_status: null,
+            overall_condition: null, marked_panels: [],
+          } : answers),
+          reconditioning_items: recon,
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
-          overall_condition: unseen ? null : overallCondition,
           feed_days: (daysKept && feedDaysOf(feedDays)) || undefined, // only when the dealer was shown the choice (#1063)
-          // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.
+          // Extras fitted (#631): known without seeing the car.
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,
-          marked_panels: unseen ? [] : markedPanels,
           // The submissions ticker: every car of the wizard comes in through Get cover (#211).
           seeking_cover: seekingCover,
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
@@ -217,10 +178,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
       // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
       const key = prev.writer.submitKey();
-      const inspectionPhotos = unseen ? {} : photosOfMarkedPanels(panelPhotos, markedPanels);
-      const recon = payload.reconditioning_items;
-      const reconPhotos = Object.fromEntries(recon.flatMap((r, i) => r.photos.map((p, j) => [reconSlot(i, j), p])));
-      const all = { ...photos, ...inspectionPhotos, ...reconPhotos };
+      const inspected = { panelPhotos, markedPanels: unseen ? [] : markedPanels };
+      const all: Record<string, string> = { ...photos, ...inspectionPhotos(inspected, recon) };
       const again = firstTry.current?.key === key;
       if (!again) firstTry.current = { key, all };
       const post = (idempotency: string) => sendWithUploads(all, generation, sent => apiFetch(endpoint, {
@@ -228,8 +187,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         body: JSON.stringify({
           ...payload,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
-          panel_photos: Object.fromEntries(Object.keys(inspectionPhotos).map(panel => [panel, sent[panel]])),
-          reconditioning_items: recon.map((r, i) => ({ ...r, photos: r.photos.map((_p, j) => sent[reconSlot(i, j)]) })),
+          ...sentInspectionPhotos(inspected, recon, sent),
         }),
         generation,
       }));

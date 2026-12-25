@@ -398,6 +398,10 @@ No supplier is called more or less often. [Home's figures](../../backend/service
 
 One search covers at most 15 production years. A version sold for longer, such as the Land Cruiser 79 (2009 to 2026), is searched over the 15 years around the car's own year (`within_limit`, #1499). The listings, the queue's own check and the market estimate use the same limit. Such a search used to be refused.
 
+## No supplier is asked when a car loaded unseen is completed (#1533, in review)
+
+The save values nothing and orders nothing: no call to a valuation, history or market supplier is made, and the stored figures stay. The [server tests](../../backend/tests_docstore/test_unseen_completed.py) fail if it values the car. A result worked out from the earlier details, such as a market estimate, is no longer shown once they change, as for any condition edit ([submission_ai.py](../../backend/routes/submission_ai.py)); the save does not ask for a new one. Notices use the existing push and email providers.
+
 ## After the UX check of 25 December 2026 (#1536)
 
 Text added to the ownership report spells the brand "TradeApp". Supplier calls, their claims and their cached answers are unchanged.

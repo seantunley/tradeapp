@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from models.submission import VehicleSubmission
+from models.submission import Inspection, VehicleSubmission
 
 from core.config import COVER_FEED_DAYS, logger
 from core.db import db
@@ -235,51 +235,55 @@ async def _resolve_catalogue_mm_code(
     return None
 
 
-async def _build_submission_doc(
-    payload: "VehicleSubmission",
-    current: dict,
-    *,
-    sub_id: str,
-    reference: str,
-    total_recon: Optional[float] = None,
-) -> dict:
-    """Convert a validated VehicleSubmission + user into the full mongo
-    document for the `submissions` collection.
+def inspection_fields(payload: Inspection) -> dict:
+    """What a look at the car gives (models.submission.Inspection) as the record stores it, but its recon lines
+    (recon_rows): for a new car, and for one loaded unseen and completed after its deal (#1533)."""
+    return {
+        # Condition — 4 weighted pillars form the overall condition score:
+        #   Mechanical 30% · Cosmetic 25% · Interior 25% · History 20%.
+        "mechanical_condition": payload.mechanical_condition,
+        "cosmetic_condition": payload.cosmetic_condition,
+        "interior_condition": payload.interior_condition,
+        "history_condition": payload.history_condition,
+        # Legacy analytics alias — rounded weighted score.
+        "condition": round(
+            payload.mechanical_condition * 0.30
+            + payload.cosmetic_condition * 0.25
+            + payload.interior_condition * 0.25
+            + payload.history_condition * 0.20
+        ),
+        # Service history
+        "service_history": payload.service_history,
+        "last_service_date": payload.last_service_date or "TBC",
+        "last_service_mileage": payload.last_service_mileage,  # None → treated as TBC
+        # Damage
+        "paint_evidence": payload.paint_evidence,
+        "paint_quality": payload.paint_quality if payload.paint_evidence else None,
+        "accident_damage": payload.accident_damage,
+        "accident_damage_types": payload.accident_damage_types if payload.accident_damage else [],
+        # Warranty & Maintenance Plan (dealer-declared at valuation).
+        # Legacy `factory_warranty` bool is mirrored from
+        # `factory_warranty_status == "active"` so any downstream code
+        # that still reads the bool keeps working.
+        "factory_warranty_status": payload.factory_warranty_status,
+        "maintenance_plan_status": payload.maintenance_plan_status,
+        "service_plan_status": payload.service_plan_status,
+        "factory_warranty": (payload.factory_warranty_status == "active"),
+        "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
+        # #631: marked panels come from an inspection, so not when unseen
+        "marked_panels": [] if payload.unseen else payload.marked_panels,
+    }
 
-    Shared by `POST /submissions` (new submission) and
-    `POST /submissions/{id}/resubmit` (Edit & Re-submit — retracts the
-    original and creates a `-vN` version with the edited data). Handles
-    photo storage (main photos, licence disc, recon photos; core.storage) —
-    existing HTTPS URLs are passed through untouched.
 
-    Caller is responsible for inserting the returned doc into MongoDB
-    and, for re-submits, appending the retract/version metadata.
-    """
-    if total_recon is None:
-        total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
-    # Store photos (core.storage: in the database for now, R2 later).
-    photos_uploaded = await asyncio.to_thread(store_photos, payload.photos, sub_id)
-    list_thumbnail = await image_pool.run(thumbnail, payload.photos)  # what list rows show (#160)
-    license_disk_uploaded = await asyncio.to_thread(store_image, 
-        payload.license_disk_data,
-        folder=f"fourbuy/submissions/{sub_id}",
-        public_id="license_disk",
-    )
-    # Physical licence-disc photograph (camera capture or gallery upload).
-    # Kept alongside the decoded PDF-417 blob so admins can visually
-    # verify the disc if the decode ever looks off.
-    license_disk_photo_uploaded = await asyncio.to_thread(store_image, 
-        payload.license_disk_photo,
-        folder=f"fourbuy/submissions/{sub_id}",
-        public_id="license_disk_photo",
-    )
+async def recon_rows(items: list, sub_id: str) -> list[dict]:
+    """The recon lines as the record stores them, their photos kept or named by their upload."""
     # Reconditioning items may carry EITHER a legacy single `photo` (old
     # clients) OR a `photos` list of up to 5 base64 data URLs (new clients).
     # We store every base64 photo (core.storage) and normalise storage so
     # downstream code (mobile, web admin, PDF) can just read `photos`.
     recon_folder = f"fourbuy/submissions/{sub_id}/recon"
-    recon_items_uploaded: list[dict] = []
-    for idx, item in enumerate(payload.reconditioning_items or []):
+    rows: list[dict] = []
+    for idx, item in enumerate(items or []):
         clean = dict(item)
 
         # Collect every candidate photo — the new `photos` list first,
@@ -319,7 +323,49 @@ async def _build_submission_doc(
             # keep both — label was set explicitly, category is separate.
             pass
 
-        recon_items_uploaded.append(clean)
+        rows.append(clean)
+    return rows
+
+
+async def _build_submission_doc(
+    payload: "VehicleSubmission",
+    current: dict,
+    *,
+    sub_id: str,
+    reference: str,
+    total_recon: Optional[float] = None,
+) -> dict:
+    """Convert a validated VehicleSubmission + user into the full mongo
+    document for the `submissions` collection.
+
+    Shared by `POST /submissions` (new submission) and
+    `POST /submissions/{id}/resubmit` (Edit & Re-submit — retracts the
+    original and creates a `-vN` version with the edited data). Handles
+    photo storage (main photos, licence disc, recon photos; core.storage) —
+    existing HTTPS URLs are passed through untouched.
+
+    Caller is responsible for inserting the returned doc into MongoDB
+    and, for re-submits, appending the retract/version metadata.
+    """
+    if total_recon is None:
+        total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
+    # Store photos (core.storage: in the database for now, R2 later).
+    photos_uploaded = await asyncio.to_thread(store_photos, payload.photos, sub_id)
+    list_thumbnail = await image_pool.run(thumbnail, payload.photos)  # what list rows show (#160)
+    license_disk_uploaded = await asyncio.to_thread(store_image, 
+        payload.license_disk_data,
+        folder=f"fourbuy/submissions/{sub_id}",
+        public_id="license_disk",
+    )
+    # Physical licence-disc photograph (camera capture or gallery upload).
+    # Kept alongside the decoded PDF-417 blob so admins can visually
+    # verify the disc if the decode ever looks off.
+    license_disk_photo_uploaded = await asyncio.to_thread(store_image, 
+        payload.license_disk_photo,
+        folder=f"fourbuy/submissions/{sub_id}",
+        public_id="license_disk_photo",
+    )
+    recon_items_uploaded = await recon_rows(payload.reconditioning_items, sub_id)
     dealership_id = await _get_user_dealership_id(current)
     dealer_first = current["dealer_info"].get("first_name", "")
     dealer_last = current["dealer_info"].get("last_name", "")
@@ -397,53 +443,22 @@ async def _build_submission_doc(
         # display a "Vehicle Unseen, Subject to View & Less to Spend"
         # banner and hide condition/recon-derived numbers.
         "unseen": bool(payload.unseen),
-        # Condition — 4 weighted pillars form the overall condition score:
-        #   Mechanical 30% · Cosmetic 25% · Interior 25% · History 20%.
+        **inspection_fields(payload),
         # exterior/tyre kept for legacy compatibility with older submissions.
-        "mechanical_condition": payload.mechanical_condition,
-        "cosmetic_condition": payload.cosmetic_condition,
-        "interior_condition": payload.interior_condition,
-        "history_condition": payload.history_condition,
         "exterior_condition": payload.exterior_condition,
         "tyre_condition": payload.tyre_condition,
         "windscreen_condition": payload.windscreen_condition,
-        # Legacy analytics alias — rounded weighted score.
-        "condition": round(
-            payload.mechanical_condition * 0.30
-            + payload.cosmetic_condition * 0.25
-            + payload.interior_condition * 0.25
-            + payload.history_condition * 0.20
-        ),
-        # Service history
-        "service_history": payload.service_history,
-        "last_service_date": payload.last_service_date or "TBC",
-        "last_service_mileage": payload.last_service_mileage,  # None → treated as TBC
-        # Damage
-        "paint_evidence": payload.paint_evidence,
-        "paint_quality": payload.paint_quality if payload.paint_evidence else None,
-        "accident_damage": payload.accident_damage,
-        "accident_damage_types": payload.accident_damage_types if payload.accident_damage else [],
         "rim_size": payload.rim_size,
         # Reconditioning
         "reconditioning_items": recon_items_uploaded,
         "reconditioning_total_zar": round(float(total_recon), 2),
-        # Warranty & Maintenance Plan (dealer-declared at valuation).
-        # Legacy `factory_warranty` bool is mirrored from
-        # `factory_warranty_status == "active"` so any downstream code
-        # that still reads the bool keeps working.
-        "factory_warranty_status": payload.factory_warranty_status,
-        "maintenance_plan_status": payload.maintenance_plan_status,
-        "service_plan_status": payload.service_plan_status,
-        "factory_warranty": (payload.factory_warranty_status == "active"),
         # Photos & mileage
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
-        "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
         "feed_days": payload.feed_days or COVER_FEED_DAYS,  # #1063
-        # #631: extras are known without seeing the car; marked panels come from an inspection, so not when unseen
+        # #631: extras are known without seeing the car; marked panels are in inspection_fields
         "extras_fitted": payload.extras_fitted,
         "extras_other": payload.extras_other,
-        "marked_panels": [] if payload.unseen else payload.marked_panels,
         "photos": photos_uploaded,
         "thumbnail": list_thumbnail,
         "status": "pending",

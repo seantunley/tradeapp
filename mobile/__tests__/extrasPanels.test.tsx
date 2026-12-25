@@ -268,6 +268,19 @@ describe("Body panels", () => {
     expect(Object.keys(last.panelPhotos)).toHaveLength(3);
   });
 
+  it("shows a part's saved photos without replacing or removing them, and adds to the next free place (#1533)", async () => {
+    const pick = jest.fn();
+    const saved = { front_bumper: "data:image/webp;base64,a", front_bumper__2: "" };
+    await render(<PartPhotos panel="front_bumper" name="Front bumper" photos={{}} saved={saved} pick={pick} remove={jest.fn()} />);
+    expect(screen.getByLabelText("Saved photo of Front bumper")).toBeTruthy();
+    expect(screen.getByText("The photo is unavailable.")).toBeTruthy(); // its place is still taken
+    expect(screen.getByText(/2 of 3/)).toBeTruthy();
+    expect(screen.queryByText("Remove photo")).toBeNull();
+    expect(screen.queryByLabelText("Replace photo of Front bumper")).toBeNull();
+    await fireEvent.press(screen.getByTestId("add-panel-photo"));
+    expect(pick.mock.calls).toEqual([["front_bumper__3"]]);
+  });
+
   it("offers the photo library from the Add photo tile's corner on a phone only (#1076)", async () => {
     const pick = jest.fn();
     const tiles = () => <PartPhotos panel="front_bumper" name="Front bumper" photos={{}} pick={pick} remove={jest.fn()} />;
