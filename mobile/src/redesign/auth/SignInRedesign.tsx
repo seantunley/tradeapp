@@ -174,7 +174,7 @@ function PasswordForm({ x }: { x: ReturnType<typeof useSignIn> }) {
     <>
       <Labelled label="Email" labelStyle={s.label}>
         <View style={s.field}>
-          <Field value={x.email} onChangeText={x.setEmail} placeholder={helpdesk ? "you@tradeapp.co.za" : "you@dealer.co.za"} autoCapitalize="none" keyboardType="email-address"
+          <Field value={x.email} onChangeText={x.setEmail} placeholder={x.helpdesk ? "you@tradeapp.co.za" : "you@dealer.co.za"} autoCapitalize="none" keyboardType="email-address"
             autoComplete="username" returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} testID="login-email-input"
             style={s.input} placeholderTextColor="#a1a8ae" />
           <View style={s.inputIcon} pointerEvents="none"><Mail size={20} color={silver} /></View>
