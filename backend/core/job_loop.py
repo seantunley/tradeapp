@@ -72,6 +72,21 @@ async def _wait(seconds: float, *events: Optional[asyncio.Event]) -> bool:
             w.cancel()
 
 
+async def stop(tasks, ask_again_s: float = 5.0) -> None:
+    """Cancel background tasks and wait until they have ended. In Python 3.11 asyncio.wait_for returns its result and
+    drops a cancel that arrives in the same instant, so the loop around it carries on, and waiting for it after one
+    cancel never ends (#1539). A task still running after `ask_again_s` is asked again."""
+    tasks = list(tasks)
+    left = {t for t in tasks if not t.done()}
+    while left:
+        for task in left:
+            task.cancel()
+        _, left = await asyncio.wait(left, timeout=ask_again_s)
+        if left:
+            logging.getLogger(__name__).warning("Still running, asked to stop again: %s", sorted(t.get_name() for t in left))
+    await asyncio.gather(*tasks, return_exceptions=True)  # all ended: collects what they raised
+
+
 async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], log: logging.Logger, *,
                       schedule: str = "shared", next_wait: Optional[Callable[[], Awaitable[float]]] = None,
                       wake: Optional[asyncio.Event] = None, stop: Optional[asyncio.Event] = None) -> None:

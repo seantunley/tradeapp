@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globa
 
 function loadApi(fetchImpl: any, os = "ios") {
   jest.resetModules();
-  jest.doMock("react-native", () => ({ Platform: { OS: os, select: (o: any) => o[os] ?? o.default } }));
+  jest.doMock("react-native", () => ({ Dimensions: { get: () => ({ width: 390, height: 844 }) }, Platform: { OS: os, select: (o: any) => o[os] ?? o.default } }));
   jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => "tok", secureSet: async () => true, secureRemove: async () => true } }));
   jest.doMock("expo-file-system/legacy", () => ({}));
   jest.doMock("expo-sharing", () => ({}));

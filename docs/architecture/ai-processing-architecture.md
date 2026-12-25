@@ -172,6 +172,8 @@ The [cost meter](../../backend/core/running_costs/tokens.py) sees SDK usage on t
 
 ## Development inspection assistance (#1450)
 
+The [inspection language policy](../../backend/services/inspection_languages.py) asks the live model to follow the dealer's language, including mixed English and Afrikaans, in guided and passive conversations (#1556, in review). On reconnect, the last clear dealer language comes from bounded prior turns. Translation into English shares the existing final extraction call. The server checks free wording after normalisation, including recovered legacy descriptions. A term outside the workshop vocabulary requires manual review. No separate language classifier service, stored preference or translation request is added.
+
 The [inspection routes](../../backend/routes/inspection.py) use a dedicated development credential. GPT-Live-1.2 carries the audio conversation over WebRTC. The server sideband supervises closure and usage. Guided mode addresses the next area of the vehicle, while Note-Taker follows the dealer’s order. Neither mode requires a spoken review or operates the camera.
 
 On finish, GPT-5.2 receives minimised transcript text for structured extraction. The server constrains permitted marks and states, normalises accessories on known panels and allocates labelled Other slots for unfamiliar items. User statements are untrusted data. Assistant suggestions alone cannot authorise a mark. Deterministic checks reject unsupported prices, duplicate conflicts and safety certification. The normal form remains editable. Refer to [inspection mapping](../modules/inspection-assistance.md) for the failure path.

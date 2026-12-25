@@ -474,7 +474,7 @@ The Python audit job runs the [release tests](../../infrastructure/web-recovery/
 
 ## Development web release checks (#1174)
 
-The [workflow](../../.github/workflows/ci.yml) now also exports when the static origin or CI workflow changes. The existing Expo job validates file sizes, essential files, headers and the entry bundle through [validate.mjs](../../infrastructure/cloudflare/web/validate.mjs). A PR only tests the bundle. It cannot use the environment token. On enabled main builds the required public Turnstile site key and development API URL must be in the built JS or retention fails. The matching artifact, `tradeapp-web-${{ github.sha }}`, expires after one day. Only the same workflow run consumes it. This is a development export, never a production release.
+The [workflow](../../.github/workflows/ci.yml) now also exports when the static origin or CI workflow changes. The existing Expo job validates file sizes, essential files, headers and the entry bundle through [validate.mjs](../../infrastructure/cloudflare/web/validate.mjs). A PR only tests the bundle. It cannot use the environment token. On enabled main builds the required public Turnstile site key and development API URL must be in the built JS or retention fails. The matching artifact, `tradeapp-web-${{ github.sha }}`, expires after one day. Only [web-release.yml](../../.github/workflows/web-release.yml) consumes it, once the API of the same commit is live (#1542). A pull request can't run that workflow, so check its first run on `main` after changing it. This is a development export, never a production release.
 
 Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs infrastructure/cloudflare/outside-guest/worker.test.mjs`. The [buyer-confirmation Worker tests](../../infrastructure/cloudflare/outside-guest/worker.test.mjs) (#991) check that only the page, its fonts and its steps are reachable, that Origin and the guest cookie are kept while the gate secret is added and nothing is cached, and that it fails closed without its secret, limiter or visitor IP, or once the limit is reached. The [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise navigation, missing files, API isolation, content headers and single-range MP4 responses. The gateway suite checks that a service binding receives no session headers or query string. An unbound gateway exercises legacy code and is outside the supported deployment. CI uses mocks for these checks. Real browser, device and rollback evidence is required at [activation](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
@@ -644,6 +644,12 @@ When you add an endpoint, put it in the `ACCESS` group that may call it, and add
 ## Counting round trips (#1444)
 
 The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) records every statement the server sends, `BEGIN`, `SAVEPOINT` and `COMMIT` included. A test clears it, calls a route and asserts how many were sent, so a new query on a busy screen fails its test. [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py) does this for a car opened by its dealer, a covering dealer and an admin. For the whole picture run [bench_routes](../../backend/scripts/bench_routes.py) with `--compare`.
+
+## Two installable apps from one site (#1554)
+
+`helpdeskInstall.test.tsx` runs in a real page head: it compares what `helpdesk.html` says with what the running app switches to, and checks which install banner each person sees. `helpdeskApp.test.tsx` runs the app's own root layout, session and help desk page for each kind of account. `origin.test.mjs` covers the page, its caching and its manifest at the web origin. The installability of both apps was read from Chrome on the exported build.
+
+Help desk notifications (#1562): `test_helpdesk.py` follows a ticket from opening to reassignment and checks which devices ring, what they show and who can open it. `pwa.test.tsx` runs the worker's tap for both apps. `helpdeskStaff.test.tsx` and `helpdeskApp.test.tsx` check that a tap opens the ticket and keeps a draft.
 
 ## Completing a car loaded unseen (#1533, in review)
 

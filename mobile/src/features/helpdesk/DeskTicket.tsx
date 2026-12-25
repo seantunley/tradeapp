@@ -13,27 +13,34 @@ import { TicketSelect } from "./TicketSelect";
 
 type Agent = { id: string; name: string };
 type Save = (action: () => Promise<TicketDetail>) => Promise<void>;
-type Props = { id: string; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
+/** What is typed on a ticket and not saved yet: the reply, the private note, the choices and a manager's issue. */
+export type Draft = { internal?: boolean; message?: string; note?: string; priority?: Priority; status?: Status; title?: string; description?: string };
+type Props = { opened: { id: string }; drafts: Map<string, Draft>; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
 const priorities: Priority[] = ["low", "normal", "high", "urgent"];
 const statuses: ("auto" | Status)[] = ["auto", "open", "waiting", "resolved", "closed"];
 
-export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: Props) {
+export function DeskTicket({ opened, drafts, manager, userId, latest, onClose, onChange }: Props) {
   const { c } = useAdminUi();
   const [ticket, setTicket] = useState<TicketDetail>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saves, setSaves] = useState(0); // a saved change empties the forms; reading the ticket again never does
   const waiting = useRef(false);
-  const read = useCallback(() => getTicket(id), [id]);
+  const { id } = opened;
+  const [draft, setDraft] = useState<Draft>(() => drafts.get(id) ?? {});
+  const edit = (part: Draft) => { const next = { ...draft, ...part }; drafts.set(id, next); setDraft(next); };
+  const read = useCallback(() => getTicket(opened.id), [opened]);
   const loading = useLoadOnOpen(read, {
-    apply: setTicket, fail: () => setError("Couldn’t load this ticket."),
+    apply: next => { setTicket(now => now && now.version > next.version ? now : next); setError(""); }, fail: () => setError("Couldn’t load this ticket."),
   });
-  const save: Save = async action => {
+  const run = async (action: () => Promise<TicketDetail>, saved: boolean) => {
     if (waiting.current) return;
     waiting.current = true;
     setSaving(true);
     setError("");
     try {
       setTicket(await action());
+      if (saved) { drafts.delete(id); setDraft({}); setSaves(n => n + 1); }
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t update this ticket. Refresh to check its status.");
@@ -42,12 +49,14 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
       waiting.current = false;
     }
   };
-  const stale = !!ticket && !!latest && latest > ticket.version;
+  const save: Save = action => run(action, true);
+  const reload = () => void run(read, false);
+  const stale = !loading && !!ticket && !!latest && latest > ticket.version;
   const busy = loading || saving;
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, gap: 16 }} keyboardShouldPersistTaps="handled">
     <View style={[s.line, { justifyContent: "space-between" }]}>
       <Button icon={ArrowLeft} label="Queue" onPress={onClose} disabled={busy} />
-      <Button label="Reload ticket" onPress={() => void save(read)} disabled={busy} />
+      <Button label="Reload ticket" onPress={reload} disabled={busy} />
     </View>
     {loading && <Text style={{ color: c.textSecondary }}>Loading conversation…</Text>}
     {ticket && <>
@@ -84,14 +93,18 @@ export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: P
           {e.attachment && <Screenshot ticketId={id} id={e.id} />}
         </View>)}
       </Card>
+      {stale && <View style={{ gap: 8 }}>
+        <Text accessibilityRole="alert" style={{ color: c.warn }}>This ticket has changed. Reload to read the latest activity. What you typed stays.</Text>
+        <Button label="Reload latest" onPress={reload} disabled={busy} />
+      </View>}
       {(manager || !ticket.assignee_id || ticket.assignee_id === userId) &&
-        <Composer key={ticket.version} ticket={ticket} save={save} disabled={busy || stale} />}
+        <Composer ticket={ticket} draft={draft} edit={edit} save={save} disabled={busy || stale} />}
       {["feature", "bug"].includes(ticket.category) &&
-        <IssueActions key={"issue-" + ticket.version} manager={manager} ticket={ticket} disabled={busy || stale} save={save} />}
+        <IssueActions key={["issue", saves, ticket.issue_number, ticket.issue_state].join("-")} manager={manager} ticket={ticket}
+          draft={draft} edit={edit} disabled={busy || stale} save={save} />}
     </>}
-    {stale && <Text accessibilityRole="alert" style={{ color: c.warn }}>This ticket has changed. Reload to review the latest activity. Reloading clears unsent drafts.</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
-    {(stale || !!error) && <Button label="Reload latest" onPress={() => void save(read)} disabled={busy} />}
+    {!!error && !stale && <Button label="Reload latest" onPress={reload} disabled={busy} />}
   </ScrollView>;
 }
 
@@ -135,13 +148,10 @@ function Assignment({ ticket, save, disabled }: { ticket: TicketDetail; save: Sa
   </View>;
 }
 
-function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save; disabled: boolean }) {
+function Composer({ ticket, draft, edit, save, disabled }: { ticket: TicketDetail; draft: Draft; edit: (part: Draft) => void; save: Save; disabled: boolean }) {
   const { c } = useAdminUi();
-  const [internal, setInternal] = useState(false);
-  const [message, setMessage] = useState("");
-  const [note, setNote] = useState("");
-  const [priority, setPriority] = useState<Priority>(ticket.priority ?? "normal");
-  const [status, setStatus] = useState<Status>();
+  const { internal = false, message = "", note = "", status } = draft;
+  const priority = draft.priority ?? ticket.priority ?? "normal"; // unset until picked, so it follows the ticket when that is read again
   const text = (internal ? note : message).trim();
   const change = (status && status !== ticket.status) || priority !== ticket.priority;
   const ending = status === "resolved" || status === "closed";
@@ -157,15 +167,15 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
   return <Card title={internal ? "Private note" : "Update ticket"}>
     <View style={{ gap: 12 }}>
       <View style={s.line}>
-        <Button label={ticket.public ? "Status update" : "Dealer reply"} variant={!internal ? "primary" : "secondary"} onPress={() => setInternal(false)} />
-        <Button label="Internal note" icon={Lock} variant={internal ? "primary" : "secondary"} onPress={() => setInternal(true)} />
+        <Button label={ticket.public ? "Status update" : "Dealer reply"} variant={!internal ? "primary" : "secondary"} onPress={() => edit({ internal: false })} />
+        <Button label="Internal note" icon={Lock} variant={internal ? "primary" : "secondary"} onPress={() => edit({ internal: true })} />
       </View>
       <Text style={{ color: internal ? c.warn : c.textSecondary }}>
         {internal ? "Only the support team can read this note." : ticket.public ? "Only the status is emailed. Do not include account details." :
           "The dealer can read your reply. Sending a reply sets the status to Awaiting dealer unless you select another status."}
       </Text>
       <TextInput key={String(internal)} multiline accessibilityLabel={internal ? "Private message" : "Ticket message"}
-        maxLength={3000} editable={!disabled} value={internal ? note : message} onChangeText={internal ? setNote : setMessage}
+        maxLength={3000} editable={!disabled} value={internal ? note : message} onChangeText={text => edit(internal ? { note: text } : { message: text })}
         placeholder={internal ? "Add context for the team" : ending ? "Describe the resolution" : "Write an update…"}
         placeholderTextColor={c.textSecondary} style={[s.input, { color: c.text, backgroundColor: c.inputBg, borderColor: internal ? c.warn : c.borderLight }]} />
       {!internal && <>
@@ -173,12 +183,12 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
           <View style={s.field}>
             <Text style={{ color: c.textSecondary }}>Priority</Text>
             <TicketSelect title="Priority" colors={c} disabled={disabled} value={priority} options={priorities}
-              label={p => p[0].toUpperCase() + p.slice(1)} onChange={setPriority} />
+              label={p => p[0].toUpperCase() + p.slice(1)} onChange={p => edit({ priority: p })} />
           </View>
           <View style={s.field}>
             <Text style={{ color: c.textSecondary }}>Set status</Text>
             <TicketSelect title="Set status" colors={c} disabled={disabled} value={status ?? "auto"} options={statuses}
-              label={v => v === "auto" ? "Automatic" : statusLabels[v]} onChange={v => setStatus(v === "auto" ? undefined : v)} />
+              label={v => v === "auto" ? "Automatic" : statusLabels[v]} onChange={v => edit({ status: v === "auto" ? undefined : v })} />
           </View>
         </View>
         {ending && !text && <Text style={{ color: c.warn }}>Describe the outcome before resolving or closing.</Text>}

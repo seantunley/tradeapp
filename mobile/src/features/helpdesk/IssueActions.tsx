@@ -5,19 +5,19 @@ import { toast } from "@/src/components/feedback/toast";
 import { Button, Card, useAdminUi } from "../admin-shell/ui";
 import { Field } from "../admin-users/Field";
 import type { TicketDetail } from "./api";
+import type { Draft } from "./DeskTicket";
 
 type Props = {
-  manager: boolean; ticket: TicketDetail; disabled: boolean;
+  manager: boolean; ticket: TicketDetail; draft: Draft; edit: (part: Draft) => void; disabled: boolean;
   save: (action: () => Promise<TicketDetail>) => Promise<void>;
 };
 
 /** A separate, blank form. Never copy dealer text, attachment data or staff notes to an issue. */
-export function IssueActions({ manager, ticket, disabled, save }: Props) {
+export function IssueActions({ manager, ticket, draft, edit, disabled, save }: Props) {
   const { c } = useAdminUi();
   const pending = ticket.issue_state === "pending";
-  const [mode, setMode] = useState<"link" | "create" | "review" | "unlink" | undefined>(pending ? "link" : undefined);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const { title = "", description = "" } = draft;
+  const [mode, setMode] = useState<"link" | "create" | "review" | "unlink" | undefined>(pending ? "link" : title || description ? "create" : undefined);
   const [number, setNumber] = useState("");
   const [uncertain, setUncertain] = useState(pending);
   const [preview, setPreview] = useState<{ number: number; title: string; state: string }>();
@@ -88,8 +88,8 @@ export function IssueActions({ manager, ticket, disabled, save }: Props) {
       {manager && (mode === "create" || mode === "review") && <>
         <Text style={{ color: c.warn }}>Use a fresh summary. Never include passwords, screenshots, private notes or identifying details about people, dealerships or vehicles.</Text>
         {mode === "create" ? <>
-          <Field label="Issue title" accessibilityLabel="Issue title" value={title} onChangeText={setTitle} maxLength={120} />
-          <Field label="Steps or requested change" accessibilityLabel="Issue description" value={description} onChangeText={setDescription}
+          <Field label="Issue title" accessibilityLabel="Issue title" value={title} onChangeText={text => edit({ title: text })} maxLength={120} />
+          <Field label="Steps or requested change" accessibilityLabel="Issue description" value={description} onChangeText={text => edit({ description: text })}
             multiline numberOfLines={4} maxLength={3000} />
           <Button label="Review issue" disabled={disabled || title.trim().length < 5 || description.trim().length < 10}
             onPress={() => setMode("review")} />

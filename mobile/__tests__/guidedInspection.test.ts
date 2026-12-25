@@ -1,6 +1,43 @@
 import { describe, expect, it } from "@jest/globals";
 import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, readInspectionCues, parseInspectionCue, updateSpokenFindings, inspectionResumeContext, emptyInspectionCoverage } from "../src/features/submit/guidedInspection";
-import { PHOTO_ORDER } from "../src/features/submit/options";
+import { PHOTO_ORDER, needsDescription, panelError, type MarkedPanel } from "../src/features/submit/options";
+
+it.each<[MarkedPanel, "note" | "other"]>([
+  [{ panel: "bonnet", state: "Other", microns: null, other: "Check description 1" }, "other"],
+  [{ panel: "body_other", state: "Other", microns: null, other: "Bonnet: Check description 2" }, "other"],
+  [{ panel: "detail_other", state: "Other", microns: null, other: "Check description 1" }, "other"],
+  [{ panel: "detail_valet", state: "Required", microns: null, note: " Check description 12 " }, "note"],
+])("blocks submission of a reminder until it is edited (%j)", (mark, field) => {
+  expect(needsDescription(mark)).toBe(true);
+  expect(panelError([mark])).toMatch(/Describe the item/);
+  expect(panelError([{ ...mark, [field]: "Polish required" }])).toBeNull();
+});
+
+it.each<MarkedPanel>([
+  { panel: "bonnet", state: "Other", microns: null, other: "Check description 1" },
+  { panel: "detail_valet", state: "Required", microns: null, note: "Check description 1" },
+])("does not transfer a later price between unverified items on $panel", prior => {
+  const result = mergeReviewedInspectionMarks([prior], [{ ...prior, recon_zar: 800 }]);
+  expect(result.conflicts).toEqual([prior.panel]);
+  expect(result.changed).toEqual([]);
+  expect(result.marks).toEqual([prior]);
+  expect(result.marks[0].recon_zar).toBeUndefined();
+});
+
+it("still adds a price when both descriptions identify the same verified item", () => {
+  const prior = { panel: "bonnet", state: "Other", microns: null, other: "Badge missing" };
+  const result = mergeReviewedInspectionMarks([prior], [{ ...prior, recon_zar: 800 }]);
+  expect(result.changed).toEqual(["bonnet"]);
+  expect(result.marks[0].recon_zar).toBe(800);
+});
+
+it("keeps unrelated numbered descriptions from separate dictations apart", () => {
+  const prior = { panel: "body_other", state: "Other", other: "Check description 1", recon_zar: 500, microns: null };
+  const result = mergeReviewedInspectionMarks([prior], [{ ...prior, recon_zar: 800 }]);
+  expect(result.conflicts).toEqual([]);
+  expect(result.marks[0]).toEqual(prior);
+  expect(result.marks[1]).toMatchObject({ panel: "body_other_2", other: "Check description 2", recon_zar: 800 });
+});
 
 describe("guided inspection", () => {
   it("guides all six slots and advances only after a photo exists", () => {

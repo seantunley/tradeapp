@@ -309,6 +309,8 @@ The search results never wait for the details: the app asks for them after the r
 | Scrolling on through 50 adverts nobody opened that day | One page per advert reached, 8 at a time. No card was still waiting when it came on screen, on a local server |
 | WeBuyCars condition | No request. A full answer of 24 adverts grows from 1.2 KB to 2.0 KB compressed |
 
+On the development server, from a phone on 25 December 2026, between the list and the details leaving the server: 0.3 to 0.4 s when the adverts had been opened that day (4 lists). For new adverts the first cards took 0.4 to 0.9 s and all of the first eight 1.1 to 2.1 s (4 lists). The server answered each details request in 28 ms (the middle of 23), and none failed.
+
 The balance is on purpose. Every card shows its details without a press, but an advert is read only when the dealer scrolls near it. Reading them all at once would cost up to 75 pages per search.
 
 A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.

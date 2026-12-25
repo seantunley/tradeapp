@@ -17,11 +17,15 @@ function strategyFor(url, method, mode, origin) {
       /^\/assets\/.+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg)$/i.test(url.pathname)) {
     return "immutable";
   }
-  if (/^\/(assets|icons)\//.test(url.pathname) || url.pathname === "/favicon.ico" || url.pathname === "/manifest.webmanifest") {
+  if (/^\/(assets|icons)\//.test(url.pathname) || url.pathname === "/favicon.ico" || /^\/(manifest|helpdesk)\.webmanifest$/.test(url.pathname)) {
     return "refresh";
   }
   return "network";
 }
+
+/** The help desk's page carries its own app's name and icon (#1554): kept apart from TradeApp's. */
+const atDesk = (url) => /^\/helpdesk\/?$/.test(new URL(url).pathname);
+const shellKey = (request) => atDesk(request.url) ? "/helpdesk" : "/";
 
 function storable(res) {
   return res && res.status === 200 && res.type === "basic" && !res.redirected &&
@@ -43,7 +47,7 @@ function download(request, event, shell) {
     if (shell ? !/^text\/html(?:;|$)/i.test(type) : /^text\/html/i.test(type)) return;
     const copy = res.clone();
     const cache = await caches.open(shell ? SHELL : STATIC);
-    await cache.put(shell ? "/" : request, copy);
+    await cache.put(shell ? shellKey(request) : request, copy);
     if (!shell) {
       const keys = await cache.keys();
       await Promise.all(keys.slice(0, Math.max(0, keys.length - STATIC_LIMIT)).map((k) => cache.delete(k)));
@@ -61,7 +65,7 @@ async function page(request, event) {
     if (res) return res;
   } catch { /* offline: fall through to the cached shell */ }
   finally { clearTimeout(timer); }
-  const shell = await lookup(SHELL, "/");
+  const shell = (await lookup(SHELL, shellKey(request))) || (await lookup(SHELL, "/"));
   if (shell) return shell;
   try { return await network; } catch { return (await lookup(SHELL, OFFLINE_URL)) || Response.error(); }
 }
@@ -80,26 +84,28 @@ const PUSH_FALLBACK = { title: "TradeApp", body: "You have a new update. Open Tr
 function pushNotice(data) {
   const d = data && typeof data === "object" ? data : {};
   const id = typeof d.event_id === "string" && /^[\w-]{1,64}$/.test(d.event_id) ? d.event_id : "";
+  const desk = d.app === "helpdesk";  // for the help desk's own app (#1562)
   return {
     title: typeof d.title === "string" && d.title ? d.title.slice(0, 80) : PUSH_FALLBACK.title,
     options: {
       body: typeof d.body === "string" && d.body ? d.body.slice(0, 200) : PUSH_FALLBACK.body,
-      icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", tag: id || "tradeapp", data: { event_id: id },
+      icon: desk ? "/icons/helpdesk/icon-192.png" : "/icons/icon-192.png", badge: "/icons/badge-96.png",
+      tag: id || "tradeapp", data: { event_id: id, desk },
     },
   };
 }
 
 async function openFromNotification(notification) {
   notification.close();
-  const id = (notification.data && notification.data.event_id) || "";
+  const { event_id: id = "", desk = false } = notification.data || {};
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-  if (open) {  // the app is open: bring it forward and let it show the update
+  const open = windows.find((w) => new URL(w.url).origin === self.location.origin && atDesk(w.url) === desk);
+  if (open) {  // that app is open: bring it forward and let it show the update
     await open.focus();
     if (id) open.postMessage({ type: "tradeapp-push-open", event_id: id });
     return;
   }
-  await self.clients.openWindow(id ? `/?push_event=${encodeURIComponent(id)}` : "/");
+  await self.clients.openWindow((desk ? "/helpdesk" : "/") + (id ? `?push_event=${encodeURIComponent(id)}` : ""));
 }
 
 if (typeof self !== "undefined" && typeof self.addEventListener === "function" && typeof caches !== "undefined") {
@@ -132,4 +138,4 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
   });
 }
 
-if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable, pushNotice };  // unit tests
+if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable, pushNotice, openFromNotification };  // unit tests

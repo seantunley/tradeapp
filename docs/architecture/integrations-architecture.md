@@ -314,7 +314,7 @@ The security operator can compare queue_wait and queue_full with source_read in 
 
 ## Shared provider limits (#1304)
 
-Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
+Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. A worker that is told to stop ends a read under way, and asks again every 5 seconds until its loops have ended (#1539). Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
 
 For detailed adverts, [market_queue.py](../../backend/services/market_queue.py) checks each optional photo against the source's HTTPS image hosts on publication and again on read (#1331). AutoTrader uses `img.autotrader.co.za` and WeBuyCars uses `photos.webuycars.co.za`. The temporary result keeps a printable ASCII URL with a nonempty path, limited to 512 characters after removing the query and fragment. The client checks the host again before displaying the photo. Missing photos cause no extra marketplace search.
 
@@ -450,6 +450,8 @@ Text added to the ownership report spells the brand "TradeApp". Supplier calls, 
 
 
 ## Inspection provider admission (#1350, in review)
+
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556, in review). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 

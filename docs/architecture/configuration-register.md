@@ -35,7 +35,8 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `MFA_TEST_OFF_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `SESSION_IDLE_SECONDS` | Review classification | Private | 3600 | How long a dealer's session may sit idle, in whole seconds of at least 120. Blank takes the default. |
 | `ADMIN_SESSION_SECONDS` | Review classification | Private | 1800 | The same for an admin, manager or group manager. It used to be a fixed 12 hours; an old 43200 now means 12 hours idle, so remove it. |
-| `SESSION_WARN_SECONDS` | Review classification | Private | 300 | How long before the end the app asks whether to stay signed in: at least 30, never more than half the shorter window. |
+| `PHONE_SESSION_SECONDS` | Review classification | Private | 43200 | The same on a phone, for a dealer, dealership manager or dealer group manager (#1553). TradeAPP's own staff keep `ADMIN_SESSION_SECONDS` there. Blank takes the default. |
+| `SESSION_WARN_SECONDS` | Review classification | Private | 300 | How long before the end the app asks whether to stay signed in: at least 30, never more than half the shortest window. |
 | `SECRET_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `PUBLIC_PDF_SECRET` | Yes / protect | Private | Secret / withheld | Signs public valuation PDF links. Required in production (at least 32 random characters, or SECRET_KEY); start-up refuses without it. Changing it invalidates links issued before. |
 | `ADMIN_EMAIL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -377,7 +378,7 @@ document; whether each hosted variable is set shows on the screen of that enviro
 
 ## Development web deployment (#1174)
 
-The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
+The development-only publisher is [web-release.yml](../../.github/workflows/web-release.yml); [ci.yml](../../.github/workflows/ci.yml) builds what it publishes. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
 
 | Name | Source | Behavior |
 | --- | --- | --- |
@@ -676,6 +677,8 @@ The action principal needs no direct ECS, database, vault or key administration 
 Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` controls how long an unclaimed recording remains valid (default 24 hours). Saved draft and vehicle recordings follow their parent media lifecycle. Removing the provider secret disables new capture without revoking authorised playback of stored clips. The service uses fixed limits of 16 MiB per clip and two simultaneous recording reads or uploads per worker. No new credential is needed.
 
 ## Development inspection assistance (#1350)
+
+The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556, in review). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
 
 `OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 

@@ -225,6 +225,8 @@ readings contain no submission ID and cannot establish which write caused a pass
 Completion of a database call leaves the transaction, after-commit actions, job
 deadline and business state transitions under their existing owners.
 
+A pass that is cancelled at shutdown rolls back its open transaction. `job_loop.stop` cancels the loops and waits for them, and cancels again after 5 seconds if one missed the request (#1539).
+
 ### Startup before a trading workflow
 
 With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
@@ -418,7 +420,8 @@ The [Deal Log](../../backend/routes/deal_log.py) is an on-demand vehicle read fo
 The activity strip shows submissions across the platform and the day's count of covers placed.
 The dealer's own worklist and recent activity remain separate. The strip label opens the daily list.
 An event with an authorised submission link opens its vehicle. Other events open the list without
-revealing a dealer or public lead link. The feed cannot place or change a cover.
+revealing a dealer or public lead link. Cars are named by year, make and derivative (#1552).
+The feed cannot place or change a cover.
 
 ```mermaid
 flowchart LR
@@ -761,6 +764,8 @@ A car's ownership data bought as finance history alone shows a dealer the title 
 ## Helpdesk and trading updates (#1472, in review)
 
 Support agents and managers work from the ticket queue. [Session validation](../../backend/core/auth.py) skips the trading audience cache for these roles. The [change feed](../../backend/routes/changes.py) returns a null version for helpdesk credentials before opening a stream or calculating activity counters. The shared-store branch also checks the live role. This prevents a support session from observing dealership activity through the trading watcher. [Access tests](../../backend/tests_docstore/test_helpdesk_staff.py) check the poll response for both roles.
+
+The ticket's transaction also queues one notice for staff devices (#1562): everyone for a new ticket, the assignee and the managers for a dealer's reply, and only the new assignee when somebody else assigns it. The change and its notice commit together or not at all.
 
 ## Daily billing pass after a deploy (#1465)
 

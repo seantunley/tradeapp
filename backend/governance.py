@@ -788,7 +788,8 @@ async def _writer() -> None:
         ops_jobs.finish("system_log_writer", WRITER_BEAT_S, error=failing, backlog=len(_log_backlog) or None)
         entry = None
         try:
-            entry = await asyncio.wait_for(_handler.queue.get(), WRITER_RETRY_S if _log_backlog else WRITER_BEAT_S)
+            async with asyncio.timeout(WRITER_RETRY_S if _log_backlog else WRITER_BEAT_S):  # wait_for can lose a cancel (#1539)
+                entry = await _handler.queue.get()
         except asyncio.TimeoutError:
             if not _log_backlog:
                 continue
@@ -1008,6 +1009,7 @@ class GovernanceMiddleware:
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
             "ip": client_ip(headers, (scope.get("client") or ["?"])[0], scope=scope), "user_agent": headers.get("user-agent", "")[:300],
+            "device": headers.get("x-tradeapp-device"),  # the phone apps: "phone" or "tablet" (core.session_family)
             "actor": None,
         }
         token = _request.set(ctx)

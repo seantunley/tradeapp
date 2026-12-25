@@ -99,7 +99,7 @@ sequenceDiagram
  A-->>C: Result
  end
 ```
-recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
+recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, PHONE_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
 
 An admin who grants or removes Manager or Give Cover access sees which access changed, after the server confirmed it (#725). The message changes no permission: the server decides on each request.
 
@@ -309,6 +309,15 @@ The offer adds no access and changes no dealership scope. A passkey belongs to t
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
 
+## Who stays signed in longer on a phone (#1553)
+
+The reach of an account decides it, not only whether it needs a second factor. An account with the `dealer` role has 12
+hours on a phone: ordinary dealers, dealership managers, dealer group managers and dealers with group reporting. Every
+other role (admin, helpdesk and regional manager) keeps 30 minutes there, because it can see dealerships that are not its
+own. The longer limit changes nothing about what the account may do: every request still checks the account, its
+dealership and the sign-in, so a suspension ends a phone's session at its next request. See
+[Security](security-architecture.md).
+
 ## Leaving a dealership
 
 Deleting your own account is refused for the last active person of a dealership. Since #1499 the others are counted with their rows locked, in the transaction that deletes, so two people who leave at the same moment can't both go: the second waits, is counted as the last one and gets the same message as before.
@@ -343,7 +352,7 @@ Regional users may exchange a refresh proof and manage their own devices. The se
 
 ## Dedicated helpdesk identities (#1472, in review)
 
-The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own sign-in settings and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
+The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own settings (sign-in, their devices and their notification switch, #1562) and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
 

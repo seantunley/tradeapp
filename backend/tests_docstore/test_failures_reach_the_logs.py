@@ -304,15 +304,14 @@ def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypa
     async def scenario(api, tokens, db):
         import docstore
         import governance
+        from core import job_loop
         client_errors._by_address.clear()
         client_errors._server[:] = [0, 0]
         tasks = await governance.start(db)  # this harness serves the API without the system log: start it here
         try:
             return await reports(api, db, governance)
         finally:
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await job_loop.stop(tasks)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             governance._pending.clear()

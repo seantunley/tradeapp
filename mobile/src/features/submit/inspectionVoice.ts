@@ -1,7 +1,7 @@
 /** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
 import type { Capture } from "./inspectionRecording";
-import type { InspectionMode, InspectionResumeContext } from "./guidedInspection";
+import { localInspectionCues, type LocalCues, type InspectionMode, type InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
 export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string, speak?: boolean) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
@@ -34,7 +34,7 @@ export function waitForVoice<T>(work: Promise<T>, signal: AbortSignal, ms: numbe
 }
 
 export async function connectInspectionVoice(generation: number, signal: AbortSignal,
-  onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }) => void,
+  onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }, cues?: LocalCues) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
   context?: InspectionResumeContext, mode: InspectionMode = "guided", capture?: Capture): Promise<VoiceConnection> {
@@ -55,6 +55,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
+  let cues: LocalCues | undefined;
   let photoPaused = false;
   let photoPauseTimer: ReturnType<typeof setTimeout> | undefined;
   let photoEvent = 0;
@@ -161,7 +162,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
           if (data.delta.trim()) dealerHasSpoken = true;
           onText("dealer", data.delta, timing);
         }
-        if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing);
+        if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing, cues);
         if (data.type === "session.closed") { finalized = true; ended(); }
         if (data.type === "error" && !String(data.error?.client_event_id ?? data.client_event_id ?? "").startsWith("inspection-photo-")) ended("The voice service reported a connection problem. Try again or continue manually.");
       } catch { /* malformed event has no effect */ } // silent-ok: Malformed events are ignored; the connection deadline still bounds the session.
@@ -191,12 +192,13 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (local.signal.aborted) cancel(); else check();
     });
     const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
-      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, ...(context ? { context } : {}) })
+      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, local_cues: true, ...(context ? { context } : {}) })
     }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
     if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string")
       throw new VoiceStartupError("The voice service returned an incomplete connection. Try again.");
     ticket = answer.ticket;
+    cues = localInspectionCues(answer.cues);
     onStatus("waiting");
     recording?.start(stream);
     timer = setTimeout(() => ended("The voice service did not become ready. Try again or continue manually."), 15_000);

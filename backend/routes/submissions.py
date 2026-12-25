@@ -874,6 +874,7 @@ async def _activity_rows(now, start, limit, today):
         "year_registered": 1,
         "make_name": 1,
         "model_name": 1,
+        "derivative_name": 1,
         "seeking_cover": 1,
         "created_at": 1,
         "submitted_at": 1,
@@ -901,7 +902,7 @@ async def _activity_rows(now, start, limit, today):
                 "_id": 0,
                 "id": 1,
                 "vehicle.year_registered": 1, "vehicle.year": 1, "vehicle.year_of_production": 1,
-                "vehicle.make": 1, "vehicle.model": 1,
+                "vehicle.make": 1, "vehicle.model": 1, "vehicle.derivative": 1,
                 "created_at": 1,
             },
         )
@@ -962,6 +963,7 @@ async def recent_submissions_ticker(
             "year": int(year),
             "make": str(make),
             "model": str(model),
+            "derivative": str(s.get("derivative_name") or ""),  # every dealer sees it (owner, #1552)
             "action": "cover" if s.get("seeking_cover") else "trade",
             **({"submission_id": s["id"]} if today and mine and s.get("id") else {}),
             "created_at": str(created), "_private_time": not mine,
@@ -982,6 +984,7 @@ async def recent_submissions_ticker(
             "year": int(year),
             "make": str(make),
             "model": str(model),
+            "derivative": str(v.get("derivative") or ""),
             "action": "evaluation",
             "created_at": str(created), "_private_time": True,
         })

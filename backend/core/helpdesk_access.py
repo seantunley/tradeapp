@@ -17,9 +17,13 @@ _ACCOUNT = frozenset({
     ("POST", "/api/auth/mfa/totp/setup"), ("POST", "/api/auth/mfa/totp/confirm"),
     ("DELETE", "/api/auth/mfa/totp"),
     ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
+    # Notifications on their own devices, and their switch (#1562).
+    ("POST", "/api/register-push"), ("POST", "/api/unregister-push"),
+    ("GET", "/api/notifications/preferences"), ("PUT", "/api/notifications/preferences"),
 })
 _TICKET = r"/api/helpdesk/tickets/HD-[A-F0-9]{16}"
 _READ = re.compile(_TICKET + r"(?:/attachments/[0-9a-f]{32})?")
+_PUSH = re.compile(r"/api/push/events/[\w-]{1,64}")
 _WRITE = re.compile(_TICKET + r"(?:/(?:issue|sync|link|preview|unlink))?")
 _REMOVE = re.compile(r"/api/auth/(?:devices|passkeys)/[^/]+")
 
@@ -28,10 +32,10 @@ def check_request(method: str | None, path: str | None) -> None:
     if (method, path) in _ACCOUNT:
         return
     if method == "GET" and (path in ("/api/helpdesk/tickets", "/api/helpdesk/agents", "/api/helpdesk/updates")
-                            or _READ.fullmatch(path or "")):
+                            or _READ.fullmatch(path or "") or _PUSH.fullmatch(path or "")):
         return
     if method == "POST" and _WRITE.fullmatch(path or ""):
         return
     if method == "DELETE" and _REMOVE.fullmatch(path or ""):
         return
-    raise HTTPException(403, "This account can only use the helpdesk and its own sign-in settings.")
+    raise HTTPException(403, "This account can only use the helpdesk and its own settings.")

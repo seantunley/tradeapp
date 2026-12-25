@@ -60,9 +60,8 @@ async def main() -> None:
         try:
             await governance.flush()
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            from core import job_loop
+            await job_loop.stop(tasks)
             try:
                 await scale_store.close()
             finally:

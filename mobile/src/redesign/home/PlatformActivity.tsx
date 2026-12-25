@@ -9,6 +9,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
+import { carName } from "@/src/utils/carName";
 import { sastDay, sastLocaleTimeString, sastStartOfDay } from "@/src/utils/sast";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -18,7 +19,7 @@ import { useReduceMotion } from "../useReduceMotion";
 import { useScopedLoad } from "../useScopedLoad";
 
 type Entry = {
-  id: string; first_name: string; dealership_name: string; year: number; make: string; model: string;
+  id: string; first_name: string; dealership_name: string; year: number; make: string; model: string; derivative?: string;
   action: "cover" | "trade" | "evaluation"; created_at: string; submission_id?: string;
 };
 type Feed = { change_version?: string; clockOffset?: number; day: string; covers_today: number; entries: Entry[] };
@@ -26,7 +27,7 @@ const limit = 50;
 const clock = (at: string) => sastLocaleTimeString(at, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false });
 function message(e: Entry) {
   const who = [e.first_name, e.dealership_name].filter(Boolean).join(" at ") || "A dealer";
-  const car = [e.year, e.make, e.model].join(" ");
+  const car = carName(e.year, e.make, e.model, e.derivative);
   if (e.action === "evaluation") return `A public enquiry came in for a ${car}.`;
   return e.action === "cover" ? `${who} is looking for cover on a ${car}.` : `${who} submitted a ${car} for trade.`;
 }

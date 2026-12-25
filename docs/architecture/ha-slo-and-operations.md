@@ -194,7 +194,7 @@ A failed migration prerequisite is reported in deploy logs. When the database an
 
 For fewer than 20 calls the nearest-rank p95 is the maximum. `backend/routes/operations.py` counts samples over the configured critical latency using the same approximate buckets. One or two such requests in that minute stay visible in amber. With at least five requests and three slow calls, normal incident confirmation applies. From 20 requests the p95 rule applies as before. The independent server error rule remains active. Use the slowest route and workflow views to investigate a repeatedly slow low-volume endpoint even if the API as a whole has no incident.
 
-A supplier with fewer than five calls in five minutes can still close its incident: its good calls are added up until there are five with none failed in between, over at least two readings (#1499). An API incident left by a clean shutdown closes on the replacement server's own good readings, from five minutes after the hand-over, when no other server is reporting.
+A supplier with fewer than five calls in five minutes can still close its incident: its good calls are added up until there are five with none failed in between, over at least two readings (#1499). An API incident left by a clean shutdown closes on the replacement server's own good readings, from five minutes after the hand-over, when no other server is reporting. A background loop that missed its stop request used to leave the old server waiting until the host ended it. It is now asked again every 5 seconds (#1539).
 
 ## Operator fixes and single-process state (#96)
 
@@ -252,6 +252,8 @@ Two findings ask for a person (#1499, in review). `ownership_order_unknown` mean
 ## Support queue signals (#1472, in review)
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
+
+Staff also get a push about new tickets, replies and assignments (#1562). It is a help, not the record: a device can be off, unregistered or switched off, and the queue and the email still show the ticket. Look for undelivered ones in the outbox under the channel `helpdesk_push`.
 
 ## Fewer database round trips (#1444)
 

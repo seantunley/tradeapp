@@ -99,7 +99,8 @@ On a shared host the browser can send the API cookie even for a static asset. Th
 the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
 the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
-A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
+A session ends one idle window after the person's last work, whether the device is online or not (#714). On a phone that is
+12 hours for dealers and their managers (#1553); see [Security](security-architecture.md). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
 memory of its own tab and returns only when the same person signs in there again. It is never written to the device, so
 closing or reloading the tab loses it. A saved draft is on the server and is not affected.
@@ -332,6 +333,18 @@ An address typed without https goes to https with a 308 from the gateway, path a
 ## After the UX check of 25 December 2026 (#1536)
 
 The web app's name, install banner and push fallback spell the brand "TradeApp". The manifest's id, scope and icons are unchanged, so an installed app stays the same app. The root layout reads a regional manager's address before the router tidies it.
+
+## The help desk installs as its own app (#1554)
+
+One site now offers two installable apps. TradeApp keeps the [root manifest](../../mobile/public/manifest.webmanifest). The help desk has [its own](../../mobile/public/helpdesk.webmanifest), with `id` and `scope` `/helpdesk`, its own name and its own [icon](../../mobile/public/icons/helpdesk/icon.svg).
+
+- The export writes `helpdesk.html` from the finished `index.html` ([script](../../mobile/scripts/helpdesk-page.js)): the same app, with the help desk's title, manifest and icons in its head. The build fails if one of the texts it swaps is missing.
+- `showApp()` in [pwa.ts](../../mobile/src/pwa/pwa.ts) makes the same switch when the address changes inside the running app, so the browser always offers the app of the page on screen.
+- The install banner names the app of the page, and each app remembers its own dismissal. The notifications banner does the same: dealers are asked about covers, help desk staff about tickets (#1562). A browser that allowed notifications registers again at every start and sign-in, for staff as for dealers, because the server leaves out devices older than 30 days. Regional managers' devices are left out of this.
+- The [worker](../../mobile/public/sw.js) keeps the help desk's page under its own key, so it opens without a signal and never in place of TradeApp's page.
+- A push for the help desk carries `app: "helpdesk"` (#1562). The worker then shows the help desk's icon, and a tap brings forward an open help desk window or opens `/helpdesk`. Every other push looks for a TradeApp window or opens `/`.
+
+Both apps share one address, so on one device they share one sign-in. Signing in to the help desk replaces the dealer sign-in there, and the other way round. Two separate sign-ins would need a second address. When TradeApp is already installed, some browsers offer the second app only from their own menu.
 
 ## Revision history
 

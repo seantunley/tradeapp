@@ -7,7 +7,8 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
  * Tooltips for the web, app-wide, from one place: hovering or tabbing to a button that shows only an icon displays
  * its accessibility label (the same words a screen reader reads). Any element can also set its own text with
  * `dataSet={{ tooltip: "…" }}` (shown even when it has visible text); `dataSet={{ tooltipOff: "1" }}` turns it off
- * for an element and everything inside it. Native apps have no hover: their labels go to the screen reader.
+ * for an element and everything inside it; `dataSet={{ tooltipSide: "right" }}` puts the tips of everything inside it
+ * to the right (the collapsed menu at the window's left edge, #1551). Native apps have no hover: their labels go to the screen reader.
  *
  * Only a mouse hover or keyboard focus shows one. On a phone a tap focuses the button too, and a tap that changes the
  * screen removed the button before anything hid the tip, which then floated over the next screen ("Close" on Home).
@@ -16,7 +17,9 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 const DELAY_MS = 350;
 const CLICKABLE = '[role="button"],[role="link"],[role="tab"],[role="switch"],[role="checkbox"],a,button,[data-tooltip]';
 
-type Tip = { label: string; x: number; y: number; below: boolean };
+const SHIFT = { above: "translate(-50%, -100%)", below: "translateX(-50%)", right: "translateY(-50%)" };
+
+type Tip = { label: string; x: number; y: number; side: keyof typeof SHIFT };
 
 function labelFor(el: Element): string | null {
   if (el.closest('[data-tooltip-off="1"]')) return null;
@@ -61,8 +64,9 @@ export function WebTooltips() {
       timer = setTimeout(() => {
         if (!el.isConnected) return hide(); // the screen changed meanwhile
         const r = el.getBoundingClientRect();
+        if (el.closest('[data-tooltip-side="right"]')) return setTip({ label, x: r.right + 8, y: r.top + r.height / 2, side: "right" });
         const below = r.top < 48; // no room above: show it underneath
-        setTip({ label, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below });
+        setTip({ label, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, side: below ? "below" : "above" });
       }, DELAY_MS);
     };
     const onKey = (e: KeyboardEvent) => { viaKeyboard = true; if (e.key === "Escape") hide(); };
@@ -90,7 +94,7 @@ export function WebTooltips() {
   }, []);
   const colors = useThemeColors();
   if (!tip) return null;
-  const place = { left: tip.x, top: tip.y, transform: tip.below ? "translateX(-50%)" : "translate(-50%, -100%)" };
+  const place = { left: tip.x, top: tip.y, transform: SHIFT[tip.side] };
   return (
     <View pointerEvents="none" role="tooltip" style={[styles.tip, { backgroundColor: colors.text }, place as object]}>
       <Text style={[styles.text, { color: colors.bg }]}>{tip.label}</Text>

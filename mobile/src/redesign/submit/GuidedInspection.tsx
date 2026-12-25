@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, Ellipse, G, LinearGradient as ArtGradient, Path, Rect, Stop } from "react-native-svg";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, formatInspectionConversation, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment, emptyInspectionCoverage, inspectionResumeContext, inspectionPartName, readInspectionCues, updateSpokenFindings, type InspectionSectionState, type InspectionMode } from "@/src/features/submit/guidedInspection";
-import { panelText, panelCostTotal, type MarkedPanel } from "@/src/features/submit/options";
+import { panelText, panelCostTotal, needsDescription, type MarkedPanel } from "@/src/features/submit/options";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useInspectionMode } from "@/src/features/submit/inspectionModePreference";
@@ -101,7 +101,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const [transcript, setTranscript] = useState(kept?.text ?? "");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [applied, setApplied] = useState<{ changed: number; skipped: number; conflicts: MarkedPanel[] } | null>(null);
+  const [applied, setApplied] = useState<{ changed: number; skipped: number; descriptions: number; conflicts: MarkedPanel[] } | null>(null);
   const [message, setMessage] = useState(kept ? NOTES_HERE : "");
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const voice = useRef<VoiceConnection | null>(null);
@@ -121,6 +121,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const stageRef = useRef(kept?.stage ?? 0);
   const coverageRef = useRef(coverage);
   const cueTail = useRef("");
+  const cueStart = useRef<number | undefined>(undefined);
   const resuming = useRef(false);
   const current = () => !abort.current.signal.aborted && generation === authGeneration() && form.current === vm.formEpoch.current;
   const audio = vm.inspectionAudio;
@@ -224,7 +225,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
       const merged = mergeReviewedInspectionMarks(latest.current.markedPanels, result.marks, latest.current.panelPhotos);
       if (merged.changed.length) latest.current.setMarkedPanels(existing =>
         current() && !signal.aborted ? mergeReviewedInspectionMarks(existing, result.marks, latest.current.panelPhotos).marks : existing);
-      setApplied({ changed: merged.changed.length, skipped: result.unresolved.length, conflicts: result.marks.filter(m => merged.conflicts.includes(m.panel)) });
+      setApplied({ changed: merged.changed.length, skipped: result.skipped,
+        descriptions: merged.marks.filter(m => merged.changed.includes(m.panel) && needsDescription(m)).length,
+        conflicts: result.marks.filter(m => merged.conflicts.includes(m.panel)) });
       setTranscriptOpen(false); setOpen(false); setSessionMode(null);
     } catch {
       if (current() && !signal.aborted) setMessage("Couldn’t fill the form. Your notes are still here. Try again or enter them below.");
@@ -246,12 +249,12 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     setSessionMode(selectedMode);
     connecting.current = true; setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
     const sequence = ++voiceSequence.current;
-    cueTail.current = ""; intent.current = null;
+    cueTail.current = ""; cueStart.current = undefined; intent.current = null;
     const signal = abort.current.signal;
     let closed = false;
     const valid = () => current() && !signal.aborted && voiceSequence.current === sequence;
     try {
-      const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing) => {
+      const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing, cues) => {
         if (!valid() || closed || overflow.current) return;
         const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence };
         fragments.current.push(fragment);
@@ -260,8 +263,17 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           fragments.current.pop(); overflow.current = true; setAtLimit(true); finish(); return;
         }
         transcriptRef.current = full; setTranscript(full);
-        if (speaker !== "guide") return;
-        const parsed = readInspectionCues(cueTail.current, delta);
+        if (speaker !== "guide") {
+          // Transcript streams can arrive interleaved. An older dealer turn
+          // cannot interrupt a sentence Ava started after that turn.
+          if (cueStart.current === undefined || timing?.startMs === undefined || timing.startMs >= cueStart.current) {
+            cueTail.current = ""; cueStart.current = undefined;
+          }
+          return;
+        }
+        const parsed = readInspectionCues(cueTail.current, delta, cues);
+        if (!parsed.tail.trim()) cueStart.current = undefined;
+        else if (!cueTail.current.trim() || parsed.tail.length <= delta.length) cueStart.current = timing?.startMs;
         cueTail.current = parsed.tail;
         for (const cue of parsed.cues) {
           if (cue.kind === "finish" && !intent.current) { finish(); return; }
@@ -349,6 +361,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         {applied.conflicts.length ? <Text style={[s.sub, { color: C.amber }]}>
           {applied.conflicts.length === 1 ? "Your entry for " + inspectionPartName(applied.conflicts[0].panel) + " was kept." :
             "Kept " + applied.conflicts.length + " existing entries."} See captured observations for details.
+        </Text> : null}
+        {applied.descriptions ? <Text style={[s.sub, { color: C.amber }]}>
+          {applied.descriptions} {applied.descriptions === 1 ? "entry needs" : "entries need"} an English description. See captured observations.
         </Text> : null}
         {applied.skipped ? <Text style={[s.sub, { color: C.amber }]}>
           {applied.skipped} {applied.skipped === 1 ? "observation wasn’t" : "observations weren’t"} added. See captured observations.

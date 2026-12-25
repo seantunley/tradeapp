@@ -297,7 +297,7 @@ describe("opening a tapped notification", () => {
       }
     }
     expect(unread).toEqual([]); // written another way: teach this test to read it
-    expect(sent).toEqual(expect.arrayContaining(["/vin-reports", "/cover/id-1", "/vehicle/id-1", "/history", "/status", "/support?ticket=HD-0123456789ABCDEF"]));
+    expect(sent).toEqual(expect.arrayContaining(["/vin-reports", "/cover/id-1", "/vehicle/id-1", "/history", "/status", "/support?ticket=HD-0123456789ABCDEF", "/helpdesk?ticket=HD-0123456789ABCDEF"]));
     expect([...new Set(sent)].filter((url) => safeTarget(url) !== url)).toEqual([]);
   });
 

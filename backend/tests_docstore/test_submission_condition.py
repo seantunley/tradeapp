@@ -11,6 +11,26 @@ PATH = "/api/submissions/sub-b/condition"
 PANEL = {"panel": "bonnet", "state": "Scratches", "additional_states": ["Dents"], "microns": 180}
 
 
+@pytest.mark.parametrize("mark,field", [
+    ({"panel": "bonnet", "state": "Other", "other": "Check description 1", "recon_zar": 300}, "other"),
+    ({"panel": "body_other", "state": "Other", "other": "Bonnet: Check description 10"}, "other"),
+    ({"panel": "detail_valet", "state": "Required", "note": " CHECK description 2 "}, "note"),
+    ({"panel": "detail_other", "state": "Other", "other": "Check description 1"}, "other"),
+])
+def test_reminders_stay_in_drafts_until_edited_before_submit_or_condition_update(mark, field):
+    from models.submission import VehicleSubmission, clean_panels
+    from routes.submission_condition import ConditionEdit
+    from test_lifecycle import CAR
+
+    assert clean_panels([mark], draft=True)[0][field] == mark[field].strip()
+    for model, data in [(VehicleSubmission, {**CAR, "unseen": False, "service_history": "Partial Service History"}),
+                        (ConditionEdit, {"revision": 0})]:
+        with pytest.raises(ValueError, match="Describe the item"):
+            model(**{**data, "marked_panels": [mark]})
+        fixed = model(**{**data, "marked_panels": [{**mark, field: "Polish required"}]})
+        assert fixed.marked_panels[0][field] == "Polish required"
+
+
 def test_other_findings_keep_separate_descriptions_costs_and_their_section():
     from core.cover_view import for_cover_agent
     from models.submission import VehicleSubmission, clean_panels, other_parts

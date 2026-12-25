@@ -130,7 +130,7 @@ The [daily verification job](audit-and-logging.md#daily-fingerprints-in-developm
 | Economy idle and new work | Work wake correctly; no unnecessary periodic DB reads |
 | Shutdown with pending jobs | Persistent work survives; transient work identified separately |
 
-Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. `governance.flush` at shutdown also waits for log lines that are still on their way to the queue (#1499). Lines logged after it reach only the console. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
+Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. `governance.flush` at shutdown also waits for log lines that are still on their way to the queue (#1499). Lines logged after it reach only the console. The server, the notification worker and the market worker stop their loops through `stop` in [job_loop.py](../../backend/core/job_loop.py) (#1539). In Python 3.11 `asyncio.wait_for` can drop a cancel that arrives together with its result, and the loop around it then carries on, so a shutdown that asked once could wait for ever. `stop` asks again every 5 seconds and logs the names of the tasks still running. A task whose clean-up takes longer than that is interrupted. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
 
 ## Dedicated module contracts
 
@@ -207,7 +207,7 @@ The worker keeps the phase and next due time on each open hold. When hours chang
 
 ## Helpdesk notices (#1472, in review)
 
-The ticket transaction queues a helpdesk_email row per recipient. Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
+The ticket transaction queues a helpdesk_email row per recipient. Staff devices get one helpdesk_push row per event, delivered with the other pushes and never held up by a slow email (#1562). Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
 
 ## Job readings after a restart, and hourly retries (#1465)
 

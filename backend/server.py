@@ -666,9 +666,8 @@ async def shutdown_db_client():
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped
-    for task in _BACKGROUND_TASKS:
-        task.cancel()
-    await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
+    from core import job_loop
+    await job_loop.stop(_BACKGROUND_TASKS)
     from core import media_execution, scale_store
     from services import home_rollups, live_listings_net, market_listings
     await home_rollups.close()

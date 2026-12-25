@@ -21,6 +21,8 @@ import { turnOnPush } from "@/src/pwa/useDevicePush";
 import { webPushState, type WebPushState } from "@/src/pwa/webPush";
 import { isIos } from "@/src/pwa/pwa";
 import { reportCaught } from "@/src/utils/reportError";
+import { registerForPush } from "@/src/context/AuthContext";
+import { onAppVisible } from "@/src/utils/appVisible";
 
 /** What each web push state tells the user on this browser (#178). "default" is a button, "on" says nothing. */
 const WEB_NOTE: Partial<Record<WebPushState, string>> = {
@@ -92,8 +94,14 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
     try {
       const res = await Notifications.requestPermissionsAsync();
       setPermStatus(res.status as any);
-      // If the OS refuses to prompt again, deep-link to Settings.
-      if (res.status !== "granted" && res.canAskAgain === false) {
+      if (res.status === "granted") await registerForPush();
+      // If the OS refuses to prompt again, deep-link to Settings. Back from there with notifications allowed, this
+      // phone is registered too.
+      else if (res.canAskAgain === false) {
+        const stop = onAppVisible(() => {
+          stop();
+          void permRequest().then((s) => { applyPerm(s); if (s === "granted") void registerForPush(); });
+        });
         Linking.openSettings().catch(reportCaught("open the phone's settings"));
       }
     } catch (caught) { reportCaught("ask for push permission")(caught); }
