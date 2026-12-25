@@ -35,3 +35,4 @@ docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Added “A
 docs/modules/cover-certificates.md	| 2026-12-25 | Added “After the UX check of 25 December 2026 (#1536)”. Only that section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | The dealer menu is back to its form before #1536: Reports, Recon suppliers and External dealers open from Settings. Only the changed paragraphs were checked. |
 docs/modules/outside-sales.md	| 2026-12-25 | External dealers opens from Settings again. Only that sentence was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-25 | {version} | The desktop check also covers a dealer group menu in a short window (#1560). Only that sentence was checked. |

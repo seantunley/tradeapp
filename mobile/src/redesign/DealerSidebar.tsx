@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Link, useGlobalSearchParams, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
@@ -34,14 +34,16 @@ import { useTradingDeskAccess } from "./trading-desk/access";
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2,
   myCovers: ShieldCheck, suppliers: Ellipsis, externalDealers: Ellipsis };
 export const DEALER_SIDEBAR_WIDTH = 200;
+/** Below this window height a dealer group's menu, with its dealership switcher, closes up so the whole joke shows. */
+const SHORT_WINDOW = 820;
 
-function SidebarLink({ href, label, icon: Icon, active, testID }: {
-  href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
+function SidebarLink({ href, label, icon: Icon, active, compact, testID }: {
+  href: Href; label: string; icon: typeof House; active: boolean; compact?: boolean; testID?: string;
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
       onPressIn={() => { if (!active && typeof href === "string") warmDealerRoute(href); }}
-      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, active && sidebar.selected]}>
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, compact && tight.link, active && sidebar.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[sidebar.label, active && sidebar.labelActive]}>{label}</Text>
     </Link>
@@ -60,6 +62,8 @@ export function DealerSidebar() {
   const acting = useActingDealership();
   const choose = useChooseDealership();
   const group = user?.dealer_group;
+  const { height } = useWindowDimensions();
+  const compact = !!group && height < SHORT_WINDOW;
   const userName = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].map(part => part?.trim()).filter(Boolean).join(" ")
     || user?.name?.trim();
   const name = (acting === "all" ? group?.name || "All dealerships" : group?.dealerships.find(d => d.id === acting)?.name)
@@ -89,23 +93,23 @@ export function DealerSidebar() {
 
   return (
     <View style={sidebar.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
-      <ScrollView style={sidebar.menu} contentContainerStyle={sidebar.items}>
-        <Link href="/" style={sidebar.brand} accessibilityLabel="TradeApp Home">
+      <ScrollView style={sidebar.menu} contentContainerStyle={[sidebar.items, compact && tight.items]}>
+        <Link href="/" style={[sidebar.brand, compact && tight.brand]} accessibilityLabel="TradeApp Home">
           <Wordmark height={40} tone="onDark" tagline />
         </Link>
         {showDialog ? (
           <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, hovered && sidebar.hover]}>
+            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, compact && tight.profile, hovered && sidebar.hover]}>
             {account}
           </Pressable>
         ) : (
           <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, path === "/profile" && sidebar.selected]}>
+            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, compact && tight.profile, path === "/profile" && sidebar.selected]}>
             {account}
           </Link>
         )}
         {group ? (
-          <View style={sidebar.switcher} testID="dealership-switcher">
+          <View style={[sidebar.switcher, compact && tight.switcher]} testID="dealership-switcher">
             <Text style={sidebar.caption}>Working in</Text>
             <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => choose(event.target.value)}
               style={{ colorScheme: "dark", width: "100%", height: 34, color: C.white, background: C.void, border: `1px solid ${C.mist}`,
@@ -118,8 +122,8 @@ export function DealerSidebar() {
         {links.map(item => (
           <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-              active={active === item.key} testID={`web-nav-${item.key}`} />
-            {item.key === "history" && <AlertsLink onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
+              active={active === item.key} compact={compact} testID={`web-nav-${item.key}`} />
+            {item.key === "history" && <AlertsLink compact={compact} onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
         <View style={sidebar.spacer} />
@@ -127,25 +131,25 @@ export function DealerSidebar() {
         {showDialog ? (
           <>
             <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
-              onPress={() => showDialog("help")} style={({ hovered }) => [sidebar.link, hovered && sidebar.hover]}>
+              onPress={() => showDialog("help")} style={({ hovered }) => [sidebar.link, compact && tight.link, hovered && sidebar.hover]}>
               <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
               <Text style={sidebar.label}>Help & support</Text>
             </Pressable>
             <View style={sidebar.settingsRow}>
               <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
                 aria-current={inSettings ? "location" : undefined}
-                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
+                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, compact && tight.link, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
                 <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
                 <Text style={[sidebar.label, inSettings && sidebar.labelActive]}>Settings</Text>
               </Pressable>
               <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
-                onPress={signOut} style={({ hovered }) => [sidebar.signOut, hovered && sidebar.signOutHover]}>
+                onPress={signOut} style={({ hovered }) => [sidebar.signOut, compact && tight.signOut, hovered && sidebar.signOutHover]}>
                 <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
               </Pressable>
             </View>
           </>
         ) : (
-          <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
+          <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} compact={compact} testID="web-nav-help" />
         )}
       </ScrollView>
     </View>
@@ -153,7 +157,7 @@ export function DealerSidebar() {
 }
 
 /** #449: Alerts, under Valuation History, with the unread count; it opens the panel at the sidebar's edge. */
-function AlertsLink({ onProfile }: { onProfile: () => void }) {
+function AlertsLink({ onProfile, compact }: { onProfile: () => void; compact: boolean }) {
   const unread = useUnreadAlerts();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -161,7 +165,7 @@ function AlertsLink({ onProfile }: { onProfile: () => void }) {
     <>
       <Pressable role="button" aria-haspopup="dialog" aria-expanded={open} testID="web-nav-alerts"
         accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} onPress={() => setOpen(o => !o)}
-        style={({ hovered }) => [sidebar.link, (open || hovered) && sidebar.hover]}>
+        style={({ hovered }) => [sidebar.link, compact && tight.link, (open || hovered) && sidebar.hover]}>
         <Bell size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
         <Text style={[sidebar.label, { flex: 1 }]}>Alerts</Text>
         {unread ? <Text style={sidebar.count} testID="web-nav-alerts-count">{unread > 99 ? "99+" : unread}</Text> : null}
@@ -219,4 +223,14 @@ export const sidebar = StyleSheet.create({
   jokePunchline: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white },
   count: { ...body(700), minWidth: 22, height: 20, paddingHorizontal: 7, borderRadius: 999, overflow: "hidden",
     backgroundColor: C.amber, color: C.void, fontSize: 12, lineHeight: 20, textAlign: "center" },
+});
+
+/** The closed-up spacing (SHORT_WINDOW). Every word and icon keeps its size. */
+const tight = StyleSheet.create({
+  items: { gap: 2, paddingBottom: 6 },
+  brand: { height: 68 },
+  profile: { marginBottom: 4 },
+  switcher: { marginBottom: 6 },
+  link: { minHeight: 35 },
+  signOut: { height: 35 },
 });
