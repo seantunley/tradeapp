@@ -53,6 +53,17 @@ describe("moving numbers", () => {
     expect(glowing()).toBe(true);
   });
 
+  it("shows what is known while the page still reads, and rolls only once it has read everything", async () => {
+    await render(<RollingRand amount={310000} filling testID="amount" />);
+    expect(shown()).toBe("R 310 000"); // never held back for a slower read
+    await screen.rerender(<RollingRand amount={320000} testID="amount" />);
+    expect(shown()).toBe("R 320 000"); // the slower read's own cover isn't news
+    await screen.rerender(<RollingRand amount={330000} testID="amount" />);
+    expect(shown()).toBe("R 320 000");
+    await frame(0); await frame(900);
+    expect(shown()).toBe("R 330 000");
+  });
+
   it("stops at once when the amount drops during a roll", async () => {
     await render(<Row amount={100} />);
     await screen.rerender(<Row amount={900} />);

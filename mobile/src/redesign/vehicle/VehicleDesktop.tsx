@@ -55,7 +55,7 @@ function Values({ x }: { x: VehicleScreen }) {
           <Figure label={x.tu.estimate ? "vs estimated trade" : "vs trade value"} valueID="cover-percent" color={against ? BAND_COLOR[against.side] : D.muted}
             value={!against ? "—" : against.percent === 0 ? "At trade" : `${Math.abs(against.percent).toFixed(1)}% ${against.percent > 0 ? "above" : "below"}`} />
         </View>
-        <View style={[s.cell, s.next]}><Figure label="Highest cover" value={<RollingRand amount={x.highestKnown ? x.highest ?? null : undefined} />} valueID="highest-cover" /></View>
+        <View style={[s.cell, s.next]}><Figure label="Highest cover" value={<RollingRand amount={x.highest ?? null} filling={!x.highestKnown} />} valueID="highest-cover" /></View>
       </View>}
       <View style={[s.cell, s.next, { flexGrow: 1.6 }]}><MyOffer x={x} inline /></View>
     </View>

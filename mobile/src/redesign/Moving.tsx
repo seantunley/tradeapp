@@ -13,22 +13,23 @@ const GLOW_MS = 2200;
 /** An amount: undefined while it isn't known yet, null when there is no cover. */
 export type Amount = number | null | undefined;
 
-/** Counts the rises of an amount. `arrived`: the row itself is new on an open page, so its first amount counts too. */
-export function useRise(amount: Amount, arrived = false) {
-  const [seen, setSeen] = useState({ amount, from: 0, rises: arrived && amount != null ? 1 : 0, up: arrived && amount != null });
-  if (seen.amount === amount) return seen;
+/** Counts the rises of an amount. `arrived`: the row itself is new on an open page, so its first amount counts too.
+ *  `filling`: the page is still reading, so the amount shows at once but what the reading adds isn't a rise. */
+export function useRise(amount: Amount, arrived = false, filling = false) {
+  const [seen, setSeen] = useState({ amount, filling, from: 0, rises: arrived && amount != null ? 1 : 0, up: arrived && amount != null });
+  if (seen.amount === amount && seen.filling === filling) return seen;
   const before = seen.amount ?? 0;
-  const up = seen.amount !== undefined && amount != null && amount > before;
-  const next = { amount, from: up ? before : 0, rises: seen.rises + (up ? 1 : 0), up };
+  const up = !seen.filling && seen.amount !== undefined && amount != null && amount > before;
+  const next = { amount, filling, from: up ? before : 0, rises: seen.rises + (up ? 1 : 0), up };
   setSeen(next);
   return next;
 }
 
-export function RollingRand({ amount, arrived, style, testID }: {
-  amount: Amount; arrived?: boolean; style?: StyleProp<TextStyle>; testID?: string;
+export function RollingRand({ amount, arrived, filling, style, testID }: {
+  amount: Amount; arrived?: boolean; filling?: boolean; style?: StyleProp<TextStyle>; testID?: string;
 }) {
   const reduce = useReduceMotion();
-  const { from, rises, up } = useRise(amount, arrived);
+  const { from, rises, up } = useRise(amount, arrived, filling);
   const [step, setStep] = useState({ rise: 0, part: 1 });
   const moving = up && !reduce && amount != null;
   useEffect(() => {
