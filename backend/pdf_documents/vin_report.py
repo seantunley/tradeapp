@@ -65,7 +65,6 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     from reportlab.lib import colors as rl_colors
     from reportlab.platypus import (
         SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-        KeepTogether, PageBreak,
     )
 
     styles = getSampleStyleSheet()

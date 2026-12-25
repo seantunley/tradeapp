@@ -7,7 +7,6 @@ listed in one line underneath. Every value from a supplier goes through the shar
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
