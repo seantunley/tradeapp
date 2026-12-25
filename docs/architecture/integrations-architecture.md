@@ -382,7 +382,7 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 - A 403, 429 or 503 on an advert page rests the whole site, searches included, as any refusal does.
 - `LIVE_LISTINGS_ENABLED` and the live listings kill switch stop these reads and the answers already held.
 
-**Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. When in doubt there is no label, so a missing label is not proof of a clean history.
+**Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. Each is read clause by clause: a denial holds through the list it starts ("not stolen and recovered, accident damaged or rebuilt"), while "no finance available" or "trade-ins welcome" beside a disclosure leaves its label in place. When in doubt there is no label, so a missing label is not proof of a clean history.
 
 **WeBuyCars.** `webuycars_condition` in [live_listings](../../backend/services/live_listings.py) takes the condition grade (1 to 5), the category (Certified, Ready or Note), the service history and the roadworthy issues from the search answer already read, so they cost no request. The site's interactive condition report is closed to automated readers in its robots.txt, and TradeAPP doesn't request it. The search answer says nothing about stolen, recovered or salvage cars: none of its fields did for 121 adverts on 25 December 2026.
 

@@ -100,6 +100,25 @@ def test_only_an_adverts_own_page_is_ever_requested(url, monkeypatch):
     ("Engine rebuilt at 120 000 km", []), ("Rebuilt gearbox fitted", []), ("Gearbox was recently rebuilt", []),
     ("We buy accident damaged cars", []), ("Trade-ins welcome, code 3 included", []),
     ("Warranty covers accident damage", []), ("Tracker fitted: stolen vehicle recovery", []),
+    # A denial reaches through the list it starts
+    ("We do not sell stolen and recovered, accident damaged or rebuilt cars", []),
+    ("This car is not stolen and recovered, accident damaged or rebuilt", []),
+    ("This is not a stolen and recovered or accident damaged or rebuilt vehicle", []),
+    ("No rust, dents or accident damage", []), ("No dents, scratches, leaks, electrical faults, accident damage", []),
+    ("Not modified, rebuilt, repaired or resprayed", []), ("No finance, rust or accident damage", []),
+    ("Accident damaged or rebuilt? No", []), ("Stolen/recovered: no, accident damaged: no, code 3: no", []),
+    # but not into something else
+    ("No finance available, stolen and recovered", ["Stolen and recovered"]),
+    ("No finance on this vehicle as it is a code 3", ["Rebuilt"]), ("No warranty, code 3", ["Rebuilt"]),
+    ("Not a runner - accident damaged", ["Accident damaged"]),
+    ("No rust, vehicle is stolen and recovered", ["Stolen and recovered"]),
+    ("No accident damage, but rebuilt", ["Rebuilt"]), ("Stolen and recovered: no, accident damaged: yes", ["Accident damaged"]),
+    # Advertising beside a disclosure
+    ("Accident damaged, trade-ins welcome", ["Accident damaged"]),
+    ("Finance and trade-ins welcome, stolen and recovered", ["Stolen and recovered"]),
+    ("Stolen and recovered, full cover available", ["Stolen and recovered"]),
+    ("We buy all cars, accident damaged, code 3, non runners", []), ("Insurance covers theft, accident damage and fire", []),
+    ("Trade-ins welcome, accident damaged or code 3", []), ("Accident damaged and rebuilt cars wanted", []),
     ("Postal code 3201", []), ("Key code 30", []), ("", []), (None, []),
 ])
 def test_warning_labels(note, labels):

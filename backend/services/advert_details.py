@@ -68,26 +68,62 @@ _WARNINGS = (
     ("Rebuilt", re.compile(rf"\bre-?built\b(?!(?:\s+\w+){{0,2}}\s+{_PART}\b)|\bcode[\s-]*3\b")),
     ("Accident damaged", re.compile(r"\baccident[\s-]+damaged?\b")),
 )
-_NOT_BEFORE = re.compile(r"\b(?:no|not|never|non|nor|without|zero|isn['’]?t|hasn['’]?t|wasn['’]?t)\b(?:\W+[\w'’]+){0,5}\W*$")
 _PART_BEFORE = re.compile(rf"\b{_PART}\b")
-_NOT_AFTER = re.compile(r"^(?:[\s-]*free\b|\s*[:=?–-]\s*(?:no|none|never|n/?a)\b)")
-_NOT_THIS_CAR = re.compile(r"\b(?:we (?:also )?(?:buy|purchase)|wanted|trade[\s-]?ins?|cover(?:s|ed|age)?|polic(?:y|ies))\b")
+_CLAUSE = re.compile(r",(?!\d)|\s[–—-]\s")
+_TURN = re.compile(r"\b(?:but|however|although|because|due to|as (?:it|this))\b")  # a denial before it ends there
+_DENIAL = r"\b(?:no|not|never|non|nor|without|zero|(?:is|are|was|has|have|do|does)n['’]?t)\b"
+_DENIED = re.compile(_DENIAL)
+_DENIES_A_LIST = re.compile(_DENIAL + r"\W+\w")  # not an answer: "Rebuilt: no, accident damaged"
+_DENIED_AFTER = re.compile(r"^(?:(?:\s+or\s+|\s*/\s*)[\w\s-]{1,30})?(?:[\s-]*free\b|\s*[:=?–-]\s*(?:no|none|never|n/?a)\b)")
+_LISTED = re.compile(r"\b(?:or|nor)\b")
+_STATED = re.compile(r"\b(?:is|was|has|been)\b")
+# Sale terms and paperwork: "No finance available, stolen and recovered" denies the finance only.
+_TERMS = re.compile(r"\b(?:financ\w*|available|warrant\w*|guarantees?|negotiable|time[\s-]?wasters?|trade[\s-]?ins?|refunds?|returns?|"
+                    r"offers?|test[\s-]?drives?|deliver\w*|deposits?|runner|running|roadworthy|licen[cs]ed?|papers?|keys?|service)\b")
+_NOT_THIS_CAR = re.compile(r"\b(?:we (?:also )?(?:buy|purchase)|wanted|cover(?:s|ed|age)?|polic(?:y|ies))\b")
+_TRADE_IN = re.compile(r"\btrade[\s-]?ins?\b")
+_TAKEN_IN = re.compile(r"\b(?:or|too|also|as well|included|welcome|accepted|considered|cars|vehicles)\b")
+
+
+def _denied(before: str, after: str) -> bool:
+    """A denial holds in its own clause and through the list it starts ("no rust, dents or accident damage"), but a
+    denied sale term doesn't reach the next clause."""
+    if _DENIED_AFTER.search(after):
+        return True
+    *earlier, lead = _CLAUSE.split(_TURN.split(before)[-1])
+    if _DENIED.search(lead):
+        return True
+    listed = _LISTED.search(lead + " " + _CLAUSE.split(after)[0])
+    if _STATED.search(lead) and not listed:
+        return False
+    for clause in reversed(earlier):
+        if _TERMS.search(clause) and not listed:
+            return False
+        if _DENIES_A_LIST.search(clause):
+            return True
+    return False
+
+
+def _advertising(before: str, said: str, after: str) -> bool:
+    """The dealer's own business, not this car. "We buy" and "covers" reach the rest of the sentence. "Trade-ins welcome"
+    is a clause of its own, unless the next one lists what is taken in ("code 3 included")."""
+    clause = _CLAUSE.split(before)[-1] + said + _CLAUSE.split(after)[0]
+    return bool(_NOT_THIS_CAR.search(before + clause) or _TRADE_IN.search(clause)
+                or (_TRADE_IN.search(before) and _TAKEN_IN.search(clause)))
 
 
 def warnings(note: Optional[str]) -> list[str]:
     """What the seller says happened to the car: stolen and recovered, rebuilt, accident damaged. A denial ("no
     accident damage", "never been rebuilt"), a dealer's own advertising ("we buy accident damaged cars") and a rebuilt
     engine are not that. A wrong label on a dealer's advert is worse than a missing one: in doubt, none."""
-    found = []
+    found = set()
     for text in _SENTENCE.split((note or "").lower()):
-        if _NOT_THIS_CAR.search(text):
-            continue
         for label, pattern in _WARNINGS:
             for m in pattern.finditer(text):
                 before, after = text[:m.start()], text[m.end():]
-                if (label not in found and not _NOT_BEFORE.search(before) and not _NOT_AFTER.search(after)
-                        and not (label == "Rebuilt" and _PART_BEFORE.search(before))):
-                    found.append(label)
+                if not (_denied(before, after) or _advertising(before, m.group(), after)
+                        or (label == "Rebuilt" and _PART_BEFORE.search(before))):
+                    found.add(label)
     return [label for label, _ in _WARNINGS if label in found]
 
 

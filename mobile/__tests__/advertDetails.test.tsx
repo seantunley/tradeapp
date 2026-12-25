@@ -6,8 +6,9 @@
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
-const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
+type Options = { signal: AbortSignal };
+const mockApiFetch = jest.fn<(path: string, options: Options) => Promise<unknown>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, options: Options) => mockApiFetch(path, options) }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 
 const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsResults");
@@ -70,6 +71,40 @@ test("another trim loads only when asked, and a failed read can be tried again",
   await fireEvent.press(screen.getByTestId("advert-details-retry"));
   expect(await screen.findByText("Full franchise")).toBeTruthy();
   expect(detailCalls()).toHaveLength(2);
+});
+
+test("a request that runs out of time stops only itself: its advert can be tried again and the others still load", async () => {
+  jest.useFakeTimers();
+  try {
+    const waiting: { path: string; release: (v: unknown) => void }[] = [];
+    answer = (path) => new Promise((release) => { waiting.push({ path, release }); });
+    const release = (i: number) => act(async () => waiting[i].release({ status: "ok", adverts: Object.fromEntries(asked(waiting[i].path).map((u) => [u, told])) }));
+    serve([1, 2, 3].map((n) => row(n, { match: null, similar: true })));
+    const view = await render(<LiveListingsResults site="autotrader" {...props} />);
+    const card = (n: number) => within(screen.getAllByTestId("live-listings-similar-row")[n - 1]);
+    await screen.findAllByTestId("live-listings-similar-row");
+    const signal = (i: number) => mockApiFetch.mock.calls.filter(([p]) => p.startsWith("/api/live-listings/details?"))[i][1].signal;
+
+    await fireEvent.press(card(1).getByTestId("advert-details-load"));
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    await fireEvent.press(card(2).getByTestId("advert-details-load"));
+    await act(async () => { jest.advanceTimersByTime(40_000); }); // the first has had its 100 seconds, the second 40
+    expect(card(1).getByText("This advert's details couldn't be loaded.")).toBeTruthy();
+    expect([signal(0).aborted, signal(1).aborted]).toEqual([true, false]);
+
+    await release(1);
+    expect(card(2).getByText("Full franchise")).toBeTruthy();
+    await fireEvent.press(card(3).getByTestId("advert-details-load"));
+    await fireEvent.press(card(1).getByTestId("advert-details-retry"));
+    expect(waiting.map((w) => asked(w.path))).toEqual([[link(1)], [link(2)], [link(3)], [link(1)]]);
+    await release(3);
+    expect(card(1).getByText("Full franchise")).toBeTruthy();
+
+    await view.unmount(); // whatever still runs stops with the screen
+    expect(signal(2).aborted).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("at most ten adverts load by themselves", async () => {
