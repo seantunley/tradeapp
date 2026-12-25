@@ -5,9 +5,11 @@ import Helpdesk from "@/app/helpdesk";
 import PlatformAdmins from "@/src/features/admin-users/PlatformAdmins";
 
 let mockRole = "helpdesk_agent";
+let mockUserId = "one";
 let mockOperator = true;
 let mockVisible = true;
 let mockForeground: (() => void) | undefined;
+const OTHER = "HD-0123456789ABCDEF";
 let mockTicket = { id: "HD-ABCDEF1234567890", version: 4, status: "open", subject: "Sample bug", dealer: "Sample dealer",
   issue_state: "", issue_number: 0,
   email: "sample@example.test", category: "bug", priority: "normal", events: [] as object[], assignee_id: "", assignee: "" };
@@ -26,7 +28,7 @@ jest.mock("@/src/utils/appVisible", () => ({
   onAppVisible: (fn: () => void) => { mockForeground = fn; return () => { mockForeground = undefined; }; },
 }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({
-  user: { id: "one", email: "example@example.test", role: mockRole },
+  user: { id: mockUserId, email: "example@example.test", role: mockRole },
 }) }));
 jest.mock("@/src/features/admin-users/YourSignIn", () => ({ YourSignIn: () => null }));
 jest.mock("@/src/components/profile/NotificationPreferencesSection", () => ({ __esModule: true, default: () => {
@@ -47,8 +49,9 @@ jest.mock("@/src/api", () => ({
     if (path.startsWith("/api/helpdesk/staff/")) return { ok: true };
     if (path === "/api/helpdesk/agents") return { agents: [{ id: "pat", name: "Pat" }] };
     if (path === "/api/helpdesk/updates") return { latest: "2026-12-22T12:00:00Z" };
-    if (path.startsWith("/api/helpdesk/tickets?")) return { tickets: [mockTicket], latest: "2026-12-22T10:00:00Z", counts: { all: 1 }, more: false };
+    if (path.startsWith("/api/helpdesk/tickets?")) return { tickets: [mockTicket, { ...mockTicket, id: "HD-0123456789ABCDEF", subject: "Another ticket" }], latest: "2026-12-22T10:00:00Z", counts: { all: 1 }, more: false };
     if (path.endsWith("/preview")) return { number: 123, title: "Fix photo order", state: "open" };
+    if (path.endsWith("/HD-0123456789ABCDEF")) return { ...mockTicket, id: "HD-0123456789ABCDEF", subject: "Another ticket" };
     if (path.startsWith("/api/helpdesk/tickets/")) return mockTicket;
     throw new Error(path);
   },
@@ -56,6 +59,7 @@ jest.mock("@/src/api", () => ({
 
 beforeEach(() => {
   mockRole = "helpdesk_agent";
+  mockUserId = "one";
   mockOperator = true;
   mockVisible = true;
   mockTicket = { ...mockTicket, assignee_id: "", assignee: "", issue_number: 0, issue_state: "", version: 4, priority: "normal", events: [] };
@@ -166,6 +170,57 @@ test("a ticket that changed while open says so by the reply box, and reloading k
   expect(await screen.findByText("It happens on Android too.")).toBeTruthy();
   expect(screen.queryByText(/This ticket has changed/)).toBeNull();
   expect(screen.getByLabelText("Ticket message").props.value).toBe("Reply in progress");
+});
+
+test("what is typed on a ticket waits there while another is open, and never for another account", async () => {
+  mockRole = "helpdesk_manager";
+  const view = await render(<Helpdesk />);
+  const open = async (id: string) => { // a tapped notification
+    mockParams = { ticket: id };
+    await view.rerender(<Helpdesk />);
+    await screen.findByText(id);
+    mockParams = {};
+    await view.rerender(<Helpdesk />);
+  };
+  const typed = (label: string) => screen.getByLabelText(label).props.value;
+  await open(mockTicket.id);
+  await change("Ticket message", "Reply in progress");
+  await press("Priority");
+  await press("Urgent");
+  await press("Create GitHub issue");
+  await change("Issue title", "Photos turn");
+  await press("Internal note");
+  await change("Private message", "For staff only");
+
+  await open(OTHER);
+  expect(typed("Ticket message")).toBe(""); // B is its own ticket
+  expect(screen.queryByLabelText("Issue title")).toBeNull();
+  await change("Ticket message", "Answer to B");
+  await press("Settings"); // and Settings is not a way to lose it either
+  await press("Tickets");
+  expect(typed("Ticket message")).toBe("Answer to B");
+
+  await open(mockTicket.id);
+  expect(typed("Private message")).toBe("For staff only");
+  expect(typed("Issue title")).toBe("Photos turn");
+  await press("Dealer reply");
+  expect(typed("Ticket message")).toBe("Reply in progress");
+  await press("Send reply");
+  expect(writes()).toEqual([expect.objectContaining({ path: ticketPath, body: { version: 4, message: "Reply in progress", priority: "urgent" } })]);
+  expect(typed("Ticket message")).toBe("");
+  await open(OTHER); // sending A's leaves B's alone, and A stays empty
+  expect(typed("Ticket message")).toBe("Answer to B");
+  await press("Internal note");
+  await change("Private message", "A private word");
+  await open(mockTicket.id);
+  expect(typed("Ticket message")).toBe("");
+
+  mockUserId = "two"; // somebody else signs in
+  await view.rerender(<Helpdesk />);
+  await open(OTHER);
+  expect(typed("Ticket message")).toBe("");
+  await press("Internal note");
+  expect(typed("Private message")).toBe("");
 });
 
 test("queue filters show counts, cancel without fetching and apply by key", async () => {

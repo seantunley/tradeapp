@@ -339,7 +339,7 @@ One site now offers two installable apps. TradeApp keeps the [root manifest](../
 
 - The export writes `helpdesk.html` from the finished `index.html` ([script](../../mobile/scripts/helpdesk-page.js)): the same app, with the help desk's title, manifest and icons in its head. The build fails if one of the texts it swaps is missing.
 - `showApp()` in [pwa.ts](../../mobile/src/pwa/pwa.ts) makes the same switch when the address changes inside the running app, so the browser always offers the app of the page on screen.
-- The install banner names the app of the page, and each app remembers its own dismissal. The notifications banner does the same: dealers are asked about covers, help desk staff about tickets (#1562).
+- The install banner names the app of the page, and each app remembers its own dismissal. The notifications banner does the same: dealers are asked about covers, help desk staff about tickets (#1562). A browser that allowed notifications registers again at every start and sign-in, for staff as for dealers, because the server leaves out devices older than 30 days. Regional managers' devices are left out of this.
 - The [worker](../../mobile/public/sw.js) keeps the help desk's page under its own key, so it opens without a signal and never in place of TradeApp's page.
 - A push for the help desk carries `app: "helpdesk"` (#1562). The worker then shows the help desk's icon, and a tap brings forward an open help desk window or opens `/helpdesk`. Every other push looks for a TradeApp window or opens `/`.
 

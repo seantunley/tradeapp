@@ -135,7 +135,9 @@ Staff can have notifications on each phone or browser they use, beside the email
 
 Taking a ticket yourself, a priority change and a private note notify nobody. The notification shows the label and "Tap to see it.", never the subject, message, dealer or ticket number. A tap opens the ticket in the help desk's app, at the top of All tickets. A ticket that is already open is read again, so a new reply shows, and what the agent has typed stays. When a ticket changes without a tap, nothing moves: a note above the reply box says so and offers Reload latest, which also keeps the typed text. Only a saved change empties the forms.
 
-Staff turn a device on from the banner or in **Settings**, which also has one switch, "Support tickets", for all their devices. On an iPhone the help desk must be on the Home Screen first. Who may still be told is read again when the notice is sent, so a suspended or removed person gets nothing. Emails are unchanged, and the switch does not stop them.
+Opening another ticket keeps what is typed too: a reply, a private note, a chosen priority or status and a manager's unsent issue wait on their own ticket until the agent comes back or saves. They are only in the memory of [the open page](../../mobile/src/features/helpdesk/DeskWorkspace.tsx). Signing out, another account or closing the page drops them, so a private note never reaches someone else.
+
+Staff turn a device on from the banner or in **Settings**, which also has one switch, "Support tickets", for all their devices. The server stops sending to a device that hasn't registered for 30 days, so the app registers it again at every start and sign-in. In the iOS and Android apps, allowing notifications in **Settings** registers that phone at once. On an iPhone in a browser, the help desk must be on the Home Screen first. Who may still be told is read again when the notice is sent, so a suspended or removed person gets nothing. Emails are unchanged, and the switch does not stop them.
 
 ## Revision history
 

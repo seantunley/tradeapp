@@ -29,7 +29,7 @@ const APPS = {
 };
 
 export function showApp(path: string) {
-  if (!isWeb) return;
+  if (!isWeb || typeof document === "undefined") return;
   const app = atHelpdesk(path) ? APPS.helpdesk : APPS.tradeapp;
   const set = (tag: string, name: string, value: string) => document.head.querySelector(tag)?.setAttribute(name, value);
   if (document.head.querySelector('link[rel="manifest"]')?.getAttribute("href") === app.manifest) return;

@@ -14,7 +14,7 @@ import { sastLocaleString } from "@/src/utils/sast";
 import { Badge, Button, useAdminUi } from "../admin-shell/ui";
 import { YourSignIn } from "../admin-users/YourSignIn";
 import { categoryLabels, listTickets, statusLabels, validTicketId, type Ticket, type TicketPage } from "./api";
-import { DeskTicket } from "./DeskTicket";
+import { DeskTicket, type Draft } from "./DeskTicket";
 import { TicketSelect } from "./TicketSelect";
 
 const views = {
@@ -89,6 +89,9 @@ export function DeskWorkspace({ user }: { user: User }) {
   // An object, so choosing the open ticket again reads it again.
   const [opened, setOpened] = useState<{ id: string }>();
   const selected = opened?.id;
+  // What is typed on each ticket, so opening another one doesn't lose it. Only in memory, and only for this sign-in:
+  // the page makes a new workspace for the next one.
+  const [drafts] = useState(() => new Map<string, Draft>());
   const request = useCallback(() => listTickets(queue.view, queue.pages[queue.pages.length - 1]), [queue]);
   const [page, setPage] = useState<TicketPage>();
   const [error, setError] = useState(false);
@@ -171,7 +174,7 @@ export function DeskWorkspace({ user }: { user: User }) {
             </View>
           </ScrollView>
         </View>}
-        {opened ? <DeskTicket key={opened.id} opened={opened} manager={manager} userId={user.id} latest={selectedVersion}
+        {opened ? <DeskTicket key={opened.id} opened={opened} drafts={drafts} manager={manager} userId={user.id} latest={selectedVersion}
           onClose={() => setOpened(undefined)} onChange={refresh} /> :
           wide && <View style={{ flex: 1, padding: 30, gap: 10 }}>
             <Text style={{ color: c.text, fontWeight: "700", fontSize: 24 }}>Queue overview</Text>

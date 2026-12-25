@@ -291,6 +291,15 @@ def test_staff_devices_hear_about_tickets_and_show_nothing_private(monkeypatch):
         assert await told() == {("other", "Ticket assigned to you")}
         r = await api.post(path, headers=lead, json={"version": 4, "assignee_id": "other", "priority": "high"})
         assert r.json()["priority"] == "high" and await told() == set()
+        # A device that hasn't registered for 30 days is left out; the app registers it at every start and sign-in.
+        await db.push_tokens.update_one({"device_token": "other"}, {"$set": {"updated_at": "2026-01-01T00:00:00+00:00"}})
+        await api.post(path, headers=lead, json={"version": 5, "assignee_id": ""})
+        await api.post(path, headers=lead, json={"version": 6, "assignee_id": "other"})
+        assert await told() == set()
+        await api.post("/api/register-push", headers=other, json={"platform": "android", "device_token": "other"})
+        await api.post(path, headers=lead, json={"version": 7, "assignee_id": ""})
+        await api.post(path, headers=lead, json={"version": 8, "assignee_id": "other"})
+        assert await told() == {("other", "Ticket assigned to you")}
         # The switch is the staff's own, and only theirs. Someone suspended after the notice was queued gets nothing.
         choices = "/api/notifications/preferences"
         assert list((await api.get(choices, headers=other)).json()["catalog"]) == ["helpdesk_tickets"]
