@@ -7,9 +7,11 @@ export const answerLost = (e: any) => !(e?.status >= 400 && e?.status < 500);
 
 /** Numbers a draft's saves for the server (backend core/save_runs, #1499): a new run after each answer, so a save whose
  *  answer was lost is known as this form's own, never taken for an edit from another device. */
-export function saveRun() {
-  let run = newKey(), sent = 0;
+export function saveRun(from?: { run: string; sent: number }) {
+  let run = from?.run ?? newKey(), sent = from?.sent ?? 0;
   return {
+    /** Where the run stands, for the form that goes on with it (`from`). */
+    at: () => ({ run, sent }),
     next: () => ({ "Idempotency-Key": `${run}.${(sent += 1)}` }),
     answered: () => { run = newKey(); sent = 0; },
   };

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
+import { holdUnfinished } from "@/src/features/session/unfinished";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
@@ -200,6 +201,25 @@ test("saves whose answers are lost don't block the next one, and no photo is tak
   await type(() => view.result.current.setMileage("1200"));
   expect(posts().at(-1).data.license_disk_photo).toEqual({ keep_photo: true });
   expect(at.row()!.data).toMatchObject({ mileage: "1200", license_disk_photo: PHOTO("a") });
+});
+
+test.each([["known", 1], ["never answered", 0]])("signed out while saves got no answer, the same draft goes on (draft %s, #1499)", async (_name, answered) => {
+  const at = server();
+  const first = await renderHook(() => useWizard(1));
+  const type = async (view: typeof first, change: () => void) => { await act(async () => { change(); }); await advance(1500); };
+  if (answered) await type(first, () => first.result.current.setLicenseDiskPhoto(PHOTO("a")));
+  at.lose = 2;
+  await type(first, () => first.result.current.setLicenseDiskPhoto(PHOTO("b")));
+  await type(first, () => first.result.current.setMileage("12"));
+  expect(holdUnfinished()).toBe(true);
+  bumpAuthGeneration();
+  await act(async () => { await first.unmount(); });
+  const again = await renderHook(() => useWizard(1));
+  // Changed back to the photo of the last answer: the draft holds another one by now, so it is sent whole.
+  await type(again, () => { again.result.current.setLicenseDiskPhoto(PHOTO("a")); again.result.current.setMileage("120"); });
+  expect(again.result.current.status).toContain("Saved at");
+  expect(new Set(posts().map((p) => p.create_key)).size).toBe(1);
+  expect(at.row()!.data).toMatchObject({ mileage: "120", license_disk_photo: PHOTO("a") });
 });
 
 test.each([["known", 1], ["never answered", 0]])("a submitted car's draft goes although its last save's answer was lost (draft %s)", async (_name, answered) => {

@@ -30,6 +30,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/src/features/scan/discScan", () => ({ takeScan: async () => { const s = mockScan; mockScan = null; return s; } }));
 
 /* eslint-disable import/first */
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { holdUnfinished } from "@/src/features/session/unfinished";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
@@ -274,6 +275,28 @@ describe("a submit whose answer was lost (S3)", () => {
     expect(cars.size).toBe(2);
     expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: "TA-2" });
   });
+
+  test.each([["the car", [FULL]], ["the second car of the form", [FULL, CAR_B]]])(
+    "signed out before the first save, %s is not loaded twice from the draft saved after signing in again", async (_name, list) => {
+      const cars = server(list.length);
+      const first = await open();
+      for (const car of list) {
+        await act(async () => { first.result.current.applyDraft(car); });
+        await submit(first.result);
+      }
+      expect(holdUnfinished()).toBe(true); // the app signs the dealer out: nothing was saved yet
+      bumpAuthGeneration();
+      await act(async () => { await first.unmount(); });
+      expect(saves()).toEqual([]);
+      const again = await open();
+      expect(mockInfo).toHaveBeenCalledWith("Your unfinished valuation is back", expect.anything());
+      await wait(1700);
+      expect(saves()).toHaveLength(1);
+      const result = await reopened(again, list.at(-1));
+      await submit(result);
+      expect(cars.size).toBe(list.length);
+      expect(result.current).toMatchObject({ submittedModalOpen: true, submittedReference: `TA-${list.length}` });
+    });
 
   test("an empty answer sends nothing twice", async () => {
     mockApi.mockImplementation(async () => null);
