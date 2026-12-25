@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Headset from "lucide-react-native/icons/headset";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import LogOut from "lucide-react-native/icons/log-out";
 import { apiFetch } from "@/src/api";
+import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { sastLocaleString } from "@/src/utils/sast";
 import { Badge, Button, useAdminUi } from "../admin-shell/ui";
 import { YourSignIn } from "../admin-users/YourSignIn";
-import { categoryLabels, listTickets, statusLabels, type Ticket, type TicketPage } from "./api";
+import { categoryLabels, listTickets, statusLabels, validTicketId, type Ticket, type TicketPage } from "./api";
 import { DeskTicket } from "./DeskTicket";
 import { TicketSelect } from "./TicketSelect";
 
@@ -101,6 +103,22 @@ export function DeskWorkspace({ user }: { user: User }) {
       setError(true);
     },
   });
+  // A tapped notification puts its ticket in the address (#1562). It opens at the top of All tickets, whatever was
+  // filtered; one that is open already stays, with its draft, and is marked as changed. Then the address is cleared.
+  const router = useRouter();
+  const { ticket: tapped } = useLocalSearchParams<{ ticket?: string }>();
+  const [seen, setSeen] = useState<string>();
+  if (tapped !== seen) {
+    setSeen(tapped);
+    if (validTicketId(tapped)) {
+      setSettings(false);
+      setSelected(tapped);
+      setQueue({ view: "all", pages: [0] });
+    }
+  }
+  useEffect(() => {
+    if (tapped) router.setParams({ ticket: undefined, push_event: undefined });
+  }, [tapped, router]);
   const change = (v: keyof typeof views, steps: number[]) => {
     setPage(undefined);
     setSelected(undefined);
@@ -117,12 +135,15 @@ export function DeskWorkspace({ user }: { user: User }) {
       </View>
       <View style={styles.line}>
         {wide && <Text style={{ color: c.textSecondary }}>{user.email}</Text>}
-        <Button label={settings ? "Tickets" : "Your sign-in"} onPress={() => setSettings(!settings)} />
+        <Button label={settings ? "Tickets" : "Settings"} onPress={() => setSettings(!settings)} />
         <Button label="Sign out" variant="ghost" icon={LogOut} onPress={() => void logout()} />
       </View>
     </View>
     {!settings && !loading && page && <QueueNotice latest={page.latest} refresh={refresh} />}
-    {settings ? <ScrollView contentContainerStyle={{ padding: 20 }}><YourSignIn /></ScrollView> :
+    {settings ? <ScrollView contentContainerStyle={{ padding: 20 }}>
+      <NotificationPreferencesSection colors={c} />
+      <YourSignIn />
+    </ScrollView> :
       <View style={{ flex: 1, flexDirection: "row" }}>
         {(wide || !selected) && <View style={{ width: wide ? 390 : "100%", borderRightColor: c.border, borderRightWidth: 1 }}>
           <ScrollView contentContainerStyle={{ paddingBottom: 20 }} keyboardShouldPersistTaps="handled">

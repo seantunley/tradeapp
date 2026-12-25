@@ -10,7 +10,7 @@ import vm from "vm";
 
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { strategyFor, storable, pushNotice } = require("../public/sw.js");
+const { strategyFor, storable, pushNotice, openFromNotification } = require("../public/sw.js");
 const ORIGIN = "https://tradeapp-test.infrastructure-040.workers.dev";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
@@ -294,7 +294,7 @@ describe("web push notifications (#178)", () => {
     const n = pushNotice({ title: "TradeApp", body: "You have a new update. Open TradeApp to see it.", event_id: "aB3_-x9" });
     expect(n.title).toBe("TradeApp");
     expect(n.options.body).toBe("You have a new update. Open TradeApp to see it.");
-    expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
+    expect(n.options.data).toEqual({ event_id: "aB3_-x9", desk: false });
     expect(n.options.tag).toBe("aB3_-x9");
   });
 
@@ -307,5 +307,28 @@ describe("web push notifications (#178)", () => {
     }
     expect(pushNotice({ event_id: "../../admin" }).options.data.event_id).toBe("");
     expect(pushNotice({ body: "x".repeat(500) }).options.body).toHaveLength(200);
+  });
+
+  test("a help desk notification shows and opens the help desk's app, any other opens TradeApp (#1562)", async () => {
+    const g = globalThis as any, was = g.self;
+    const opened: string[] = [];
+    const tap = async (payload: object, ...open: string[]) => {
+      opened.length = 0;
+      const windows = open.map((p) => ({ url: ORIGIN + p, focus: async () => { opened.push("focus " + p); }, postMessage: () => {} }));
+      g.self = { location: { origin: ORIGIN }, clients: { matchAll: async () => windows, openWindow: async (u: string) => { opened.push("new " + u); } } };
+      const { options } = pushNotice(payload);
+      await openFromNotification({ data: options.data, close: () => {} });
+      return [...opened];
+    };
+    const desk = { event_id: "e1", app: "helpdesk" };
+    expect(pushNotice(desk).options.icon).toBe("/icons/helpdesk/icon-192.png");
+    expect(pushNotice({ event_id: "e1", app: "other" }).options.icon).toBe("/icons/icon-192.png");
+    try {
+      expect(await tap(desk, "/vehicle/v1", "/helpdesk")).toEqual(["focus /helpdesk"]);
+      expect(await tap(desk, "/vehicle/v1")).toEqual(["new /helpdesk?push_event=e1"]);
+      expect(await tap({ event_id: "e1" }, "/helpdesk", "/vehicle/v1")).toEqual(["focus /vehicle/v1"]);
+      expect(await tap({ event_id: "e1" }, "/helpdesk")).toEqual(["new /?push_event=e1"]);
+      expect(await tap({ app: "helpdesk" })).toEqual(["new /helpdesk"]);
+    } finally { g.self = was; }
   });
 });

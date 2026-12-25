@@ -249,6 +249,61 @@ def test_delivery_rechecks_suspension_and_staff_access(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_staff_devices_hear_about_tickets_and_show_nothing_private(monkeypatch):
+    """#1562: who is told, what a locked phone shows, the switch, the check at delivery and who may open it."""
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import notify_outbox
+        rang = []
+
+        async def phone(client, token, title, body, extra):
+            rang.append((token, title, body, extra))
+            return True
+        monkeypatch.setattr(push_direct, "_send_fcm", phone)
+
+        async def told():
+            rang.clear()
+            for row in await db.notify_outbox.find({"channel": "helpdesk_push", "status": "pending"}).to_list(None):
+                assert await notify_outbox.SENDERS["helpdesk_push"](row["to"], row["payload"])
+                await db.notify_outbox.update_one({"id": row["id"]}, {"$set": {"status": "sent"}})
+            return {(token, title) for token, title, _, _ in rang}
+
+        a, other = auth(tokens["a"]), strong("other", role=AGENT)
+        agent, lead = await team(db)
+        for device, headers in (("agent", agent), ("lead", lead), ("other", other), ("dealer", a)):
+            r = await api.post("/api/register-push", headers=headers, json={"platform": "android", "device_token": device})
+            assert r.status_code == 201, r.text
+        t = await submit(api, a)
+        path = ROOT + "/" + t["id"]
+        assert await told() == {(who, "New support ticket") for who in ("agent", "lead", "other")}
+        assert {body for _, _, body, _ in rang} == {"Tap to see it."} and {x["app"] for *_, x in rang} == {"helpdesk"}
+        assert not any(private in str(rang) for private in (NEW["subject"], NEW["message"], t["id"]))
+        event = "/api/push/events/" + rang[0][3]["event_id"]
+        assert (await api.get(event, headers=agent)).json()["action_url"] == "/helpdesk?ticket=" + t["id"]
+        assert (await api.get(event, headers=a)).status_code == 404
+        # Taking a ticket yourself is no news to anyone's phone. A reply goes to the assignee and the managers.
+        await api.post(path, headers=agent, json={"version": 1, "assignee_id": "agent"})
+        assert await told() == set()
+        await api.post(path, headers=a, json={"version": 1, "message": "One more thing"})
+        assert await told() == {("agent", "A dealer replied"), ("lead", "A dealer replied")}
+        # Given to somebody else: that person only. Naming them again with a new priority assigns nothing.
+        await api.post(path, headers=lead, json={"version": 3, "assignee_id": "other"})
+        assert await told() == {("other", "Ticket assigned to you")}
+        r = await api.post(path, headers=lead, json={"version": 4, "assignee_id": "other", "priority": "high"})
+        assert r.json()["priority"] == "high" and await told() == set()
+        # The switch is the staff's own, and only theirs. Someone suspended after the notice was queued gets nothing.
+        choices = "/api/notifications/preferences"
+        assert list((await api.get(choices, headers=other)).json()["catalog"]) == ["helpdesk_tickets"]
+        for headers in (a, auth(tokens["admin"])):
+            assert "helpdesk_tickets" not in (await api.get(choices, headers=headers)).json()["catalog"]
+        await api.put(choices, headers=other, json={"preferences": {"helpdesk_tickets": False}})
+        await api.post(path, headers=a, json={"version": 2, "message": "Any news?"})
+        await db.users.update_one({"id": "lead"}, {"$set": {"active": False}})
+        assert await told() == set()
+        assert not await db.alerts.count_documents({"user_id": {"$in": ["agent", "lead", "other"]}})
+    with_governance(monkeypatch, scenario)
+
+
 def test_issue_transport_rejects_pr_and_redirects_and_never_includes_ticket_fields(monkeypatch):
     import httpx
     import pytest

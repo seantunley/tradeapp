@@ -46,7 +46,7 @@ function OfflineBar() {
 
 /** `desk`: the page is the help desk, which installs as its own app (#1554). Each app is offered only to its own people. */
 function InstallBanner({ desk }: { desk: boolean }) {
-  const key = desk ? "helpdesk.install.dismissedUntil" : DISMISS_KEY;
+  const key = desk ? DESK_INSTALL_KEY : DISMISS_KEY;
   const c = useThemeColors();
   const { user } = useAuth();
   const state = useInstallState();
@@ -94,28 +94,30 @@ function InstallBanner({ desk }: { desk: boolean }) {
 }
 
 const PUSH_DISMISS_KEY = "tradeapp.push.dismissedUntil";
+const DESK_INSTALL_KEY = "helpdesk.install.dismissedUntil";
 
 /** Web push (#178): offered once signed in, when this browser can receive it and hasn't been asked. Waits while the
  *  install banner is showing, so the two never stack. The browser's own permission prompt follows the tap. */
-function PushBanner() {
+function PushBanner({ desk }: { desk: boolean }) {
+  const key = desk ? "helpdesk.push.dismissedUntil" : PUSH_DISMISS_KEY;
   const c = useThemeColors();
   const { user } = useAuth();
   const install = useInstallState();
   const { width } = useWindowDimensions();
   const [state, setState] = useState<WebPushState | null>(null);
   const [busy, setBusy] = useState(false);
-  const [hidden, setHidden] = useState(() => dismissedNow(PUSH_DISMISS_KEY));
+  const [hidden, setHidden] = useState(() => dismissedNow(key));
   useEffect(() => {
     let live = true;
     if (user) webPushState().then((s) => { if (live) setState(s); });
     return () => { live = false; };
   }, [user]);
-  const installShowing = (install === "prompt" || install === "ios" || install === "android-chrome") && !dismissedNow();
-  // Its alerts are about covers: nothing the help desk receives.
-  if (!user || isHelpdesk(user.role) || hidden || state !== "default" || installShowing) return null;
+  const installShowing = (install === "prompt" || install === "ios" || install === "android-chrome")
+    && !dismissedNow(desk ? DESK_INSTALL_KEY : DISMISS_KEY);
+  if (!user || isHelpdesk(user.role) !== desk || hidden || state !== "default" || installShowing) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
+    try { window.localStorage.setItem(key, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const turnOn = async () => {
@@ -137,7 +139,9 @@ function PushBanner() {
       <View style={{ gap: 2 }}>
         <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>Get notified on this device</Text>
         <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-          {"When a cover arrives on your car, a cover you gave is accepted or declined, or a car is waiting for your cover. Only for you, while you're signed in here."}
+          {(desk ? "When a ticket arrives, a dealer replies, or a ticket is assigned to you."
+            : "When a cover arrives on your car, a cover you gave is accepted or declined, or a car is waiting for your cover.")
+            + " Only for you, while you're signed in here."}
         </Text>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
@@ -159,7 +163,7 @@ export function PwaBanners() {
     <>
       <OfflineBar />
       <InstallBanner key={desk ? "helpdesk" : "tradeapp"} desk={desk} />
-      <PushBanner />
+      <PushBanner key={desk ? "helpdesk-push" : "tradeapp-push"} desk={desk} />
     </>
   );
 }

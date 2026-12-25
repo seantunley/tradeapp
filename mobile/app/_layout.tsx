@@ -230,8 +230,13 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && inApp, user?.id,
-    (url) => { if (url !== pathname) router.push(url as any); });
+  const desk = isHelpdesk(user?.role);
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && (desk ? segments[0] === "helpdesk" : inApp), user?.id,
+    (url) => {
+      // The help desk is one page: the ticket goes into its address, so an open reply isn't thrown away (#1562).
+      if (desk) router.setParams({ ticket: url.split("ticket=")[1] });
+      else if (url !== pathname) router.push(url as any);
+    });
 
   // The boundary of every screen, also those inside the app's own layouts (#1499).
   return (

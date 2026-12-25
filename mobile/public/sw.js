@@ -24,7 +24,8 @@ function strategyFor(url, method, mode, origin) {
 }
 
 /** The help desk's page carries its own app's name and icon (#1554): kept apart from TradeApp's. */
-const shellKey = (request) => /^\/helpdesk\/?$/.test(new URL(request.url).pathname) ? "/helpdesk" : "/";
+const atDesk = (url) => /^\/helpdesk\/?$/.test(new URL(url).pathname);
+const shellKey = (request) => atDesk(request.url) ? "/helpdesk" : "/";
 
 function storable(res) {
   return res && res.status === 200 && res.type === "basic" && !res.redirected &&
@@ -83,26 +84,28 @@ const PUSH_FALLBACK = { title: "TradeApp", body: "You have a new update. Open Tr
 function pushNotice(data) {
   const d = data && typeof data === "object" ? data : {};
   const id = typeof d.event_id === "string" && /^[\w-]{1,64}$/.test(d.event_id) ? d.event_id : "";
+  const desk = d.app === "helpdesk";  // for the help desk's own app (#1562)
   return {
     title: typeof d.title === "string" && d.title ? d.title.slice(0, 80) : PUSH_FALLBACK.title,
     options: {
       body: typeof d.body === "string" && d.body ? d.body.slice(0, 200) : PUSH_FALLBACK.body,
-      icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", tag: id || "tradeapp", data: { event_id: id },
+      icon: desk ? "/icons/helpdesk/icon-192.png" : "/icons/icon-192.png", badge: "/icons/badge-96.png",
+      tag: id || "tradeapp", data: { event_id: id, desk },
     },
   };
 }
 
 async function openFromNotification(notification) {
   notification.close();
-  const id = (notification.data && notification.data.event_id) || "";
+  const { event_id: id = "", desk = false } = notification.data || {};
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-  if (open) {  // the app is open: bring it forward and let it show the update
+  const open = windows.find((w) => new URL(w.url).origin === self.location.origin && atDesk(w.url) === desk);
+  if (open) {  // that app is open: bring it forward and let it show the update
     await open.focus();
     if (id) open.postMessage({ type: "tradeapp-push-open", event_id: id });
     return;
   }
-  await self.clients.openWindow(id ? `/?push_event=${encodeURIComponent(id)}` : "/");
+  await self.clients.openWindow((desk ? "/helpdesk" : "/") + (id ? `?push_event=${encodeURIComponent(id)}` : ""));
 }
 
 if (typeof self !== "undefined" && typeof self.addEventListener === "function" && typeof caches !== "undefined") {
@@ -135,4 +138,4 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
   });
 }
 
-if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable, pushNotice };  // unit tests
+if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable, pushNotice, openFromNotification };  // unit tests

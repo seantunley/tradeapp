@@ -343,7 +343,7 @@ Regional users may exchange a refresh proof and manage their own devices. The se
 
 ## Dedicated helpdesk identities (#1472, in review)
 
-The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own sign-in settings and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
+The [helpdesk access list](../../backend/core/helpdesk_access.py) permits agents and managers to use their own settings (sign-in, their devices and their notification switch, #1562) and reviewed ticket operations. [Session resolution](../../backend/core/auth.py) enforces this restriction before handing the account to any route, including older routes that accept every signed-in user. A pathless identity lookup fails closed. An acting dealership header grants no branch access. Neither support role qualifies as a dealer manager or cover agent, even if a legacy flag is present.
 
 Support accounts have no home dealership. [Ticket checks](../../backend/core/helpdesk.py) distinguish staff queue access from dealer access by both requester ID and current dealership. Administrators manage the staff roster only when authorised as security operators. An email already attached to any account cannot be reused to add another role. [Boundary tests](../../backend/tests_docstore/test_helpdesk_staff.py) check both support roles against trading, administration, grant issuance and account deletion.
 

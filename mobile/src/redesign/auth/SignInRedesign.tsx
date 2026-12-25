@@ -199,7 +199,7 @@ function PasswordForm({ x }: { x: ReturnType<typeof useSignIn> }) {
       {passkeysAvailable() && <SignInAction passkey label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} />}
       {x.hint ? (
         <Text role="status" style={[TYPE.textSm, { color: silver }]} testID="login-passkey-hint">
-          {`You can try again or sign in with your password. Add a passkey ${x.helpdesk ? "under Your sign-in" : "in Profile under Sign-in security"}.`}
+          {`You can try again or sign in with your password. Add a passkey ${x.helpdesk ? "in Settings under Your sign-in" : "in Profile under Sign-in security"}.`}
         </Text>
       ) : null}
     </>

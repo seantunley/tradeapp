@@ -211,6 +211,8 @@ SAFE_TITLES = frozenset({
     "New price on a cover you declined", "Your cover was declined", "Your cover was accepted",
     "Vehicle condition changed", "Vehicle details changed", "Valuation Update", "Outside sale", "Your week on TradeApp",
     "New Voucher Request", "Voucher issued", "Voucher Request Rejected",
+    # To help desk staff (core/helpdesk.STAFF_PUSH)
+    "New support ticket", "New sign-in help request", "A dealer replied", "Ticket reopened", "Ticket assigned to you",
     # The NOC panels, to administrators (core/noc_alerts.TITLES)
     "Operations: needs attention", "Operations: back to normal", "Security: needs attention", "Security: back to normal",
     "Billing: needs attention", "Billing: back to normal", "Running costs: needs attention",
@@ -315,6 +317,8 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
     await db[EVENTS].create_index("created_at", expireAfterSeconds=PUSH_BINDING_DAYS * 86400)  # in-process; no DB work
     await db[EVENTS].insert_one(event)
     (title, body), extra = await lock_screen(db, data), {"event_id": event["id"]}
+    if data.get("app"):  # which of the site's two apps it belongs to: its icon, and the window a tap opens (#1562)
+        extra["app"] = data["app"]
     skipped = set()
     for row, ok in zip(rows, await _send_all(rows, title, body, extra)):
         if ok is None:

@@ -1136,6 +1136,8 @@ In a browser [`/helpdesk`](../../mobile/app/helpdesk.tsx) looks after its own si
 
 Support staff who sign in on TradeApp's own page still land on the help desk.
 
+A tapped notification puts its ticket in the address with `setParams` (#1562), which keeps the page and any reply being typed; a navigation would start the page again. [The workspace](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) opens the ticket and clears the address, so the same ticket can be tapped again.
+
 ## Revision history
 
 | Date | Version | Change |

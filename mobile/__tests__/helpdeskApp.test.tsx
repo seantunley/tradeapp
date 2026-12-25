@@ -18,7 +18,9 @@ jest.mock("expo-notifications", () => ({ addNotificationResponseReceivedListener
   getPermissionsAsync: async () => ({ status: "granted" }), requestPermissionsAsync: async () => ({ status: "denied" }) }));
 jest.mock("decode-uri-component", () => ({ __esModule: true, default: decodeURIComponent }));
 jest.mock("@/src/features/session/SessionKeeper", () => ({ SessionKeeper: (p: any) => mockPass(p) }));
-jest.mock("@/src/features/notifications/pushOpen", () => ({ usePushOpen: () => {}, notePushTap: () => {}, noteResponse: () => {},
+const mockPush = jest.fn<(ready: boolean, user: string | undefined, go: (url: string) => void) => void>();
+const mockMounted = jest.fn();
+jest.mock("@/src/features/notifications/pushOpen", () => ({ usePushOpen: (r: boolean, u: any, go: any) => mockPush(r, u, go), notePushTap: () => {}, noteResponse: () => {},
   noteLaunchTap: () => {}, clearPendingPush: async () => {} }));
 jest.mock("@/src/hooks/use-icon-fonts", () => ({ useIconFonts: () => [true, null] }));
 jest.mock("@/src/utils/updateGate", () => ({ checkForRequiredUpdate: () => {} }));
@@ -30,7 +32,9 @@ jest.mock("@/src/utils/reportError", () => ({ ...jest.requireActual<object>("@/s
 jest.mock("@/src/features/helpdesk/DeskWorkspace", () => ({ DeskWorkspace: () => {
   const { Text: T } = require("react-native");
   const { logout } = require("@/src/context/AuthContext").useAuth();
-  return <T testID="desk" onPress={() => void logout()}>Tickets</T>;
+  require("react").useEffect(() => { mockMounted(); }, []);
+  const { ticket } = require("expo-router").useLocalSearchParams();
+  return <T testID="desk" onPress={() => void logout()}>Tickets {ticket}</T>;
 } }));
 jest.mock("@/src/redesign/auth/SignInRedesign", () => ({ SignInRedesign: ({ helpdesk }: { helpdesk?: boolean }) => {
   const { Text: T } = require("react-native");
@@ -68,8 +72,18 @@ async function open(role: string | null, url = "/helpdesk", browser = true) {
   await wait();
 }
 
-beforeEach(() => { mockApi.mockReset(); });
+beforeEach(() => { mockApi.mockReset(); mockPush.mockClear(); mockMounted.mockClear(); });
 afterEach(() => { jest.useRealTimers(); });
+
+test("a tapped notification puts its ticket in the address without starting the page again (#1562)", async () => {
+  await open("helpdesk_agent");
+  const [ready, who, go] = mockPush.mock.calls.at(-1)!;
+  expect([ready, who]).toEqual([true, "u1"]);
+  await act(async () => { go("/helpdesk?ticket=HD-0123456789ABCDEF"); });
+  await wait();
+  expect(testing.screen.getByText("Tickets HD-0123456789ABCDEF")).toBeTruthy();
+  expect(mockMounted).toHaveBeenCalledTimes(1);
+});
 
 test("signed out, the help desk asks for its own sign-in and stays at its address", async () => {
   await open(null);

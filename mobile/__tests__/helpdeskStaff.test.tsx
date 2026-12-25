@@ -14,7 +14,12 @@ let mockTicket = { id: "HD-ABCDEF1234567890", version: 4, status: "open", subjec
 const mockCalls: { path: string; method: string; generation?: number; body?: object }[] = [];
 const team = "/api/helpdesk/staff";
 const ticketPath = "/api/helpdesk/tickets/" + mockTicket.id;
-jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({}) }));
+let mockParams: { ticket?: string } = {};
+const mockSetParams = jest.fn();
+jest.mock("expo-router", () => {
+  const router = { setParams: (p: object) => mockSetParams(p) };
+  return { useIsFocused: () => true, useRouter: () => router, useLocalSearchParams: () => mockParams };
+});
 jest.mock("@/src/utils/appVisible", () => ({
   isAppVisible: () => mockVisible,
   onAppVisible: (fn: () => void) => { mockForeground = fn; return () => { mockForeground = undefined; }; },
@@ -23,6 +28,10 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({
   user: { id: "one", email: "example@example.test", role: mockRole },
 }) }));
 jest.mock("@/src/features/admin-users/YourSignIn", () => ({ YourSignIn: () => null }));
+jest.mock("@/src/components/profile/NotificationPreferencesSection", () => ({ __esModule: true, default: () => {
+  const { Text } = require("react-native");
+  return <Text>Notification switches</Text>;
+} }));
 jest.mock("@/src/features/helpdesk/Screenshot", () => ({ Screenshot: () => null }));
 jest.mock("@/src/features/profile/StepUpPrompt", () => () => null);
 jest.mock("@/src/api", () => ({
@@ -50,6 +59,8 @@ beforeEach(() => {
   mockVisible = true;
   mockTicket = { ...mockTicket, assignee_id: "", assignee: "", issue_number: 0, issue_state: "" };
   mockCalls.length = 0;
+  mockParams = {};
+  mockSetParams.mockClear();
 });
 const press = async (label: string) => fireEvent.press(await screen.findByLabelText(label));
 const change = async (label: string, value: string) => fireEvent.changeText(await screen.findByLabelText(label), value);
@@ -105,12 +116,34 @@ test("only the visible queue checks for updates and an alert preserves the draft
     await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
     expect(checks()).toBe(2);
     await press("Refresh queue");
-    await press("Your sign-in");
+    await press("Settings");
+    expect(screen.getByText("Notification switches")).toBeTruthy();
     await act(async () => { await jest.advanceTimersByTimeAsync(61000); });
     expect(checks()).toBe(2);
   } finally {
     jest.useRealTimers();
   }
+});
+
+test("a tapped notification opens its ticket, and one already open keeps its draft (#1562)", async () => {
+  mockParams = { ticket: "HD-nonsense" };
+  const view = await render(<Helpdesk />);
+  await screen.findByTestId("ticket-" + mockTicket.id);
+  expect(screen.queryByText("Activity")).toBeNull();
+  await press("Filter tickets");
+  await press("Bugs");
+  await press("Settings");
+  mockParams = { ticket: mockTicket.id };
+  await view.rerender(<Helpdesk />);
+  await screen.findByText("Activity"); // out of Settings, on the ticket, whatever was filtered
+  expect(mockCalls.filter(c => c.path.includes("?view=")).at(-1)?.path).toBe("/api/helpdesk/tickets?view=all&offset=0");
+  expect(mockSetParams).toHaveBeenLastCalledWith({ ticket: undefined, push_event: undefined });
+  await change("Ticket message", "Reply in progress");
+  mockParams = {}; // the address is cleared, then the same ticket is tapped again
+  await view.rerender(<Helpdesk />);
+  mockParams = { ticket: mockTicket.id };
+  await view.rerender(<Helpdesk />);
+  expect(screen.getByLabelText("Ticket message").props.value).toBe("Reply in progress");
 });
 
 test("queue filters show counts, cancel without fetching and apply by key", async () => {

@@ -4,3 +4,11 @@ docs/architecture/deployment-and-release.md	| 2026-12-25 | {version} | The web e
 docs/architecture/security-architecture.md	| 2026-12-25 | {version} | The help desk's own sign-in page uses the same sign-in calls; the API still checks the role (#1554). Only the new section was checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Tests for two installable apps from one site (#1554). Only the new section was checked. |
 docs/modules/helpdesk.md	| 2026-12-25 | {version} | The help desk installs as its own app (#1554). Only the new section was checked. |
+docs/modules/helpdesk.md	| 2026-12-25 | {version} | Staff get notifications about tickets on their own devices, with one switch (#1562). Only the new text was checked. |
+docs/architecture/pwa-architecture.md	| 2026-12-25 | {version} | A push for the help desk shows its icon and opens its app (#1562). Only the new text was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-25 | {version} | The helpdesk_push channel, its labels and its switch (#1562). Only the new text was checked. |
+docs/architecture/background-processing.md	| 2026-12-25 | {version} | Staff devices get one row per ticket event (#1562). Only the new text was checked. |
+docs/architecture/security-architecture.md	| 2026-12-25 | {version} | What help desk accounts may reach for notifications, and what one holds (#1562). Only the new text was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-25 | {version} | Help desk accounts also manage their own devices and switch (#1562). Only the new text was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | A tapped help desk notification opens its ticket without losing a draft (#1562). Only the new text was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Tests for help desk notifications (#1562). Only the new text was checked. |

@@ -649,6 +649,8 @@ The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) re
 
 `helpdeskInstall.test.tsx` runs in a real page head: it compares what `helpdesk.html` says with what the running app switches to, and checks which install banner each person sees. `helpdeskApp.test.tsx` runs the app's own root layout, session and help desk page for each kind of account. `origin.test.mjs` covers the page, its caching and its manifest at the web origin. The installability of both apps was read from Chrome on the exported build.
 
+Help desk notifications (#1562): `test_helpdesk.py` follows a ticket from opening to reassignment and checks which devices ring, what they show and who can open it. `pwa.test.tsx` runs the worker's tap for both apps. `helpdeskStaff.test.tsx` and `helpdeskApp.test.tsx` check that a tap opens the ticket and keeps a draft.
+
 ## Revision history
 
 | Date | Version | Change |

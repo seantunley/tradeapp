@@ -122,6 +122,21 @@ The desk's own wording spells the brand "TradeApp". Queues, replies and permissi
 
 In a browser the help desk installs separately from TradeApp, as "TradeApp Helpdesk" with a headset icon, and opens straight on the queue. Staff sign in and out at `/helpdesk`. Someone signed in with a dealer or admin account is told which account it is and can switch or open TradeApp. Roles, the second step, queues and the API are unchanged. See [the web app's architecture](../architecture/pwa-architecture.md) for how one site offers two apps, and why they share one sign-in on a device.
 
+## Notifications for staff (#1562)
+
+Staff can have notifications on each phone or browser they use, beside the emails they already get. [The ticket's own write](../../backend/core/helpdesk.py) queues one notice for everyone it concerns:
+
+| What happened | Who is told | What a locked phone shows |
+| --- | --- | --- |
+| A dealer opens a ticket | All active staff | New support ticket |
+| A signed-out visitor asks for sign-in help | All active staff | New sign-in help request |
+| A dealer replies, or reopens a ticket | The assignee and the managers; everyone while it is unassigned | A dealer replied, Ticket reopened |
+| Somebody else assigns a ticket | The new assignee only | Ticket assigned to you |
+
+Taking a ticket yourself, a priority change and a private note notify nobody. The notification shows the label and "Tap to see it.", never the subject, message, dealer or ticket number. A tap opens the ticket in the help desk's app, at the top of All tickets. A ticket that is already open stays open with its draft.
+
+Staff turn a device on from the banner or in **Settings**, which also has one switch, "Support tickets", for all their devices. On an iPhone the help desk must be on the Home Screen first. Who may still be told is read again when the notice is sent, so a suspended or removed person gets nothing. Emails are unchanged, and the switch does not stop them.
+
 ## Revision history
 
 | Date | Change |

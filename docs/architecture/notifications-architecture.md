@@ -508,6 +508,12 @@ The [alert](../../backend/core/alerts.py) for a push is one insert. A queued pus
 
 Emails, texts and push titles spell the brand "TradeApp". [The layout](../../backend/notifications/layout.py) recognises both spellings when it adds its signature, so a message queued or edited before the change still gets one signature. A provider is set up in the cockpit's one pop-up instead of a side sheet.
 
+## Help desk staff (#1562)
+
+Tickets notify staff through a channel of their own, `helpdesk_push`, in [the outbox](../../backend/core/notify_outbox.py). The `push` channel would also keep an alert, and staff have the queue instead of an alert centre. One row carries everyone the event concerns; its key is the ticket event's, so it is queued once. At delivery the worker keeps only staff who are still active, then applies the switch `helpdesk_tickets`, and sends as any push does. The five labels are in `push_direct.SAFE_TITLES`. The event is marked `personal`, because staff have no dealership to check, and holds only the ticket's number and address.
+
+`GET /api/notifications/preferences` gives help desk accounts only their own switch, and nobody else sees it. Who is told about what is in the [help desk module](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Change | Source |

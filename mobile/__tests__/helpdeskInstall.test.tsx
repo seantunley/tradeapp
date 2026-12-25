@@ -79,15 +79,23 @@ test("each app's banner names its own app, and an offer made for the other one i
   expect(banner()?.innerHTML).toContain("/icons/helpdesk/icon-192.png");
 });
 
-test("nobody is offered the other people's app, and the help desk is never asked about cover alerts", async () => {
+test("nobody is offered the other people's app, and each is asked about their own notifications", async () => {
   await draw("/helpdesk", "dealer");
   await offer();
   expect(banner()).toBeNull();
   await draw("/helpdesk", "helpdesk_manager");
   await act(async () => { document.querySelector<HTMLElement>('[data-testid="pwa-install-later"]')!.click(); });
   expect(banner()).toBeNull();
-  expect(document.querySelector('[data-testid="pwa-push"]')).toBeNull();
+  const push = () => document.querySelector('[data-testid="pwa-push"]');
+  await draw("/helpdesk", "helpdesk_manager");
+  expect(push()?.textContent).toMatch(/a ticket arrives.*assigned to you/); // about tickets (#1562), never covers
+  expect(push()?.textContent).not.toMatch(/cover/);
+  await act(async () => { document.querySelector<HTMLElement>('[data-testid="pwa-push-later"]')!.click(); });
+  expect(push()).toBeNull();
   await draw("/", "dealer");
   await offer();
   expect(banner()).toBeTruthy(); // "Not now" on one app doesn't answer for the other
+  await act(async () => { document.querySelector<HTMLElement>('[data-testid="pwa-install-later"]')!.click(); });
+  await draw("/", "dealer");
+  expect(push()?.textContent).toMatch(/cover arrives/);
 });

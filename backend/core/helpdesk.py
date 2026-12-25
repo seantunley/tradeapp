@@ -25,6 +25,9 @@ STAFF_FIELDS = {**dict.fromkeys(("id", "dealer_info", "email", "active", "archiv
                                  "security_hold_until", "security_locked_at", "role"), 1), "_id": 0}
 STAFF_ONLY = ("priority", "assignee_id", "assignee", "issue_number", "issue_state", "public")
 ACTIVE = ("new", "open")
+# What a notification to staff says, by what happened (#1562): fixed labels (push_direct.SAFE_TITLES), nothing typed.
+STAFF_PUSH = {"Ticket created": "New support ticket", "Access requested": "New sign-in help request",
+              "Dealer replied": "A dealer replied", "Reopened": "Ticket reopened", "Assigned": "Ticket assigned to you"}
 
 
 def now():
@@ -207,6 +210,13 @@ async def event(t, user, action, message="", image=None, *, internal=False, noti
                                         {"subject": "Support request", "html": f"<p>Check ticket {tid}.</p>"})
         for u in recipients:
             await queue_mail(key, t, u["id"], "staff", f"Check ticket {tid} in the helpdesk.")
+        # The same people on their devices (#1562). An assignment is news only to its new owner, never to whoever made it.
+        title = STAFF_PUSH.get(action.split(" · ")[0])
+        told = [u["id"] for u in recipients if not internal or u["id"] == t["assignee_id"] != user["id"]]
+        if title and told:
+            await notify_outbox.enqueue(key + ":staff_push", "helpdesk_push", told, {
+                "title": title, "message": f"Ticket {tid}", "action_url": "/helpdesk?ticket=" + tid, "app": "helpdesk",
+                "personal": True, "kind": "helpdesk", "pref": "helpdesk_tickets"})
     if internal:
         return
     if t.get("requester_id") and user and user["id"] != t["requester_id"]:
@@ -244,6 +254,11 @@ async def send_notice(uid, payload):
         email = u["email"]
     return await send_email(to=email, subject="Support ticket update",
                             html="<p>" + html.escape(payload["notice"]) + "</p>", queued=True)
+
+
+async def still_staff(uids):
+    """Who of these may still hear about tickets, asked when a notification is sent."""
+    return [u["id"] for u in await agents() if u["id"] in uids]
 
 
 async def still_reaches(u, t):
