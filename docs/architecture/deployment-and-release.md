@@ -677,6 +677,14 @@ After the release, open Operations, Ownership History once. Reports that matched
 
 If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way. It also doesn't use an answer kept on an order that couldn't be saved. A VIN report or an accident lookup would then be paid for again, and a car's factory options or service history order in that state can't be placed again until the API is updated.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The brand is spelled "TradeApp" in the web page shell, the offline page, the web manifest and `mobile/app.json`. The web app shows it after the next web deployment. The name under the icon on a phone changes only with a new native build. The app identity `za.co.tradeapp.app` is unchanged.
+
+The app and the server can be released in either order. An older server ignores `finished` on the vehicle page and lists every car in Valuation History; it also leaves `saved_ids` out of the Give cover queue, and the page then hides Save for later.
+
+`backend/scripts/bench_routes.py` measures Valuation History with `finished`, as the page now asks for it. There is no schema change and no new setting.
+
 ## Revision history
 
 | Date | Version | Change |

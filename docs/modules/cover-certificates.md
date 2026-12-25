@@ -64,6 +64,10 @@ The sections are part of the copy's fingerprint, so a later pick by the owner re
 
 The [pick list](../../backend/routes/submission_pdfs.py) finds the car's certificate order in the same statement as its other reports. The certificate itself stays admin-only and no link to it is answered.
 
+## After the UX check of 25 December 2026 (#1536)
+
+The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from the server and from the Give cover page. A failed download asks the dealer to contact TradeApp. Who can download it, its checks and its contents are unchanged.
+
 ## Revision history
 
 | Date | Change |
