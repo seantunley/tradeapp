@@ -557,6 +557,14 @@ A message has one attempt count, the outbox's, which its delivery copies (#1038)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
 
+## The car's own province (#1558)
+
+1. The dealer loads a car. Province starts as the dealership's, and the dealer can pick another for this car.
+2. The car goes to the live feed. Other dealers see that province on its card and page, can filter Give cover by it, and get saved-search alerts for it.
+3. Editing the car can change it. The new version is matched with saved searches again, as for any edit.
+
+Changing it doesn't alter the dealership's record or its other cars.
+
 ## Days in the live feed (#1063)
 
 The dealer chooses how long a car stays in the live feed on the last step of [Submit](../../mobile/src/redesign/submit/Frame.tsx): 7, 14 or 21 days, or another whole number from 1 to 30. 14 is already picked. The server checks the range, because a car archives after 30 days.

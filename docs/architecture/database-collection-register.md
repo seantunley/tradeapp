@@ -136,6 +136,10 @@ undone. Both are fields inside the stored document: no table, column or index ch
 
 `photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
 
+## The car's own province (#1558)
+
+In `submissions`, `province` is the one the dealer picked for the car, or null for its dealership's. It describes where the car is offered from, not a person, and follows the car record. `dealerships.province` stays the dealership's own, set by an administrator. Repair-cost estimates and invoices keep using the dealership's.
+
 ## Days in the live feed (#1063)
 
 In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the car. The end of the feed is worked out when it is read and never stored.

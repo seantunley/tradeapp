@@ -38,6 +38,8 @@ def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str
     for an edit. It stands in front of the fingerprint, so a repeat is compared without reading the original again."""
     sent = payload.model_dump(exclude=_NOT_DETAILS, exclude_defaults=True)
     sent["feed_days"] = payload.feed_days or days
+    if payload.province is None and "province" in payload.model_fields_set:
+        sent["province"] = None  # set back to the dealership's: an edit that leaves it out keeps the car's own (#1558)
     sent["reconditioning_items"] = [{k: v for k, v in row.items() if k not in ("photos", "photo")}
                                     for row in payload.reconditioning_items]
     return f"{days}:{hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest()}"
@@ -455,6 +457,7 @@ async def _build_submission_doc(
         # Photos & mileage
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
+        "province": payload.province,  # #1558: None keeps the dealership's
         "feed_days": payload.feed_days or COVER_FEED_DAYS,  # #1063
         # #631: extras are known without seeing the car; marked panels are in inspection_fields
         "extras_fitted": payload.extras_fitted,

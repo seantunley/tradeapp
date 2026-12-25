@@ -6,7 +6,7 @@ const FIELDS: Record<string, [RefusedStep, string]> = {
   license_number: [1, "registration"], vin: [1, "VIN"], engine_number: [1, "engine number"], mileage: [1, "current mileage"],
   year_registered: [1, "year registered"], year_of_production: [1, "year of production"], make: [1, "make"], make_name: [1, "make"],
   model: [1, "model"], model_name: [1, "model"], derivative: [1, "derivative"], derivative_name: [1, "derivative"],
-  fuel_type: [1, "fuel type"], transmission: [1, "transmission"], colour: [1, "colour"], body_type: [1, "body type"],
+  fuel_type: [1, "fuel type"], transmission: [1, "transmission"], colour: [1, "colour"], body_type: [1, "body type"], province: [1, "province"],
   photos: [2, "photos"],
   marked_panels: [3, "damage and repairs"], reconditioning_items: [3, "reconditioning costs"],
   service_history: [4, "service history"], last_service_date: [4, "last service date"], last_service_mileage: [4, "last service mileage"],

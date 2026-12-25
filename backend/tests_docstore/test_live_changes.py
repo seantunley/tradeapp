@@ -245,7 +245,7 @@ def test_other_dealers_lists_reload_only_for_what_they_can_see():
     scopes = live_changes.scopes_of_write
     for private in ({"deal": {"dealer_offer_zar": 2}}, {"updated_at": RECENT}, {"tu_values_raw": {"x": 1}}):
         assert scopes("submissions", car, {**car, **private}) == {"all", "d:DB"}
-    for public in ({"mileage": 10}, {"deal": {"done": False}}, {"retracted": True}, {"thumbnail": "x"}, {"photos": {"front": "x"}}):
+    for public in ({"mileage": 10}, {"province": "Limpopo"}, {"deal": {"done": False}}, {"retracted": True}, {"thumbnail": "x"}, {"photos": {"front": "x"}}):
         assert "queue" in scopes("submissions", car, {**car, **public})
     assert "queue" in scopes("submissions", None, car) and "queue" in scopes("submissions", car, None)
 

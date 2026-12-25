@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { PROVINCES } from "@/src/features/dealers/addressLines";
 import { COLOURS } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { vehicleErrors } from "@/src/features/submit/vehicleErrors";
@@ -132,7 +133,10 @@ export function StepVehicle({ vm, cat, cols, forId, linked, attempt = 0, scroll 
           <Select controlRef={target("colour")} title="Colour" value={vm.colour} options={COLOURS} onChange={vm.setColour} testID="pick-colour" />
         </Labelled>
         {fuel}{trans}
-        <Box label="Province">{readOnly(provinceFor(user, linked ?? acting, forId))}</Box>
+        <Box label="Province">
+          <Select title="Province" value={vm.province ?? provinceFor(user, linked ?? acting, forId)} options={[...PROVINCES]} placeholder="Choose a province"
+            onChange={vm.setProvince} testID="pick-province" />
+        </Box>
       </Grid>
       {cat.missing ? (
         <Callout testID="catalogue-missing" style={{ marginTop: 14 }} lead={`Our list has no ${cat.missing.toLowerCase()} for this car`}>

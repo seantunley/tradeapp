@@ -663,6 +663,12 @@ The page, panel and text styles that both regional screens use are in [parts](..
 
 [WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope. [NocWall](../../mobile/src/features/operations/NocWall.tsx) reuses its display input across parent renders until a reading or control changes. The display still checks freshness on its own clock. The webhook inspector includes rejected traffic in volume and excludes unverified refusals from the health calculation.
 
+## The car's own province (#1558)
+
+Province on Submit's vehicle step ([StepVehicle.tsx](../../mobile/src/redesign/submit/StepVehicle.tsx)) is a dropdown of the nine provinces. It was read-only text. The dealership's province shows until the dealer picks another, and a group manager gets the province of the dealership the car is for (`provinceFor`). The app sends only a province the dealer picked, otherwise `null`. Drafts, the unfinished form and Edit and re-submit keep the choice, Reset clears it, and Review shows it. The dropdown is the shared `Select`: the browser's own list on the web and the wheel in the phone app.
+
+During a release the app can go live shortly before the server. An older server ignores the field, so a car sent in that gap gets its dealership's province. The dealer can correct it with Edit and re-submit.
+
 ## Days in the live feed (#1063)
 
 [FeedDays](../../mobile/src/redesign/submit/Frame.tsx) draws the choice above “What happens next”: on Review and submit on a computer, and on the Recon step on a phone. It shows the date the car leaves the feed. Drafts, the unfinished form and Edit and re-submit keep the number. [carStatus.ts](../../mobile/src/redesign/carStatus.ts) holds the 1 to 30 check. Every other screen already shows the server's `feed_until`.

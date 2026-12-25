@@ -76,7 +76,7 @@ export function monthYear(iso: string | null | undefined): string {
   return m ? `${m[2]} / ${m[1]}` : "";
 }
 
-/** The province of the dealership the car is for (#239): for a group manager, the dealership they act for, or the one
+/** The province a car starts with, until the dealer picks another (#1558): that of the dealership it is for (#239). For a group manager, the dealership they act for, or the one
  * chosen for this car in "all" view (null until chosen); for anyone else, their dealership. */
 export function provinceFor(user: User | null, acting: string | null, chosen: string | null): string | null {
   const group = user?.dealer_group;

@@ -29,6 +29,7 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "mileage": ("Mileage", _KM),
     "colour": ("Colour", _TEXT),
     "body_type": ("Body type", _TEXT),
+    "province": ("Province", _TEXT),
     "overall_condition": ("Overall condition", _TEXT),
     "exterior_condition": ("Exterior condition", _TEXT),
     "interior_condition": ("Interior condition", _AREA),

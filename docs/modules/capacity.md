@@ -237,6 +237,17 @@ Advert pages share the site's two slots and the 600 requests an hour with search
 
 A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). A phone build asks for those within half a screen of what is showing, however long the list is. This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
 
+## The car's own province (#1558)
+
+Give cover's list was measured on a local database with 3,000 open cars from 120 dealerships, one car in five with its own province, before and after the change. Each figure is the median of 20 requests in two separate runs, on an otherwise idle computer.
+
+| Request | Before | After |
+| --- | --- | --- |
+| First page, no filter | 21 to 22 ms, 19,562 bytes | 22 ms, 19,562 bytes |
+| First page, one province | 22 ms, 19,564 bytes | 21 ms, 19,524 bytes |
+
+The filtered pages list different cars, because some now have their own province. The hosted database is further away, so requests take longer there.
+
 ## Thousands of cars and hundreds of dealers (#1444)
 
 Measured on 24 December 2026, on one PC that ran the API, PostgreSQL 18 and the load together. The data was made up: 10,000 cars of about 76 KB, 300 dealerships, and one dealership with 971 cars. Every trip to the database had 9 ms added, as between Amsterdam and Frankfurt. The times leave out the network between a dealer and the server, about 0.2 seconds a call from South Africa. They compare builds and don't predict hosted times.

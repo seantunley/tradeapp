@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 import React from "react";
 
+import { PROVINCES } from "@/src/features/dealers/addressLines";
 import { quoteKey } from "@/src/features/submit/useTuQuote";
 import { GetCoverDesktop } from "@/src/redesign/getcover/GetCoverDesktop";
 import { StepVehicle } from "@/src/redesign/submit/StepVehicle";
@@ -24,7 +25,7 @@ jest.mock("@/src/api", () => ({ apiFetch: () => new Promise(() => {}) })); // li
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer", dealer_info: { phone: "082 555 0142" } } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), warning: (...a: unknown[]) => mockWarning(...a) } }));
+jest.mock("@/src/components/feedback/toast", () => ({ subscribeToasts: () => () => {}, toast: { error: jest.fn(), warning: (...a: unknown[]) => mockWarning(...a) } }));
 jest.mock("@/src/redesign/TopBar", () => ({ Logo: () => null, HeaderActions: () => null }));
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
@@ -120,6 +121,20 @@ describe("Submit step 1", () => {
       expect(screen.queryByTestId("extras-other")).toBeNull();
       await view.unmount();
     }
+  });
+
+  it("offers the nine provinces, with the one picked for this car shown (#1558)", async () => {
+    const vm = { ...vmFor(jest.fn()), province: null, setProvince: jest.fn() } as any;
+    const step = () => <StepVehicle vm={vm} cat={cat} cols={1} forId={null} linked={null} />;
+    const view = await render(step());
+    const shown = () => screen.getByTestId("pick-province").props.accessibilityValue.text;
+    expect(shown()).toBe("Choose a province"); // this dealer's dealership has none
+    await fireEvent.press(screen.getByTestId("pick-province"));
+    for (const name of PROVINCES) expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    expect(PROVINCES).toHaveLength(9);
+    vm.province = "Limpopo";
+    await view.rerender(step());
+    expect(shown()).toBe("Limpopo");
   });
 
   it("takes Get cover's VIN as it came, without upper-casing it", async () => {

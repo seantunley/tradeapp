@@ -265,7 +265,7 @@ function DealerWizard() {
           <FeedAndNext vm={vm} text={nextText} />
         </>
       ) : null}
-      {step === 6 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
+      {step === 6 ? <Review vm={vm} province={vm.province ?? provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>
   );
