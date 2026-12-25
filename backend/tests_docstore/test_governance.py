@@ -22,6 +22,7 @@ def run(monkeypatch, scenario, keep_early=False):
     os.environ.setdefault("DB_NAME", "unused")
     import server
     import governance
+    from core import job_loop
     from routes import governance as gov_routes
     from docstore import AsyncIOMotorClient
 
@@ -37,9 +38,7 @@ def run(monkeypatch, scenario, keep_early=False):
         try:
             return await scenario(db, governance)
         finally:
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)  # one may still be using a table of this schema (#1527)
+            await job_loop.stop(tasks)  # one may still be using a table of this schema (#1527)
             docstore.AUDIT_HOOK = None
             logging.getLogger().removeHandler(governance._handler)
             pool = await client._pool.get()

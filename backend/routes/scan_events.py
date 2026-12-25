@@ -39,6 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 import docstore
 from docstore.query import string_key
+from core import job_loop
 from core.auth import get_current_user, require_admin
 from core.db import db
 
@@ -118,8 +119,7 @@ async def stop_writer(grace_s: float = WRITE_TIMEOUT_S) -> None:
         await asyncio.wait_for(queue.join(), grace_s)
     except asyncio.TimeoutError:
         pass
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    await job_loop.stop([task])
     dropped += queue.qsize()
 
 

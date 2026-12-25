@@ -461,9 +461,8 @@ async def _run():
         logger.info("Market worker listening")
         await stopping.wait()
     finally:
-        for task in work:
-            task.cancel()
-        await asyncio.gather(*work, return_exceptions=True)
+        from core import job_loop
+        await job_loop.stop(work)
         await market_listings.shutdown()
         await net.aclose()
 
