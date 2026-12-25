@@ -57,7 +57,7 @@ export const GUIDES: readonly Guide[] = [
     "Details wrong? On the vehicle, select Correct sale, or Change outcome to open it again.",
   ] },
   { topic: "Covers", title: "Keep your external dealers", icon: "user", summary: "Managers: a private list of the dealers you sell to outside TradeApp.", steps: [
-    "On a computer, select External dealers in the menu. On a phone, open More, then External dealers.",
+    "On a computer, open Settings in the menu, then External dealers. On a phone, open More, then External dealers.",
     "Select + Add dealer. Enter the dealership, the contact person, their work email and mobile, confirm you may share them, and select Save dealer.",
     "Select a dealer to see what they bought from you. Use Edit to change their details, or to archive or restore them.",
     "Choose Outside sales to see each month's outside sales, their value, the reasons, and how the price compared with the best cover.",
@@ -116,7 +116,7 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "How do I record a sale to a dealer outside TradeApp?", "Choose Deal done, then A dealer outside TradeApp. Enter the agreed price and the reason, and select the buyer from your External dealers if you like. Your dealership's managers record outcomes."],
   ["Covers", "What if the customer sold the vehicle elsewhere?", "Choose No deal, then Customer sold elsewhere. If your dealership bought the vehicle, choose Deal done instead, to record it for your stock or as a sale outside TradeApp."],
   ["Covers", "Can I add a cover from a dealer outside TradeApp?", "Yes, if you manage the dealership. Open the vehicle, go to Covers received and select Add external cover. It joins the list marked External, with its status, such as Awaiting reply or Confirmed. It can become the highest cover once the dealer confirms it."],
-  ["Covers", "What are External dealers?", "A private list of the dealers your dealership sells to outside TradeApp, for managers. Only your dealership sees it, and saving a dealer sends them nothing. Find it in the menu on a computer, or under More on a phone."],
+  ["Covers", "What are External dealers?", "A private list of the dealers your dealership sells to outside TradeApp, for managers. Only your dealership sees it, and saving a dealer sends them nothing. Find it under Settings on a computer, or More on a phone."],
   ["Covers", "How do I share a vehicle with another dealer?", "Open your vehicle while it is open for covers and select Share. Send the link by WhatsApp or email, or copy it. It shows the valuation details, read only, for 24 hours or until the vehicle closes for covers."],
   ["Covers", "How does Give cover order the vehicles?", "The first time you open Waiting, you can pick the vehicles you like to trade. Favourites come first, then vehicles you like, and passing moves vehicles down the list. Select My picks to change them."],
   ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],
