@@ -139,7 +139,15 @@ export function panelDetails(mark: Partial<MarkedPanel>) {
   return values;
 }
 
+// Match the API's reminder check even when the accessory has a panel prefix.
+export const DESCRIPTION_REMINDER = /\bcheck\s+description\s+\d+\b/i;
+export function needsDescription(mark: MarkedPanel): boolean {
+  return [mark.other, mark.note].some(text => text && DESCRIPTION_REMINDER.test(text));
+}
+
 export function panelError(marks: MarkedPanel[]) {
+  const reminder = marks.find(needsDescription);
+  if (reminder) return "Describe the item on " + panelName(reminder.panel) + " in English.";
   const missing = marks.find(m => panelConditions(m).includes("Other") && !m.other?.trim());
   if (missing?.panel === "detail_other") return "Describe the other detailing service.";
   if (isOtherPart(missing?.panel)) return "Add a description to the other item.";

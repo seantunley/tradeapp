@@ -1,7 +1,7 @@
 /** #1350: local inspection guide and strict boundary for untrusted spoken observations.
  * Never infer missing observations, costs, or a mechanically sound vehicle. No provider or persistence here.
  */
-import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, otherParts, isOtherPart, photoSlots, type OtherSection, type MarkedPanel, type PhotoKey } from "./options";
+import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, otherParts, isOtherPart, DESCRIPTION_REMINDER, needsDescription, photoSlots, type OtherSection, type MarkedPanel, type PhotoKey } from "./options";
 
 export const PHOTO_GUIDANCE: Record<(typeof PHOTO_ORDER)[number]["key"], string> = {
   front_quarter: "Stand diagonally in front of the vehicle. Include the complete front and side, with space around the edges.",
@@ -85,12 +85,15 @@ export function formatInspectionConversation(fragments: readonly InspectionFragm
   }
   return turns.map(t => (t.speaker === "dealer" ? "Dealer: " : "Guide: ") + t.text.trim()).join("\n");
 }
-export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]; unresolved: string[] } {
+export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]; unresolved: string[]; skipped: number } {
   if (!value || typeof value !== "object") throw new Error("Invalid findings");
-  const result = value as { marks?: unknown; unresolved?: unknown };
+  const result = value as { marks?: unknown; unresolved?: unknown; unresolved_count?: unknown };
   const unresolved = result.unresolved ?? [];
   if (!Array.isArray(unresolved) || unresolved.length > 24 || unresolved.some(x => typeof x !== "string" || !x.trim() || x.length > 240)) throw new Error("Invalid clarifications");
-  return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[] };
+  const skipped = result.unresolved_count ?? unresolved.length;
+  if (typeof skipped !== "number" || !Number.isInteger(skipped) || skipped < unresolved.length || skipped > PANELS.length + 24)
+    throw new Error("Invalid observation count");
+  return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[], skipped };
 }
 
 /** Add compatible observations to existing panels, without replacing manual values.
@@ -107,17 +110,30 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
       // A new dictation starts numbering again. Match the item by its description,
       // never by a slot that might belong to an earlier note or a manual entry.
       const slots = otherParts(finding.panel.split("_")[0] as OtherSection);
-      const same = marks.find(m => slots.includes(m.panel) && m.other && spokenKey(m.other) === spokenKey(finding.other!));
+      // A generated description number is local to this dictation. Never use
+      // it to identify an older item or attach a price to an unrelated photo.
+      const same = needsDescription(finding) ? undefined :
+        marks.find(m => slots.includes(m.panel) && m.other && spokenKey(m.other) === spokenKey(finding.other!));
       const panel = same?.panel ?? slots.find(id => !marks.some(m => m.panel === id) && !photoSlots(id).some(key => photos[key]));
       if (!panel) { conflicts.push(finding.panel); continue; }
-      proposal = { ...finding, panel, other: same?.other ?? finding.other };
+      let other = same?.other ?? finding.other!;
+      if (DESCRIPTION_REMINDER.test(other)) {
+        let number = 1;
+        while (marks.some(m => m.other === other)) {
+          other = finding.other!.replace(DESCRIPTION_REMINDER, "Check description " + (++number));
+        }
+      }
+      proposal = { ...finding, panel, other };
     }
     const index = marks.findIndex(m => m.panel === proposal.panel);
     if (index === -1) { marks.push(proposal); changed.push(proposal.panel); continue; }
     const prior = marks[index];
     const states = [...new Set([prior.state, ...(prior.additional_states ?? []), proposal.state, ...(proposal.additional_states ?? [])].filter((s): s is string => !!s))];
     const fields = ["other", "note", "recon_zar", "tread_mm"] as const;
-    if ((states.includes("No issues found") && states.length > 1) ||
+    // A reminder is not an item identity. Keep the old entry intact and
+    // surface the new proposal for review, even if the two numbers match.
+    if (needsDescription(prior) || (needsDescription(proposal) && (prior.state != null || prior.recon_zar != null)) ||
+      (states.includes("No issues found") && states.length > 1) ||
       fields.some(field => prior[field] != null && proposal[field] != null && prior[field] !== proposal[field])) {
       conflicts.push(finding.panel);
       continue;
@@ -180,13 +196,41 @@ export type InspectionCue =
   | { kind: "finding"; mark: MarkedPanel; correction: boolean }
   | { kind: "withdraw"; panel: string }
   | { kind: "finish" };
+
+export type LocalCues = ReadonlyMap<string, InspectionCue>;
+const cueKey = (s: string) => spokenKey(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[:,]/g, " "));
+
+/** The same phrases go to the voice session and its browser. No dealer text or
+ * model output can register a command. Older servers only send English cues. */
+export function localInspectionCues(table: unknown): LocalCues {
+  const cues = new Map<string, InspectionCue>();
+  if (!table || typeof table !== "object" || Array.isArray(table)) return cues;
+  const phrase = (s: unknown): s is string => typeof s === "string" && s.length <= 60 && /^[\p{L} ]+$/u.test(s) && !!s.trim();
+  for (const row of Object.values(table).slice(0, 10)) {
+    if (!Array.isArray(row) || !phrase(row[0]) || !row[0].trim().includes(" ")) continue;
+    if (row.length === 5 && row.slice(1, 4).every(phrase) && Array.isArray(row[4]) && row[4].length === 5 && row[4].every(phrase)) {
+      row[4].forEach((name: string, stage: number) => {
+        cues.set(cueKey(row[1] + " " + name), { kind: "stage", stage });
+        cues.set(cueKey(row[2] + " " + name), { kind: "coverage", stage, outcome: "reviewed" });
+        cues.set(cueKey(row[3] + " " + name), { kind: "coverage", stage, outcome: "skipped" });
+      });
+    } else if (row.length !== 1) continue;
+    cues.set(cueKey(row[0]), { kind: "finish" });
+  }
+  return cues;
+}
+
 function stageFor(text: string): number {
   const name = spokenKey(text).replace(/\band\b/g, "&");
   return INSPECTION_STAGES.findIndex(item => spokenKey(item.title) === name);
 }
 function partFor(text: string): string | undefined { return partNames.get(spokenKey(text).replace(/^the /, "")); }
-export function parseInspectionCue(sentence: string): InspectionCue | null {
+export function parseInspectionCue(sentence: string, local?: LocalCues): InspectionCue | null {
   const text = sentence.trim().replace(/[.!?]+$/, "").trim();
+  if (/[.!]$/.test(sentence.trim()) && !sentence.includes("?")) {
+    const translated = local?.get(cueKey(text));
+    if (translated) return translated;
+  }
   let m = /^(?:moving to|returning to|let['’]s move to|let['’]s return to|let['’]s look at|let['’]s go back to|let['’]s check|let['’]s take a look at)\s+(?:the )?(.+?)(?:\s+next)?$/i.exec(text);
   if (m) { const stage = stageFor(m[1]); return stage >= 0 ? { kind: "stage", stage } : null; }
   m = /^(reviewed|skipping|we['’]ve covered|we['’]ll leave|let['’]s skip)\s+(?:the )?(.+?)(?:\s+for now)?$/i.exec(text);
@@ -222,14 +266,14 @@ export function parseInspectionCue(sentence: string): InspectionCue | null {
     return { kind: "finding", mark, correction: finding.correction };
   } catch { return null; } // silent-ok: Noncanonical confirmations are retained in the conversation for review.
 }
-export function readInspectionCues(previous: string, delta: string): { tail: string; cues: InspectionCue[] } {
+export function readInspectionCues(previous: string, delta: string, local?: LocalCues): { tail: string; cues: InspectionCue[] } {
   const text = previous + delta;
   const sentences = text.matchAll(/[^.!?]*[.!?](?=\s|$)/g);
   let end = 0;
   const cues: InspectionCue[] = [];
   for (const match of sentences) {
     end = (match.index ?? 0) + match[0].length;
-    const cue = parseInspectionCue(match[0]);
+    const cue = parseInspectionCue(match[0], local);
     if (cue) cues.push(cue);
   }
   const tail = text.slice(end);

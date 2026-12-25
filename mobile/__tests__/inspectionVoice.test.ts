@@ -267,9 +267,29 @@ it("sends the selected note-taker mode on the single voice-start request", async
   try {
     await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes");
     expect(request).toHaveBeenNthCalledWith(1, "/api/inspection/voice", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ sdp: "v=0", mode: "notes" }),
+      method: "POST", body: JSON.stringify({ sdp: "v=0", mode: "notes", local_cues: true }),
     }));
     expect(request).toHaveBeenCalledTimes(2);
+  } finally { ctrl.abort(); b.restore(); }
+});
+
+it("uses only the current server's local phrases for guide output on resume", async () => {
+  const b = browser();
+  const request = jest.mocked(apiFetch);
+  request.mockReset();
+  request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket", cues: { Afrikaans: ["Inspeksie voltooi"] } })
+    .mockResolvedValueOnce({ ok: true });
+  const ctrl = new AbortController();
+  try {
+    const heard = jest.fn();
+    await connectInspectionVoice(7, ctrl.signal, heard, jest.fn(), undefined, {
+      stage: 0, coverage: Array(5).fill("pending"), next_photo: null, history: [{ role: "user", text: "Die deur is gekrap." }],
+    }, "notes");
+    expect(request.mock.calls[0][1]?.body).toContain("Die deur is gekrap.");
+    b.emit("session.output_transcript.delta", { delta: "Inspeksie voltooi.", cues: { fake: ["Sluit nou"] } });
+    const local = heard.mock.calls.at(-1)?.[3] as Map<string, unknown>;
+    expect(local.get("inspeksie voltooi")).toEqual({ kind: "finish" });
+    expect(local.has("sluit nou")).toBe(false);
   } finally { ctrl.abort(); b.restore(); }
 });
 

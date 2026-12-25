@@ -447,6 +447,8 @@ Text added to the ownership report spells the brand "TradeApp". Supplier calls, 
 
 ## Inspection provider admission (#1350, in review)
 
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556, in review). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
+
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 
 

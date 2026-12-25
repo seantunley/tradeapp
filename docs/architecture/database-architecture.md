@@ -490,6 +490,8 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 
 ## Inspection data and media (#1450)
 
+An inspection preview or saved draft may carry an English description reminder (#1556, in review). [Panel validation](../../backend/models/submission.py) rejects that marker in both descriptions and detailing notes on submission and condition edits. The dealer must replace the wording first. Validation runs before a write, so rejected edits cannot change totals, cancel covers or append an accepted edit to the audit trail. No new database field is needed.
+
 The existing panel array accommodates up to twelve independent Other marks for each of body, interior, wheels and mechanical. Stable IDs start at `body_other`, `interior_other`, `wheels_other` and `mechanical_other`, with suffixes `_2` through `_12`. Each submitted mark carries condition `Other` and a printable description in `other` of at most 120 characters. Its optional whole-rand cost and evidence stay tied to the same ID after edits. Detailing keeps its own catalogue. The audio uses separate managed media references, so no table or index migration is needed.
 
 ## Vehicle condition storage (#965, #1012, #1033)

@@ -193,6 +193,18 @@ describe("Body panels", () => {
     expect(last.markedPanels.some((mark: MarkedPanel) => mark.panel === "left_front_tyre")).toBe(false);
   });
 
+  it("allows a tyre reminder to be corrected without clearing the price or tread", async () => {
+    const original: MarkedPanel = { panel: "left_front_tyre", state: "Puncture", additional_states: ["Other"],
+      tread_mm: 2.5, microns: null, recon_zar: 350, other: "Check description 1" };
+    await render(<Harness initialMarks={[original]}>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    await fireEvent.press(screen.getByTestId("condition-Tyres & Rims"));
+    await fireEvent.press(screen.getByTestId("panel-left_front_tyre"));
+    expect(panelError(last.markedPanels)).toContain("Describe");
+    await fireEvent.changeText(screen.getByTestId("panel-other"), "Nail in tread");
+    expect(panelError(last.markedPanels)).toBeNull();
+    expect(last.markedPanels[0]).toEqual({ ...original, other: "Nail in tread" });
+  });
+
   it("preserves a historical tyre measurement and detailed finding during a cost-only edit", async () => {
     const original: MarkedPanel = { panel: "left_front_tyre", state: "Uneven wear", tread_mm: 2.5, microns: null };
     await render(<Harness initialMarks={[original]}>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);

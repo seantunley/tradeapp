@@ -1,0 +1,15 @@
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | Document local voice cues, language changes and English inspection findings (#1556, in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Document local voice cues, language changes and English inspection findings (#1556, in review). |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Document local voice cues, language changes and English inspection findings (#1556, in review). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-25 | {version} | Document local voice cues, language changes and English inspection findings (#1556, in review). |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | Document language defaults and compatibility for older inspection clients (#1556, in review). |
+docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | Document translation within the existing inspection requests (#1556, in review). |
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | Preserve prices and readings when an English description needs review (#1556). |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Distinguish late transcripts from new interruptions and separate description counts (#1556). |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Keep the unresolved item count when the returned labels reach their limit (#1556). |
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | Explain English dictionary coverage, description checks and recording conflicts (#1556). |
+docs/architecture/database-architecture.md	| 2026-12-25 | {version} | Document how draft reminders are excluded from submitted condition data (#1556). |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Explain submission checks and handling of repeated description numbers (#1556). |
+docs/architecture/database-collection-register.md	| 2026-12-25 | {version} | Clarify draft and submission wording for inspection notes (#1556). |
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | Explain checks for Afrikaans words shared with English and the index memory cost (#1556). |
+docs/modules/inspection-assistance.md	| 2026-12-25 | {version} | List supported English contractions for inspection descriptions (#1556). |
