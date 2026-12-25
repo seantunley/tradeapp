@@ -6,6 +6,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { panelCosts, MAX_RECON_PHOTOS, manualCategories } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { photoUri } from "@/src/utils/vehicle-detail";
 import { heading, TYPE } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
@@ -87,8 +88,8 @@ export function ReconCosts({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolea
           const tools = (
             <>
               {/* The camera on a phone, the file picker on a computer; a phone also gets the gallery beside it (#619). */}
-              <Round name="camera" onPress={() => vm.addReconPhoto(i)} label={touch ? "Take a photo" : "Add a photo"} testID={`recon-photo-${i}`} disabled={full} size={round} />
-              {touch ? <Round name="gallery" onPress={() => vm.addReconPhoto(i, "gallery")} label="Choose a photo from your gallery" testID={`recon-gallery-${i}`} disabled={full} size={round} /> : null}
+              {r.saved ? null : <Round name="camera" onPress={() => vm.addReconPhoto(i)} label={touch ? "Take a photo" : "Add a photo"} testID={`recon-photo-${i}`} disabled={full} size={round} />}
+              {touch && !r.saved ? <Round name="gallery" onPress={() => vm.addReconPhoto(i, "gallery")} label="Choose a photo from your gallery" testID={`recon-gallery-${i}`} disabled={full} size={round} /> : null}
               <Round name="x" onPress={() => vm.removeReconItem(i)} label="Remove line" testID={`recon-remove-${i}`} size={round} />
             </>
           );
@@ -102,6 +103,14 @@ export function ReconCosts({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolea
               ) : (
                 <View style={s.row}>{category}{area}{amount}{tools}</View>
               )}
+              {r.saved ? <>
+                {r.saved.photos.length ? <View style={[s.row, { flexWrap: "wrap" }]}>
+                  {r.saved.photos.map((p, pi) => <View key={pi} style={s.thumb}>
+                    <Image source={{ uri: photoUri(p) }} style={StyleSheet.absoluteFill} accessibilityLabel="Saved photo" />
+                  </View>)}
+                </View> : null}
+                <Text style={[TYPE.textSm, { color: C.sand }]}>Already saved. Add photos on a new line.</Text>
+              </> : null}
               {r.photos?.length ? (
                 <View style={[s.row, { flexWrap: "wrap" }]}>
                   {r.photos.map((p, pi) => (

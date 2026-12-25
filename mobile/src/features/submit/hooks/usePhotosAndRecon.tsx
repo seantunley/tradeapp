@@ -1,7 +1,7 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { vehicleErrors } from "@/src/features/submit/vehicleErrors";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -87,6 +87,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
    * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
    * uploaded under the new one (#617 review). */
   const selections = useRef<Partial<Record<PhotoKey, symbol>>>({});
+  // Chosen photos still being made ready. Not the picker itself: a browser may never say it was cancelled.
+  const [converting, setConverting] = useState(0);
   const pickForThisForm = async (source?: PhotoSource, slot?: PhotoKey): Promise<string | null> => {
     const session = authGeneration(), form = formEpoch.current;
     const origin = resolveSource(source);
@@ -95,9 +97,12 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     const current = () => alive.current && session === authGeneration() && form === formEpoch.current &&
       (!slot || selections.current[slot] === token);
     let b64: string | null;
+    let chosen = false;
     try {
       const asset = await pickAsset(origin, !!slot);
       if (!asset || !alive.current || session !== authGeneration() || form !== formEpoch.current) return null;
+      chosen = true;
+      setConverting(n => n + 1);
       if (slot) {
         selections.current[slot] = token;
         // An older camera verdict must not stage while the gallery image is converting.
@@ -112,6 +117,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     } catch {
       toast.warning("Photo not added", "The camera or gallery couldn't be opened. Please try again.");
       return null;
+    } finally {
+      if (chosen) setConverting(n => n - 1);
     }
     if (!b64 || !current()) return null;
     // The browser/PWA can inspect the actual processed image locally. Keep damage and recon unrestricted.
@@ -274,6 +281,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   const validate = (): string | null => validateStep(1) ?? validateStep(2) ?? validateStep(3) ?? validateStep(4) ?? validateStep(5);
 
   return {
+    photosConverting: converting > 0,
     pickPhoto,
     photoCheckFor: standardChecks.photoCheckFor,
     pickPanelPhoto,

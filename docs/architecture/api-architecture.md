@@ -1261,7 +1261,11 @@ No route or field was added. These answers changed:
 | 403, 404 | Another dealership's car, or no such car. |
 | 409 | The car was not loaded unseen or is already completed, its deal is not done, it was withdrawn, or `revision` is old. |
 
-`GET` on the same path now also returns `id`, `reference`, `name`, `dealership_id` and `can_complete`, which is all the page needs: about 0.5 KB for a car with nothing recorded yet. `PATCH` is unchanged. Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
+`GET` on the same path now also returns `id`, `reference`, `name`, `dealership_id` and `can_complete`, which is all the page needs: about 0.5 KB for a car with nothing recorded yet. `PATCH` is unchanged.
+
+Recon, marks and inspection photos can be saved by `PATCH` while a car is still unseen. While `can_complete` is true, `GET` therefore also returns the saved service and damage fields, each recon line's photos and `panel_photos`, as signed links. In the `POST`, `marked_panels` and `reconditioning_items` are each the whole list when sent and stay as saved when left out. A saved recon line is named by its `index` with only what changed, and keeps its photos; `photos` belong to new lines only (422 otherwise). An inspection photo is only ever added: a slot already taken is refused (409).
+
+Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
 
 ## Revision history
 

@@ -37,7 +37,7 @@ def test_an_unseen_car_is_completed_once_after_its_deal(monkeypatch):
         upload = await api.post("/api/photo-uploads", headers={**owner, "Content-Type": "image/jpeg"}, content=_jpeg((480, 360)))
         ref = upload.json()["ref"]
         body = {**SEEN, "panel_photos": {"bonnet": pic},
-                "reconditioning_items": [{"category": "Tyres", "label": "Tyres", "area": "Front pair", "amount_zar": 3000,
+                "reconditioning_items": [{"category": "Tyres", "area": "Front pair", "amount_zar": 3000,
                                           "photos": ["upload://" + ref.split(":")[1]]}]}
 
         async def complete(who=owner, **over):
@@ -60,7 +60,10 @@ def test_an_unseen_car_is_completed_once_after_its_deal(monkeypatch):
         for bad in ({"overall_condition": None}, {"service_history": None}, {"mechanical_condition": 0}, {"unseen": True},
                     {"price": 1}, {"tu_quote_id": "q"}, {"note": "x" * 1_100_000},  # over 1 MB is read: photos can come with it
                     {"marked_panels": [{"panel": "bonnet", "state": "Torn"}]},
-                    {"reconditioning_items": [{"category": "Tyres", "amount_zar": -1}]}):
+                    {"reconditioning_items": [{"category": "Tyres", "amount_zar": -1}]},
+                    {"reconditioning_items": [{"category": "Tyres", "amount_zar": 1, "photos": ["https://example.test/a.jpg", *["x"] * 5]}]},
+                    {"reconditioning_items": [{"index": 0, "photos": [pic]}]},  # a saved line keeps the photos it has
+                    {"reconditioning_items": [{"index": 0}]}):  # no such line
             assert (await complete(**bad)).status_code == 422, bad
         assert (await complete(who=other)).status_code == 403
         assert (await complete(revision=4)).status_code == 409
@@ -145,6 +148,101 @@ def test_the_dealers_whose_covers_stood_until_the_deal_are_told_once(monkeypatch
         assert notice["title"] == "Vehicle condition added" and notice["action_url"] == "/cover/sub-b"
         assert "2020 VW Polo" in notice["message"] and "The deal has not changed." in notice["message"]
         assert await db.cover_offers.find({}, {"_id": 0}).sort("id", 1).to_list(None) == covers  # no cover moved
+
+        # The rule for "Change outcome" is the same as for any car: the covers the outcome settled stand again, at the
+        # price and terms they were given while the car was unseen, with nothing to confirm, and can be accepted.
+        undone = await api.patch("/api/submissions/sub-b/deal", headers=owner, json={"done": None})
+        assert undone.status_code == 200, undone.text
+        again = {c["id"]: c for c in await db.cover_offers.find({}, {"_id": 0}).to_list(None)}
+        assert {cid: c["status"] for cid, c in again.items()} == {
+            "won": "active", "lost": "active", "left": "active", "no": "declined", "off": "cancelled"}
+        assert all((c["price_zar"], c["created_at"], c["updated_at"]) == (100000, RECENT, RECENT) for c in again.values())
+        resold = await api.patch("/api/submissions/sub-b/deal", headers=owner, json={
+            "done": True, "sold": True, "sale_price_zar": 100000,
+            "buyer": {"kind": "cover", "cover_id": "lost", "expected_price_zar": 100000, "expected_version": RECENT}})
+        assert resold.status_code == 200, resold.text
+        assert (await db.cover_offers.find_one({"id": "lost"}))["status"] == "accepted"
+        car = await db.submissions.find_one({"id": "sub-b"})
+        assert car["unseen"] is False and car["overall_condition"] == "Good"  # what was completed stays through both
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("sent", ["left out", "sent back"])
+def test_what_was_recorded_while_unseen_is_kept(monkeypatch, sent):
+    """Review of #1537: recon, marks and inspection photos can be saved on an unseen car. Completing it keeps them, with
+    their photos, whether the request repeats them or leaves them out, and a further photo can still be added."""
+    async def scenario(api, tokens, db):
+        from core import condition_covers, photo_store
+
+        await _ready(db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        owner = auth(tokens["a"])
+        pic = "data:image/jpeg;base64," + base64.b64encode(_jpeg((240, 320))).decode("ascii")
+        other = "data:image/jpeg;base64," + base64.b64encode(_jpeg((200, 100))).decode("ascii")
+        sid = (await api.post("/api/submissions", headers=owner, json=CAR)).json()["id"]
+        path = f"/api/submissions/{sid}"
+        url = path + "/condition"
+        marks = [{"panel": "bonnet", "state": "Dents", "microns": None, "recon_zar": 1200}]
+        early = await api.patch(url, headers=owner, json={
+            "revision": 0, "marked_panels": marks, "panel_photos": {"bonnet": pic}, "service_history": "No Service History",
+            "reconditioning_items": [{"category": "Tyres", "area": "Front pair", "amount_zar": 3000}, {"category": "Windscreen", "amount_zar": 500}]})
+        assert early.status_code == 200, early.text
+        # A photo on a saved line: kept in the car's manifest, as an earlier Submit leaves it.
+        car = await db.submissions.find_one({"id": sid}, {"_id": 0})
+        held = [{**row, "photos": [pic]} if row.get("category") == "Tyres" else row for row in car["reconditioning_items"]]
+        await photo_store.put(sid, await photo_store.prepare_recon(held))
+        done = await api.patch(path + "/deal", headers=owner, json={"done": True, "sold": True, "sale_price_zar": 90000, "buyer": {"kind": "stock"}})
+        assert done.status_code == 200, done.text
+
+        async def shown():
+            photos = (await api.get(path + "/panel-photos", headers=owner)).json()["panel_photos"]
+            media = (await api.get(path + "/media?original=1", headers=owner)).json()["media"]
+            return set(photos), [(r["category"], len(r.get("photos") or [])) for r in media["reconditioning_items"]]
+
+        page = (await api.get(url, headers=owner)).json()
+        assert page["can_complete"] and page["marked_panels"] == marks and page["panel_photo_ids"] == ["bonnet"]
+        assert [(r["category"], r["amount_zar"], len(r["photos"])) for r in page["reconditioning_items"]] == [
+            ("Tyres", 3000, 1), ("Windscreen", 500, 0), ("Bodywork", 1200, 0)]
+        assert page["service_history"] == "No Service History" and page["accident_damage_types"] == []
+        assert list(page["panel_photos"]) == ["bonnet"] and page["panel_photos"]["bonnet"].startswith((path, "data:image/"))
+
+        order = []
+        for module, name in ((condition_covers, "tell_completed"), (photo_store, "put")):
+            def watch(real=getattr(module, name), name=name):
+                async def call(*args, **kwargs):
+                    order.append(name)
+                    return await real(*args, **kwargs)
+                return call
+            monkeypatch.setattr(module, name, watch())
+
+        body = {key: value for key, value in SEEN.items() if key != "marked_panels"} | {"revision": page["revision"]}
+        if sent == "sent back":  # what the form sends: every mark, the saved lines by index, and what is new
+            body |= {"marked_panels": [*marks, {"panel": "roof", "state": "Scratches", "recon_zar": 800}], "panel_photos": {"bonnet__2": other},
+                     "reconditioning_items": [{"index": 0, "amount_zar": 3500}, {"category": "Mechanical", "amount_zar": 900, "photos": [other]}, {"index": 1}]}
+            replaced = await api.post(url, headers=owner, json={**body, "panel_photos": {"bonnet": other}})
+            assert replaced.status_code == 409, replaced.text  # a saved photo is never swapped for another
+            order.clear()
+        saved = await api.post(url, headers=owner, json=body)
+        assert saved.status_code == 200, saved.text
+        assert order == ["tell_completed", "put"]  # the photo store's lock is not held through every dealer's notice
+        car = await db.submissions.find_one({"id": sid}, {"_id": 0})
+        rows = [(r["category"], r["amount_zar"]) for r in car["reconditioning_items"]]
+        photos, lines = await shown()
+        if sent == "left out":
+            assert rows == [("Tyres", 3000), ("Windscreen", 500), ("Bodywork", 1200)] and car["marked_panels"] == marks
+            assert photos == {"bonnet"} and lines == [("Tyres", 1), ("Windscreen", 0), ("Bodywork", 0)]
+        else:
+            assert rows == [("Tyres", 3500), ("Mechanical", 900), ("Windscreen", 500), ("Bodywork", 1200), ("Bodywork", 800)]
+            assert photos == {"bonnet", "bonnet__2"}
+            assert lines == [("Tyres", 1), ("Mechanical", 1), ("Windscreen", 0), ("Bodywork", 0), ("Bodywork", 0)]
+        assert car["reconditioning_total_zar"] == sum(amount for _, amount in rows)
+        assert set(car["panel_photo_ids"]) == photos and car["unseen"] is False and car["overall_condition"] == "Good"
+
+        more = await api.patch(url, headers=owner, json={
+            "revision": car["condition_revision"], "marked_panels": car["marked_panels"], "panel_photos": {"bonnet__3": other}})
+        assert more.status_code == 200, more.text
+        assert await shown() == (photos | {"bonnet__3"}, lines)
 
     run(monkeypatch, scenario)
 

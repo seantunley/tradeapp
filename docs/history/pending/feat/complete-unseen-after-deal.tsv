@@ -10,3 +10,6 @@ docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | No sup
 docs/architecture/configuration-register.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533). Only the new section was checked. |
 docs/architecture/audit-and-logging.md	| 2026-12-25 | {version} | Condition added after a deal (#1533). Only the new section was checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Completing a car loaded unseen (#1533). Only the new section was checked. |
+docs/architecture/media-architecture.md	| 2026-12-25 | {version} | Photos kept when a car loaded unseen is completed (#1533). Only the new section was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-25 | {version} | Photos of a car completed after its deal (#1533). Only the new section was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-25 | {version} | Photos in reports of a car completed after its deal (#1533). Only the new section was checked. |

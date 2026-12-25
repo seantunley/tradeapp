@@ -15,7 +15,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
-import { inspectionAnswers, inspectionPhotos, sentInspectionPhotos } from "@/src/features/submit/inspectionAnswers";
+import { completedLines, inspectionAnswers, inspectionPhotos, savedInspection, sentInspectionPhotos } from "@/src/features/submit/inspectionAnswers";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { guardWork } from "@/src/utils/unsavedWork";
@@ -31,7 +31,9 @@ import type { Step } from "../submit/model";
 import { C, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 
-type Car = { id: string; reference?: string | null; name: string; revision: number; dealership_id?: string | null; can_complete: boolean };
+/** With what is already saved of its condition and recon (inspectionAnswers.savedInspection). */
+type Car = { id: string; reference?: string | null; name: string; revision: number; dealership_id?: string | null; can_complete: boolean;
+  panel_photo_ids?: string[]; panel_photos?: Record<string, string> };
 const LABELS = ["Recon", "Service history & plans", "Condition"] as const;
 /** This page's steps by the number Submit's own rules know them by (usePhotosAndRecon.validateStep). */
 const RULE = [3, 4, 5] as const;
@@ -71,11 +73,36 @@ export function CompleteVehicle({ id }: { id: string }) {
     : <SafeAreaView edges={["top", "bottom"]} style={phone.frame}><PhoneHeader title="Condition and recon" back={toCar} /><View style={phone.page}>{body}</View></SafeAreaView>;
 }
 
+type Fields = ReturnType<typeof useSubmitFields>;
+const entered = (f: Pick<Fields, "reconItems" | "panelPhotos"> & Parameters<typeof inspectionAnswers>[0]) =>
+  JSON.stringify({ ...inspectionAnswers(f), reconditioning_items: f.reconItems, photos: Object.keys(f.panelPhotos) });
+
 function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   const desk = useDesk();
   const { width } = useWindowDimensions();
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const fields = useSubmitFields();
+  // The form opens with what is saved, before anything is drawn (review of #1537).
+  const [saved] = useState(() => savedInspection(car));
+  const [blank] = useState(() => entered({ ...fields, ...saved }));
+  const [filled, setFilled] = useState(false);
+  if (!filled) {
+    setFilled(true);
+    fields.setServiceHistory(saved.serviceHistory);
+    fields.setLastServiceDate(saved.lastServiceDate);
+    fields.setLastServiceMileage(saved.lastServiceMileage);
+    fields.setFactoryWarrantyStatus(saved.factoryWarrantyStatus);
+    fields.setMaintenancePlanStatus(saved.maintenancePlanStatus);
+    fields.setServicePlanStatus(saved.servicePlanStatus);
+    fields.setPaintEvidence(saved.paintEvidence);
+    fields.setPaintQuality(saved.paintQuality);
+    fields.setAccidentDamage(saved.accidentDamage);
+    fields.setAccidentTypes(saved.accidentTypes);
+    fields.setOverallCondition(saved.overallCondition);
+    fields.setMarkedPanels(saved.markedPanels);
+    fields.setReconItems(saved.reconItems);
+  }
+  const savedPhotos = useMemo(() => Object.fromEntries((car.panel_photo_ids ?? []).map((slot) => [slot, car.panel_photos?.[slot] ?? ""])), [car]);
   const { panelPhotos, reconItems, markedPanels } = fields;
   useHeldUploads(useMemo(() => [...Object.values(panelPhotos), ...reconItems.flatMap((r) => r.photos)], [panelPhotos, reconItems]));
   // Only the inspection steps are drawn and checked here: no catalogue, draft, photo step or submit behind them.
@@ -87,8 +114,7 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   const scroll = useRef<ScrollView>(null);
 
   const answers = inspectionAnswers(vm);
-  const now = JSON.stringify({ ...answers, reconditioning_items: reconItems, photos: Object.keys(panelPhotos) });
-  const [blank] = useState(now);
+  const now = entered(fields);
   const changed = now !== blank;
   // What is missing, until something is answered.
   const [missing, setMissing] = useState<{ text: string; at: string } | null>(null);
@@ -97,10 +123,16 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   useEffect(() => { unsaved.current = changed; }, [changed]);
   useEffect(() => guardWork(() => unsaved.current), []);
 
-  const go = (n: number) => { setError(null); setStep(n); scroll.current?.scrollTo?.({ y: 0, animated: false }); };
+  // While the one save is on its way nothing on the page can be changed or left: the steps are hidden, with their answers.
+  const go = (n: number) => {
+    if (inFlight.current) return;
+    setError(null);
+    setStep(n);
+    scroll.current?.scrollTo?.({ y: 0, animated: false });
+  };
   const stepError = (n: number) => vm.validateStep(RULE[n - 1]) ?? (n === 3 && !vm.overallCondition ? "Choose the overall condition." : null);
   const leave = async () => {
-    if (saving) return;
+    if (inFlight.current) return;
     if (!changed || await pageDialog.confirm({ title: "Leave without saving?", message: "What you entered here is not kept.",
       confirmLabel: "Leave", cancelLabel: "Stay", destructive: true })) toCar();
   };
@@ -114,17 +146,20 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
       if (e) { setStep(n); setError(e); return; }
     }
     if (inFlight.current) return;
+    if (vm.photosConverting) return setError("A photo is still being added. Try again in a moment.");
     inFlight.current = true;
     setSaving(true);
     setError(null);
     const generation = authGeneration();
     const recon = answers.reconditioning_items;
     try {
-      const saved = await sendWithUploads(inspectionPhotos(vm, recon), generation, (sent) => apiFetch(`/api/submissions/${encodeURIComponent(car.id)}/condition`, {
-        method: "POST", generation, body: JSON.stringify({ ...answers, ...sentInspectionPhotos({ panelPhotos, markedPanels }, recon, sent), revision: car.revision }),
-      }));
+      const { told } = await sendWithUploads(inspectionPhotos(vm, recon), generation, (sent) => {
+        const photos = sentInspectionPhotos({ panelPhotos, markedPanels }, recon, sent);
+        return apiFetch(`/api/submissions/${encodeURIComponent(car.id)}/condition`, { method: "POST", generation, body: JSON.stringify({
+          ...answers, ...photos, reconditioning_items: completedLines(reconItems, photos.reconditioning_items), revision: car.revision }) });
+      });
       unsaved.current = false;
-      toast.success("Condition and recon added", saved.told ? `The ${saved.told === 1 ? "dealer" : `${saved.told} dealers`} who covered this vehicle will be told.` : undefined);
+      toast.success("Condition and recon added", told ? `The ${told === 1 ? "dealer" : `${told} dealers`} who covered this vehicle will be told.` : undefined);
       toCar();
     } catch (e: any) {
       if (!e?.cancelled) toast.error("Couldn't save", e); // cancelled: the session changed, and nothing was sent
@@ -137,17 +172,23 @@ function Form({ car, toCar }: { car: Car; toCar: () => void }) {
   const sub = [car.name, car.reference].filter(Boolean).join(" · ");
   const body = (
     <>
-      {step === 1 ? <View style={{ gap: 16 }}><PanelMap vm={vm} desk={desk} /><ReconCosts vm={vm} narrow={!desk} /></View> : null}
-      {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
-      {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
-      {missing?.at === now ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="complete-error">{missing.text}</Text> : null}
+      {saving ? <View role="status" style={{ gap: 12, alignItems: "center", paddingVertical: 48 }} testID="complete-saving">
+        <TradeAppLoading color={C.white} accessibilityLabel="Saving" />
+        <Text style={[TYPE.textMd, { color: C.white }]}>Saving the condition and recon…</Text>
+      </View> : null}
+      <View style={saving ? { display: "none" } : undefined}>
+        {step === 1 ? <View style={{ gap: 16 }}><PanelMap vm={vm} desk={desk} savedPhotos={savedPhotos} /><ReconCosts vm={vm} narrow={!desk} /></View> : null}
+        {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
+        {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
+        {missing?.at === now ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="complete-error">{missing.text}</Text> : null}
+      </View>
     </>
   );
   const notNow = <Btn kind={desk ? undefined : "link"} small label="Not now" onPress={leave} disabled={saving} testID="complete-skip"
     style={desk ? undefined : { alignSelf: "center" }} />;
   const back = step > 1 ? <Btn label="Back" onPress={() => go(step - 1)} disabled={saving} testID="back" /> : <View />;
   const forward = step < 3 ? <Btn kind="primary" label="Continue" onPress={next} testID="continue" />
-    : <Btn kind="primary" label={saving ? "Saving…" : "Save details"} onPress={save} disabled={saving} testID="complete-save" />;
+    : <Btn kind="primary" label={saving ? "Saving…" : "Save details"} onPress={() => void save()} disabled={saving} testID="complete-save" />;
   if (desk) {
     return (
       <Page testID="complete-vehicle-page">
