@@ -1,0 +1,10 @@
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Optional province on submit and re-submit, and what dealership_province now holds (#1558). Only the new section was checked. |
+docs/architecture/background-processing.md	| 2026-12-25 | {version} | The saved-search scan matches the car's own province first (#1558). Only the new section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | No setting for the car's province; where its fixed list is kept (#1558). Only the new section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-25 | {version} | Per-car province in the Give cover and deadline queries, without a table or index change (#1558). Only the new section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-25 | {version} | Added province on a car (#1558). Only the new section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-25 | {version} | Province is picked per car on Submit (#1558). Only the new section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | The car's province goes to no supplier (#1558). Only the new section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | Picking a car's province, from Submit to Give cover and alerts (#1558). Only the new section was checked. |
+docs/modules/capacity.md	| 2026-12-25 | {version} | Give cover's list measured with a province per car (#1558). Only the new section was checked. |
+docs/modules/cover-picks.md	| 2026-12-25 | {version} | Filters, sorting and saved searches use the car's own province (#1558). Only the new section was checked. |

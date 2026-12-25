@@ -794,6 +794,12 @@ The admin snapshot exposes `topology.traffic.sources` when the topology is reque
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
+## The car's own province (#1558)
+
+`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `province`, one of the nine South African provinces spelled as in [models/registration.py](../../backend/models/registration.py). Anything else returns 422. A new car sent without it, or with `null`, has its dealership's province. An edited car sent without it keeps the one it had, because an app from before this change doesn't know the field; `null` sets it back to the dealership's.
+
+Answers keep the name older apps know, `dealership_province`: the province picked for the car, or its dealership's. That holds for `GET /api/submissions/{id}`, the Give cover lists, their `prov` filter and list of provinces, and the search in cover deadlines. The dealership's own record never changes.
+
 ## Days in the live feed (#1063)
 
 `POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `feed_days`, a whole JSON number from 1 to 30. Anything else, such as `true`, `"7"` or `7.0`, returns 422. When it is missing, a new car gets 14 and a re-submitted one keeps the original's. Responses keep `feed_until` as the date to show. On `GET /api/admin/dealer-rating`, cars now fall due when their own time in the feed ends, and `due_by` is the time of the read. `GET /api/app-config` reports `features.feed_days: true`. It is not a switch: it tells the app that this server keeps a car's own days.

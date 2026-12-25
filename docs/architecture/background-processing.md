@@ -223,6 +223,10 @@ A message still waiting when its car is edited is sent about the current version
 
 One scan per edit reads the saved searches with alerts on once, on the worker, as for a new car. No timer or job is added.
 
+## The car's own province (#1558)
+
+The saved-search scan compares a search's province with the car's own first, and with its dealership's when the car has none. The scan already reads both records, so it makes no extra read. No job or timer is added.
+
 ## NOC alert jobs (#1468)
 
 Two jobs compare the NOC panels with what administrators were last told. See [the rules](../modules/noc-status.md).

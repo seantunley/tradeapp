@@ -288,6 +288,10 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 The ownership report order, its automatic re-order and the accident and claim history lookup write `report.ordered` in the same transaction as the stored order or answer. The supplier call stays outside the transaction, so a slow supplier never holds a database connection. A re-order the record has moved past records no event, as before.
 
+## The car's own province (#1558)
+
+The province picked for a car stays inside TradeApp. No supplier request carries it, and the market listings searches don't use it. Repair-cost research still sends the dealership's province, where the work is done.
+
 ## Which VIN the accident lookup uses (#1509)
 
 `POST /api/kredo/vin-history` calls the supplier with the car's own VIN only. A request naming another VIN is refused with 400 before the call, because the answer is stored on the car and every report on that car prints it. A stored answer less than a day old is returned instead of a new call, even when a refresh is asked for, so repeated requests can't run up the supplier's bill. A refresh also names the answer it replaces (`seen`), so the same request sent twice never pays twice (#1499). Every request must name the car, an admin's too, or it is refused with 400. An admin sees stored answers only and never causes a call.

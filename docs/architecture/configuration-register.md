@@ -297,6 +297,10 @@ The server reads these settings for administrator Worker metrics and, in develop
 
 Leaving a field blank produces `not_configured` without an outbound request. Invalid scope produces `invalid_configuration`. A timeout, permission failure or malformed response produces `unavailable`. No rows produce `no_data`. Remove the credential and restart to disconnect. The existing zone health probe and the Worker analytics query are independent.
 
+## The car's own province (#1558)
+
+No setting is added. The nine provinces are a fixed list in the code, in [models/registration.py](../../backend/models/registration.py) for the server and [addressLines.ts](../../mobile/src/features/dealers/addressLines.ts) for the app.
+
 ## Days in the live feed (#1063)
 
 `COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
