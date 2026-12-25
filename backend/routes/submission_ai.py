@@ -113,11 +113,11 @@ _OEM_REPORTS = ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_v
 MAX_REPORTS = 200
 
 
-async def _reports(sub: dict) -> dict:
+async def _reports(sub: dict, trashed: Optional[list] = None) -> dict:
     """THE report snapshot an AI result is built from and fingerprinted with, read once: the submission's delivered
     report orders (market analysis) and the newest completed OEM report for its VIN (advert copy), in a fixed order.
     The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
-    the reports silently missing."""
+    the reports silently missing. `trashed`: the car's report orders when they are in the trash with it."""
     reads = [("report_orders", {"submission_id": sub["id"], "status": "delivered"})]
     vin = clean_vin(sub.get("vin"))
     if vin and len(vin) >= 11 and vin != "TBC":
@@ -126,6 +126,9 @@ async def _reports(sub: dict) -> dict:
         orders, *oem = await docstore.read_together(db, reads, projections=[SHOWN_FIELDS, {"_id": 0}][:len(reads)], pages={
             0: ([("ordered_at", 1), ("id", 1)], MAX_REPORTS + 1), 1: ([("completed_at", -1), ("id", -1)], 1)})
         newest = oem[0][0] if oem and oem[0] else None
+        if trashed is not None:  # as the read above gives them once the car is restored
+            orders = docstore._project_many(docstore._sorted([o for o in trashed if o.get("status") == "delivered"],
+                                                             [("ordered_at", 1), ("id", 1)]), SHOWN_FIELDS)
     except Exception:
         logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
         raise HTTPException(503, "The vehicle's reports couldn't be read just now, so this wasn't made. Try again.")

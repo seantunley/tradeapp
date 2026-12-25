@@ -18,6 +18,7 @@ bundled file. Those writes are still on the audit trail.
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections import Counter
 
 from core import economy  # the shared wake-up in economy mode
@@ -127,11 +128,14 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         entry = found[0]
         # Validate the whole bundle before the first insert. Any conflict keeps the original in the trash.
         from core.key_rotation import upgrade, Unreadable
+        sealed = copy.deepcopy(entry["bundle"])
         try:
             await asyncio.to_thread(upgrade, TRASH, entry, Counter())
         except Unreadable:
             logger.error("trash: protected content failed verification. Restore cancelled.")
             raise RestoreConflict("Protected content could not be verified. Nothing was restored.") from None
+        from services import cartrust_files
+        await cartrust_files.restamp_trashed(sealed, entry["bundle"])  # sealed with another key just now, or not
         if any(p["collection"] in _holders() for p in entry["bundle"]):
             await _hold_photo_sweep()  # a reference to photo store files moves from the trash to live: never mid-sweep
         members = sorted({i for p in entry["bundle"] if p["collection"] == "dealer_groups"

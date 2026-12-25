@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import logging
 from typing import Optional
@@ -258,10 +259,12 @@ async def reseal(key: str, holders: list) -> bool:
             locked = (await db[coll].find_locked({"id": doc_id}) or [None])[0]
             sets: dict = {}
             if coll == trash:
+                before = copy.deepcopy((locked or {}).get("bundle"))
                 reports = [r for _pi, _di, r in _trash_reports(locked) if r.get(key_field) == key]
                 for report in reports:
                     report[key_field] = new
                 if reports:
+                    await restamp_trashed(before, locked["bundle"])
                     sets = {"bundle": locked["bundle"]}
             else:
                 prefix = HOLDERS[coll]
@@ -269,7 +272,7 @@ async def reseal(key: str, holders: list) -> bool:
                 if isinstance(now, dict) and now.get(key_field) == key:
                     sets = {f"{prefix}.{key_field}": new}
                     if coll == "submissions":  # what was made from this car stays current: the report is the same
-                        sets |= await _restamped(locked, _changed(locked, prefix, {**now, key_field: new}))
+                        sets |= await restamp_resealed(locked, {**now, key_field: new})
             if sets:
                 await db[coll].update_one({"id": doc_id}, {"$set": sets})
                 await governance.record("security.keys_rewrapped", "Protected file re-encrypted", entity_type=coll,
@@ -285,21 +288,40 @@ async def reseal(key: str, holders: list) -> bool:
 
 # ----------------------------------------------------------------------------- the cutover move and the way back
 
-async def _restamped(before: dict, after: dict) -> dict:
+async def _restamped(before: dict, after: dict, trashed: Optional[list] = None) -> dict:
     """AI results whose input fingerprint is `before`'s, re-stamped with `after`'s: the same car, its supplier PDFs
-    moved off its record or put back (the report is an AI input; what it holds hasn't changed)."""
+    moved off its record or put back, or sealed with another key (the report is an AI input; what it holds hasn't
+    changed). `trashed`: its report orders, for a car in the trash."""
     from routes import submission_ai as ai
     keys = [k for k in ai.AI_RESULTS if isinstance(before.get(k), dict) and before[k].get("input_fp")]
     if not keys:
         return {}
     try:
-        reports = await ai._reports(before)
+        reports = await ai._reports(before, trashed)
     except Exception as e:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
         logger.warning("cartrust files: the reports of %s couldn't be read (%s); its AI results keep their stamps",
                        before.get("id"), type(e).__name__)
         return {}
     old, new = ai._input_fp(before, reports), ai._input_fp(after, reports)
     return {f"{k}.input_fp": new for k in keys if before[k]["input_fp"] == old}
+
+
+async def restamp_resealed(car: dict, report: dict) -> dict:
+    """What to set on the live `car` (whole) beside its ownership report sealed again, so its advert text stays current."""
+    return await _restamped(car, _changed(car, HOLDERS["submissions"], report))
+
+
+async def restamp_trashed(before: list, after: list) -> None:
+    """The same for every car in a trash entry. `after` is its bundle with something sealed again, and is changed in
+    place: a restore puts the car back as it stands there. A result that was out of date stays so."""
+    orders = [o for part in before if part.get("collection") == "report_orders" for o in part.get("documents") or []]
+    for was, now in zip(before, after):
+        for old, new in zip(was["documents"], now["documents"]) if was.get("collection") == "submissions" else ():
+            if old == new:
+                continue
+            own = [o for o in orders if o.get("submission_id") == old.get("id")]
+            for path, stamp in (await _restamped(old, new, own)).items():
+                new[path.split(".")[0]]["input_fp"] = stamp
 
 
 def _changed(doc: dict, prefix: str, report: dict) -> dict:

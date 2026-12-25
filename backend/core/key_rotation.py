@@ -279,6 +279,9 @@ async def _replace(db, coll: str, original: dict, updated: dict) -> bool:
     """Compare under a row lock. A different projected value, owner, or missing row means retry next pass."""
     import docstore
     import governance
+    from services import cartrust_files
+    if coll == "trash":  # a car's advert text stays current: only the seals of its report change (#1499)
+        await cartrust_files.restamp_trashed(original["bundle"], updated["bundle"])
     sets, unsets = {}, {}
     for path in TARGETS[coll][1]:
         value = fields.get(updated, path)
@@ -292,6 +295,9 @@ async def _replace(db, coll: str, original: dict, updated: dict) -> bool:
         query = {"_id": original["_id"]}
         if await db[coll].find_locked(query, _projection(coll)) != [original]:
             return False
+        if coll == "submissions":
+            sets |= await cartrust_files.restamp_resealed(
+                await db[coll].find_one(query), fields.get(updated, "reports.kredo_cartrust"))
         change = {name: patch for name, patch in (("$set", sets), ("$unset", unsets)) if patch}
         if not change or (await db[coll].update_one(query, change)).modified_count != 1:
             raise RuntimeError("Protected record could not be updated")
@@ -399,7 +405,11 @@ async def move_files(db, limit: int) -> Counter:
     """Seal the files that name an earlier key again with the first one: at most `limit`, going on from where the last
     pass stopped. Empty when none is left to move. A file is replaced under its own name, only while it is still the one
     read (`R2Blobs.reseal`). An ownership report becomes a new file (`cartrust_files.reseal`). Its old file goes with
-    the next sweep, and so does one that no record names, which is left alone here."""
+    the next sweep, and so does one that no record names, which is left alone here.
+
+    One round goes through the bucket and then the database's own file table, over as many passes as `limit` takes. A
+    file that won't open is passed by, so it never keeps the others waiting. Every later pass of the round still says so
+    (`files_unreadable`), and the next round tries it again."""
     import governance
     from core import r2, storage
     from services import cartrust_files
@@ -408,22 +418,32 @@ async def move_files(db, limit: int) -> Counter:
         raise RuntimeError("Choose a positive limit before applying.")
     kids = [fields._kid(key) for key in fields.KEYS]
     blobs, totals, tried, named = storage.r2_store("photos"), Counter(), 0, None
-    row = await db.migrations.find_one({"id": MOVE}) or {}
-    after = (row.get("after") or "") if row.get("keys") == kids else ""
+    place = await db.migrations.find_one({"id": MOVE}) or {}
+    if place.get("keys") != kids:
+        place = {"id": MOVE, "keys": kids, "part": "bucket", "after": "", "unreadable": 0}
+
+    async def keep(**now) -> None:
+        place.update(now)
+        await db.migrations.update_one({"id": MOVE}, {"$set": {k: v for k, v in place.items() if k != "_id"}},
+                                       upsert=True)
 
     async def one(kid: str, work, *args) -> None:
         totals[f"files_key_{kids.index(kid) + 1}"] += 1
         try:
             totals["files_updated" if await work(*args) else "files_changed"] += 1
         except ValueError:
-            totals["files_unreadable"] += 1
+            place["unreadable"] += 1
             fields.logger.error("Key verification failed for a stored file. File left unchanged.")
 
     async def reports(jobs: list) -> None:  # one at a time: each holds the sweep's lock
         for kid, key in jobs:
             await one(kid, cartrust_files.reseal, key, named.pop(key))
 
-    while blobs and len(kids) > 1 and (page := await blobs.labels(after)):
+    while place["part"] == "bucket":
+        page = await blobs.labels(place["after"]) if blobs and len(kids) > 1 else {}
+        if not page:
+            await keep(part="database", after="")
+            break
         jobs = []  # (object name, the earlier key it needs, its report key)
         for name, label in page.items():
             kid = fields.label_kid(label) if label is not None else None
@@ -445,19 +465,25 @@ async def move_files(db, limit: int) -> Counter:
         tried += len(batch)
         if batch:  # what an unfinished count found no longer holds
             await db.migrations.delete_one({"id": FILES})
-        stopped = len(batch) < len(jobs)
-        after = batch[-1][0] if stopped and batch else after if stopped else max(page)
-        await db.migrations.update_one({"id": MOVE}, {"$set": {"keys": kids, "after": after}}, upsert=True)
-        if stopped:
+        if len(batch) < len(jobs):
             totals["partial"] = 1
+            await keep(after=batch[-1][0] if batch else place["after"])
             break
-    else:
-        await db.migrations.delete_one({"id": MOVE})
-    if not totals["partial"] and (old := {k: kid for k, kid in (await _report_files(db)).items() if kid in kids[1:]}):
-        named = named or await cartrust_files.named_by()
-        jobs = [(kid, key) for key, kid in old.items() if key in named]
-        await reports(jobs[:limit - tried])
-        totals["partial"] = int(len(jobs) > limit - tried)
+        await keep(after=max(page))
+    if place["part"] == "database":
+        jobs = [(key, kid) for key, kid in sorted((await _report_files(db)).items())
+                if kid in kids[1:] and key > place["after"]]
+        if jobs and named is None:
+            named = await cartrust_files.named_by()
+        jobs = [(kid, key) for key, kid in jobs if key in named]
+        batch = jobs[:limit - tried]
+        await reports(batch)
+        if len(batch) < len(jobs):
+            totals["partial"] = 1
+            await keep(after=batch[-1][1] if batch else place["after"])
+        else:  # the round is over
+            await db.migrations.delete_one({"id": MOVE})
+    totals["files_unreadable"] = place["unreadable"]
     totals = +totals  # without the zeros: empty means that nothing was left to move
     if totals["files_updated"]:
         await governance.record("security.keys_rewrapped", "Stored files re-encrypted", entity_type="stored_files",

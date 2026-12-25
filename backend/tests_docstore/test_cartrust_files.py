@@ -394,6 +394,143 @@ def test_a_new_key_moves_report_files_and_every_record_that_names_them(fake, mon
     assert run(monkeypatch, scenario)
 
 
+def test_a_damaged_report_file_never_keeps_the_others_waiting(fake, monkeypatch):  # noqa: F811
+    """A pass of one file at a time, in R2 and in Postgres: the damaged report comes first and is passed by, the next pass
+    moves the healthy one, and the damage is said by every pass until the file is repaired. Until then the earlier key is
+    still needed."""
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        import docstore
+        from core import field_crypto as fc, key_rotation as rotation, photo_store, storage
+        from services import cartrust_files
+
+        old, new = b"o" * 32, b"n" * 32
+        await cartrust_files.confirm_cutover("test")
+        await docstore.prepare(db, ["vin_report_orders", *cartrust_files.TABLES])
+        for media in ("postgres", "r2"):  # the bucket's part comes first, and never uses up every pass
+            monkeypatch.setattr(storage, "MEDIA_STORE", media)
+            monkeypatch.setattr(photo_store, "BLOBS", storage._photo_store())
+            monkeypatch.setattr(fc, "KEYS", [old])
+            blobs: dict = {}
+            reports = [cartrust_files.fields("submissions", "pdf_b64", base64.b64encode(REPORT_PDF + b"%d" % n).decode(), blobs)
+                       for n in range(3)]
+            reports.sort(key=lambda r: r["pdf_key"])
+            async with docstore.transaction(db):
+                for n, report in enumerate(reports):
+                    await db.vin_report_orders.insert_one({"id": f"{media}-{n}", "user_id": "ub", "status": "completed",
+                                                           "report_type": "kredo_cartrust", "result_data": report})
+                await cartrust_files.store(blobs)
+            first, whole = reports[0]["pdf_key"], blobs[reports[0]["pdf_key"]]
+
+            async def put(data):
+                if media == "r2":
+                    await photo_store.BLOBS.put(first, data, "application/octet-stream")
+                else:
+                    await db[storage.PostgresBlobs.COLL].update_one(
+                        {"id": first}, {"$set": {"data": base64.b64encode(data).decode()}})
+            await put(whole[:-1] + bytes([whole[-1] ^ 1]))
+
+            monkeypatch.setattr(fc, "KEYS", [new, old])
+            passes = [await rotation.move_files(db, 1) for _ in range(3)]
+            assert [p["files_updated"] for p in passes] == [0, 1, 1], (media, passes)
+            assert [p["files_unreadable"] for p in passes] == [1, 1, 1]
+            assert {rotation.verdict(p, [])[0] for p in passes} == {2}
+            keys = [(await db.vin_report_orders.find_one({"id": f"{media}-{n}"}))["result_data"]["pdf_key"] for n in range(3)]
+            assert keys[0] == first and not set(keys[1:]) & set(blobs)
+            again = await rotation.move_files(db, 1)  # the next round tries it again, and it is still in the way of the key
+            assert (again["files_unreadable"], again["files_updated"]) == (1, 0) and rotation.verdict(again, [])[0] == 2
+            await photo_store.sweep()
+            counts = await rotation.scan_files(db)
+            assert counts["files_key_2"] == 1 and rotation.verdict(counts, [rotation.ALWAYS_UNCHECKED])[0] == 1
+
+            await put(whole)  # repaired from a copy
+            while (last := await rotation.move_files(db, 1)) and not last["files_updated"]:
+                assert last["files_unreadable"]  # the round that saw the damage ends first
+            await photo_store.sweep()
+            assert not await rotation.move_files(db, 1)
+            assert not (await rotation.scan_files(db))["files_key_2"]
+        return True
+
+    assert run(monkeypatch, scenario)
+
+
+def test_advert_text_stays_current_through_a_new_key_and_the_trash(monkeypatch):
+    """The report a car carries is an input of its advert text, and a new key changes only its seals. The text is never paid
+    for again for that: on a live car, on one in the trash while the key changes, and on one restored before the key command
+    ran. A text that was out of date stays so."""
+    _keyed(monkeypatch)
+    _fresh(monkeypatch)
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import field_crypto as fc, key_rotation as rotation
+        from routes import submission_ai as ai
+        from services import cartrust_files
+
+        monkeypatch.setattr(ai, "OPENAI_ENABLED", True)
+        _fake_downloads(monkeypatch, {}, [])
+        await cartrust_files.confirm_cutover("test")
+        await _order(db)
+        await _callback(api)
+        await db.report_orders.insert_many([
+            {"id": "z", "submission_id": "sub-b", "type": "service", "status": "delivered", "ordered_at": "2026-12-01T08:00:00Z",
+             "result": {"services": [1.0, 2]}, "answer": {"kept": 1}, "cost_zar": 12},
+            {"id": "a", "submission_id": "sub-b", "type": "spec", "status": "delivered", "ordered_at": "2026-12-02T08:00:00Z"},
+            {"id": "p", "submission_id": "sub-b", "type": "accident", "status": "processing", "ordered_at": "2026-11-02T08:00:00Z"}])
+        car = await db.submissions.find_one({"id": "sub-b"})
+        text = {"headline": "Paid for once", "input_fp": ai._input_fp(car, await ai._reports(car)),
+                "generated_at": "2026-12-20T08:00:00+00:00", "prompt_version": ai.AI_PROMPT_VERSION}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"ad_blurb": text}})
+        stale = {**{k: v for k, v in car.items() if k != "_id"}, "id": "sub-stale", "reference": "TA-STALE",
+                 "ad_blurb": {**text, "input_fp": "of another day"}}
+        await db.submissions.insert_one(stale)
+
+        async def advert():
+            r = await api.post("/api/submissions/sub-b/ad-blurb", headers=auth(tokens["b"]))
+            assert r.status_code == 200, r.text  # nothing here answers for the text's supplier
+            return r.json()["headline"]
+
+        async def rotate():
+            while (await rotation.scan(db, apply=True, kind="field", limit=1))["updated"]:
+                pass
+            assert (await rotation.move_files(db, 100))["files_updated"]
+
+        async def bin_(sid):
+            return (await trash.move_to_trash(db, "submissions", {"id": sid}, label=sid, reason="test", related=[
+                ("report_orders", {"submission_id": sid})]))["id"]
+
+        keys = [bytes([n]) * 32 for n in range(1, 4)]
+        first = list(fc.KEYS)
+        seals = {car["reports"]["kredo_cartrust"]["callback_payload"]["sealed"]}
+        assert await advert() == "Paid for once"
+
+        monkeypatch.setattr(fc, "KEYS", [keys[0], *first])
+        await rotate()  # both cars live
+        assert await advert() == "Paid for once"
+
+        entries = [await bin_(sid) for sid in ("sub-b", "sub-stale")]
+        monkeypatch.setattr(fc, "KEYS", [keys[1], keys[0], *first])
+        await rotate()  # both in the trash
+        for entry in entries:
+            await trash.restore(db, entry)
+        assert await advert() == "Paid for once"
+
+        entry = await bin_("sub-b")
+        monkeypatch.setattr(fc, "KEYS", [keys[2], keys[1], keys[0], *first])
+        await trash.restore(db, entry)  # sealed with the newest key by the restore itself
+        assert await advert() == "Paid for once"
+
+        car = await db.submissions.find_one({"id": "sub-b"})
+        seals.add(car["reports"]["kredo_cartrust"]["callback_payload"]["sealed"])
+        assert len(seals) == 2 and fc._kid(keys[2]) in seals.pop() + seals.pop()  # the seals did change
+        assert (await db.submissions.find_one({"id": "sub-stale"}))["ad_blurb"]["input_fp"] == "of another day"
+        return True
+
+    assert run(monkeypatch, scenario)
+
+
 def test_the_way_back_never_certifies_a_damaged_value_beside_a_key(monkeypatch):
     """#624 review: a record (live, or in a trash entry) naming a good file by key, with its own value on the record
     damaged, is not safe for an older server, which reads only that value. The way back fails closed on it (failed and
