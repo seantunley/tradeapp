@@ -329,6 +329,8 @@ Home makes the dashboard and worklist available while the bounded received-cover
 
 My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
 
+On a computer the desk is a board with one row for each car (#1544). A dealer reads their own cars' covers against trade there, and opens the car to act on them. The board records nothing: a cover is given on the car's own Give cover page, and an outcome on the dealer's own vehicle page. It never picks a buyer or a price.
+
 The menu learns which sides of the Trading desk a dealer may open from the session answer (#1444), decided by the same `desk_access` as `GET /api/trading-desk/access`. The app asks that route again when it comes back to the front, and every Trading desk request still checks access.
 
 ```mermaid

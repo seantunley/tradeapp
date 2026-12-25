@@ -1,5 +1,5 @@
 /**
- * Submit's frame (app.js vSubmit, desktop.css `.wz`): the step rail, the live summary, the phone's step bars, the
+ * Submit's frame (app.js vSubmit, desktop.css `.wz`): the step rail, the phone's step bars, the
  * desktop's Review & submit, and "Submitted for cover" (vSubmitted, `.landed`).
  */
 import React, { useState } from "react";
@@ -51,34 +51,7 @@ export function Bars({ step, mint = false }: { step: Step; mint?: boolean }) {
   );
 }
 
-const photoOf = (vm: SubmitVehicleVM) => PHOTO_ORDER.map((p) => vm.photos[p.key]).find(Boolean) || null;
-
-/** `.wz-sum`: the car so far, in its own ink block. */
-export function Summary({ vm }: { vm: SubmitVehicleVM }) {
-  const photo = photoOf(vm);
-  const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
-  const rows: [string, string][] = [
-    ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "—"],
-    ["Photos", `${taken} / 6`],
-    ["Panels marked", vm.unseen ? "Unseen" : String(vm.markedPanels.length)],
-    ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
-    ["Service", vm.unseen ? "Unseen" : SERVICE.find(([v]) => v === vm.serviceHistory)?.[2] ?? "—"],
-    ["Overall", vm.unseen ? "Unseen" : vm.overallCondition ?? "—"],
-  ];
-  return (
-    <View style={s.summary} testID="submit-summary">
-      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Valuation summary</Text>
-      {photo ? <View style={s.photo}><Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
-      <View style={{ gap: 2 }}>
-        <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>
-          {carTitle(vm) || "New vehicle"}
-        </Text>
-        <Text style={[TYPE.textSm, { color: C.sand, letterSpacing: blank(vm.vin) ? 1 : 0 }]}>{blank(vm.vin) || "VIN not entered"}</Text>
-      </View>
-      <Rows>{rows.map(([k, v]) => <Row key={k} label={k} value={v} />)}</Rows>
-    </View>
-  );
-}
+export const photoOf = (vm: SubmitVehicleVM) => PHOTO_ORDER.map((p) => vm.photos[p.key]).find(Boolean) || null;
 
 const yesNo = (b: boolean | null | undefined) => (b ? "Yes" : "No");
 const plan = (v: string | null | undefined) => (v === "active" ? "Active" : v === "expired" ? "Expired" : "");
@@ -290,8 +263,6 @@ const s = StyleSheet.create({
   stepLabelCurrent: { color: CONTROL.selectedText },
   bars: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 18 },
   bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: C.mist },
-  summary: { width: 300, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 18, gap: 6, alignSelf: "flex-start" },
-  photo: { height: 160, borderRadius: 12, overflow: "hidden", backgroundColor: C.slate, marginBottom: 8 },
   rvGrid: { flexDirection: "row", flexWrap: "wrap", columnGap: 40, rowGap: 8, marginTop: 12 },
   rv: { flexBasis: "40%", flexGrow: 1, minWidth: 0 },
   rvHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 14 },
