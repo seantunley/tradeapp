@@ -11,7 +11,7 @@ export type Block =
   | { kind: "table"; headers: string[]; rows: string[][] };
 
 export const EFFECTIVE_DATE = "8 October 2026";
-export const LAST_UPDATED = "16 December 2026";
+export const LAST_UPDATED = "25 December 2026";
 
 export const BLOCKS: Block[] = [
   { kind: "p", text: `**Effective date:** ${EFFECTIVE_DATE}  \n**Last updated:** ${LAST_UPDATED}` },
@@ -61,6 +61,7 @@ export const BLOCKS: Block[] = [
       "Licence disc contents: VIN, Register Number, Licence Number, Make, Model, Engine Number, Year, Expiry Date",
       "Vehicle photos uploaded by the dealer",
       "Odometer / mileage, condition notes, pricing requests",
+      "Where your device was when you loaded a vehicle (its exact location, how accurate that is, and the time), if you allow it. We read it only while you load a new vehicle, never in the background. Only TradeApp staff can see it; other dealers can't. If staff open it on a map, the location is sent to Google Maps. If you don't allow it, you can still load the vehicle",
       "Associated owner details only where the dealer explicitly captures them for roadworthy or ownership reports (plate number, mileage, owner ID for ownership reports)",
     ],
   },
@@ -231,6 +232,7 @@ export const BLOCKS: Block[] = [
     headers: ["Permission", "Why we ask"],
     rows: [
       ["Camera", "Scanning licence disc barcodes and taking vehicle photos"],
+      ["Location (while using the app)", "Saving where a vehicle was loaded, only while you load it"],
       ["Photo library", "Uploading existing vehicle photos"],
       ["Notifications", "Pricing updates, deal status changes, account alerts"],
     ],
