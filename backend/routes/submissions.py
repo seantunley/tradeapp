@@ -37,7 +37,8 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_ope
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
-from services.submission_builder import _build_submission_doc, details_mark, next_version_reference, repeated
+from services.submission_builder import (
+    _build_submission_doc, details_mark, kept_as_sent, next_version_reference, older_keys_left, repeated)
 
 router = APIRouter()
 router.include_router(inspection_recordings.router)
@@ -103,12 +104,16 @@ async def create_submission(
     await docstore.prepare(db, [notify_outbox.COLL])
     if payload.inspection_recording_ids:
         await docstore.prepare(db, ["submission_drafts"])
+    # A server being replaced may take this very car while it is prepared here (#1499).
+    older = bool(idempotency_key) and await older_keys_left(idempotency_key)
     timings = {}
     # New photo files (inline, inspection, recon) are stored now, with no lock or transaction held (#923).
     await photo_store.stage(media, timings=timings)
     writing = time.monotonic()
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
+            if older and await kept_as_sent(idempotency_key, current["id"]):
+                raise DuplicateKeyError("already kept under the key its form sent")  # answered below with that car
             await db.submissions.insert_one(doc)
             await inspection_recordings.bind(payload, media, current, dealership_id)
             await photo_store.put(sub_id, media, timings=timings)

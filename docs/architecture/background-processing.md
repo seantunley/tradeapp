@@ -258,11 +258,19 @@ who sent the car again from there could load it twice. `submission_builder.keep_
 - **When.** Once per database, in the background after the server starts, and again ten minutes later for a car that the server
   being replaced still took. Then the row `submit-keys-by-draft` in `migrations` records it, and later starts read only that row.
   A server that stops before that starts over, which is safe.
+- **Until then.** A new car sent from a draft that isn't found under the draft's key is also looked for under its form's key,
+  among that dealer's own cars (`submission_builder.kept_as_sent`): before anything is prepared, and once more under the
+  dealership's lock just before it is saved. So a car that the server being replaced took is known at once. When the row is there,
+  each server reads it once and never looks again.
+- **What it can't catch.** A server being replaced that is still working on the first try, and saves it after the second try was
+  saved. That car is then in twice.
+- **After going back to an older server.** Delete that row before the newer version goes live again, so that the change runs again.
 - **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
   stays as it is, and so does its double.
 - **What stays the same.** Its advert text and other results remain current, so nothing is paid for again. Each car is changed on
   its locked row.
-- **Cost.** One read of the ids to change, 200 at a time, then one short transaction per car. It asks no supplier.
+- **Cost.** One read of the ids to change, 200 at a time, then one short transaction per car. It asks no supplier. Measured on 10,000 cars from 300 dealerships: 0.8 s when no car needs it and 6 s for 300 cars. The extra look for a new car takes about
+  70 ms for the busiest dealer (486 cars). A new car from a draft pays it twice, and only until the row is there.
 
 ## Revision history
 

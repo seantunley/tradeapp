@@ -242,8 +242,9 @@ def _start_photo_move() -> None:
 
 def _start_submit_keys() -> None:
     """Once per database (#1499): cars kept under the key as their form sent it are kept under their draft's. Again ten
-    minutes later, for a car the server before this one still took while it was being replaced. In the background; a
-    server stopped before that starts over."""
+    minutes later, for a car the server before this one still took while it was being replaced. Until both are through,
+    a car sent from a draft is also looked for under its form's key (`submission_builder.kept_as_sent`). In the
+    background; a server stopped before that starts over."""
     from core.config import APP_ENV
     if APP_ENV == "test":  # tests call keep_by_draft themselves
         return
@@ -252,13 +253,13 @@ def _start_submit_keys() -> None:
         import governance
         from services import submission_builder
         try:
-            if await db.migrations.find_one({"id": "submit-keys-by-draft"}, {"_id": 1}):
+            if await db.migrations.find_one({"id": submission_builder.BY_DRAFT}, {"_id": 1}):
                 return
             with governance.system_actor("submit-keys"):
                 done = await submission_builder.keep_by_draft()
                 await asyncio.sleep(600)
                 done += await submission_builder.keep_by_draft()
-                await db.migrations.insert_one({"id": "submit-keys-by-draft", "at": now_utc(), "cars": done})
+                await db.migrations.insert_one({"id": submission_builder.BY_DRAFT, "at": now_utc(), "cars": done})
         except Exception:
             logger.exception("Submit keys: stopped; it starts over on the next start (#1499)")
     task = asyncio.create_task(run(), name="submit-keys")

@@ -154,7 +154,7 @@ def test_a_car_kept_as_its_form_sent_it_is_known_again_from_its_draft(monkeypatc
     async def scenario(api, tokens, db):
         from core import save_runs
         from routes import submission_ai as ai
-        from services.submission_builder import keep_by_draft
+        from services import submission_builder as builder
         from unique_indexes import ensure_unique_indexes
         assert not await ensure_unique_indexes(db, migrate=set())
         a = auth(tokens["a"])
@@ -168,13 +168,14 @@ def test_a_car_kept_as_its_form_sent_it_is_known_again_from_its_draft(monkeypatc
         await older(ids[0], ad_blurb={"copy": "x", "input_fp": ai._input_fp(car, await ai._reports(car))})
         # The second was already loaded twice. An older one has no mark: its key was never a draft's.
         twice = {**CAR_B, "license_number": "BBB 222 GP"}
+        monkeypatch.setattr(builder, "_by_draft", True)  # as a server that looks under the draft's key only
         assert (await send(f"draft-{save_runs.created_id('ua', 'form-key-1')}", twice)).json().get("duplicate") is None
         old = (await send("form-key-2", {**CAR_A, "vin": "WVWZZZ6RZEY000003", "license_number": "CCC 333 GP"})).json()["id"]
         await db.submissions.update_one({"id": old}, {"$set": {"idempotency_key": "form-key-2"}, "$unset": {"idempotency_details": ""}})
 
         saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": "form-key-0", "data": {"vin": CAR_A["vin"]}})
         draft = f"draft-{saved.json()['draft']['id']}"
-        assert await keep_by_draft() == 1
+        assert await builder.keep_by_draft() == 1
         again = await send(draft, CAR_A)
         assert again.status_code == 200, again.text
         assert again.json()["duplicate"] is True and again.json()["id"] == ids[0]
@@ -184,6 +185,64 @@ def test_a_car_kept_as_its_form_sent_it_is_known_again_from_its_draft(monkeypatc
         assert (kept[ids[0]], kept[ids[1]], kept[old]) == (draft, "form-key-1", "form-key-2")
         car = await db.submissions.find_one({"id": ids[0]})
         assert car["ad_blurb"]["input_fp"] == ai._input_fp(car, await ai._reports(car))  # its advert text isn't made again
-        assert await keep_by_draft() == 0
+        assert await builder.keep_by_draft() == 0
+
+    run(monkeypatch, scenario)
+
+
+def test_a_car_the_outgoing_server_takes_during_an_update_is_known_from_its_draft(monkeypatch):
+    """The server being replaced still takes cars after the first pass of `keep_by_draft`. Until the second one, a car sent
+    from its draft is looked for under the form's key too: before anything is prepared, and once more under the
+    dealership's lock. When both passes are through, that look is over."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from services import submission_builder as builder
+        from unique_indexes import ensure_unique_indexes
+        assert not await ensure_unique_indexes(db, migrate=set())
+        monkeypatch.setattr(builder, "_by_draft", False)
+        a = auth(tokens["a"])
+        await _dealer(db)
+        cars = lambda: db.submissions.count_documents({"dealer_id": "ua", "idempotency_key": {"$exists": True}})  # noqa: E731
+        send = lambda key, car: api.post("/api/submissions", headers={**a, "Idempotency-Key": key}, json=car)  # noqa: E731
+        kept_under = lambda sid, key: db.submissions.update_one({"id": sid}, {"$set": {"idempotency_key": key}})  # noqa: E731
+
+        async def draft_of(form, car):
+            saved = await api.post("/api/drafts/checkpoint", headers=a, json={"create_key": form, "data": {"vin": car["vin"]}})
+            return f"draft-{saved.json()['draft']['id']}"
+
+        assert await builder.keep_by_draft() == 0  # the first pass
+        first = (await send("form-key-0", CAR_A)).json()["id"]
+        await kept_under(first, "form-key-0")  # taken by the outgoing server after it
+        draft = await draft_of("form-key-0", CAR_A)
+        again = await send(draft, CAR_A)
+        assert again.status_code == 200 and again.json()["duplicate"] is True and again.json()["id"] == first, again.text
+        changed = await send(draft, {**CAR_A, "mileage": CAR_A["mileage"] + 1})
+        assert changed.status_code == 409 and changed.json()["detail"]["id"] == first
+        assert await cars() == 1
+
+        # The outgoing server's own answer lands while the second try is being prepared.
+        second = (await send("form-key-1", CAR_B)).json()["id"]
+        await kept_under(second, "draft-not-there-yet")
+        draft, stage, landed = await draft_of("form-key-1", CAR_B), photo_store.stage, []
+
+        async def meanwhile(*args, **kwargs):
+            landed.append(await kept_under(second, "form-key-1"))
+            return await stage(*args, **kwargs)
+        monkeypatch.setattr(photo_store, "stage", meanwhile)
+        again = await send(draft, CAR_B)
+        monkeypatch.setattr(photo_store, "stage", stage)
+        assert landed and again.status_code == 200 and again.json()["id"] == second, again.text
+        assert await cars() == 2
+
+        assert await builder.keep_by_draft() == 2  # the second pass, then the row that ends it
+        await db.migrations.insert_one({"id": builder.BY_DRAFT})
+
+        async def never(*_args):
+            raise AssertionError("no car is left under its form's key")
+        monkeypatch.setattr(builder, "_as_sent", never)
+        assert (await send(draft, CAR_B)).json()["id"] == second
+        other = {**CAR_A, "vin": "WVWZZZ6RZEY000009", "license_number": "DDD 444 GP"}
+        assert (await send(await draft_of("form-key-3", other), other)).json().get("duplicate") is None
+        assert builder._by_draft and not await builder.older_keys_left("draft-x")
 
     run(monkeypatch, scenario)
