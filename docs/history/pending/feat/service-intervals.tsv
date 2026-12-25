@@ -7,3 +7,4 @@ docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Tests for th
 docs/architecture/database-collection-register.md	| 2026-12-25 | {version} | The optional `service_record` on `submissions` and drafts (#1569). Only the new section was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-25 | {version} | Who sees the services in the service book (#1569). Only the new section was checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | The services due on the Service history step (#1569). Only the new section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-25 | {version} | The fixed limits for service intervals (#1569). Only the new section was checked. |
