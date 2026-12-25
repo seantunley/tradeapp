@@ -82,7 +82,7 @@ def test_a_sealed_report_verifies_and_any_change_breaks_the_seal(certificate):
     assert sealed is True
     assert after_change is False and after_append is False
     text = _text(pdf)
-    assert "TRADEAPP TRUST REPORT" in text and "DIGITALLY SEALED BY TRADEAPP" in text
+    assert "TradeApp Trust Report" in text and "Digitally sealed by TradeApp" in text
 
 
 def test_the_seal_certifies_the_document_with_no_changes_allowed(certificate):
@@ -311,7 +311,7 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
 
         text = [_text(response.content) for response in (standard, customer_offer, internal)]
         for copy in text:
-            assert "VEHICLE DETAILS" in copy and "TERMS AND CONDITIONS" in copy and "DIGITALLY SEALED BY TRADEAPP" in copy
+            assert "VEHICLE DETAILS" in copy and "TERMS AND CONDITIONS" in copy and "Digitally sealed by TradeApp" in copy
             assert "255,321" not in copy and "0821234567" not in copy
         assert "OFFER TO PURCHASE" not in text[0]
         assert all("OFFER TO PURCHASE" in copy and "249,123" in copy for copy in text[1:])

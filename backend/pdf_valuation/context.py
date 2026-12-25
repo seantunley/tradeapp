@@ -29,6 +29,9 @@ class PdfContext:
     # The report sections the car has bought (core.trust_sections, #1479). None: every section the car has data for.
     sections: Optional[frozenset] = None
 
+    # The front page (front.py), when the document has one: render() puts the seal on it.
+    front: Optional[object] = None
+
     def shows(self, code: str) -> bool:
         return self.sections is None or code in self.sections
 

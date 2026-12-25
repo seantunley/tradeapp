@@ -69,7 +69,7 @@ def test_grid_keeps_order_and_propagates_backpressure(monkeypatch):
     photos = {"front": "front", "driver_side": "side", "rear": "rear"}
     ctx = SimpleNamespace(images=SimpleNamespace(fetch=fetch), sub={"photos": photos}, story=[])
     asyncio.run(vehicle.add_photos(ctx))
-    assert [value for value in ctx.story[0]._cellvalues[0] if value] == ["front", "side", "rear"]
+    assert [value for value in ctx.story[-1]._cellvalues[0] if value] == ["front", "side", "rear"]
     ctx.story.clear()
     photos["driver_side"] = "busy"
     with pytest.raises(HTTPException) as exc:

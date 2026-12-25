@@ -1,7 +1,7 @@
 """The valuation PDF (ARCH-5: split out of server.py, one module per section of the document).
 
-build_valuation_pdf renders the TradeAPP Trust Report, an A4 PDF: report card, photos, vehicle details and condition,
-who asked, service and reconditioning, market values, factory options, insights, ownership history, the ordered
+build_valuation_pdf renders the TradeAPP Trust Report, an A4 PDF: front page, where the value sits, the condition map,
+photos, vehicle details and condition, who asked, service and reconditioning, factory options, insights, ownership history, the ordered
 reports and each one's own page, the terms and conditions, then the seal and the page
 bands. tests_docstore/test_valuation_pdf_golden.py pins the text of four representative documents."""
 from __future__ import annotations
@@ -16,7 +16,8 @@ from .cartrust import add_cartrust
 from .commercial import add_cover_schedule, add_customer_offer
 from .context import PdfContext
 from .factory_options import add_factory_options
-from .header import add_header
+from .front import add_front
+from .header import add_header, banners
 from .history import add_ownership_history, add_report_index, add_report_pages
 from .images import PdfImages
 from .market import add_market_values, add_insights
@@ -41,12 +42,16 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
                      images=PdfImages(await _prefetch_pdf_images(sub)), submitter=submitter, dealership=dealership,
                      cover_agent=cover_agent, offer_zar=offer_zar, offer_at=offer_at, dealer_file=dealer_file,
                      customer_copy=customer_copy, certificate=certificate, sections=sections)
-    await report_pool.run(add_header, ctx)
+    if certificate:  # a different document: it keeps its own opening card
+        await report_pool.run(add_header, ctx)
+    else:
+        await add_front(ctx, banners(ctx))
     if offer_zar is not None:
         add_customer_offer(ctx)
+    await report_pool.run(add_market_values, ctx)
+    await report_pool.run(add_panels, ctx)
     await add_photos(ctx)
     await add_vehicle(ctx)
-    await report_pool.run(add_panels, ctx)
     if not cover_agent:
         await add_requester(ctx)
     await add_service_and_reconditioning(ctx)
@@ -55,7 +60,6 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
 
 
 def _finish_sections(ctx: PdfContext, dealer_file: bool) -> None:
-    add_market_values(ctx)
     if ctx.shows("spec"):
         add_factory_options(ctx)
     add_insights(ctx)

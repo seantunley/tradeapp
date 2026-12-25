@@ -6,7 +6,12 @@ from reportlab.platypus import PageBreak, Paragraph, Table, TableStyle
 
 from core.pdf_support import _fmt_zar
 from .context import PdfContext
-from .theme import ACCENT, BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, body, data_table, esc, fmt_date, fmt_datetime, page_title, price_big, subhead
+from .market import MARK
+from .headings import page_title
+from .theme import (
+    BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, body, data_table, esc, fmt_date, fmt_datetime, price_big,
+    subhead,
+)
 
 
 def add_customer_offer(ctx: PdfContext) -> None:
@@ -20,7 +25,7 @@ def add_customer_offer(ctx: PdfContext) -> None:
     card = Table([[details, amount]], colWidths=[(CONTENT_W_MM - 56) * mm, 56 * mm], hAlign="LEFT", spaceBefore=BLOCK_GAP)
     card.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), CARD_BG), ("BOX", (0, 0), (-1, -1), 0.6, BORDER),
-        ("LINEBEFORE", (0, 0), (0, -1), 2.2, ACCENT), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBEFORE", (0, 0), (0, -1), 2.2, MARK), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
         ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
     ]))

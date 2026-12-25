@@ -1,4 +1,4 @@
-"""Page-one opening: the report card (vehicle, reference, who asked) and the expired / unseen banners."""
+"""The Cover Certificate's opening card, and the banners a first page can carry: the certificate, expired and unseen."""
 from __future__ import annotations
 
 from core.car_name import car_name
@@ -53,7 +53,7 @@ def add_header(ctx: PdfContext) -> None:
             p.style = ParagraphStyle("cardCell", parent=p.style, alignment=align)
         return cells
 
-    left = column("TRADEAPP COVER CERTIFICATE" if ctx.certificate else "TRADEAPP TRUST REPORT", title_line, [esc(x) for x in (derivative, spec_line) if x], 0)
+    left = column("TRADEAPP COVER CERTIFICATE", title_line, [esc(x) for x in (derivative, spec_line) if x], 0)
     right = column("REFERENCE", ref, [
         *([f"Requested by <b>{esc(requester)}</b>"] if requester else []),
         *([esc(dealership)] if dealership else []),
@@ -91,6 +91,13 @@ def add_header(ctx: PdfContext) -> None:
     card.setStyle(TableStyle(card_style))
     story.append(card)
 
+    story.extend(banners(ctx))
+
+
+def banners(ctx: PdfContext) -> list:
+    """What the reader must know before anything else, as full-width blocks."""
+    sub, blocks = ctx.sub, []
+
     def banner(html: str, background, box=None) -> None:
         t = Table([[Paragraph(html, ParagraphStyle("banner", parent=styles["Normal"], leading=13))]],
                   colWidths=[CONTENT_W_MM * mm], spaceBefore=BLOCK_GAP)
@@ -100,7 +107,7 @@ def add_header(ctx: PdfContext) -> None:
             ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12),
             ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
         ]))
-        story.append(t)
+        blocks.append(t)
 
     if ctx.certificate:
         from core.pdf_support import _fmt_zar
@@ -142,4 +149,4 @@ def add_header(ctx: PdfContext) -> None:
             "cover will be adjusted at inspection to reflect actual condition.</font>",
             rl_colors.HexColor("#FEEEEE"), box=DANGER,
         )
-
+    return blocks

@@ -93,6 +93,11 @@ def value_cell(text, mono: bool = False) -> Paragraph:
     return Paragraph(esc(text) if text not in (None, "") else "—", val_mono_style if mono else val_style)
 
 
+def rand(value) -> str:
+    """'R 462 000': whole rands, spaced as the app shows them."""
+    return f"R {value:,.0f}".replace(",", " ")
+
+
 def fmt_date(value) -> str:
     """'2026-12-05T22:24:20+00:00' or a datetime -> '6 Dec 2026', the SAST date (#671). A date without a time is that
     date. Anything else is returned as it came."""

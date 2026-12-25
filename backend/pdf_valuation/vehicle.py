@@ -13,8 +13,9 @@ from core.db import db
 from core.media_execution import reports as report_pool
 from core.pdf_support import _fmt_zar
 from models.submission import area_word
+from .headings import section
 from .theme import (
-    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, esc, fmt_date, kv_table, section, side_by_side, val_style, value_cell,
+    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, esc, fmt_date, kv_table, side_by_side, val_style, value_cell,
 )
 from .context import PdfContext
 from .images import as_rlimage
@@ -68,7 +69,7 @@ async def add_photos(ctx: PdfContext) -> None:
         ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
-    ctx.story.append(grid)
+    ctx.story += [section("PHOTOS"), grid]
 
 
 MUTED_HEX = "#" + MUTED.hexval()[2:]
@@ -130,7 +131,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
         rated = bool(word) or any(sub.get(key) is not None for _label, key in AREAS)
         faults, recon = fault_count(sub), recon_total(sub)
         if faults or (rated and faults is not None):
-            c_rows.append(["Faults marked", f"{faults}, listed below" if faults else "None marked"])
+            c_rows.append(["Faults marked", f"{faults}, listed above" if faults else "None marked"])
         if recon or rated:
             c_rows.append(["Reconditioning", _fmt_zar(recon) if recon else "None listed"])
 

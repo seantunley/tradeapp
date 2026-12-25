@@ -80,6 +80,7 @@ LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
 LOGO_LIGHT = LOGO.with_name("logo-tradeapp-on-light.png")
 BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
+    *(_BACKEND / "pdf_valuation" / "fonts").glob("*.ttf"),  # the Trust Report's heading face (#1546)
     _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "sast.py", _BACKEND / "core" / "report_catalog.py",
     _BACKEND / "pdf_safety.py", _BACKEND / "services" / "cartrust_ownership.py",  # the cleaner the reports print through
     _BACKEND / "core" / "value_estimate.py",  # when the report prints the estimated trade and retail (#704)
