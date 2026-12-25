@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Link, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -11,6 +11,7 @@ import { body, heading, TYPE } from "../fonts";
 import { FeedDeadlinesSheet } from "../give/FeedDeadlinesSheet";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
+import { PageScale } from "../InfoTip";
 import { ListPhoto, listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
@@ -23,7 +24,9 @@ import { useNow } from "../useNow";
 import { VehicleListName } from "../VehicleListName";
 import { offerAge } from "../vehicle/coverActivity";
 import { detailTime } from "../vehicle/desktopModel";
-import { deadlineGroup, deskDestination, deskPanes, deskTitle, givingValues, holdOrder, paneLabel, type DeskCar, type DeskEvent, type Pane, type Sort } from "./model";
+import { useSidebarWidth } from "../sidebarWidth";
+import { BOARD_PHOTO, BoardHead, boardRow, boardScale, GivingCells, ReceivingCells } from "./BoardRow";
+import { deadlineGroup, deskMark, deskDestination, deskPanes, deskTitle, givingValues, holdOrder, paneLabel, type DeskCar, type DeskEvent, type Pane, type Sort } from "./model";
 import { useDeskFeed, type DeskFeed } from "./useDeskFeed";
 
 const SPLIT_WIDTH = 1000;
@@ -78,7 +81,7 @@ function GivingFacts({ car, now }: { car: DeskCar; now: number }) {
   </>;
 }
 
-function DeskRow({ car, pane, now, setNode, onRead, onOpen }: { car: DeskCar; pane: Pane; now: number;
+function DeskRow({ car, pane, now, board, lit, setNode, onRead, onOpen }: { car: DeskCar; pane: Pane; now: number; board: boolean; lit: boolean;
   setNode: (node: View | null) => void; onRead: () => void; onOpen: () => void }) {
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -86,25 +89,49 @@ function DeskRow({ car, pane, now, setNode, onRead, onOpen }: { car: DeskCar; pa
   return <Link asChild href={deskDestination(pane, car)} push>
     <Pressable ref={setNode} accessibilityRole="link" onPress={onOpen} testID={`desk-${pane}-row-${car.id}`}
       onFocus={() => { setFocused(true); onRead(); }} onBlur={() => setFocused(false)} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
-      style={StyleSheet.flatten([s.row, hovered && s.hover, focused && s.focus])}>
-      <View style={s.photo} aria-hidden>
+      style={StyleSheet.flatten([s.row, board && boardRow, board && lit && s.lit, hovered && s.hover, focused && s.focus])}>
+      <View style={[s.photo, board && BOARD_PHOTO]} aria-hidden>
         <ListPhoto photo={listPicture(car)}>
           {uri => uri ? <Image source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Hatch />}
         </ListPhoto>
       </View>
+      {board ? pane === "receiving" ? <ReceivingCells car={car} now={now} /> : <GivingCells car={car} now={now} /> : <>
       <View style={s.rowText}>
         <VehicleListName vehicle={car} small />
         {details.length ? <Text style={s.caption}>{details.join(" · ")}</Text> : null}
         {pane === "receiving" ? <ReceivingFacts car={car} now={now} /> : <GivingFacts car={car} now={now} />}
       </View>
       <View aria-hidden><NavIcon name="chevron" color={C.sand} size={17} /></View>
+      </>}
     </Pressable>
   </Link>;
 }
 
-function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
-  pane: Pane; feed: DeskFeed; now: number; visible: boolean; restoreFocus: boolean; onOpen: () => void;
+const LIT_FOR = 8_000;
+/** The cars a refresh changed, for a few seconds: their rows are marked on the board, so a new or raised cover is seen without reading. */
+function useChanged(rows: DeskCar[]) {
+  const [seen, setSeen] = useState(rows);
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());
+  if (seen !== rows) {
+    const before = new Map(seen.map(car => [car.id, deskMark(car)]));
+    const now = rows.filter(car => before.has(car.id) && before.get(car.id) !== deskMark(car)).map(car => car.id);
+    setSeen(rows);
+    if (now.length) setChanged(new Set(now));
+  }
+  useEffect(() => {
+    if (!changed.size) return;
+    const timer = setTimeout(() => setChanged(new Set()), LIT_FOR);
+    return () => clearTimeout(timer);
+  }, [changed]);
+  return changed;
+}
+
+function FeedPane({ pane, feed, now, board, visible, restoreFocus, onOpen }: {
+  pane: Pane; feed: DeskFeed; now: number; board: boolean; visible: boolean; restoreFocus: boolean; onOpen: () => void;
 }) {
+  const windowWidth = useWindowDimensions().width;
+  const menu = useSidebarWidth();
+  const scale = board ? boardScale(windowWidth, menu) : 1;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("priority");
   const [order, setOrder] = useState<string[] | null>(null);
@@ -112,6 +139,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
   const scroll = useRef<ScrollView>(null);
   const y = useRef(0);
   const nodes = useRef(new Map<string, View>());
+  const changed = useChanged(feed.rows);
   const { cars, ids } = useMemo(() => {
     const cars = new Map(feed.rows.map(car => [car.id, car]));
     const priority = [...feed.rows];
@@ -148,7 +176,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
     setOrder(null);
   }
 
-  return <View testID={`desk-pane-${pane}`} style={[s.pane, !visible && s.hidden]}>
+  return <View testID={`desk-pane-${pane}`} style={[s.pane, board && (pane === "receiving" ? s.boardReceiving : s.boardGiving), !visible && s.hidden]}>
     <View style={s.paneHead}>
       <View style={s.paneTitle}>
         <NavIcon name={pane === "receiving" ? "getCover" : "giveCover"} size={19} color={pane === "receiving" ? C.green : C.sky} />
@@ -171,6 +199,9 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
       {feed.truncated ? <Text style={s.caption}>The server returned a limited set of vehicles.</Text> : null}
       {reordered && !feed.denied ? <Btn small kind="graphite" icon="up" label="Show updates" onPress={applyOrder} testID={`desk-show-updates-${pane}`} /> : null}
     </View>
+    <PageScale.Provider value={scale}>
+    <View style={[s.scroll, scale !== 1 && ({ zoom: scale } as ViewStyle)]}>
+    {board && rows.length ? <BoardHead pane={pane} /> : null}
     <ScrollRegion ref={scroll} style={s.scroll} accessibilityLabel={`${paneLabel(pane)} vehicles`} testID={`desk-scroll-${pane}`}
       onScroll={event => { if (!visible) return; y.current = event.nativeEvent.contentOffset.y; if (y.current > 0) freeze(); }} scrollEventThrottle={32}
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }} keyboardShouldPersistTaps="handled">
@@ -179,7 +210,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
         const heading = group && (index === 0 || deadlineGroup(rows[index - 1], now) !== group) ? groupLabels[group] : null;
         return <View key={car.id}>
           {heading ? <Text accessibilityRole="header" style={s.group}>{heading}</Text> : null}
-          <DeskRow car={car} pane={pane} now={now} setNode={node => { if (node) nodes.current.set(car.id, node); else nodes.current.delete(car.id); }}
+          <DeskRow car={car} pane={pane} now={now} board={board} lit={changed.has(car.id)} setNode={node => { if (node) nodes.current.set(car.id, node); else nodes.current.delete(car.id); }}
             onRead={freeze} onOpen={() => { freeze(); selected.current = car.id; onOpen(); }} />
         </View>;
       })}
@@ -188,6 +219,8 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
       {feed.next && !feed.denied ? <View style={s.more}><Btn small kind="graphite" label={feed.loading ? "Loading…" : "Load more vehicles"}
         disabled={feed.loading} onPress={feed.more} testID={`desk-more-${pane}`} /></View> : null}
     </ScrollRegion>
+    </View>
+    </PageScale.Provider>
   </View>;
 }
 
@@ -218,7 +251,7 @@ export function TradingDesk({ access }: { access: { receiving: boolean; giving: 
     {!split && authorised.length > 1 ? <TabsBar segmented tabs={authorised} label="Trading desk feed" value={active}
       onChange={key => setPane(key === "giving" ? "giving" : "receiving")} testID="desk-tabs" /> : null}
     <View style={s.panes} onLayout={event => setWidth(event.nativeEvent.layout.width)} testID="desk-panes">
-      {authorised.map(item => <FeedPane key={item.key} pane={item.key} feed={feeds[item.key]} now={now}
+      {authorised.map(item => <FeedPane key={item.key} pane={item.key} feed={feeds[item.key]} now={now} board={desk}
         visible={split || item.key === active} restoreFocus={item.key === active} onOpen={() => setPane(item.key)} />)}
     </View>
     {access.giving ? <FeedDeadlinesSheet desk open={deadlines && !giving.denied} onClose={() => setDeadlines(false)} now={now} /> : null}
@@ -231,10 +264,13 @@ export function TradingDesk({ access }: { access: { receiving: boolean; giving: 
 
 const s = StyleSheet.create({
   frame: { flex: 1, minHeight: 0, backgroundColor: C.void },
-  deskBody: { flex: 1, minHeight: 0, paddingHorizontal: LAYOUT.gutterDesk, paddingTop: LAYOUT.pageTop, paddingBottom: LAYOUT.pageBottom, gap: 16 },
+  deskBody: { flex: 1, minHeight: 0, paddingHorizontal: 20, paddingTop: LAYOUT.pageTop, paddingBottom: LAYOUT.pageBottom, gap: 16 },
   phoneBody: { flex: 1, minHeight: 0, paddingHorizontal: LAYOUT.gutter, paddingBottom: 9, gap: 10 },
   panes: { flex: 1, minHeight: 0, flexDirection: "row", gap: 14 },
   pane: { flex: 1, minWidth: 0, minHeight: 0, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, overflow: "hidden" },
+  // The same shares at every width: the receiving side has more to show.
+  boardReceiving: { flex: 1.32, borderTopWidth: 3, borderTopColor: C.green },
+  boardGiving: { borderTopWidth: 3, borderTopColor: C.sky },
   hidden: { display: "none" },
   paneHead: { padding: 12, gap: 8, borderBottomWidth: 1, borderColor: C.mist },
   paneTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
@@ -243,6 +279,7 @@ const s = StyleSheet.create({
   search: { flex: 1, minWidth: 145 },
   scroll: { flex: 1, minHeight: 0 },
   row: { minHeight: 94, flexDirection: "row", alignItems: "center", gap: 10, padding: 11, borderBottomWidth: 1, borderColor: C.mist },
+  lit: { backgroundColor: C.greenTint, boxShadow: `inset 3px 0 0 ${C.green}` },
   hover: { backgroundColor: C.slate },
   focus: { backgroundColor: C.greenTint },
   photo: { width: 72, height: 48, borderRadius: radius.nav, backgroundColor: C.head, overflow: "hidden" },
