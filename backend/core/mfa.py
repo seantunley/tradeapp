@@ -36,7 +36,7 @@ from fastapi import HTTPException
 from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, WITHOUT_PHOTOS, _epoch, account_refusal, end_sessions, home_dealership,
                        password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
-from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
+from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, PHONE_SESSION_SECONDS, SESSION_IDLE_SECONDS, logger
 from core import jwt_keys, session_family
 from core.keyrings import FactorKeys, Unreadable, write_v2
 from core.db import db
@@ -218,7 +218,7 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
             raise HTTPException(401, refused)
-        ttl = session_seconds(user)  # the idle window: shorter for admins (SEC-05, test switch too)
+        ttl = session_seconds(user)  # the idle window: shorter for admins (SEC-05, test switch too), longer on a phone
         family = fid or session_family.new_id()
         same = {"mode": "rotate"}
         if fid:  # a renewal: the family decides under its lock whether this is a rotation or the same token again
@@ -249,7 +249,11 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
 
 def session_seconds(user: dict) -> int:
     """How long a session token lasts, which is how long its owner may sit idle: the app renews it while they work
-    (routes/auth.py POST /auth/renew). Admin, manager and group-manager (the roles that need a second factor): shorter."""
+    (routes/auth.py POST /auth/renew). Admin, manager and group-manager (the roles that need a second factor): shorter.
+    On a phone dealers and their managers have longer (#1553); admins, helpdesk staff and regional managers, who can
+    reach many dealerships, do not. Read from each request, so a renewal from a computer is back to its limit."""
+    if user.get("role") == "dealer" and session_family.on_phone():
+        return PHONE_SESSION_SECONDS
     return ADMIN_SESSION_SECONDS if role_requires_mfa(user) else SESSION_IDLE_SECONDS
 
 

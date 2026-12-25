@@ -99,7 +99,8 @@ On a shared host the browser can send the API cookie even for a static asset. Th
 the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
 the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
-A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
+A session ends one idle window after the person's last work, whether the device is online or not (#714). On a phone that is
+12 hours for dealers and their managers (#1553); see [Security](security-architecture.md). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
 memory of its own tab and returns only when the same person signs in there again. It is never written to the device, so
 closing or reloading the tab loses it. A saved draft is on the server and is not affected.

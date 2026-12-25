@@ -121,6 +121,7 @@ if IS_PRODUCTION:
 # in?" SESSION_WARN_SECONDS before). Before, a token was fixed at 12 hours (admins) or 7 days (dealers) from sign-in,
 # however busy they were, and ended mid-work. Dealers: 1 hour idle. Admin, manager and group-manager (SEC-05, they can
 # change every dealer's data): 30 minutes. Never longer than JWT_EXPIRES_IN, which remains the ceiling of any token.
+# On a phone (owner, 25 Dec 2026, #1553) dealers and their managers have 12 hours; TradeAPP's own staff do not.
 def _seconds(name: str, raw: str, default: int, low: int = 120) -> int:
     """A session length from the environment: a whole number of seconds, at least `low` (so a mistyped 0, a negative or
     text can't make every session end at once or never): otherwise the default, said in the log."""
@@ -137,8 +138,9 @@ def _seconds(name: str, raw: str, default: int, low: int = 120) -> int:
 
 SESSION_IDLE_SECONDS = min(_seconds("SESSION_IDLE_SECONDS", os.environ.get("SESSION_IDLE_SECONDS", ""), 3600), JWT_EXPIRES_IN)
 ADMIN_SESSION_SECONDS = min(_seconds("ADMIN_SESSION_SECONDS", os.environ.get("ADMIN_SESSION_SECONDS", ""), 1800), JWT_EXPIRES_IN)
+PHONE_SESSION_SECONDS = min(_seconds("PHONE_SESSION_SECONDS", os.environ.get("PHONE_SESSION_SECONDS", ""), 43200), JWT_EXPIRES_IN)
 # The "stay signed in?" warning comes this long before the end, never more than half the shortest window.
-SESSION_WARN_SECONDS = min(_seconds("SESSION_WARN_SECONDS", os.environ.get("SESSION_WARN_SECONDS", ""), 300, low=30), min(SESSION_IDLE_SECONDS, ADMIN_SESSION_SECONDS) // 2)
+SESSION_WARN_SECONDS = min(_seconds("SESSION_WARN_SECONDS", os.environ.get("SESSION_WARN_SECONDS", ""), 300, low=30), min(SESSION_IDLE_SECONDS, ADMIN_SESSION_SECONDS, PHONE_SESSION_SECONDS) // 2)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
 # Where dealer access requests and Support feedback are emailed (#211; today's address, owner's decision).
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "dave@fourbuy.co.za")

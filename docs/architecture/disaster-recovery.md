@@ -178,7 +178,7 @@ Restore the matching server, the map JSON and all three WebP illustrations. Rest
 
 Every request checks the sign-in's row in `session_families`. After a restore to an earlier point, anyone who signed in
 after that point has no row and must sign in again. A sign-out made after that point is lost too, so its token could work
-until that row's own end, at most one idle window after the recovery point. If the restore follows a stolen account or
+until that row's own end, at most one idle window after the recovery point (up to 12 hours for a phone, #1553). If the restore follows a stolen account or
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
