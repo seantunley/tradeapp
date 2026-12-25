@@ -6,6 +6,7 @@ import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQua
 import { FEED_DAYS } from "@/src/redesign/carStatus";
 import { draftWriter } from "../draftCheckpoint";
 import { notesHolder } from "../guidedInspection";
+import type { SavedLine } from "../inspectionAnswers";
 
 /** Every field of the submission form, with its setter. */
 export function useSubmitFields() {
@@ -75,6 +76,8 @@ export function useSubmitFields() {
     photos: string[];
     /** The part of the car ("Rear bumper"), from the redesigned Submit (#211). */
     area?: string;
+    /** The line the car already holds, when completing one loaded unseen (#1533). */
+    saved?: SavedLine;
   }[]>([]);
   // Dealer portal redesign (#211): body type (Give cover filters by it) and the dealer's one-word overall condition.
   const [bodyType, setBodyType] = useState<string | null>(null);

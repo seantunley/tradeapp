@@ -57,6 +57,12 @@ NOTIFICATION_PREF_KEYS = {
         "roles": ["dealer"],
         "channels": ["push", "email"],
     },
+    "cover_completed": {
+        "label": "Condition added to a car I covered",
+        "description": "When a dealer adds the condition and recon of a car you covered before they had seen it.",
+        "roles": ["dealer"],
+        "channels": ["push", "email"],
+    },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
         "description": "When a new car matches one of your saved Give cover searches, by push, email or WhatsApp as "

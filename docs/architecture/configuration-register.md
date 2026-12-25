@@ -573,6 +573,10 @@ This work adds no setting. The connection pool keeps statements of any length pr
 
 No new setting, secret or switch. A new valuation takes the dealership's present name from its record ([submission builder](../../backend/services/submission_builder.py)). An admin's existing Active switch on a dealership now also decides whether its cars are in Give Cover. The saved-search scan after a car's first Trust Report runs only while `STORED_DOCUMENTS_ENABLED` is on.
 
+## Completing a car loaded unseen (#1533, in review)
+
+No new setting, secret or server switch. Dealers get one more notification choice, `cover_completed`, in Profile, Preferences ([account routes](../../backend/routes/account.py)).
+
 ## After the UX check of 25 December 2026 (#1536)
 
 The app's display name, the register's descriptions and the default labels spell the brand "TradeApp". No setting was added, renamed or given a new default, and the app identity stays `za.co.tradeapp.app`. An entry of the secrets register opens in the cockpit's one pop-up instead of a side sheet.
