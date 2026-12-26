@@ -62,7 +62,7 @@ When independent storage is configured, the [health panel](../../mobile/src/feat
 
 ### Audit scan evidence (14 December 2026, #926)
 
-For after-hours findings, [the scanner](../../backend/core/log_scans.py) keeps the work window, daily count, first and last times and a sample of methods and paths. The shared wall receives area labels from a fixed vocabulary and process-specific aliases. Original actions remain in the restricted findings register. Replay omits evidence that changed after the opening event.
+For after-hours findings, [the scanner](../../backend/core/log_scans.py) keeps the work window, daily count, first and last times and a sample of methods and paths. The shared wall receives area labels from a fixed vocabulary and process-specific aliases. Original actions remain in the restricted findings register. Replay omits evidence that changed after the opening event. The list of known errors (`log_scan_known_errors`) stores each error's signature. New signatures leave out the whole VIN, not only its digits (#1575); the log line itself still quotes it, for admins only.
 
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
 checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
