@@ -578,7 +578,7 @@ Railway service one replica, configured readiness path /api/operations/ready, ti
 | 403 before route | Check Worker screening, Railway origin gate, CSRF/CORS, account and tenant; edge response versus app request ID |
 | 401 after switch | Check captured generation, current session epoch, factor requirement; stale request must not sign out new session |
 | 429 | Identify Worker category or app security/partner limit, respect Retry-After; NAT can share visitor IP budget |
-| 503 busy | Distinguish edge missing limiter/secret, admission and pool/lock/statement timeout; check readiness, metrics and DB pool |
+| 503 busy | Distinguish edge missing limiter/secret, admission and pool/lock/statement timeout; check readiness, metrics and DB pool. A failed readiness check logs which part failed, under `readiness` (#1576) |
 | Slow home/list | Check endpoint template timing, payload size, media projections, DB warm state, client reload behaviour; do not cache private API globally |
 | Duplicate submission after network loss | Reconcile prior dealer/key before retry; confirm unique index; preserve original key |
 | Missing callback | Check signed timestamp, origin delivery route, ledger lease, vendor retry and certificate fetch; do not disable authentication |

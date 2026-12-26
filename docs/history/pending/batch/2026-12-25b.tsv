@@ -1,4 +1,4 @@
-docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
+docs/architecture/api-architecture.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571), and a failed readiness check logs which part failed (#1576). Only those points were checked. |
 docs/architecture/configuration-register.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
 docs/architecture/database-architecture.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
 docs/architecture/database-collection-register.md	| 2026-12-25 | {version} | Notes about merged work no longer say "in review" (#1571). Only those notes were checked. |
@@ -15,3 +15,6 @@ docs/modules/web-recovery.md	| 2026-12-25 | {version} | Merges that leave the AP
 docs/architecture/billing.md	| 2026-12-26 | {version} | Billing is off in development again (#927). Only that paragraph was checked. |
 docs/architecture/audit-and-logging.md	| 2026-12-26 | {version} | An error's signature leaves out VINs (#1575), and a failed health check says what failed (#1576). Only that point was checked. |
 docs/architecture/data-governance.md	| 2026-12-26 | {version} | Error signatures leave out the VIN (#1575). Only that sentence was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
+docs/architecture/operations-control-centre.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
