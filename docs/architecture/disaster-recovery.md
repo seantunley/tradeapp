@@ -138,7 +138,7 @@ histograms and empty recent connection and acquisition failure lists. The operat
 collector never persists them, so a database restore cannot recover them. Record the
 observation and process start times privately before a planned restart. During an
 outage the operator endpoint may itself lose authentication. Use external probes and
-the readiness checks in the recovery drill to establish the time service returned.
+the readiness checks in the recovery drill to establish the time service returned. In economy mode (development) a good readiness answer is reused for six hours (#1577), so restart the API or open the Operations diagnostics for a fresh one.
 
 ### Market checks after a restart (#982)
 
