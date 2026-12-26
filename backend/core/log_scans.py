@@ -801,13 +801,14 @@ async def trail_integrity(p: Pass) -> list[dict]:
 AREAS = {"notifications": "Notifications", "auth": "Sign-in", "mfa": "Sign-in", "billing": "Billing", "client": "The app",
          "audit": "The audit trail", "governance": "The audit trail", "jobs": "Background jobs", "worker": "Background jobs",
          "pdf": "Reports and PDFs", "pdf_valuation": "Reports and PDFs", "storage": "File storage", "cover": "Covers",
-         "submissions": "Cars", "partner": "Partner API", "uvicorn": "The web server", "startup": "Start-up"}
+         "submissions": "Cars", "partner": "Partner API", "uvicorn": "The web server", "startup": "Start-up",
+         "governance.request": "The API", "governance.unhandled": "The API", "readiness": "The server's health check"}
 
 
 def _area(scope: str) -> str:
     """notifications.dispatch -> 'Notifications'; an unknown scope reads as its own words."""
     head = (scope or "").split(".")[0]
-    return AREAS.get(head) or (head.replace("_", " ").capitalize() if head else "An unnamed part of the server")
+    return AREAS.get(scope) or AREAS.get(head) or (head.replace("_", " ").capitalize() if head else "An unnamed part of the server")
 
 
 def _said(row: dict) -> str:
