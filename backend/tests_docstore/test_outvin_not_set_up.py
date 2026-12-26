@@ -2,6 +2,7 @@
 ordered or charged, nothing is logged as a failure), and on the operations cockpit's vehicle data card."""
 import asyncio
 
+import httpx
 import pytest
 
 from test_api_core import URL, auth, run
@@ -27,6 +28,28 @@ def test_client_answers_not_set_up_without_calling_or_logging(no_outvin, monkeyp
     assert "aren't available" in got["error"] and "Nothing was ordered or charged" in got["error"]
     assert "outvin" not in got["error"].lower()  # dealers never learn the data source (owner, 5 December 2026)
     assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+
+@pytest.mark.parametrize("failure, reason", [
+    (RuntimeError("outvin: quota exhausted"), "outvin: quota exhausted"),
+    (httpx.RemoteProtocolError("GET https://user:secret@host/ broke"), "RemoteProtocolError"),  # its type, not its text
+])
+def test_a_failed_lookup_says_why_and_is_one_error_for_every_vin(monkeypatch, caplog, failure, reason):
+    """#1575: the alert shows only the message, and a VIN's letters made one failure look new for each make."""
+    from core.log_scans import signature
+    from services import outvin_client
+    monkeypatch.setattr(outvin_client, "OUTVIN_USERNAME", "u")
+    monkeypatch.setattr(outvin_client, "OUTVIN_PASSWORD", "p")
+
+    async def fails(_vin):
+        raise failure
+    monkeypatch.setattr(outvin_client, "_fetch_raw", fails)
+    for vin in ("WVWZZZ1KZAM123456", "WBA8E9C50GK654321"):
+        assert asyncio.run(outvin_client.fetch_outvin_spec(vin)) == {"status": "error", "error": outvin_client.UNAVAILABLE}
+    said = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert said == [f"outvin: raw fetch failed for VIN {vin}: {reason}" for vin in ("WVWZZZ1KZAM123456", "WBA8E9C50GK654321")]
+    assert {signature("outvin", line) for line in said} == {f"outvin: outvin: raw fetch failed for VIN #: {reason}"}
 
 
 def test_startup_says_outvin_is_switched_off(no_outvin, caplog):

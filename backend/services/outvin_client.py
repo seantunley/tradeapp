@@ -381,8 +381,9 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
     # 2026). The logs keep the detail.
     try:
         raw = await _fetch_raw(vin)
-    except Exception:
-        logger.exception("outvin: raw fetch failed for VIN %s", vin)
+    except Exception as e:
+        # The reason is in the message, so the cockpit's alert carries it (#1575): our own words, or the error's type.
+        logger.exception("outvin: raw fetch failed for VIN %s: %s", vin, e if type(e) is RuntimeError else type(e).__name__)
         return {"status": "error", "error": UNAVAILABLE}
 
     if raw.get("__outvin_status__") == "not_found":
