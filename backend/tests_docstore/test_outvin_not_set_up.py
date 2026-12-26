@@ -52,6 +52,20 @@ def test_a_failed_lookup_says_why_and_is_one_error_for_every_vin(monkeypatch, ca
     assert {signature("outvin", line) for line in said} == {f"outvin: outvin: raw fetch failed for VIN #: {reason}"}
 
 
+def test_a_429_keeps_the_vendors_own_words(monkeypatch, caplog):
+    """#1575: 25 December's 429 was logged as "top up", which may not have been the cause."""
+    from services import outvin_client
+    monkeypatch.setattr(outvin_client, "OUTVIN_USERNAME", "u")
+    monkeypatch.setattr(outvin_client, "OUTVIN_PASSWORD", "p")
+
+    async def busy(_client, _url, **_kw):
+        return httpx.Response(429, headers={"Retry-After": "60"}, text="Too Many Attempts.")
+    monkeypatch.setattr(httpx.AsyncClient, "get", busy)
+    got = asyncio.run(outvin_client.fetch_outvin_spec("WVWZZZ1KZAM123456"))
+    assert got == {"status": "error", "error": outvin_client.UNAVAILABLE}  # the dealer reads none of it
+    assert "429, retry after 60" in caplog.text and "Too Many Attempts." in caplog.text
+
+
 def test_startup_says_outvin_is_switched_off(no_outvin, caplog):
     from core import startup
     startup._report_configuration()

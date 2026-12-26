@@ -179,8 +179,10 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
                     "(or contact support@outvin.com) before ordering more decodes."
                 )
             if r.status_code == 429:
+                # Too many requests in a short time, or a used-up quota: only the vendor's own words tell which (#1575).
                 raise RuntimeError(
-                    "outvin: quota exhausted — top up your Outvin account or wait for reset."
+                    f"outvin: too many requests or quota used up (429, retry after {r.headers.get('retry-after') or 'not given'}): "
+                    f"{r.text[:200]!r}"
                 )
             if 500 <= r.status_code < 600:
                 # Transient origin/gateway error. Retry once, then give up
