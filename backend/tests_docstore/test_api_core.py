@@ -175,6 +175,7 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     async def busy(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
     monkeypatch.setattr(outvin, "_fetch_raw", busy)
+    outvin._held.clear()
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["status"] == "not_found" and spec.get("transient") is True  # try again, not "no records" (#510)
     assert "Nothing was charged" in spec["error"] and "for this make" in spec["error"]
@@ -183,6 +184,7 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     async def unreachable(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": -1}
     monkeypatch.setattr(outvin, "_fetch_raw", unreachable)
+    outvin._held.clear()
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["error"] == ("The factory options report couldn't be fetched just now. Nothing was charged. "
                              "Try again in a few minutes.")
@@ -192,6 +194,7 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     async def not_on_file(_vin):  # a genuine "no data" answer: no transient marker, so it stays "no records"
         return {"__outvin_status__": "not_found"}
     monkeypatch.setattr(outvin, "_fetch_raw", not_on_file)
+    outvin._held.clear()
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["status"] == "not_found" and "transient" not in spec
 

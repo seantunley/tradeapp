@@ -59,6 +59,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import time
 from typing import Any, Optional
 
 import httpx
@@ -73,6 +74,13 @@ OUTVIN_PASSWORD = os.environ.get("OUTVIN_PASSWORD", "")
 # the username and password are what "set up" means.
 NOT_SET_UP = "Factory options reports aren't available right now. Nothing was ordered or charged."
 UNAVAILABLE = "The factory options report couldn't be fetched just now. Nothing was charged. Try again later."
+
+
+# After a failed or empty answer the same VIN is not sent to the supplier again for this long: the order box stays open
+# after a failure, and on 25 December one car was sent six times in two minutes, two of them refused with a 429 (#1579).
+# ponytail: in this server's memory, as the API runs one worker; a restart forgets it.
+HOLD_S = 300
+_held: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def configured() -> bool:
@@ -379,6 +387,19 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
     if not configured():  # expected on a server without the account: a plain answer, not a logged failure
         return {"status": "error", "not_set_up": True, "error": NOT_SET_UP}
 
+    now = time.monotonic()
+    for old in [v for v, (until, _) in _held.items() if until <= now]:
+        del _held[old]
+    if vin in _held:
+        return dict(_held[vin][1])
+    got = await _ask(vin)
+    if got.get("status") != "ok":
+        _held[vin] = (time.monotonic() + HOLD_S, got)
+    return got
+
+
+async def _ask(vin: str) -> dict[str, Any]:
+    """One lookup at the supplier and its answer in our words."""
     # Every "error" below reaches dealers, so none names the vendor or carries an exception's text (owner, 5 December
     # 2026). The logs keep the detail.
     try:

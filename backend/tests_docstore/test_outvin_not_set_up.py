@@ -8,6 +8,12 @@ import pytest
 from test_api_core import URL, auth, run
 
 
+@pytest.fixture(autouse=True)
+def nothing_held():
+    from services import outvin_client
+    outvin_client._held.clear()
+
+
 @pytest.fixture
 def no_outvin(monkeypatch):
     from services import outvin_client
@@ -64,6 +70,36 @@ def test_a_429_keeps_the_vendors_own_words(monkeypatch, caplog):
     got = asyncio.run(outvin_client.fetch_outvin_spec("WVWZZZ1KZAM123456"))
     assert got == {"status": "error", "error": outvin_client.UNAVAILABLE}  # the dealer reads none of it
     assert "429, retry after 60" in caplog.text and "Too Many Attempts." in caplog.text
+
+
+def test_a_failed_vin_is_not_sent_again_for_five_minutes(monkeypatch):
+    """#1579: each tap on Order report went straight to the supplier. Another car, or the same one later, is asked."""
+    from services import outvin_client
+    monkeypatch.setattr(outvin_client, "OUTVIN_USERNAME", "u")
+    monkeypatch.setattr(outvin_client, "OUTVIN_PASSWORD", "p")
+    now, asked = [1000.0], []
+    monkeypatch.setattr(outvin_client.time, "monotonic", lambda: now[0])
+
+    async def raw(vin):
+        asked.append(vin)
+        if vin.startswith("WBA"):
+            return {"data": {"vehicle": {"vin": vin}}}
+        return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
+    monkeypatch.setattr(outvin_client, "_fetch_raw", raw)
+
+    async def scenario():
+        first = await outvin_client.fetch_outvin_spec("WVWZZZ1KZAM123456")
+        assert first["transient"] is True
+        for _ in range(5):
+            assert await outvin_client.fetch_outvin_spec("wvwzzz1kzam123456 ") == first
+        assert asked == ["WVWZZZ1KZAM123456"]
+        for _ in range(2):  # an answer with options is never held: the order keeps it
+            assert (await outvin_client.fetch_outvin_spec("WBA8E9C50GK654321"))["status"] == "ok"
+        assert asked[1:] == ["WBA8E9C50GK654321"] * 2
+        now[0] += outvin_client.HOLD_S
+        await outvin_client.fetch_outvin_spec("WVWZZZ1KZAM123456")
+        assert asked[3:] == ["WVWZZZ1KZAM123456"] and len(outvin_client._held) == 1
+    asyncio.run(scenario())
 
 
 def test_startup_says_outvin_is_switched_off(no_outvin, caplog):
