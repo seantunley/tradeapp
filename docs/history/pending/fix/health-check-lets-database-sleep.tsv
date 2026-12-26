@@ -2,4 +2,3 @@ docs/architecture/api-architecture.md	| 2026-12-26 | {version} | Economy mode re
 docs/architecture/disaster-recovery.md	| 2026-12-26 | {version} | Economy mode reuses a good readiness answer for six hours (#1577). Only that point was checked. |
 docs/architecture/ha-slo-and-operations.md	| 2026-12-26 | {version} | Economy mode reuses a good readiness answer for six hours (#1577). Only that point was checked. |
 docs/architecture/operations-control-centre.md	| 2026-12-26 | {version} | Economy mode reuses a good readiness answer for six hours (#1577). Only that point was checked. |
-docs/deployment/development-foundation.md	| 2026-12-26 | {version} | Economy mode reuses a good readiness answer for six hours (#1577). Only that point was checked. |
