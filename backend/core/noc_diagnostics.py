@@ -17,7 +17,7 @@ def test(label, value, passed, next_step=""):
 async def operations():
     from core import ops_readiness
     from routes.operations import job_health, request_metrics
-    ready = await ops_readiness.check()
+    ready = await ops_readiness.check(fresh=True)
     checks = ready["checks"]
     jobs = [j for j in job_health() if j.get("enabled")]
     failed = [j for j in jobs if j["status"] in ("failed", "stopped") or j["health"] == "failed"]

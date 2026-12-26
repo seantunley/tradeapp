@@ -56,6 +56,36 @@ def test_the_answer_expires_and_a_failure_is_not_kept_forever(r, monkeypatch):
     assert len(r.calls) == 2
 
 
+def test_in_economy_mode_the_health_check_lets_the_database_sleep(r, monkeypatch):
+    """#1577: Railway asks every 30 seconds all day. A good answer lasts six hours; a bad one does not."""
+    from core import economy
+    monkeypatch.setattr(r, "CACHE_S", 0)
+    clock = [1000.0]
+    monkeypatch.setattr(r.time, "monotonic", lambda: clock[0])
+    answer = [("unreachable", "unknown")]
+
+    async def state():
+        r.calls.append(1)
+        return answer[0]
+    monkeypatch.setattr(r, "_database_state", state)
+
+    def polls(n):
+        before = len(r.calls)
+        for _ in range(n):
+            clock[0] += 30
+            asyncio.run(r.check())
+        return len(r.calls) - before
+
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    assert polls(3) == 3                                   # not good yet: asked every time
+    answer[0] = ("writable", "present")
+    assert polls(economy.SHARED_WAKE_S // 30) == 1         # six hours of polling, one look at the database
+    assert polls(1) == 1
+    assert asyncio.run(r.check(fresh=True))["ready"] and len(r.calls) == 6  # an admin's own check still looks
+    monkeypatch.setenv("APP_ECONOMY_MODE", "false")
+    assert polls(3) == 3                                   # production is as before
+
+
 def test_a_cancelled_caller_does_not_cancel_the_shared_check(r):
     async def go():
         leaving = asyncio.ensure_future(r.check())
