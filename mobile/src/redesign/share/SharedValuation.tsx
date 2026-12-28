@@ -21,7 +21,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { sharedName } from "./invitation";
 import { sastLocaleString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
-import { km, rand } from "../format";
+import { km, reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { PublicBar } from "../support/PublicBar";
@@ -200,7 +200,7 @@ function Summary({ car, desk }: { car: Shared["car"]; desk: boolean }) {
   const items = [
     ["Condition", conditionLabel(car)],
     ["Service history", service?.startsWith("Full,") ? "Full" : service],
-    ["Est. recon", car.reconditioning_total_zar != null || car.reconditioning_items?.length ? rand(reconTotal(car)) : null],
+    ["Est. recon", car.reconditioning_total_zar != null || car.reconditioning_items?.length ? reconRand(reconTotal(car)) : null],
   ];
   return (
     <View style={[s.card, s.summary, desk && { paddingVertical: 20 }]} testID="share-summary">

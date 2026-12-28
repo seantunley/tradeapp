@@ -4,7 +4,7 @@ docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | No car scr
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
 docs/architecture/notifications-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
 docs/modules/inspection-assistance.md	| 2026-12-28 | {version} | The Extras fitted choices are gone (#1586). Only that sentence was checked. |
-docs/modules/capacity.md	| 2026-12-28 | {version} | The gap the shared-limits tests leave between a block and its release (#1588). Only that sentence was checked. |
+docs/modules/capacity.md	| 2026-12-28 | {version} | How the shared-limits tests order a block and its release (#1588). Only that sentence was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Recon lines fold into sections (#1589), the My Valuations phone card (#1590) and the phone bars on an iPhone app that opens short (#1338). Only those sentences were checked. |
 docs/architecture/pwa-architecture.md	| 2026-12-28 | {version} | The status bar an installed iPhone app asks for (#1338). Only that sentence was checked. |
 docs/modules/recon-estimates.md	| 2026-12-28 | {version} | Saved recon lines are grouped into sections with totals (#1589). Only that paragraph was checked. |

@@ -4,7 +4,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Clock from "lucide-react-native/icons/clock";
 
-import { km, rand } from "../format";
+import { km, reconRand } from "../format";
 import { body } from "../fonts";
 import { ReconSection, reconSections } from "../ReconSections";
 import { C, CONTROL } from "../tokens";
@@ -49,7 +49,7 @@ function Condition({ sub }: { sub: Sub }) {
 
 function Recon({ sub }: { sub: Sub }) {
   const items: any[] = sub.reconditioning_items ?? [];
-  return <Card title="Reconditioning" style={{ flexGrow: 0 }} right={sub.unseen ? null : <Text style={s.total}>{rand(reconTotal(sub))}</Text>}>
+  return <Card title="Reconditioning" style={{ flexGrow: 0 }} right={sub.unseen ? null : <Text style={s.total}>{reconRand(reconTotal(sub))}</Text>}>
     {sub.unseen ? subjectToView : items.length ? <Lines>
       {reconSections(items).map(section => <ReconSection key={section.name} section={section} compact />)}
     </Lines> : <Text style={[ds.small, s.none]}>No items listed.</Text>}

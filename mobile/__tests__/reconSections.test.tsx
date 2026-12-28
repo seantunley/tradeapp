@@ -5,6 +5,7 @@ import React from "react";
 
 import { reconSections } from "@/src/redesign/ReconSections";
 import { Recon } from "@/src/redesign/give/DetailSections";
+import { reconRand } from "@/src/redesign/format";
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
 
 const items = [
@@ -38,3 +39,9 @@ it.each([["the car page", <ReconTab key="t" items={items} condition="Good" compa
     expect(screen.queryByText("Polish")).toBeNull();
     expect(screen.getByTestId("recon-section-Tyres").props.accessibilityRole).toBeUndefined(); // nothing more to show
   });
+
+it("shows the card's total to the cent, as its one section does", async () => {
+  await render(<Recon sub={{ reconditioning_items: [items[2]] }} />);
+  expect(screen.getAllByText("R 5 200.50")).toHaveLength(2);
+  expect(reconRand(5200)).toBe("R 5 200");
+});

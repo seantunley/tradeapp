@@ -8,7 +8,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { panelsText } from "@/src/features/submit/options";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
-import { dayMonth, km, rand, randK } from "../format";
+import { dayMonth, km, rand, randK, reconRand } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { ReconSection, reconSections } from "../ReconSections";
@@ -257,8 +257,8 @@ export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
   if (sub?.unseen) return <SubjectToView compact={compact} title={compact ? "Reconditioning" : "Reconditioning estimate"} />;
   return (
     <Section title={compact ? "Reconditioning" : "Reconditioning estimate"} compact={compact}
-      right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text> : undefined}>
-      {compact ? <Text style={s.compactTotal}>{rand(total)}</Text> : null}
+      right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{reconRand(total)}</Text> : undefined}>
+      {compact ? <Text style={s.compactTotal}>{reconRand(total)}</Text> : null}
       {items.length ? <Rows>
         {reconSections(items).map(section => <ReconSection key={section.name} section={section} />)}
       </Rows> : <Text style={compact ? s.summaryText : [body(400), s.l13, { color: t.muted }]}>
@@ -337,7 +337,7 @@ export const facts = (sub: any, closes: string) => {
   const v = carValues(sub); // the estimate, when it stands in, is labelled as one (#704)
   return [
     [v.estimate ? "Est. trade" : "Trade", rand(v.trade)], [v.estimate ? "Est. retail" : "Retail", rand(v.retail)],
-    ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
+    ["Recon est.", reconRand(reconTotal(sub))], ["Closes", closes || "—"],
   ];
 };
 

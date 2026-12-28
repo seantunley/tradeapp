@@ -8,7 +8,7 @@ import { BackHandler, Image, Pressable, StyleSheet, Text, useWindowDimensions, V
 
 import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
-import { dayMonth, dayMonthYear, km, rand } from "../format";
+import { dayMonth, dayMonthYear, km, rand, reconRand } from "../format";
 import { conditionRows } from "../give/DetailSections";
 import { fuelOf, transOf } from "../give/filters";
 import { carTitle, Gallery } from "../give/OpenCar";
@@ -109,7 +109,7 @@ function CarView({ id, title: known }: { id: string; title: string }) {
         <Rows rows={facts} />
       </Panel>
       <Panel title="Condition & service" sub={conditionLabel(car) ?? undefined}><Rows rows={[...conditionRows(car, true), ...scores]} /></Panel>
-      <Panel title="Reconditioning" sub={recon.length ? rand(reconTotal(car)) : undefined}>
+      <Panel title="Reconditioning" sub={recon.length ? reconRand(reconTotal(car)) : undefined}>
         {recon.length ? reconSections(recon).map((section, i) => <View key={section.name} style={i > 0 && s.rule}><ReconSection section={section} compact /></View>)
           : <Text style={[s.note, { paddingVertical: 10 }]}>No items listed.</Text>}
       </Panel>
