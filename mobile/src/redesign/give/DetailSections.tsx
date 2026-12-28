@@ -11,6 +11,7 @@ import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
+import { ReconSection, reconSections } from "../ReconSections";
 import { Reveal } from "../Reveal";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
@@ -258,12 +259,9 @@ export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
     <Section title={compact ? "Reconditioning" : "Reconditioning estimate"} compact={compact}
       right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text> : undefined}>
       {compact ? <Text style={s.compactTotal}>{rand(total)}</Text> : null}
-      {items.length ? items.map((r, i) => (
-        <View key={i} style={[s.kv, { borderBottomColor: t.divider }]}>
-          <Text style={[body(400), s.l13, { color: t.text, flexShrink: 1 }]}>{r?.category}{r?.area || (r?.label && r.label !== r.category) ? <Text style={{ color: t.muted }}>{` · ${r.area || r.label}`}</Text> : null}</Text>
-          <Text style={[body(500), s.l13, { color: t.text }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
-        </View>
-      )) : <Text style={compact ? s.summaryText : [body(400), s.l13, { color: t.muted }]}>
+      {items.length ? <Rows>
+        {reconSections(items).map(section => <ReconSection key={section.name} section={section} />)}
+      </Rows> : <Text style={compact ? s.summaryText : [body(400), s.l13, { color: t.muted }]}>
         {compact ? "No items listed." : "No reconditioning listed."}
       </Text>}
     </Section>

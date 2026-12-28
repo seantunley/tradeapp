@@ -55,7 +55,7 @@ export function Split({ children, testID }: { children: [React.ReactNode, React.
   </View>;
 }
 
-/** Three equal columns. */
+/** Three equal columns, each as tall as what it holds: a list opened in one leaves the others alone (#1589). */
 export function Thirds({ children, testID }: { children: React.ReactNode[]; testID?: string }) {
   return <View style={d.thirds} testID={testID}>{children.map((child, i) => <View key={i} style={d.third}>{child}</View>)}</View>;
 }
@@ -155,7 +155,7 @@ const d = StyleSheet.create({
   split: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 12 },
   wide: { flexGrow: 1.34, flexShrink: 1, flexBasis: 536, minWidth: 0 },
   slim: { flexGrow: 1, flexShrink: 1, flexBasis: 400, minWidth: 0 },
-  thirds: { flexDirection: "row", alignItems: "stretch", gap: 12 },
+  thirds: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   third: { flex: 1, minWidth: 0, gap: 12 },
   card: { flexGrow: 1, minWidth: 0, paddingVertical: 14, paddingHorizontal: 16 },
   // Above the rows below it, so its ⓘ opens over them.

@@ -6,6 +6,7 @@ import Clock from "lucide-react-native/icons/clock";
 
 import { km, rand } from "../format";
 import { body } from "../fonts";
+import { ReconSection, reconSections } from "../ReconSections";
 import { C, CONTROL } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
@@ -50,8 +51,7 @@ function Recon({ sub }: { sub: Sub }) {
   const items: any[] = sub.reconditioning_items ?? [];
   return <Card title="Reconditioning" style={{ flexGrow: 0 }} right={sub.unseen ? null : <Text style={s.total}>{rand(reconTotal(sub))}</Text>}>
     {sub.unseen ? subjectToView : items.length ? <Lines>
-      {items.map((r, i) => <Line key={i} strong label={r?.category || "Reconditioning"}
-        sub={r?.area || (r?.label !== r?.category ? r?.label : undefined)} value={rand(Number(r?.amount_zar) || 0)} />)}
+      {reconSections(items).map(section => <ReconSection key={section.name} section={section} compact />)}
     </Lines> : <Text style={[ds.small, s.none]}>No items listed.</Text>}
   </Card>;
 }

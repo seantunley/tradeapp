@@ -3,7 +3,7 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
+import { manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import type { DetailPhotos } from "./useDetailPhotos";
 import { CompleteVehicleButton } from "./completeOffer";
@@ -17,6 +17,7 @@ import { Row, Rows } from "../ui";
 import { ds } from "./desktopStyles";
 import { BodyPanels } from "./BodyPanels";
 import { ReconManagement } from "../recon/management/Entry";
+import { ReconSection, reconSections } from "../ReconSections";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -100,13 +101,7 @@ export function ReconTab({ items, condition, panels, unseen, compact, panelsEdit
       {/* Left out (undefined) where the fact blocks above already show them (phone vehicle page, #1342). */}
       {condition !== undefined ? <Row compact={compact} label={name("Overall")} value={figure(condition || "—")} /> : null}
       {marked}
-      {items.map((r, i) => {
-        const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
-        return (
-          <Row compact={compact} key={i} label={<Text style={[compact ? [ds.rowLabel, ds.rowName] : TYPE.textMd, { color: C.white, flexShrink: 1 }]}>{isDetail(r?.body_panel) ? area : r?.category || "Reconditioning"}{area && !isDetail(r?.body_panel) ? <Text style={[{ color: C.sand }, compact && body(400)]}>{` · ${area}`}</Text> : null}</Text>}
-            value={figure(reconRand(Number(r?.amount_zar) || 0))} />
-        );
-      })}
+      {reconSections(items).map(section => <ReconSection key={section.name} section={section} compact={compact} />)}
       <Row compact={compact} label={compact ? <Text style={[ds.rowLabel, ds.rowName]}>Recon estimate</Text> : "Recon estimate"} value={figure(reconRand(total))} />
     </Rows>
   );
