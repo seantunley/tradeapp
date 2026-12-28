@@ -41,6 +41,8 @@ it.each([
   ["VOLKSWAGEN", "UP!", "MOVE UP! 1.0 3DR", "Volkswagen/Up!", "Volkswagen/UP"],
   ["ABARTH", "500/695", "ABARTH 595 1.4T", "Abarth/595", "Abarth/500/695"],
   ["MG", "ZS", "ZS 1.5 LUXURY A/T", "MG/ZS", "MG/MG ZS"],
+  ["CHERY", "OMODA", "OMODA C5 1.5T STYLE", "Omoda/C5", "Omoda/C5"], // "Omoda" is a model name on WeBuyCars too
+  ["OMODA", "C7", "C7 1.6T LUXURY", "Omoda/C7", "Omoda/C7"],
 ])("%s %s, %s", (make, model, derivative, autotrader, webuycars) => {
   const name = (site: "autotrader" | "webuycars") => Object.values(siteNames(site, make, model, derivative)!).join("/");
   expect([name("autotrader"), name("webuycars")]).toEqual([autotrader, webuycars]);

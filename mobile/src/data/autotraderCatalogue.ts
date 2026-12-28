@@ -224,6 +224,28 @@ function normKey(s: string): string {
     .trim();
 }
 
+/** Other spellings of a make, lower case. */
+export const AUTOTRADER_ALIASES: Record<string, string> = {
+  vw: "Volkswagen",
+  volkswagon: "Volkswagen",
+  "mercedes benz": "Mercedes-Benz",
+  "mercedes-benz": "Mercedes-Benz",
+  mercedes: "Mercedes-Benz",
+  landrover: "Land Rover",
+  "land-rover": "Land Rover",
+  "range rover": "Land Rover",
+  "great wall motors": "GWM",
+  "great wall": "GWM",
+  greatwall: "GWM",
+  mini: "Mini",
+  "mini cooper": "Mini",
+  kia: "Kia",
+  "alfa romeo": "Alfa Romeo",
+  alfaromeo: "Alfa Romeo",
+  "gac motor": "GAC",
+  riddara: "Geely",
+};
+
 /**
  * Case-insensitive lookup for a make. Handles common Kredo/dealer
  * aliases (`"LAND ROVER"` → `"Land Rover"`, `"VW"` → `"Volkswagen"`,
@@ -240,28 +262,7 @@ export function resolveAtMake(raw?: string | null): string | null {
   }
 
   // 2. Common aliases.
-  const aliases: Record<string, string> = {
-    vw: "Volkswagen",
-    volkswagon: "Volkswagen",
-    "mercedes benz": "Mercedes-Benz",
-    "mercedes-benz": "Mercedes-Benz",
-    mercedes: "Mercedes-Benz",
-    landrover: "Land Rover",
-    "land-rover": "Land Rover",
-    "range rover": "Land Rover",
-    "great wall motors": "GWM",
-    "great wall": "GWM",
-    greatwall: "GWM",
-    mini: "Mini",
-    "mini cooper": "Mini",
-    kia: "Kia",
-    KIA: "Kia",
-    "alfa romeo": "Alfa Romeo",
-    alfaromeo: "Alfa Romeo",
-    "gac motor": "GAC",
-    riddara: "Geely",
-  };
-  const alias = aliases[s.toLowerCase()] || aliases[s.toUpperCase()];
+  const alias = AUTOTRADER_ALIASES[s.toLowerCase()];
   if (alias) return alias;
 
   // 3. Loose match — strip punctuation / whitespace and compare.

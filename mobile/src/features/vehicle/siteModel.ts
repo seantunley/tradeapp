@@ -21,7 +21,7 @@ function startOf(names: string[], text: string): string | null {
 
 // Cars whose own name doesn't say which model a site files them under. [make, "MODEL | DERIVATIVE", names to try]:
 // the first name the site has wins, so one row serves both sites. Read from the sites' own lists on 28 Dec 2026.
-const FILED: [make: string, car: RegExp, names: string[]][] = [
+export const FILED: [make: string, car: RegExp, names: string[]][] = [
   ["Abarth", /\| (?:ABARTH )?(500|595|695)\b/, ["$1", "500/695"]],
   ["BMW", /\| GRAN TURISMO/, ["5 Series Gran Turismo", "5 Series"]],
   ["BMW", /\| 6\d\d\w* GRAN TURISMO/, ["6 Series Gran Turismo", "6 Series"]],
@@ -116,7 +116,10 @@ export function siteModel(names: string[], make: string, model: string, fullDeri
     if (hit) return hit;
   }
   const amg = own.replace(/^(AMG|MAYBACH)\s+/i, "");
-  let hit = startOf(names, derivative) ?? startOf(names, amg) ?? ofBadge(names, make, own);
+  // "Omoda" is a model name on WeBuyCars too: the car's own name ("C5") says more than its make.
+  const said = startOf(names, derivative);
+  const named = said && key(said) === key(make) ? startOf(names, own) ?? said : said;
+  let hit = named ?? startOf(names, amg) ?? ofBadge(names, make, own);
   // The model's own name when it says more ("A3" in "A3 SPORTBACK"). One that lists several cars ("i3/i8/iX") counts
   // only when the derivative starts with it too: the first of a list is another car.
   const label = startOf(names, model);
@@ -130,11 +133,11 @@ export function siteModel(names: string[], make: string, model: string, fullDeri
   return hit;
 }
 
-/** The make AutoTrader files the car under when it isn't ours: AMG and Maybach are makes of their own there (an
- *  "AMG Line" is a plain Mercedes), and so is Omoda. */
-export function autotraderMake(make: string, derivative: string): string {
+/** The make a site files the car under when it isn't ours: Omoda is a make of its own, and on AutoTrader so are AMG and
+ *  Maybach (an "AMG Line" is a plain Mercedes). */
+export function filedMake(site: string, make: string, derivative: string): string {
   if (make === "Chery" && /^OMODA\b/i.test(derivative)) return "Omoda";
-  if (make !== "Mercedes-Benz") return make;
+  if (site !== "autotrader" || make !== "Mercedes-Benz") return make;
   if (/\bMAYBACH\b/i.test(derivative)) return "Mercedes-Maybach";
   return /^AMG |^[A-Z]{1,3} ?(35|43|45|53|55|63|65)\b/i.test(derivative) ? "Mercedes-AMG" : make;
 }

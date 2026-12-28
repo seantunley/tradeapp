@@ -336,11 +336,13 @@ Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim 
 
 A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that. AutoTrader files no Sports there and WeBuyCars only some. The same fault touched most makes.
 
-**The name searched.** [siteModel](../../mobile/src/features/vehicle/siteModel.ts) picks the model from the site's own list ([AutoTrader](../../mobile/src/data/autotraderCatalogue.ts), [WeBuyCars](../../mobile/src/data/webuycarsCatalogue.ts), both read from the sites on 28 December 2026). The derivative leads, a short table covers the cars whose own words don't say where a site files them, and nothing is guessed: a car the site doesn't list keeps our name and finds nothing. AMG, Maybach and Omoda are makes of their own on AutoTrader.
+**The name searched.** [siteModel](../../mobile/src/features/vehicle/siteModel.ts) picks the model from the site's own list ([AutoTrader](../../mobile/src/data/autotraderCatalogue.ts), [WeBuyCars](../../mobile/src/data/webuycarsCatalogue.ts), both read from the sites on 28 December 2026). The derivative leads, a short table covers the cars whose own words don't say where a site files them, and nothing is guessed: a car the site doesn't list keeps our name and finds nothing. Omoda is a make of its own on both sites, and AMG and Maybach are on AutoTrader.
 
-**Several names for one car.** WeBuyCars files one car under more than one name: a Golf 7 under "Golf 7" or "Golf", some Range Rover Sports under "Range Rover". [webuycars_models](../../backend/services/webuycars_models.py) lists them. All the names go in the one search request, and an advert counts only when its name and variant are the car's.
+**The market estimate uses the same names.** The server starts its own searches for the estimate, so [site_names](../../backend/services/site_names.py) applies the app's rules there. Its lists are a copy written from the app's by `siteNamesShared.test.ts`, never by hand. That test and `test_site_names.py` compare both sides on every car in the catalogue file, so neither can change alone. Before, the estimate took the name from whatever search was still kept: with none it asked for the wrong car, and a kept Mercedes-AMG search could be used for a C200.
 
-**Engine wording.** Land Rover and Jaguar adverts name the engine by code ("SE TDV6", "D180", "P250") where our catalogue gives its power ("3.0D SE (190KW)"). [engine_words](../../backend/services/engine_words.py) turns both into the same facts: power, cylinders, tune, charging and wheelbase. Two adverts that state different facts are never the same car. For the other makes, a stated power more than 4 kW apart or a different number of seats now rules an exact match out, and a word that means the same thing ("Auto", "2.0T" beside "2.0") no longer does when only one side says it.
+**Several names for one car.** WeBuyCars files one car under more than one name: a Golf 7 under "Golf 7" or "Golf", some Range Rover Sports under "Range Rover", an Omoda C5 under "C5" or "Omoda", and that under Omoda or Chery. [webuycars_models](../../backend/services/webuycars_models.py) lists them. All the names go in the one search request, and an advert counts only when its name and variant are the car's.
+
+**Engine wording.** Land Rover and Jaguar adverts name the engine by code ("SE TDV6", "D180", "P250") where our catalogue gives its power ("3.0D SE (190KW)"). [engine_words](../../backend/services/engine_words.py) turns both into the same facts: power, cylinders, tune, charging and wheelbase. Two adverts that state different facts are never the same car. For the other makes, a stated power more than 4 kW apart a different number of seats, or a different engine size when both give one now rules an exact match out, and a word that means the same thing ("Auto", "2.0T" beside "2.0") no longer does when only one side says it.
 
 **Kept results.** The advert's facts gained seats and power, so `FEATURE_VERSION` is 3 and each kept result is read again once.
 
@@ -349,7 +351,7 @@ Measured against the same saved adverts (up to about 50 a model, so the figures 
 | | AutoTrader before | AutoTrader now | WeBuyCars before | WeBuyCars now |
 |---|---|---|---|---|
 | Searched under a name the site has | 6,357 | 6,984 | 6,423 | 6,574 |
-| At least one exact match | 1,515 | 2,150 | 1,854 | 1,986 |
+| At least one exact match | 1,515 | 2,150 | 1,854 | 1,987 |
 
 The cars left are ones the site had no adverts for that day. `siteNamesCatalogue.test.ts` runs every car in the catalogue file through the names and fails when more of them stop matching. When a site renames a model, update its list and, where the derivative doesn't name it, the table.
 

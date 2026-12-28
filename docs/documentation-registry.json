@@ -802,6 +802,8 @@
         "backend/services/porsche_vin.py",
         "backend/services/referral.py",
         "backend/services/sa_id.py",
+        "backend/services/site_models.json",
+        "backend/services/site_names.py",
         "backend/services/submission_builder.py",
         "backend/services/tu_valuation.py",
         "backend/services/webuycars_models.py"

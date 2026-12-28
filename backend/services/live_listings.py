@@ -32,9 +32,9 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from anyio.lowlevel import RunVar
 
-from core.car_name import model_label
 from core.ops_telemetry import Meter
 from services import engine_words, live_listings_net as net, webuycars_models
+from services.site_names import site_names
 from services.live_listings_net import Busy, SiteUnavailable
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,6 @@ PRICE_ZAR = (1_000, 50_000_000)
 MILEAGE_KM = (0, 2_000_000)
 # Single-process mode only. Shared mode always consults Redis, even on a local hit.
 _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
-_queued_names: "OrderedDict[tuple, tuple[float, None]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
 _shared_waits = 0  # requests waiting for the shared queue now
@@ -624,8 +623,10 @@ def folded_keys(advert_label: str, our_label: str) -> tuple[str, str]:
     ad, ours = ([m[1] if (m := _JOINED.fullmatch(w)) and m[1] in other else w for w in words]
                 for words, other in ((ad, ours), (ours, ad)))
 
-    # A model number both state ("550") names the engine, whether or not one of them adds its size.
-    numbered = any(re.fullmatch(r"[1-9]\d0", w) for w in set(ad) & set(ours))
+    # A model number both state ("550") names the engine, so a size only one of them adds says nothing new. Two sizes
+    # are always compared: a "LF 520 1.3" is no "LF 520 1.6".
+    sized = [any(re.fullmatch(r"\d\.\d", w) for w in words) for words in (ad, ours)]
+    numbered = not all(sized) and any(re.fullmatch(r"[1-9]\d0", w) for w in set(ad) & set(ours))
 
     def said(words, other):
         plain = _TECH.isdisjoint(other)
@@ -719,45 +720,10 @@ def criteria_for(sub: dict) -> Optional[Criteria]:
 
 
 ESTIMATE_SOURCES = ("autotrader", "webuycars")  # the market estimate never reads Cars.co.za (link only, #341)
-_UNBRACKETED = re.compile(r"\([^)]*\)")
-
-
-# AutoTrader has makes of their own for some of ours (the app's autotraderMake, #1582).
-_SITE_MAKES = {"mercedesbenz": ("mercedesamg", "mercedesmaybach"), "chery": ("omoda",)}
 
 
 def _alnum(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
-
-
-def _words(s: str) -> set[str]:
-    return set(re.findall(r"\d+\.\d+|[a-z0-9]+", (s or "").lower())) - _NOISE
-
-
-def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
-    """The site's own make and model for the car. The app resolves them from its site catalogues, so a search it
-    made recently (cached: same criteria, the same make, every word of its model in our model or derivative, the
-    most specific first) names them. Otherwise our own names, title-cased without their bracketed codes, as the
-    app falls back to ("COROLLA (E210)" -> "Corolla"), and without the catalogue's production years ("RANGER 2007 -
-    2022" -> "Ranger": the development check of #371 found WeBuyCars had nothing for "Ranger 2007 - 2022")."""
-    make = _alnum(sub.get("make_name") or "")
-    makes = {make, *_SITE_MAKES.get(make, ())}
-    ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
-    now, best = time.monotonic(), None
-    names = _queued_names if net.queued() else _cache
-    for (src, site_make, site_model, crit), (at, _) in list(names.items()):
-        theirs = _words(site_model)
-        if (src == source and now - at < CACHE_TTL_S and crit == c and _alnum(site_make) in makes and theirs
-                and theirs <= ours and (best is None or len(theirs) > len(_words(best[1])))):
-            best = (site_make, site_model)
-    if best:
-        return best
-    # A model naming two ("LAND CRUISER / LEXUS") is the one the derivative names, as the app reads it (#867): without
-    # the derivative it stayed whole, and no site has a "Land Cruiser / Lexus".
-    labels = (model_label(sub.get("make_name")),
-              model_label(sub.get("model_name"), sub.get("derivative_name"), sub.get("make_name")))
-    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", s).split()).title() for s in labels)
-    return make_name, model_name
 
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
@@ -780,7 +746,11 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
     first = own_year(c, year)
 
     async def one(source):
-        make, model = site_names(sub, source, first or c)  # the app's recent search reads the car's year first
+        # The app's own rules, so a search it made recently has exactly this key and is reused; the car's year first.
+        names = site_names(source, sub.get("make_name"), sub.get("model_name"), sub.get("derivative_name"))
+        if not names:
+            return None
+        make, model = names
         kw = dict(user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "", drive_code=drive_code)
         # The car's own year first, as the listings do (owner, 23 Dec 2026, #1483); adverts within ±3 years of it
         # (owner's decision, #371) only when that year has no exact advert.
@@ -965,12 +935,6 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             return {**down, "status": "pending", "retry_after_ms": 1250}
         if state != "ok" or fetched is None:
             return {**down, "reason": state, "message": "Live listings are unavailable right now. Try again shortly."}
-        # The shared store controls expiry. Remember only the public site spelling for site_names().
-        age = max(0, time.time() - fetched["fetched_at"])
-        _queued_names[key] = (time.monotonic() - age, None)
-        _queued_names.move_to_end(key)
-        while len(_queued_names) > CACHE_MAX:
-            _queued_names.popitem(last=False)
     elif poll:
         return {**down, "message": "This search is no longer available."}
     else:

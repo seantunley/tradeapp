@@ -191,6 +191,46 @@ function normKey(s: string): string {
     .trim();
 }
 
+/** Other spellings of a make, lower case. */
+export const WEBUYCARS_ALIASES: Record<string, string> = {
+  // Volkswagen family
+  vw: "Volkswagen",
+  volkswagon: "Volkswagen",
+  vokswagen: "Volkswagen",
+  // Mercedes family — Kredo uses both "MERCEDES-BENZ" and
+  // "MERCEDES BENZ", plus dealers often just type "Mercedes".
+  "mercedes benz": "Mercedes-Benz",
+  "mercedes-benz": "Mercedes-Benz",
+  mercedes: "Mercedes-Benz",
+  // Land Rover / Range Rover (Kredo splits these; WBC groups both
+  // under "Land Rover").
+  landrover: "Land Rover",
+  "land-rover": "Land Rover",
+  "range rover": "Land Rover",
+  "range-rover": "Land Rover",
+  // GWM / Great Wall Motors
+  "great wall motors": "GWM",
+  "great wall": "GWM",
+  greatwall: "GWM",
+  // Case variants for makes where WBC's canonical differs from
+  // TitleCase — MINI → Mini, KIA stays uppercase, Mercedes stays
+  // hyphenated. Map lower-case forms explicitly so free-text hits
+  // resolve.
+  mini: "Mini",
+  "mini cooper": "Mini",
+  kia: "KIA",
+  // Nissan alias
+  nissan: "Nissan",
+  // Emerging Chinese brands often appear in various casings
+  baic: "Baic",
+  "jac motors": "JAC",
+  jaecoo: "Jaecoo",
+  jetour: "Jetour",
+  omoda: "Omoda",
+  "alfa romeo": "Alfa Romeo",
+  alfaromeo: "Alfa Romeo",
+};
+
 /**
  * Case-insensitive lookup for a make. Handles common aliases used by
  * Kredo (`"LAND ROVER"` → `"Land Rover"`, `"VOLKSWAGEN"` →
@@ -212,45 +252,7 @@ export function resolveWbcMake(raw?: string | null): string | null {
 
   // 2. Common aliases — cover Kredo's ALL-CAPS habits plus common typos
   //    dealers enter free-text.
-  const aliases: Record<string, string> = {
-    // Volkswagen family
-    vw: "Volkswagen",
-    volkswagon: "Volkswagen",
-    vokswagen: "Volkswagen",
-    // Mercedes family — Kredo uses both "MERCEDES-BENZ" and
-    // "MERCEDES BENZ", plus dealers often just type "Mercedes".
-    "mercedes benz": "Mercedes-Benz",
-    "mercedes-benz": "Mercedes-Benz",
-    mercedes: "Mercedes-Benz",
-    // Land Rover / Range Rover (Kredo splits these; WBC groups both
-    // under "Land Rover").
-    landrover: "Land Rover",
-    "land-rover": "Land Rover",
-    "range rover": "Land Rover",
-    "range-rover": "Land Rover",
-    // GWM / Great Wall Motors
-    "great wall motors": "GWM",
-    "great wall": "GWM",
-    greatwall: "GWM",
-    // Case variants for makes where WBC's canonical differs from
-    // TitleCase — MINI → Mini, KIA stays uppercase, Mercedes stays
-    // hyphenated. Map lower-case forms explicitly so free-text hits
-    // resolve.
-    mini: "Mini",
-    "mini cooper": "Mini",
-    kia: "KIA",
-    // Nissan alias
-    nissan: "Nissan",
-    // Emerging Chinese brands often appear in various casings
-    baic: "Baic",
-    "jac motors": "JAC",
-    jaecoo: "Jaecoo",
-    jetour: "Jetour",
-    omoda: "Omoda",
-    "alfa romeo": "Alfa Romeo",
-    alfaromeo: "Alfa Romeo",
-  };
-  const alias = aliases[s.toLowerCase()];
+  const alias = WEBUYCARS_ALIASES[s.toLowerCase()];
   if (alias) return alias;
 
   // 3. Loose match — strip punctuation / whitespace and compare.

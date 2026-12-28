@@ -4,7 +4,7 @@ import { AUTOTRADER_CATALOGUE, resolveAtMake } from "@/src/data/autotraderCatalo
 import { WEBUYCARS_CATALOGUE, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
 import { modelLabel } from "@/src/utils/carName";
 
-import { autotraderMake, siteModel } from "./siteModel";
+import { filedMake, siteModel } from "./siteModel";
 
 export type ListingsSite = "autotrader" | "webuycars" | "carscoza";
 export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carscoza"];
@@ -12,6 +12,8 @@ export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carsco
 const clean = (s?: string | null) => (s || "").replace(/\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
 
+// The server names cars the same way for the market estimate (backend/services/site_names.py), from a copy of these
+// tables: siteNamesShared.test.ts checks both.
 export function siteNames(
   site: ListingsSite, rawMake?: string | null, rawModel?: string | null, rawDerivative?: string | null,
 ): { make: string; model: string } | null {
@@ -23,7 +25,7 @@ export function siteNames(
     ? [resolveAtMake, AUTOTRADER_CATALOGUE] : [resolveWbcMake, WEBUYCARS_CATALOGUE];
   const ours = resolve(make0) || titleCase(make0);
   const pick = (make: string) => ({ make, model: siteModel(catalogue[make] ?? [], make, model0, rawDerivative ?? "") });
-  const { make, model } = [site === "autotrader" ? autotraderMake(ours, derivative) : ours, ours].map(pick)
+  const { make, model } = [filedMake(site, ours, derivative), ours].map(pick)
     .find((n) => n.model) ?? { make: ours, model: null };
   // A model the site doesn't list today keeps our name. One listing several cars is named by its derivative.
   return { make, model: model ?? (model0.includes("/") && derivative ? derivative.replace(/^(AMG|MAYBACH) /i, "").split(" ")[0] : titleCase(model0)) };

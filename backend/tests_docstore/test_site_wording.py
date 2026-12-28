@@ -69,6 +69,10 @@ def test_a_supercharged_v8_is_no_single_cab():
     ("PALISADE 2.2D ELITE AWD A/T (8 SEAT)", "2.2D 4WD Elite 7-seater", "Hyundai", "Palisade", DIESEL, None),
     ("CORSA 1.2T ELEGANCE (74KW)", "1.2T Elegance Auto (96 KW)", "Opel", "Corsa", PETROL, None),
     ("T-ROC 1.4 TSI DESIGN TIPTRONIC", "1.4TSI 110kW Design", "Volkswagen", "T-Roc", PETROL, "exact"),
+    # A model number both state says the engine only while no more than one of them adds its size.
+    ("LF 520 1.6 LX", "520 1.6 LX", "Lifan", "520", PETROL, "exact"),
+    ("LF 520 1.6 LX", "520 1.3 LX", "Lifan", "520", PETROL, None),
+    ("LF 520 1.3 LX", "520 1.6 LX", "Lifan", "520", PETROL, None),
     # An engine word only counts as "a plain diesel" when the other side names no engine of its own.
     ("RANGER 2.0D BI-TURBO XLT A/T", "2.0TDCi XLT", "Ford", "Ranger", DIESEL, None),
 ])
@@ -83,6 +87,8 @@ def test_webuycars_is_asked_for_every_name_a_car_is_filed_under():
     assert wm.filed_under("Nissan", "Nv350") == ["Nv350", "NV350"]              # its search is case-sensitive
     assert wm.filed_under("Toyota", "Fortuner") == ["Fortuner"]
     assert wm.makes("Chery", "Omoda") == ["Omoda", "Chery"] and wm.makes("Chery", "Tiggo 7") == ["Chery"]
+    # The app asks for the car itself; the site has it under "C5", or under "Omoda" with the C5 in its variant.
+    assert (wm.makes("Omoda", "C5"), wm.filed_under("Omoda", "C5")) == (["Omoda", "Chery"], ["C5", "Omoda"])
 
 
 @pytest.mark.parametrize("searched, filed, variant, ours", [
@@ -96,6 +102,29 @@ def test_webuycars_is_asked_for_every_name_a_car_is_filed_under():
 def test_an_advert_under_a_neighbours_name_is_told_apart(searched, filed, variant, ours):
     url = f"https://www.webuycars.co.za/car-for-sale/Land%20Rover/{filed.replace(' ', '%20')}/ABC1"
     assert ll.names_vehicle(url, "Land Rover", searched, variant) is ours
+
+
+@pytest.mark.parametrize("filed_make, filed, variant, cars", [
+    ("Omoda", "C5", "1.5T Style", ("C5",)),
+    ("Omoda", "Omoda", "C5 1.5T Style", ("C5",)),
+    ("Chery", "Omoda", "C5 1.5T Elegance S", ("C5",)),
+    ("Omoda", "Omoda", "C7 1.6T Elegance", ("C7",)),
+    ("Omoda", "C9", "2.0T Explore AWD", ("C9",)),
+    ("Omoda", "Omoda", "1.5T", ("C5", "C7", "C9")),  # it doesn't say which: kept for each, as a plain "Golf" is
+    ("Chery", "Tiggo 7", "1.5T", ()),
+])
+def test_an_omoda_is_found_wherever_it_is_filed_and_never_as_another(filed_make, filed, variant, cars):
+    assert tuple(m for m in ("C5", "C7", "C9") if wm.is_car("Omoda", m, filed_make, filed, variant)) == cars
+    # A phone that hasn't taken the update yet still asks for plain "Omoda".
+    assert wm.is_car("Chery", "Omoda", filed_make, filed, variant) is (filed != "Tiggo 7")
+
+
+@pytest.mark.parametrize("variant, car", [
+    ("M Competition", "X5 M"), ("M", "X5 M"), ("M50d", "X5"), ("xDrive30d M Sport", "X5"),
+    ("M Sport xDrive30d", "X5"), ("M-Sport xDrive40d", "X5"), ("MSport 30d", "X5"),
+])
+def test_an_x5_with_the_m_sport_trim_is_no_x5_m(variant, car):
+    assert [m for m in ("X5", "X5 M") if wm.is_car("BMW", m, "BMW", "X5", variant)] == [car]
 
 
 def test_a_golf_7_is_never_a_golf_8():

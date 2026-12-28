@@ -35,21 +35,26 @@ _SAME = {
 }
 
 # A plain name that also holds the numbered ones. A Golf 7 may be under "Golf", but is never a Golf 8.
+_OMODA = {"Omoda": ("C5", "C7", "C9")}  # "Omoda" is a model name there too, under its own make and under Chery
 _PLAIN = {
+    "Chery": _OMODA, "Omoda": _OMODA,
     "Volkswagen": {"Golf": ("Golf I", "Golf 3", "Golf 4", "Golf 5", "Golf 6", "Golf 7", "Golf 8"),
                    "Jetta": ("Jetta 1I", "Jetta 3", "Jetta 4", "Jetta 5", "Jetta 6")},
 }
 
 # Filed under another car's name, with its own in the variant: (the name it is under, what the variant says, the car).
+_OMODAS = [("Omoda", rf"^(?:Omoda )?{c}\b", c) for c in ("C5", "C7", "C9")]
 _WITHIN = {
     "Audi": [("A5", r"^S5", "S5"), ("A5", r"^RS ?5", "RS5"), ("S3", r"^RS ?3", "RS3")],
-    "BMW": [("X5", r"^M\b", "X5 M")],
+    "BMW": [("X5", r"^M\b(?![ -]?Sport)", "X5 M")],  # "M Sport" is a trim of the X5
+    "Chery": _OMODAS,
     "Haval": [("H2", r"^Jolion", "Jolion")],
     "Honda": [("Brio", r"^Amaze", "Amaze")],
     "Jetour": [("X70", r"^Plus", "X70plus")],
     "Land Rover": [("Range Rover", r"^Sport", "Range Rover Sport"), ("Defender", r"\b90\b", "Defender 90"),
                    ("Defender", r"\b110\b", "Defender 110"), ("Defender", r"\b130\b", "Defender 130")],
     "Mini": [("Cooper", r"\bONE\b", "Mini ONE"), ("Cooper 5DR", r"\bONE\b", "Mini ONE")],
+    "Omoda": _OMODAS,
     "Suzuki": [("Vitara", r"^Grand", "Grand Vitara")],
     "Volkswagen": [("Golf 7", r"^SV\b", "Golf SV")],
 }
@@ -80,7 +85,7 @@ def filed_under(make: str, model: str) -> list[str]:
 
 def makes(make: str, model: str) -> list[str]:
     """The makes to ask for: an Omoda is under its own make or under Chery's."""
-    return ["Omoda", "Chery"] if _key(model) == "omoda" else [make]
+    return ["Omoda", "Chery"] if "omoda" in (_key(make), _key(model)) else [make]
 
 
 def is_car(make: str, model: str, filed_make: str, filed: str, variant: str) -> bool:
