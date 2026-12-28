@@ -869,10 +869,11 @@ The step shows one block for each service the car should have had by its mileage
 
 1. The vehicle step of a new car says that the device's location is saved with it. A saved draft says so on the step it opens at.
 2. The next Continue, or Submit on the last step, asks the device once. The dealer keeps working while it answers.
-3. Each save of the draft carries the position once it is known.
+3. Each save of the draft carries the position once it is known. The draft keeps the first one (owner, 28 December 2026).
 4. Submit sends the position, or the reason there is none: refused, not available, or no answer yet. It waits at most 100 ms from when the device was asked.
-5. A car sent without a position gets the one its draft kept. This covers a saved draft opened on its last step and sent at once. A position the device has at Submit is used before the draft's.
-6. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
+5. The car gets the position its draft kept, else the one sent. A car started in one place and finished in another shows the first. This also covers a saved draft opened on its last step and sent at once.
+6. When another car's disc is scanned into the same form, the last car's position is not used for it, even if the draft couldn't be saved since.
+7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
 
 ## Revision history
 

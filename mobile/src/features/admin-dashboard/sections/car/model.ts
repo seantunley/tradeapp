@@ -230,7 +230,8 @@ export function loadedAt(s: Car): { text: string; map: string | null } {
     const at = `${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}`;
     const m = l.accuracy_m;
     const near = typeof m !== "number" ? "" : m < 1000 ? ` (within ${m} m)` : ` (within ${Math.round(m / 1000)} km)`;
-    return { text: at + near, map: `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}` };
+    const when = l.read_at ? `, ${shortTime(l.read_at)}` : ""; // a draft's first position can be days older than the car
+    return { text: at + near + when, map: `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}` };
   }
   return { map: null, text: l?.status === "denied" ? "The dealer didn’t allow location"
     : l?.status === "timeout" ? "The device didn’t answer in time" : l ? "The device couldn’t give a location" : "Not recorded" };

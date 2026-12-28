@@ -24,9 +24,9 @@ class SubmissionDraft(BaseModel):
     id: Optional[str] = None
     label: Optional[str] = None
     data: dict  # arbitrary partial form-state; validated when finalised
-    # Where the device was (#1563). Kept beside `data`, so no answer to the dealer holds it. A position replaces the
-    # draft's; null, or one that can't be read, takes it off (the form took another car); no value, or a reason there
-    # is none, leaves it as it is.
+    # Where the device was (#1563). Kept beside `data`, so no answer to the dealer holds it. The first
+    # position stays (owner, 28 December 2026): one marked `another_car` replaces it, and null, or one that can't be
+    # read, takes it off. No value, or a reason there is none, leaves it as it is.
     loaded_location: SentLocation = None
 
     @field_validator("data")
@@ -130,9 +130,9 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
     checkpoint = isinstance(payload, Checkpoint)
     conflict = HTTPException(409, "This draft changed. Reopen it from Saved drafts.")
     if payload.id:
-        projection = draft_photos.LIST_PROJECTION
+        projection = {k: v for k, v in draft_photos.LIST_PROJECTION.items() if k != "loaded_location"}
         if checkpoint:
-            projection = {"updated_at": 1, "label": 1, "generated_label": 1, "save_mark": 1}
+            projection = {"updated_at": 1, "label": 1, "generated_label": 1, "save_mark": 1, "loaded_location": 1}
             # Read only media groups with requested same-slot reuse, never unrelated form fields.
             reuse = draft_photos.spots(payload.data, reuse=True)
             if reuse:
@@ -174,7 +174,7 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             await docstore.lock(f"draft:{draft_id}")
             existing = await db.submission_drafts.find_one(
                 {"id": draft_id}, {"dealer_id": 1, "created_at": 1, "updated_at": 1, "label": 1, "generated_label": 1,
-                                   "save_mark": 1})
+                                   "save_mark": 1, "loaded_location": 1})
             if existing and (existing.get("dealer_id") != current["id"] or not existing.get("created_at")
                              or existing.get("updated_at") != existing["created_at"]
                              and not save_runs.continues(existing.get("save_mark"), save)):
@@ -191,8 +191,10 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             "save_mark": save_runs.mark(save),
         }
         place = payload.loaded_location
-        if place.status == "ok" if place else "loaded_location" in payload.model_fields_set:
-            fields["loaded_location"] = place and place.model_dump(mode="json")
+        if place is None and "loaded_location" in payload.model_fields_set:
+            fields["loaded_location"] = None
+        elif place and place.status == "ok" and (place.another_car or not (existing or {}).get("loaded_location")):
+            fields["loaded_location"] = place.model_dump(mode="json")
         if audio_ids:
             media["media"].extend(await inspection_recordings.keep_draft(audio_ids, draft_id, current))
         refs = {"media": media["media"], "media_at": now} if on or audio_ids else {}

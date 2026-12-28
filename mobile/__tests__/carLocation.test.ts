@@ -63,9 +63,18 @@ it("gives a draft only a position it has, and takes the last car's off when the 
   expect(car.current.draftLocation()).toBeUndefined();
   await act(async () => { car.current.forgetLocation(true); }); // another car's disc in the same form
   expect(car.current.draftLocation()).toBeNull();
+  expect(car.current.tookAnotherCar()).toBe(true);
   mockRead.mockResolvedValue({ status: "denied" });
   await act(async () => { car.current.askLocation(); });
   expect(car.current.draftLocation()).toBeNull();
+  // Submit says so too: the draft may still hold the last car's, when the save that clears it failed.
+  expect(await car.current.carLocation()).toEqual({ status: "denied", another_car: true });
+  await act(async () => { car.current.forgetLocation(true); });
+  mockRead.mockResolvedValue(HERE);
+  await act(async () => { car.current.askLocation(); });
+  expect(car.current.draftLocation()).toEqual({ ...HERE, another_car: true });
+  await act(async () => { car.current.forgetLocation(); });
+  expect(car.current.tookAnotherCar()).toBe(false);
 });
 
 it("takes a device call that fails as no position", async () => {
@@ -96,7 +105,7 @@ it("turns the browser's answers into a position or a reason", async () => {
 
 it("tells an admin the place, or why there is none", () => {
   expect(loadedAt({ loaded_location: HERE })).toEqual({
-    text: "-26.10000, 28.05000 (within 12 m)", map: "https://www.google.com/maps/search/?api=1&query=-26.1,28.05" });
+    text: "-26.10000, 28.05000 (within 12 m), 25 Dec, 12:00", map: "https://www.google.com/maps/search/?api=1&query=-26.1,28.05" });
   expect(loadedAt({ loaded_location: { status: "denied", lat: null, lng: null } })).toEqual({ text: "The dealer didn’t allow location", map: null });
   expect(loadedAt({})).toEqual({ text: "Not recorded", map: null });
 });

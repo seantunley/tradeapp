@@ -83,9 +83,9 @@ def test_a_car_sent_from_its_draft_keeps_the_drafts_position(monkeypatch):
             assert got.status_code == 200, got.text
             return got.json()["draft"]
 
-        async def sent(key, place, who=a):
+        async def sent(key, place, who=a, **car):
             answers.append(got := await api.post("/api/submissions", headers={**who, "Idempotency-Key": key},
-                                                 json={**CAR, "loaded_location": place}))
+                                                 json={**CAR, **car, "loaded_location": place}))
             assert got.status_code == 200, got.text
             row = await db.submissions.find_one({"id": got.json()["id"]}, {"_id": 0, "loaded_location": 1})
             return row["loaded_location"]
@@ -108,14 +108,26 @@ def test_a_car_sent_from_its_draft_keeps_the_drafts_position(monkeypatch):
 
         # Opened again on its last step: the device hasn't answered, so the car has the draft's.
         assert (await sent(f"draft-{draft['id']}", silent))["lat"] == HERE["lat"]
-        # Another dealer who names this draft doesn't get it, and a position the device has now is the one used.
+        # Another dealer who names this draft doesn't get it.
         assert (await sent(f"draft-{draft['id']}", silent, who=b))["status"] == "timeout"
+        # Finished somewhere else: the first position stays, on the draft and on the car (owner, 28 December 2026).
         other = await save("form-two", HERE)
-        assert (await sent("form-two", moved))["lat"] == moved["lat"]
+        other = await save("form-two", moved, other)
+        answers.append(got := await api.post("/api/drafts", headers=a, json={"id": other["id"], "data": {}, "loaded_location": moved}))
+        assert got.status_code == 200
+        assert (await sent("form-two", moved))["lat"] == HERE["lat"]
         # The form took another car: the last one's position is off the draft.
         third = await save("form-three", HERE)
         await save("form-three", None, third)
         assert (await sent("form-three", silent))["status"] == "timeout"
+        # The same, but the save that says so never arrived: the app marks what it sends as another car's.
+        await save("form-five", HERE)
+        assert (await sent("form-five", {**silent, "another_car": True}))["status"] == "timeout"
+        fifth = await sent("form-five.2", {**moved, "another_car": True}, vin="WVWZZZ1KZAW000002", license_number="ZZZ999GP")
+        assert fifth["lat"] == moved["lat"] and "another_car" not in fifth
+        sixth = await save("form-six", HERE)
+        await save("form-six", {**moved, "another_car": True}, sixth)
+        assert (await sent("form-six", silent))["lat"] == moved["lat"]
         # Sent straight from the form that saved it, before the draft's id is known to it.
         await save("form-four", HERE)
         assert (await sent("form-four", None))["lat"] == HERE["lat"]

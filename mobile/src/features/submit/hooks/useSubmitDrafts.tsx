@@ -77,6 +77,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     bumpForm,
     forgetLocation,
     draftLocation,
+    tookAnotherCar,
     setLicenseDiskInfo,
     setManualLicenseNumber,
     setPendingScannedMake,
@@ -198,8 +199,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const draft = collectDraftPayload();
     const notes = inspectionNotes.get();
     if (!uid || (JSON.stringify(draft) === blank && !notes)) return null;
-    return { uid, data: { draft, notes, writer: writer?.keep(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
-  }), [uid, blank, writer, collectDraftPayload, inspectionNotes, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
+    return { uid, data: { draft, notes, writer: writer?.keep(), anotherCar: tookAnotherCar(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+  }), [uid, blank, writer, collectDraftPayload, inspectionNotes, tookAnotherCar, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
   // What the form holds that its draft doesn't: the page is not reloaded over it (#1499).
   useEffect(() => guardWork(() => {
     const data = collectDraftPayload();
@@ -212,6 +213,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
     applyDraft(kept.draft);
+    forgetLocation(kept.anotherCar);
     inspectionNotes.set(kept.notes ?? null);
     setWriter(draftWriter(undefined, kept.writer));
     setLoadedDraftId(kept.writer?.saved?.id ?? kept.loadedDraftId);
@@ -219,7 +221,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setResubmitFromRef(kept.resubmitFromRef);
     setResubmitDealershipId(kept.resubmitDealershipId ?? null);
     toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
-  }, [uid, asked, applyDraft, inspectionNotes]);
+  }, [uid, asked, applyDraft, forgetLocation, inspectionNotes]);
   const restore = useCallback((draft: any) => {
     applyDraft(draft.data);
     setWriter(draftWriter(draft));

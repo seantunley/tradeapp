@@ -4,9 +4,12 @@ import { useCallback, useRef, useState } from "react";
 
 import { readDeviceLocation } from "./deviceLocation";
 
-export type DeviceLocation =
+type Answer =
   | { status: "ok"; lat: number; lng: number; accuracy_m: number | null; read_at: string }
   | { status: "denied" | "unavailable" | "timeout" };
+/** `another_car`: the form went on with another car, so the position its draft holds is the last one's. Without it the
+ *  server keeps the first position a car's draft was saved with (owner, 28 December 2026). */
+export type DeviceLocation = Answer & { another_car?: true };
 
 /** How long after the device was asked a submit may still wait for it: enough for an answer the device already has (a
  *  refusal, a recent position), too short to notice. */
@@ -36,12 +39,14 @@ export function useCarLocation() {
     swapped.current = anotherCar;
     setLocationAsked(false);
   }, []);
+  const tookAnotherCar = useCallback(() => swapped.current, []);
+  const marked = useCallback((answer: DeviceLocation): DeviceLocation => (swapped.current ? { ...answer, another_car: true } : answer), []);
   /** What a save of the draft carries: the position, once the device has given one. Undefined leaves the draft's as it
    *  is, null takes it off. Never waits. */
   const draftLocation = useCallback((): DeviceLocation | null | undefined => {
     const answer = reading.current?.answer;
-    return answer?.status === "ok" ? answer : swapped.current ? null : undefined;
-  }, []);
+    return answer?.status === "ok" ? marked(answer) : swapped.current ? null : undefined;
+  }, [marked]);
   /** What to send with the car, or null when the device wasn't asked. The wait counts from when it was asked, so a try
    *  long after, or a second one, doesn't wait; an answer that came late is still used. */
   const carLocation = useCallback(async (): Promise<DeviceLocation | null> => {
@@ -49,7 +54,7 @@ export function useCarLocation() {
     if (!now) return null;
     const left = now.asked + WAIT_MS - Date.now();
     if (!now.answer && left > 0) await Promise.race([now.done, new Promise((resolve) => { setTimeout(resolve, left); })]);
-    return now.answer ?? { status: "timeout" };
-  }, []);
-  return { locationAsked, askLocation, forgetLocation, carLocation, draftLocation };
+    return marked(now.answer ?? { status: "timeout" });
+  }, [marked]);
+  return { locationAsked, askLocation, forgetLocation, carLocation, draftLocation, tookAnotherCar };
 }

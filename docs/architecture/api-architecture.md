@@ -1291,7 +1291,7 @@ Everyone who sees a car's service history gets `service_record` with it: the own
 
 `POST /api/submissions` accepts an optional [`loaded_location`](../../backend/models/submission.py): `status` (`ok`, `denied`, `unavailable` or `timeout`) and, for `ok`, `lat`, `lng`, `accuracy_m` and `read_at` (by the device's clock). A value that can't be read is dropped and the car is still saved, so it never causes a 422. It takes no part in the Idempotency-Key comparison: a retry that reads another position is the same car.
 
-`POST /api/drafts/checkpoint` and `POST /api/drafts` accept the same field beside `data`. A position replaces the draft's, null (or a value that can't be read) takes it off, and a missing field or a reason leaves it as it is. No draft answer returns it. When `POST /api/submissions` arrives without a position, the server reads it from the caller's own draft, which it knows from the Idempotency-Key: one read by id of that one field, and only in that case.
+`POST /api/drafts/checkpoint` and `POST /api/drafts` accept the same field beside `data`. The first position stays (owner, 28 December 2026): a later one is ignored, null (or a value that can't be read) takes it off, and a missing field or a reason leaves it as it is. No draft answer returns it. `POST /api/submissions` uses the position of the caller's own draft before the one sent. It knows the draft from the Idempotency-Key and reads that one field by id. `another_car: true` in the value says that the form went on with another car: a draft save then replaces the position, and a submit doesn't look at the draft. It is never stored.
 
 `POST /api/submissions/{id}/resubmit` ignores the field and carries over the one of the version it replaces.
 

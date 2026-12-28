@@ -94,7 +94,8 @@ async def create_submission(
     if idempotency_key:
         doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
                    idempotency_details=details_mark(payload))
-        if (doc["loaded_location"] or {}).get("status") != "ok":  # the device has none now: the one its draft kept (#1563)
+        # Where its draft was first saved, before where the device is now (owner, 28 December 2026, #1563).
+        if not (payload.loaded_location and payload.loaded_location.another_car):
             draft_id = doc["idempotency_key"].removeprefix("draft-").partition(".")[0]
             draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]},
                                                         {"_id": 0, "loaded_location": 1})

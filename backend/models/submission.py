@@ -444,6 +444,8 @@ class LoadedLocation(BaseModel):
     lng: Optional[float] = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     accuracy_m: Optional[int] = Field(default=None, ge=0)
     read_at: Optional[datetime] = None  # by the device's clock
+    # The form went on with another car, so what its draft holds is the last one's. Said by the app, never stored.
+    another_car: bool = Field(default=False, exclude=True)
 
     @model_validator(mode="after")
     def _whole(self):

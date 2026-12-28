@@ -123,6 +123,26 @@ describe("the form after a car is sent, Reset or saved (S1)", () => {
   });
 });
 
+test("another car's disc, and the draft can't be saved: the car sent says that the draft's position isn't its own (#1563)", async () => {
+  const { result } = await open();
+  await scanned(disc("AAA111GP", VIN_A));
+  await act(async () => { result.current.applyDraft({ ...FULL, license_number: result.current.manualLicenseNumber }); });
+  const other = mockApi.getMockImplementation()!;
+  mockApi.mockImplementation(async (url, init) => {
+    if (url === "/api/drafts/checkpoint") throw Object.assign(new Error("This draft changed."), { status: 409 });
+    return other(url, init);
+  });
+  await scanned(disc("BBB222GP", VIN_B, "Volkswagen"));
+  await wait(1700);
+  expect(saves().at(-1).loaded_location).toBeNull(); // tried, and refused
+  await act(async () => {
+    result.current.setModel("Polo"); result.current.setDerivative("1.0"); result.current.setFuelType("Petrol"); result.current.setTransmission("Manual");
+    result.current.setYearOfProduction(2019); result.current.setYearRegistered(2019); result.current.setBodyType("Hatchback"); result.current.setColour("White");
+  });
+  await act(async () => { result.current.askLocation(); result.current.handleSubmit(); await new Promise((r) => setTimeout(r, 200)); });
+  expect(posted("/api/submissions").map(([, i]) => JSON.parse(i.body).loaded_location.another_car)).toEqual([true]);
+});
+
 describe("a submit whose answer was lost (S3)", () => {
   const sent = () => posted("/api/submissions").map(([, i]) => ({ key: i.headers["Idempotency-Key"], body: JSON.parse(i.body) }));
   /** The server's rules (test_submit_repeat.py): it keeps the car, but its first `lose` answers never arrive. A create
