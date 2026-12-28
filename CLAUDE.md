@@ -128,9 +128,9 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Re-review comes first; CI is dealt with after.
 - Visual work (new screens) still gets the side-by-side comparison (see Design and UI).
 
-## Secrets and the private repo
+## Secrets and the public repo
 
-- The repo is private (owner, 17 Dec 2026; it was public until then to keep GitHub Actions free). The owner pays for Actions minutes. Don't suggest making it public. CI and scripts that read the repo from GitHub use the job's own token (`GITHUB_TOKEN`), never an anonymous read. Still treat everything committed as if it could be read by others.
+- The repo is public (owner, 28 Dec 2026; it was private from 17 Dec, with short public spells). Only the owner changes that; don't suggest it. CI and scripts that read the repo from GitHub use the job's own token (`GITHUB_TOKEN`), never an anonymous read. Anyone can read everything committed, history included.
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
   - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
