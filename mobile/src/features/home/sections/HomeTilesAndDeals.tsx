@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import type { HomeScreenVM } from "@/src/features/home/useHomeScreen";
 import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
+import { guideMonth } from "@/src/features/vehicle/tuAnswer";
 
 /** Feature tiles and the deal-outcome figures (phone). */
 export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
@@ -11,6 +12,7 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
     dealOutcomes,
     router,
     setTuGuideOpen,
+    guideInUse,
     styles,
     isNativeMobile,
     NATIVE_PALETTE,
@@ -59,6 +61,11 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
               color={isNativeMobile ? NATIVE_PALETTE.textMuted : "#F5F5F5"}
             />
           </Pressable>
+          {guideMonth(guideInUse) ? (
+            <Text testID="home-tu-guide" style={{ color: "#B5B8BE", fontSize: 13, marginTop: 8, marginLeft: 16 }}>
+              {`Guide in use: ${guideMonth(guideInUse)}`}
+            </Text>
+          ) : null}
 
           {/* Live "Value of Cars Covered in the last 30 Days" banner —
               hidden on native (Feb 2026 refresh) but preserved on
