@@ -1387,7 +1387,9 @@ The form tracks its own lifetime and the sign-in generation. Leaving the session
 
 ### Retired extras entry (#1372)
 
-The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; historical vehicle/report displays and server validation are unchanged. No new requests or schema changes.
+The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; server validation is unchanged. No new requests or schema changes.
+
+Since 28 December 2026 (#1586) no car screen shows them either: the dealer's Condition & recon ([ReconTab](../../mobile/src/redesign/vehicle/Tabs.tsx)), Give cover ([DetailSections.tsx](../../mobile/src/redesign/give/DetailSections.tsx)) and the cockpit's Vehicle tab. What older cars recorded stays stored.
 
 
 ### Desktop Give Cover valuation context (#1374)

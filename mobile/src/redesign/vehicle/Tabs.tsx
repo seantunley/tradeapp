@@ -3,7 +3,7 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { extrasText, isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
+import { isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import type { DetailPhotos } from "./useDetailPhotos";
 import { CompleteVehicleButton } from "./completeOffer";
@@ -84,25 +84,22 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
 export const reconCost = (items: { amount_zar?: unknown }[]) =>
   items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
 
-export function ReconTab({ items, condition, extras, panels, unseen, compact, panelsEditedAt, photoIds, photoSubId }: {
-  items: any[]; condition?: string | null; extras: string;
+export function ReconTab({ items, condition, panels, unseen, compact, panelsEditedAt, photoIds, photoSubId }: {
+  items: any[]; condition?: string | null;
   panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; panelsEditedAt?: string;
   photoIds?: string[]; photoSubId?: string;
 }) {
   const total = reconCost(items);
-  const long = (v: string) => <Text style={compact ? ds.rowValue : s.longValue}>{v || "—"}</Text>;
   // The desktop page's rows (`compact`) keep its sizes; the phone's rows keep theirs.
   const name = (v: string) => compact ? <Text style={ds.rowLabel}>{v}</Text> : v;
   const figure = (v: string) => compact ? <Text style={ds.rowValue}>{v}</Text> : v;
-  const fitted = <Row compact={compact} label={name("Extras fitted")} value={long(extras)} testID="recon-extras" />;
   const marked = <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} editedAt={panelsEditedAt}
     photoIds={photoIds} photoSubId={photoSubId} />;
   return (
     <Rows>
       {/* Left out (undefined) where the fact blocks above already show them (phone vehicle page, #1342). */}
       {condition !== undefined ? <Row compact={compact} label={name("Overall")} value={figure(condition || "—")} /> : null}
-      {compact ? marked : fitted}
-      {compact ? fitted : marked}
+      {marked}
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (
@@ -173,7 +170,7 @@ export function VehicleRecon({ x, compact, noFacts }: { x: VehicleScreen; compac
   return <>
     {edited ? <Text style={[s.editNote, compact && ds.small]}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
     {x.sub?.unseen ? <Text style={s.unseen} testID="recon-unseen">Subject to View</Text> : (
-      <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={noFacts ? undefined : x.condition} extras={extrasText(x.sub)}
+      <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={noFacts ? undefined : x.condition}
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}
@@ -189,7 +186,6 @@ const s = StyleSheet.create({
   editNote: { ...TYPE.textSm, color: C.sand },
   unseen: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, paddingVertical: 14 },
   fig: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"] },
-  longValue: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
   reconHeading: { ...body(600), fontSize: 15, color: C.white, marginTop: 8 },

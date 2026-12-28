@@ -1,7 +1,7 @@
 import { Text, View } from "react-native";
 import { Badge, Card, formatRand } from "@/src/features/admin-shell/ui";
 import { serviceRows } from "@/src/redesign/vehicle/model";
-import { Chip, Chips, Cols, Fact, Facts, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
+import { Cols, Fact, Facts, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
 import {
   conditionRatings, panelRows, planWord, reconLines, tyreRows, warrantyStatus, type Car, type ReconLine,
 } from "./model";
@@ -29,13 +29,12 @@ const RECON_COLUMNS: Column<ReconLine & { total?: boolean }>[] = [
   { key: "amount", label: "Amount", flex: 1, align: "right", render: (r) => (r.total ? <Strong>{formatRand(r.amount)}</Strong> : <Plain right>{formatRand(r.amount)}</Plain>) },
 ];
 
-/** Vehicle: the condition the dealer described, panels, tyres, history, plans and extras, and reconditioning. */
+/** Vehicle: the condition the dealer described, panels, tyres, history, plans and reconditioning. */
 export function VehicleTab({ car }: { car: Car }) {
   const ratings = conditionRatings(car);
   const panels = panelRows(car);
   const tyres = tyreRows(car);
   const recon = reconLines(car);
-  const extras: string[] = [...(Array.isArray(car.extras_fitted) ? car.extras_fitted : []), ...(car.extras_other ? [car.extras_other] : [])];
   const accident = car.accident_damage == null ? "Not recorded"
     : car.accident_damage ? `Yes${Array.isArray(car.accident_damage_types) && car.accident_damage_types.length ? `: ${car.accident_damage_types.join(", ")}` : ""}` : "None";
   const paint = car.paint_evidence == null ? "Not recorded" : car.paint_evidence ? car.paint_quality || "Evidence of a repaint" : "No repaint noted";
@@ -82,13 +81,12 @@ export function VehicleTab({ car }: { car: Car }) {
             ]}
           />
         </Card>
-        <Card title="Plans and extras">
+        <Card title="Plans">
           <Kv
             rows={[
               ["Factory warranty", planWord(warrantyStatus(car))],
               ["Maintenance plan", planWord(car.maintenance_plan_status)],
               ["Service plan", planWord(car.service_plan_status)],
-              ["Extras fitted", extras.length ? <Chips>{extras.map((e) => <Chip key={e} label={e} />)}</Chips> : "None"],
             ]}
           />
         </Card>

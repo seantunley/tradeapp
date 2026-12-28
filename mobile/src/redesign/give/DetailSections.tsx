@@ -5,7 +5,7 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { extrasText, panelsText } from "@/src/features/submit/options";
+import { panelsText } from "@/src/features/submit/options";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
@@ -131,10 +131,7 @@ export function conditionRows(sub: any, compact?: boolean, section?: "condition"
     ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
     ["Warranty · plans", compact && plans.every(plan => plan === "—") ? "—" : plans.join(" · ")],
   ];
-  const condition = [
-    ["Extras fitted", extrasText(sub) || "—"],
-    ["Vehicle condition", panelsText(sub) || "—"],
-  ];
+  const condition = [["Vehicle condition", panelsText(sub) || "—"]];
   const rows = section === "service" ? service : section === "condition" ? condition : [...service, ...condition];
   return compact ? rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
     .map(([label, value]) => [label, value === "—" ? "Not supplied" : value]) : rows;
