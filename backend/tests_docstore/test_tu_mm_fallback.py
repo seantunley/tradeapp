@@ -1,5 +1,5 @@
-"""#1120: TransUnion finds no car for some VINs (MSG039). Then, and only then, it is asked once more by the car's M&M
-code, which it values instead of the VIN's match. The supplier is a fake that records what it was asked by: no live or
+"""#1120: TransUnion finds no car for some VINs (MSG039), or matches one to another variant than the one picked (#1591).
+Then, and only then, it is asked once more by the car's M&M code, which it values instead of the VIN's match. The supplier is a fake that records what it was asked by: no live or
 paid call is made."""
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -73,11 +73,11 @@ def test_the_code_is_never_sent_when_the_vin_finds_the_car(monkeypatch):
     asked = supplier(monkeypatch, PRICED)
 
     async def scenario(api, tokens, db):
-        await car(db, "mm2", mm_code=MM)
+        await car(db, "mm2", mm_code="12345678")
         return (await lookup(api, tokens, "mm2")(auto=True)).json()
 
     reply = run(monkeypatch, scenario)
-    assert asked == [None] and reply["trade"] == 250000 and reply["mm_code"] == "12345678"
+    assert asked == [None] and reply["trade"] == 250000 and reply["mm_code"] == "12345678" and reply["vin_vehicle"] is None
 
 
 def test_a_car_without_a_code_pays_once_as_before(monkeypatch):
@@ -309,8 +309,13 @@ def test_a_stored_price_by_code_that_names_another_code_is_never_accepted_or_reu
         bad = {**row, "mm_code": returned}
         assert tu_valuation.quote_problem(bad, _doc(row, MM), "ua") == "TransUnion valued a different vehicle"
         assert _misfits(bad, MM)
-    # A VIN answer (no mm_used) is untouched by the rule, whatever code it carries.
-    assert tu_valuation.quote_problem({**row, "mm_used": None, "mm_code": OTHER}, _doc(row, MM), "ua") is None
+    # The VIN's own answer: for the car it names, or one without a code to compare; never for another variant (#1591).
+    by_vin = {**row, "mm_used": None}
+    assert tu_valuation.quote_problem(by_vin, _doc(row, MM), "ua") is None and not _misfits(by_vin, MM)
+    assert tu_valuation.quote_problem({**by_vin, "mm_code": None}, _doc(row, MM), "ua") is None
+    assert tu_valuation.quote_problem({**by_vin, "mm_code": OTHER}, _doc(row, None), "ua") is None
+    assert tu_valuation.quote_problem({**by_vin, "mm_code": OTHER}, _doc(row, MM), "ua") == "TransUnion valued a different vehicle"
+    assert _misfits({**by_vin, "mm_code": OTHER}, MM) and not _misfits({**by_vin, "mm_code": OTHER}, None)
 
 
 def test_how_transunion_found_the_car_stays_with_its_value(monkeypatch):
@@ -360,7 +365,7 @@ def test_a_value_found_by_the_vin_says_so_and_an_old_quote_says_nothing(monkeypa
     supplier(monkeypatch, PRICED)
 
     async def scenario(api, tokens, db):
-        await car(db, "fb1", mm_code=MM)
+        await car(db, "fb1", mm_code="12345678")
         reply = (await lookup(api, tokens, "fb1")()).json()
         doc = await db.submissions.find_one({"id": "fb1"})
         quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=BODY)).json()
@@ -477,3 +482,72 @@ def test_a_failure_records_how_it_asked_and_the_set_valuation_keeps_its_own_way(
     assert valued["price"] == 240000 and valued["price_found_by"] == "vin" and valued["tu_values_found_by"] == "vin"
     assert refreshed["tu_values_found_by"] == "mm_code" and refreshed["tu_values_trade"] == 658200
     assert refreshed["price"] == 240000 and refreshed["price_found_by"] == "vin"  # the set valuation keeps its own
+
+
+# #1591: a 2019 diesel (MM) whose VIN TransUnion matched to the petrol (PETROL) was shown the petrol's prices.
+PETROL = "35081410"
+PETROL_PRICED = by_code(PETROL, TradePrice="648800", RetailPrice="802800")
+
+
+def _specs(db):
+    return db.vehicle_specs.insert_many([
+        {"id": "sp", "make": "LAND ROVER", "model": "RANGE ROVER", "derivative": "SPORT 3.0 HSE (250KW)", "year_of_production": 2020, "mm_code": PETROL},
+        {"id": "sd", "make": "LAND ROVER", "model": "RANGE ROVER", "derivative": "SPORT 3.0D HSE (190KW)", "year_of_production": 2020, "mm_code": MM}])
+
+
+def test_a_vin_matched_to_another_variant_is_valued_as_the_one_picked(monkeypatch):
+    asked = supplier(monkeypatch, PETROL_PRICED)
+
+    async def scenario(api, tokens, db):
+        await _specs(db)
+        await car(db, "v1", mm_code=MM)
+        tu = lookup(api, tokens, "v1")
+        first, again = (await tu(auto=True)).json(), (await tu(auto=True)).json()
+        post = lambda **kw: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={**BODY, **kw})  # noqa: E731
+        quote, repeat = (await post(mm_code=MM)).json(), (await post(mm_code=MM)).json()
+        petrol = (await post(mm_code=PETROL)).json()   # the dealer corrects the pick to what the VIN said
+        return first, again, await db.submissions.find_one({"id": "v1"}), quote, repeat, petrol
+
+    first, again, doc, quote, repeat, petrol = run(monkeypatch, scenario)
+    other = {"mm_code": PETROL, "name": "SPORT 3.0 HSE (250KW)"}
+    for reply in (first, again, quote, repeat):
+        assert (reply["trade"], reply["retail"], reply["mm_code"], reply["mm_used"]) == (658200, 741500, MM, MM)
+        assert reply["vin_vehicle"] == other
+    assert quote["derivative"] == "SPORT 3.0D HSE (190KW)"
+    assert doc["tu_values_trade"] == 658200 and doc["tu_values_mm_code"] == MM and doc["tu_values_found_by"] == "mm_code"
+    assert petrol["reused"] and petrol["trade"] == 648800 and petrol["vin_vehicle"] is None and petrol["derivative"] == other["name"]
+    assert asked == [None, MM, None, MM]  # the VIN and the code once each per form; every repeat reused
+
+
+def test_another_variants_price_is_never_shown_when_the_picked_one_has_none_or_fails(monkeypatch):
+    replies = [RuntimeError("offline")]
+    no_price = lambda code: by_code(code, TradePrice="0", RetailPrice="0", NewListPrice="0")  # noqa: E731
+    asked = supplier(monkeypatch, PETROL_PRICED, coded=lambda code: replies.pop(0) if replies else no_price(code))
+
+    async def scenario(api, tokens, db):
+        await _specs(db)
+        await car(db, "v2", mm_code=MM)
+        tu = lookup(api, tokens, "v2")
+        failed = await tu()
+        kept = await db.submissions.find_one({"id": "v2"})
+        retry = (await tu()).json()
+        return failed, kept, retry, await db.submissions.find_one({"id": "v2"})
+
+    failed, kept, retry, doc = run(monkeypatch, scenario)
+    assert failed.status_code == 502 and kept["tu_values_attempt"]["trade"] is None and "tu_values_trade" not in kept
+    assert retry["trade"] is None and retry["retail"] is None and retry["vin_vehicle"]["mm_code"] == PETROL
+    assert "tu_values_trade" not in doc
+    assert asked == [None, MM, MM]  # the retry goes straight to the code
+
+
+def test_the_vin_check_still_names_another_model_behind_a_value_by_code(monkeypatch):
+    """The model warning (#1044) reads the accepted quote: asked by the code, it carries what the VIN had said."""
+    from core import vin_match
+    supplier(monkeypatch, PETROL_PRICED)
+
+    async def scenario(api, tokens, db):
+        await _specs(db)
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={**BODY, "mm_code": MM})).json()
+        return await vin_match._vin_answer(VIN, "ua", "DA", quote["quote_id"])
+
+    assert run(monkeypatch, scenario) == PETROL

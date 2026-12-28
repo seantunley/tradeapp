@@ -11,7 +11,8 @@ A quote counts only when all of these hold (quote_for):
 - it is for this car: the same VIN and mileage; the same manufacture year when both are known; and, when the car's
   licence disc gives its numbers, one of them (plate or register number);
 - it is on the current guide in the standard condition ("G", no guide year or month override);
-- when it was asked by the car's M&M code (TransUnion found no car for the VIN, #1120), the car still has that code;
+- it is for the car's M&M code: one asked by a code (TransUnion found no car for the VIN, #1120, or another variant,
+  #1591) only for a car that still has that code, and the VIN's own answer only when it names no other code;
 - its trade value is a finite positive number.
 
 A submission that names a quote which fails any of these is refused (QuoteRefused, 409 at the route): the dealer was
@@ -140,6 +141,9 @@ def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[date
         return "the vehicle changed"  # valued by an M&M code (#1120): only for a car with that code
     if q.get("mm_used") and not answers_its_code(q):
         return "TransUnion valued a different vehicle"  # asked by a code, answered for another or none
+    picked, valued = mm_code_of(doc.get("mm_code")), mm_code_of(q.get("mm_code"))
+    if picked and valued and picked != valued:
+        return "TransUnion valued a different vehicle"  # the VIN was matched to another variant (#1591)
     if (q.get("condition") or "G") != "G" or q.get("guide_year") or q.get("guide_month"):
         return "it wasn't on the current guide"
     if not _valid_trade(q.get("trade")):
@@ -220,6 +224,7 @@ async def recent_quotes(canonical: dict) -> list[dict]:
     fields = {"_id": 0, **dict.fromkeys((
         "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
         "list_price", "result_code", "result_description", "make", "model", "derivative", "year", "fetched_at",
+        "vin_vehicle",
     ), 1)}
     rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)

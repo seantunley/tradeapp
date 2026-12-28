@@ -139,24 +139,32 @@ See [supplier call regression tests](../../backend/tests_docstore/test_paid_look
 
 ## TransUnion by M&M code (#1120)
 
-TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
-[lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
-field, alongside the VIN and registration. Paid tests on development (15 December 2026) found:
+TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. It matches others to
+another variant than the one the dealer picked. In both cases the [lookup](../../backend/routes/market_values.py) asks
+once more with the car's M&M code in the request's `mm_code` field, alongside the VIN and registration. Paid tests on development (15 December 2026) found:
 
 - `mm_code` is the field name TransUnion reads.
 - TransUnion values the code it is sent, even when the VIN matches another car. The code is therefore sent only after
-  the VIN found no car, never with every lookup. On development, 4 of 20 valued cars had a chosen derivative different
-  from TransUnion's VIN match.
+  the VIN's own answer, never with every lookup: sending it first would hide a wrong pick. On development, 4 of 20
+  valued cars had a chosen derivative different from TransUnion's VIN match.
 - TransUnion's codes are 8 digits. The catalogue stores some without their leading zeros, which TransUnion doesn't
   recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)). A code is 6 to 8
   digits and nothing else: all 53,999 codes in the catalogue are (115 of 6 digits, 12,315 of 7 and 41,569 of 8,
   measured on the local copy on 16 December 2026).
 
+**Another variant (#1591, owner's decision of 28 December 2026).** The VIN's answer names the code it valued. When that
+isn't the picked car's code (`_not_its_car`), its prices are another variant's: they are never shown, kept on the car or
+accepted as its value, and the car's own code is asked. A 2019 Range Rover Sport 3.0D HSE (190 kW) had been matched to
+the 3.0 HSE (250 kW) petrol: R648 800 trade, against R589 900 by its own code. When TransUnion has no price for the
+picked code, the car has no TransUnion value. The answer carries `vin_vehicle`, the variant the VIN had been matched to,
+and the last step of loading a car tells the dealer. The model warning (#1044) reads it too.
+
 "No car" means a confirmed MSG039 with no trade or retail price, read from either reply shape (`_vin_missed`). A priced
 reply without its code, or an empty reply, keeps what the VIN gave and is never asked again by the code.
 
-Cost: a second paid call only for a car whose VIN finds no car and that has a code. A VIN already answered "no car" for
-the same inputs goes straight to the code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
+Cost: a second paid call only for a car with a code whose VIN finds no car, or another variant (7 of the 25 catalogue
+cars valued by VIN on development, 28 December 2026). A VIN already answered for the same inputs goes straight to the
+code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
 fits only a car with exactly that code: not another code, and not none, so removing the code (manual entry) asks the VIN
 again rather than reusing the code's price (`_misfits`). A quote by code values only a car with that code. A car's
 earlier "no car" answer, from before it had a code, is asked again once by the code.
@@ -172,7 +180,7 @@ when its own `VehicleCode`, padded the same way, is the code asked (`answers_its
 naming another code, or none, has its prices and code dropped before anything is shown, stored or logged as a
 quote. It is kept as an answer without a price, so it is not paid for again, and the car's last good valuation is
 left alone. Only a bounded log line records it, with no figures or codes. Quote acceptance and reuse apply the
-same rule to stored rows (`quote_problem`, `_misfits`). A lookup by the VIN is unchanged.
+same rule to stored rows (`quote_problem`, `_misfits`).
 
 How the car was found is kept with its value: `tu_values_found_by` is `mm_code` or `vin`
 ([`found_by`](../../backend/services/tu_valuation.py)), written with the last good valuation by a priced lookup
@@ -184,9 +192,9 @@ car's set valuation, which later lookups don't change. A reused stored answer or
 recorded leaves `mm_used` out of the reply. A failed lookup records the code it asked by (`tu_values_failure.
 mm_used`, null for the VIN), so the admin's lookup history can say which call failed.
 
-The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
-the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
-the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
+The VIN's own answer is kept before the code is paid for: on the car, without another variant's prices, in the same
+conditional write that confirms the request still holds the claim and the car still has that code (otherwise 409 or
+503, and no second call); in the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
 VIN is not paid for twice. See
 [the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
 

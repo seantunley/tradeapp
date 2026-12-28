@@ -714,7 +714,10 @@ after this answer, for a fresh or a reused answer, or null when TransUnion's val
 the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
 
 The direct form also accepts an optional `mm_code`: the car's M&M code, used only when TransUnion finds no car for the VIN
-(#1120). The car form takes the car's own code. The reply's fields are unchanged. The car form replies 409
+(#1120) or matches it to another variant (#1591). The car form takes the car's own code. In the second case the prices
+are those of the car's own code, or null, never the other variant's, and `vin_vehicle` says what the VIN was matched to:
+`{mm_code, name}`, `name` null when the catalogue doesn't hold it. `vin_vehicle` is null otherwise. A quote from the VIN's
+own answer is refused on submission for a car with another code. The car form replies 409
 ("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
 returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
 it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries
