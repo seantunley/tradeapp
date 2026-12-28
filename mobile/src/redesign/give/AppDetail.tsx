@@ -12,6 +12,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { ActionBar } from "../TabBar";
 import { C, HOME } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { tuGuide } from "@/src/features/vehicle/tuAnswer";
 import { Bookmark, DETAIL_PHOTO_HEIGHT, DetailIdentity, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
@@ -207,6 +208,7 @@ export function AppDetail({
           />}
           {d.historyMessage ? <Text style={p.meta}>{d.historyMessage}</Text> : null}
           <TradeFigures car={sub} />
+          {tuGuide(sub) ? <Text style={p.meta} testID="cover-tu-guide">{`TransUnion's ${tuGuide(sub)}`}</Text> : null}
           <View
             ref={panel}
             testID="cover-panel"

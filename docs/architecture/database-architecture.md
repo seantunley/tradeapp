@@ -596,6 +596,8 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 
 `tu_lookup_log` rows and a car's `tu_values_attempt` gain an optional `vin_vehicle` object (`mm_code`, `name`): the other variant TransUnion had matched the VIN to, before the value was asked by the car's own code (#1591). It is absent when the VIN gave the car picked. No table, index or migration.
 
+Both also keep `guide`, the TransUnion guide month the answer is from (`2027-01`), and a car keeps `tu_values_guide` beside its figures (#1593). The guide in use is the `operations_settings` row `tu_guide`: `month`, `found_at` and `checked_at`. Rows from before then have no `guide`. No table, index or migration.
+
 ## A legacy dealer's first dealership (#363)
 
 The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.

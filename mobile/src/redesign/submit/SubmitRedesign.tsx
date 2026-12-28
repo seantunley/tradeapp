@@ -46,8 +46,8 @@ import { useScanLink } from "./useScanLink";
 import { checkVin } from "./vinCheck";
 
 /** The lookup supplies reference figures for a vehicle submitted for cover. */
-const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
-  ok: (trade) => `TransUnion trade reference: ${rand(trade)}. Submit the vehicle to receive covers from other dealers.`,
+const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null, guide?: string | null) => string> = {
+  ok: (trade, guide) => `TransUnion trade reference: ${rand(trade)}${guide ? ` (${guide} guide)` : ""}. Submit the vehicle to receive covers from other dealers.`,
   loading: () => "Getting the TransUnion trade value…",
   none: () => "TransUnion has no trade figure for this car. You can still submit this vehicle for cover.",
   error: () => "Couldn’t reach TransUnion. You can still submit this vehicle for cover.",
@@ -238,7 +238,7 @@ function DealerWizard() {
   const forward = step < last
     ? <Btn kind="primary" label={reviewing && !desk ? "Back to review" : "Continue"} disabled={checking || !!vm.inspectionAudio?.blocked || (!desk && busy)} onPress={next} testID="continue" />
     : <Btn kind="primary" label={busy ? (editing ? "Saving…" : "Submitting…") : editing ? "Save changes" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
-  const nextText = QUOTE_TEXT[quote.state](quote.trade);
+  const nextText = QUOTE_TEXT[quote.state](quote.trade, quote.state === "ok" ? quote.guide : null);
 
   const body = (
     <>

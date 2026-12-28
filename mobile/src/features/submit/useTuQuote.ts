@@ -16,12 +16,14 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { guideMonth } from "@/src/features/vehicle/tuAnswer";
 import { isVin, typedVin } from "@/src/utils/vin";
 
-/** `other`: the variant TransUnion matched the VIN to, when it isn't the one picked (#1591). */
+/** `other`: the variant TransUnion matched the VIN to, when it isn't the one picked (#1591). `guide`: the month of the
+ *  guide the value is from, "January 2027" (#1593). */
 export type TuQuote = { other?: string } & (
   | { state: "missing" | "loading" | "none" | "error"; trade: null; id: null }
-  | { state: "ok"; trade: number; retail?: number | null; id: string });
+  | { state: "ok"; trade: number; retail?: number | null; id: string; guide?: string | null });
 
 /** `mm`: the car's M&M code. The server asks TransUnion by it only when the VIN finds no car (#1120), or another
  *  variant (#1591). */
@@ -83,9 +85,10 @@ export function lookUp(key: string, dealership: string | null): Promise<TuQuote>
       if (dealership && r?.dealership_id && r.dealership_id !== dealership) return ERROR; // another dealership's
       const trade = typeof r?.trade === "number" && Number.isFinite(r.trade) && r.trade > 0 ? r.trade : null;
       const retail = typeof r?.retail === "number" && Number.isFinite(r.retail) && r.retail > 0 ? r.retail : null;
+      const guide = guideMonth(r?.guide);
       const other = r?.vin_vehicle ? { other: String(r.vin_vehicle.name || "another variant") } : {};
       const quote: TuQuote = !trade ? { state: "none", trade: null, id: null, ...other }
-        : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, retail, id: r.quote_id, ...other }
+        : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, retail, id: r.quote_id, ...(guide ? { guide } : {}), ...other }
           : ERROR; // a value without a recorded quote can't be accepted: not offered
       if (quote.state !== "error") keep(full, quote);
       return quote;

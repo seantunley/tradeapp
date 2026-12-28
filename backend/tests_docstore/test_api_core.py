@@ -1040,6 +1040,7 @@ def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeyp
     import routes.kredo_vin_history
     import routes.market_values
     import services.kredo_support as support
+    import services.tu_supplier
     from services.kredo_client import KredoAPIError
 
     SECRET = "UPSTREAM-SECRET-503"
@@ -1062,7 +1063,7 @@ def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeyp
             return {"code": 7, "message": f"Kredo refused: {SECRET}"}
 
     client = {"now": Failing()}
-    for mod in (routes.cartrust, routes.kredo, routes.kredo_vin_history, routes.market_values):
+    for mod in (routes.cartrust, routes.kredo, routes.kredo_vin_history, services.tu_supplier):
         monkeypatch.setattr(mod, "get_kredo_client", lambda: client["now"])
     logged = []
 

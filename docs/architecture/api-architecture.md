@@ -702,6 +702,14 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 
 `GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
 
+## TransUnion guide month (#1593)
+
+`POST /api/kredo/tu-values` returns `guide`, the month of the TransUnion guide the figures are from, as `"2027-01"`. It is
+null on a reused answer from before the month was kept. A request that names `guide_year` and `guide_month` is asked for
+that guide as it is. A car carries `tu_values_guide`, which covering dealers receive with the figures.
+`GET /api/admin/submissions/counts` returns `tu_guide`: `month`, `found_at` (null when it is simply the calendar month's)
+and `checked_at`. Submitting with a quote from an older guide than the one in use answers 409, like any other stale quote.
+
 ## TransUnion values reply (#1013)
 
 `POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated

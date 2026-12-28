@@ -5,6 +5,9 @@ import sys
 import pytest
 
 os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.config)
+# No try of the next TransUnion guide, so a test counts the same paid calls on any date (#1593; its own tests
+# switch it on).
+os.environ.setdefault("TU_NEXT_GUIDE_FROM_DAY", "32")
 # What core.config requires, for test modules that import the app at load time (test_operations.py).
 for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only")):
     os.environ.setdefault(_key, _value)

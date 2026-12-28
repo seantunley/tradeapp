@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { VIN_REGEX, isYear, fmtZar, fmtWhen, resolveState, noteFor, type LookupResponse } from "@/src/components/home/tuGuide";
+import { guideMonth } from "@/src/features/vehicle/tuAnswer";
 import { TYPE } from "../fonts";
 import { Sheet } from "../Sheet";
 import { C } from "../tokens";
@@ -81,6 +82,7 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
         <Row label="New list price" value={fmtZar(result.list_price) ?? "—"} />
         <Row label="TransUnion trade" value={fmtZar(result.trade) ?? "—"} />
         <Row label="TransUnion retail" value={fmtZar(result.retail) ?? "—"} />
+        {guideMonth(result.guide) ? <Row label="Guide" value={guideMonth(result.guide)} testID="tu-guide-month" /> : null}
       </Rows>
       {!!note && <Text style={[TYPE.textMd, { color: C.amber }]}>{note}</Text>}
       <Text style={[TYPE.textSm, { color: C.sand }]}>{fmtWhen(result.fetched_at)}</Text>

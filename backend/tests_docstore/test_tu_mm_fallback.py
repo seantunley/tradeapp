@@ -21,7 +21,7 @@ BY_CODE = by_code(MM)
 def supplier(monkeypatch, vin_reply, coded=by_code):
     """Asked by the VIN: `vin_reply`. Asked by an M&M code: `coded(code)`, by default that same code's values (an
     exception is raised). Records the code of each call."""
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
     monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
     asked = []
@@ -34,7 +34,7 @@ def supplier(monkeypatch, vin_reply, coded=by_code):
                 raise reply
             return reply
 
-    monkeypatch.setattr(market_values, "get_kredo_client", Supplier)
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", Supplier)
     return asked
 
 
@@ -204,7 +204,7 @@ def test_a_code_changed_while_a_lookup_waits_is_not_answered_or_paid_for(monkeyp
 
 
 def test_a_code_changed_during_the_supplier_call_is_not_saved_or_shown(monkeypatch):
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
     monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
     seen = {}
@@ -215,7 +215,7 @@ def test_a_code_changed_during_the_supplier_call_is_not_saved_or_shown(monkeypat
             await seen["db"].submissions.update_one({"id": "mm8"}, {"$set": {"mm_code": "11112222"}})
             return BY_CODE if kw.get("mm_code") else MSG039
 
-    monkeypatch.setattr(market_values, "get_kredo_client", EditedMidCall)
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", EditedMidCall)
 
     async def scenario(api, tokens, db):
         seen["db"] = db

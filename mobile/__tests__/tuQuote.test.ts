@@ -61,8 +61,8 @@ describe("paid lookups", () => {
   });
 
   it("says which variant the VIN was matched to when it isn't the one picked (#1591)", async () => {
-    mockApiFetch.mockResolvedValueOnce({ trade: 5, quote_id: "q1", dealership_id: "DA", vin_vehicle: { mm_code: "1", name: "3.0 HSE (250KW)" } });
-    expect(await lookUp(A, "DA")).toEqual({ state: "ok", trade: 5, retail: null, id: "q1", other: "3.0 HSE (250KW)" });
+    mockApiFetch.mockResolvedValueOnce({ trade: 5, quote_id: "q1", dealership_id: "DA", guide: "2027-01", vin_vehicle: { mm_code: "1", name: "3.0 HSE (250KW)" } });
+    expect(await lookUp(A, "DA")).toEqual({ state: "ok", trade: 5, retail: null, id: "q1", guide: "January 2027", other: "3.0 HSE (250KW)" });
     mockApiFetch.mockResolvedValueOnce({ trade: null, quote_id: "q2", dealership_id: "DA", vin_vehicle: { mm_code: "1", name: null } });
     expect(await lookUp(B, "DA")).toEqual({ state: "none", trade: null, id: null, other: "another variant" });
   });

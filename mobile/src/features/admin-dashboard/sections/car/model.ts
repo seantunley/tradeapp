@@ -102,6 +102,7 @@ export function tuLookupPatch(r: Car): Car {
     tu_values_result_code: text(r?.result_code),
     ...(trade != null || retail != null || listPrice != null
       ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at,
+        tu_values_guide: text(r?.guide),
         // How TransUnion found the car, as the server stores it with the valuation (services/tu_valuation.py found_by).
         // A reply that doesn't say (an older server) leaves it unknown.
         // A reply that doesn't say (an answer from before it was recorded, or an older server) leaves it unknown.

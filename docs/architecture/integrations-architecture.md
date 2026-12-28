@@ -76,7 +76,7 @@ The recovery path reuses the report storage validator for inline callback payloa
 
 [services/kredo_client.py](../../backend/services/kredo_client.py) lazy singleton; KREDO_BASE_URL default https://api.kredo.co.za, API_KEY/USERNAME/PASSWORD required (actual secrets withheld). Auth POST private/client/user/auth needs x-api-key and credentials; subsequent calls both key and authorizationToken. Assumes 2h token TTL, refresh buffer300s, HTTP timeout60s. Single-active-token semantics: local asyncio lock double-check; on401 force refresh only if rejected token still current, retry once. Other upstream errors mapped through KredoAPIError; do not retry arbitrary billable requests indiscriminately. Multiple processes can invalidate one another's token: distributed coordination required before HA. No token/headers in logs. Upstream bodies still need sanitized mapping; vendor contract and actual account limits not verified.
 
-TU route pre-submit lookup user/dealer/vehicle-bound, quote24h, future skew120s, standard G current guide; 40 fresh/hour per user default, local dedupe lock and reuse from persisted logs, not global cross-replica budget. See [workflow](workflow-architecture.md). Partner VIN API distinct high-entropy API key SHA256 lookup, per-client IP/rate limits, bill on successful cache hit too; partner audit ledger best effort and zero rate mismatch documented in [API](api-architecture.md). Report/order retries must reconcile provider order identity, charges and state before replay; do not test live paid calls in CI.
+TU route pre-submit lookup user/dealer/vehicle-bound, quote24h, future skew120s, standard G, the newest guide that is out (#1593); 40 fresh/hour per user default, local dedupe lock and reuse from persisted logs, not global cross-replica budget. See [workflow](workflow-architecture.md). Partner VIN API distinct high-entropy API key SHA256 lookup, per-client IP/rate limits, bill on successful cache hit too; partner audit ledger best effort and zero rate mismatch documented in [API](api-architecture.md). Report/order retries must reconcile provider order identity, charges and state before replay; do not test live paid calls in CI.
 
 ## 5. Market listing outbound and retention contract
 
@@ -136,6 +136,48 @@ before and after submission. The lookup log and the car's latest answer record i
 answer without a price. A figure that is not a finite positive number counts as no price. A normal price
 is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
+
+## TransUnion's guide month (#1593)
+
+TransUnion prices a car from a monthly guide, and brings the next month's out before the month ends, on no published
+day. Until #1593 TradeAPP asked for the calendar month's guide, so late in a month its figures were a month behind other
+systems. The owner decided on 28 December 2026 that TradeAPP uses the newest guide that is out and shows its month beside
+the value. Paid lookups that day for one car (a 2019 Range Rover Sport 3.0D HSE, 190 kW) gave:
+
+| Guide asked for | Trade | Retail |
+| --- | --- | --- |
+| November 2026 | R595 400 | R732 100 |
+| December 2026 | R589 900 | R726 700 |
+| January 2027 | R584 100 | R722 300 |
+| February 2027 | None | None |
+
+A guide that isn't out yet answers normally with every price 0, so the lookups find a new one themselves
+([tu_guide.py](../../backend/services/tu_guide.py)). From the 20th of a month (`TU_NEXT_GUIDE_FROM_DAY`), a paid lookup
+asks for the next month's guide first when nobody has in the last 4 hours. A trade or retail price means it is out, and
+every lookup uses it from then on. No price means the same lookup asks again for this month's guide. A car with no price
+in either says nothing about the new guide, so the next lookup tries it.
+
+- **Kept.** The month found, when, and when one was last looked for are one row in `operations_settings` (`tu_guide`).
+  `guide` is on each answer, logged lookup and quote; `tu_values_guide` is on the car, beside its figures.
+- **Never an older price for a new car.** Once a newer guide is out, a logged answer from the older one is not reused,
+  and a car can't be submitted with it: the dealer gets the new price first.
+- **Cars already loaded** keep the figures of the guide they were looked up in, with its month shown, until a refresh.
+- **Cost.** At most one extra paid lookup every 4 hours for the whole platform, only from the 20th, only while cars are
+  being looked up, and none once the new guide is found. It counts against that person's hourly limit. Each fresh or
+  reused lookup also reads the one small settings row.
+
+See [the guide tests](../../backend/tests_docstore/test_tu_guide.py).
+
+## Who answers for TransUnion
+
+Today Kredo passes each lookup on to TransUnion. The owner plans to use TransUnion directly in 2027, so
+[tu_supplier.py](../../backend/services/tu_supplier.py) is the only module of the lookup that knows who is asked and how
+the reply looks. Its `ask` takes the car, the guide month and an optional M&M code, and returns plain figures. The rules
+on the variant, the guide month, reuse, acceptance, the hourly limit and one payment per answer never see the supplier.
+The module's opening text lists what a new supplier's `ask` must keep. The move itself is not built.
+
+Kredo's name stays in two places that are not rules: the endpoint's address (`/api/kredo/tu-values`) and the `source`
+label on a reply, which older versions of the app still use.
 
 ## TransUnion by M&M code (#1120)
 

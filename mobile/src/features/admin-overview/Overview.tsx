@@ -11,6 +11,8 @@ import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebA
 import type { QueueState } from "@/src/features/admin-dashboard/types";
 import { QUEUE_WINDOW, attentionTasks, type AttentionTask } from "@/src/features/admin-dashboard/queue";
 import { Button, PageHeader, toneColors, useAdminUi } from "@/src/features/admin-shell/ui";
+import { guideMonth } from "@/src/features/vehicle/tuAnswer";
+import { sastLocaleDateString } from "@/src/utils/sast";
 import { buildTasks } from "./tasks";
 import { Blueprint } from "./Blueprint";
 import { Activity } from "./Activity";
@@ -36,6 +38,25 @@ function useAttentionData() {
   return { vouchers: rewards ? vouchers : 0, failed: rewards && failed, reload };
 }
 
+const day = (at: string) => sastLocaleDateString(new Date(at), "en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** Which month's TransUnion guide the lookups use now, and how TradeAPP came to it (#1593, services/tu_guide.py). */
+function GuideInUse({ guide }: { guide: WebAdminDashboardVM["guideInUse"] }) {
+  const { c, s } = useAdminUi();
+  const month = guideMonth(guide?.month);
+  if (!guide || !month) return null;
+  return (
+    <View testID="overview-tu-guide" style={[s.card, { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 16, rowGap: 4, paddingHorizontal: 24, paddingVertical: 14 }]}>
+      <Text style={{ color: c.textSecondary, fontSize: 14 }}>TransUnion guide in use</Text>
+      <Text style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{month}</Text>
+      <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+        {[guide.found_at ? `First used ${day(guide.found_at)}` : "This month's guide",
+          guide.checked_at ? `last looked for a newer guide ${day(guide.checked_at)}` : ""].filter(Boolean).join(" · ")}
+      </Text>
+    </View>
+  );
+}
+
 const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_value: "warn", check: "danger", no_outcome: "neutral", attention: "warn" };
 
 /**
@@ -46,7 +67,7 @@ const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_v
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
   const { setView, setQueueState, setSearch, setSelectedId, counts, reasons, countsTruncated, mtdLoading,
-    loadMtd, exportCsv, loading, loadList, listError } = screen;
+    loadMtd, exportCsv, loading, loadList, listError, guideInUse } = screen;
   const { vouchers, failed, reload } = useAttentionData();
   const compact = useWindowDimensions().height < 800;
   const openQueue = (tab: QueueState) => {
@@ -134,6 +155,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
             </View>
           ) : null}
         </View>
+        <GuideInUse guide={guideInUse} />
         <Activity screen={screen} />
       </View>
     </ScrollView>

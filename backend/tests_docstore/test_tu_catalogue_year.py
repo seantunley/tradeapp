@@ -13,7 +13,7 @@ ROWS = [{"id": f"mm1-{y}", "make": "Volkswagen", "model": "POLO PLAYA / POLO", "
 
 
 def test_the_car_is_named_from_its_own_years_row(monkeypatch):
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
 
     class FakeKredo:
@@ -21,7 +21,7 @@ def test_the_car_is_named_from_its_own_years_row(monkeypatch):
             return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
                 "TradePrice": "285000", "RetailPrice": "321600", "VehicleCode": "MM1", "ResultCode": "MSG000"}}}}
 
-    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", lambda: FakeKredo())
     monkeypatch.setattr(tu_valuation, "_lookups", collections.defaultdict(collections.deque))
 
     async def scenario(api, tokens, db):
@@ -43,7 +43,7 @@ def test_the_car_is_named_from_its_own_years_row(monkeypatch):
 def test_a_lookup_never_goes_out_with_a_guessed_year_or_none(monkeypatch):
     """M1 (#1499): the Home lookup sent no year, and the server worked one out by a North American rule: a 2014 Polo went
     to TransUnion as 1984, a BMW as 0. The year is asked for; without it, only a VIN that can mean one year is used."""
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
     sent = []
 
@@ -53,7 +53,7 @@ def test_a_lookup_never_goes_out_with_a_guessed_year_or_none(monkeypatch):
             return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
                 "TradePrice": "285000", "RetailPrice": "321600", "VehicleCode": "MM1", "ResultCode": "MSG000"}}}}
 
-    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", lambda: FakeKredo())
     monkeypatch.setattr(tu_valuation, "_lookups", collections.defaultdict(collections.deque))
 
     async def scenario(api, tokens, db):

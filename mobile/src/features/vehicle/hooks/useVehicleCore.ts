@@ -253,7 +253,7 @@ export function useVehicleCore() {
       tu_values_result_code: r?.result_code ?? null,
       ...(priced ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_mm_code: r?.mm_code ?? null,
                      tu_values_list_price: listPrice, tu_values_fetched_at: r?.fetched_at ?? at,
-                     tu_values_valued_key: r?.key ?? null } : {}),
+                     tu_values_guide: r?.guide ?? null, tu_values_valued_key: r?.key ?? null } : {}),
     };
     setTuValues(tuState({ ...subRef.current, ...patch }) ?? { kind: "error", message: "Market values unavailable" });
     setSub((prev) => (prev ? { ...prev, ...patch } : prev));

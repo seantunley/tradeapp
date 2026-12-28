@@ -10,7 +10,8 @@ A quote counts only when all of these hold (quote_for):
 - it is at most QUOTE_HOURS old and not dated in the future;
 - it is for this car: the same VIN and mileage; the same manufacture year when both are known; and, when the car's
   licence disc gives its numbers, one of them (plate or register number);
-- it is on the current guide in the standard condition ("G", no guide year or month override);
+- it is on the guide the server chose (services/tu_guide.py), with no newer one out since (#1593), in the standard
+  condition ("G", no guide year or month override);
 - it is for the car's M&M code: one asked by a code (TransUnion found no car for the VIN, #1120, or another variant,
   #1591) only for a car that still has that code, and the VIN's own answer only when it names no other code;
 - its trade value is a finite positive number.
@@ -44,6 +45,7 @@ from core import notify_outbox
 from core.db import db
 from core.util import now_utc
 from core.vin import clean_vin
+from services import tu_guide
 
 QUOTE_HOURS = 24
 FUTURE_SKEW_S = 120
@@ -159,6 +161,8 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
     if quote_id:
         q = await db.tu_lookup_log.find_one({"id": str(quote_id)[:64]}, {"_id": 0})
         problem = quote_problem(q, doc, user_id)
+        if not problem and tu_guide.older(q, (await tu_guide.in_use())["month"]):
+            problem = "a newer TransUnion guide is out"
         if problem:
             raise QuoteRefused(f"The TransUnion value you accepted can't be used for this car: {problem}. "
                                "Go back to the last step to look it up again.")
@@ -172,6 +176,7 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
         fields.update({"tu_quote_id": q["id"], "tu_values_trade": trade, "tu_values_retail": q.get("retail"),
                        "tu_values_estimated": bool(q.get("estimated")),  # TransUnion's own estimated figures (#1013)
                        "tu_values_list_price": q.get("list_price"), "tu_values_mm_code": q.get("mm_code"),
+                       "tu_values_guide": q.get("guide"),  # the guide month (#1593); None: a quote from before it was kept
                        "tu_values_result_code": q.get("result_code"),
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
         if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
@@ -224,7 +229,7 @@ async def recent_quotes(canonical: dict) -> list[dict]:
     fields = {"_id": 0, **dict.fromkeys((
         "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
         "list_price", "result_code", "result_description", "make", "model", "derivative", "year", "fetched_at",
-        "vin_vehicle",
+        "vin_vehicle", "guide",
     ), 1)}
     rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)

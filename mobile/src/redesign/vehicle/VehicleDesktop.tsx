@@ -36,7 +36,7 @@ function serviceTone(raw: unknown) {
 /** One row of figures, in the owner's order (25 Dec 2026): trade, retail, the highest cover against trade, the highest cover,
  *  then My offer. */
 function Values({ x }: { x: VehicleScreen }) {
-  const note = [!x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
+  const note = [x.tu.guide && `TransUnion's ${x.tu.guide}`, !x.tu.estimate && x.tu.note, x.tu.previous].filter(Boolean).join(" · ");
   const against = pricePosition(x.highest, x.tu.trade);
   return <View style={[ds.panel, s.values]} testID="vehicle-valuation">
     <View style={s.cells}>

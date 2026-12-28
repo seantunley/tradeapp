@@ -1,0 +1,175 @@
+"""#1593: a lookup asks for the newest TransUnion guide that is out. Near the month's end one lookup in 4 hours tries the
+next month's guide; a price means it is out and everyone uses it, none means that lookup pays once more for this
+month's. An answer from an older guide is never reused, or accepted for a new car.
+The supplier is a fake that records the guide of each call: no live or paid call is made."""
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+
+from core.util import SAST
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_paid_lookups import VIN, car, lookup
+
+PRICES = {"2026-12": "589900", "2027-01": "584100"}
+
+
+def guides(monkeypatch, out):
+    """TransUnion with the guides in `out` published, on a settable SAST day. Returns (the guides asked for, the day)."""
+    from services import tu_guide, tu_supplier, tu_valuation
+    asked, day = [], {"now": datetime(2026, 12, 28, 9, tzinfo=SAST)}
+    monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
+    monkeypatch.setattr(tu_guide, "FROM_DAY", 20)
+    monkeypatch.setattr(tu_guide, "_now", lambda: day["now"].astimezone(timezone.utc))
+
+    class Supplier:
+        async def tu_values(self, **kw):
+            month = f"{kw['guide_year']}-{kw['guide_month']:02d}"
+            asked.append(month)
+            price = PRICES[month] if month in out and kw["reg_number"] != "NOPRICE" else "0"  # as the real reply for a guide that isn't out yet
+            return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+                "TradePrice": price, "RetailPrice": price, "NewListPrice": "900000",  # a list price alone shows nothing
+                "VehicleCode": "35081360"}}}}
+
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", Supplier)
+    return asked, day
+
+
+def test_a_new_guide_is_found_once_and_used_from_then_on(monkeypatch):
+    asked, day = guides(monkeypatch, {"2026-12", "2027-01"})
+
+    async def scenario(api, tokens, db):
+        async def in_use():
+            return (await api.get("/api/admin/submissions/counts", headers=auth(tokens["admin"]))).json()["tu_guide"]
+        before = await in_use()
+        for name in ("g1", "g2"):
+            await car(db, name)
+        first = (await lookup(api, tokens, "g1")(auto=True)).json()
+        again = (await lookup(api, tokens, "g1")(auto=True)).json()
+        await lookup(api, tokens, "g2")(auto=True)
+        found = await in_use()
+        day["now"] = datetime(2027, 1, 5, 9, tzinfo=SAST)
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={
+            "vin": "WVWZZZ1KZAW000009", "reg": "CA999", "mileage": 1000, "manufacture_year": 2020})).json()
+        logged = await db.tu_lookup_log.find_one({"id": quote["quote_id"]})
+        return before, first, again, found, await in_use(), await db.submissions.find_one({"id": "g1"}), quote, logged
+
+    before, first, again, found, january, stored, quote, logged = run(monkeypatch, scenario)
+    assert asked == ["2027-01"] * 3  # found by the first lookup: nobody paid for December's as well
+    assert before == {"month": "2026-12", "found_at": None, "checked_at": None}
+    assert first["trade"] == 584100 and first["guide"] == again["guide"] == "2027-01" and again["reused"]
+    assert stored["tu_values_guide"] == stored["tu_values_attempt"]["guide"] == "2027-01"
+    assert found["month"] == january["month"] == "2027-01" and found["found_at"] and found["checked_at"][:10] == "2026-12-28"
+    assert quote["guide"] == logged["guide"] == "2027-01"
+
+
+def test_a_guide_that_is_not_out_costs_one_extra_lookup_in_four_hours(monkeypatch):
+    out = {"2026-12"}
+    asked, day = guides(monkeypatch, out)
+
+    async def scenario(api, tokens, db):
+        replies = []
+        for name, hour in (("g1", 8), ("g2", 11), ("g3", 12), ("g4", 17)):
+            if name == "g4":
+                out.add("2027-01")
+            day["now"] = datetime(2026, 12, 28, hour, 1, tzinfo=SAST)
+            await car(db, name)
+            replies.append((await lookup(api, tokens, name)(auto=True)).json())
+        return replies
+
+    replies = run(monkeypatch, scenario)
+    assert asked == ["2027-01", "2026-12",  # tried, not out: this month's instead
+                     "2026-12",             # three hours later: not tried again
+                     "2027-01", "2026-12",  # four hours later: tried once more
+                     "2027-01"]             # out
+    assert [(r["trade"], r["guide"]) for r in replies] == [
+        (589900, "2026-12"), (589900, "2026-12"), (589900, "2026-12"), (584100, "2027-01")]
+
+
+def test_a_car_without_a_price_gives_the_check_back(monkeypatch):
+    asked, _ = guides(monkeypatch, {"2026-12", "2027-01"})
+
+    async def scenario(api, tokens, db):
+        await car(db, "g1", license_plate="NOPRICE")
+        await car(db, "g2")
+        none = (await lookup(api, tokens, "g1")(auto=True)).json()
+        return none, (await lookup(api, tokens, "g2")(auto=True)).json()
+
+    none, priced = run(monkeypatch, scenario)
+    assert asked == ["2027-01", "2026-12", "2027-01"]
+    assert none["trade"] is None and priced["trade"] == 584100
+
+
+def test_an_answer_from_an_older_guide_is_asked_again_and_not_accepted(monkeypatch):
+    import pytest
+    from services import tu_valuation
+    out = {"2026-12"}
+    asked, day = guides(monkeypatch, out)
+    body = {"vin": VIN, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020}
+    doc = {"dealership_id": "DA", "vin": VIN, "license_number": "CA123456", "mileage": 1000, "year_of_production": 2020}
+
+    async def scenario(api, tokens, db):
+        async def quote():
+            return (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=body)).json()
+        december = await quote()
+        assert (await quote())["reused"]
+        accepted = await tu_valuation.value(doc, december["quote_id"], "ua")
+        out.add("2027-01")
+        day["now"] = datetime(2026, 12, 28, 14, tzinfo=SAST)
+        await car(db, "g2")
+        await lookup(api, tokens, "g2")(auto=True)  # another car's lookup finds January's guide
+        with pytest.raises(tu_valuation.QuoteRefused, match="a newer TransUnion guide is out"):
+            await tu_valuation.value(doc, december["quote_id"], "ua")
+        january = await quote()
+        return accepted, january, await tu_valuation.value(doc, january["quote_id"], "ua")
+
+    accepted, january, valued = run(monkeypatch, scenario)
+    assert accepted["price"] == 589900 and accepted["tu_values_guide"] == "2026-12"
+    assert not january.get("reused") and valued["price"] == 584100 and valued["tu_values_guide"] == "2027-01"
+    assert asked == ["2027-01", "2026-12", "2027-01", "2027-01"]
+
+
+def test_the_rules_hold_whoever_answers_for_transunion(monkeypatch):
+    """TradeAPP moves from Kredo to TransUnion itself in 2027: only `tu_supplier.ask` changes. The newest guide, the
+    variant picked and one payment per answer are kept by code that never sees the supplier."""
+    from pathlib import Path
+
+    from services import tu_supplier
+    guides(monkeypatch, set())
+    asked = []
+
+    async def direct(*, guide, mm_code, **_):
+        asked.append((guide, mm_code))
+        found = mm_code or "35081410"  # the VIN alone is matched to another variant (#1591)
+        price = {"35081410": 648800.0, "35081360": 584100.0}[found]
+        return {}, {"trade": price, "retail": price, "estimated": False, "list_price": None, "mm_code": found,
+                    "result_code": None, "result_description": None}
+
+    monkeypatch.setattr(tu_supplier, "ask", direct)
+
+    async def scenario(api, tokens, db):
+        await car(db, "g1", mm_code="35081360")
+        first = (await lookup(api, tokens, "g1")(auto=True)).json()
+        return first, (await lookup(api, tokens, "g1")(auto=True)).json()
+
+    first, again = run(monkeypatch, scenario)
+    assert asked == [("2027-01", None), ("2027-01", "35081360")] and again["reused"]
+    assert first["trade"] == again["trade"] == 584100 and first["guide"] == "2027-01"
+    assert first["vin_vehicle"]["mm_code"] == "35081410"
+    for rules in ("routes/market_values.py", "services/tu_guide.py", "services/tu_valuation.py"):
+        assert "kredo_client" not in (Path(tu_supplier.__file__).parents[1] / rules).read_text("utf-8"), rules
+
+
+def test_the_next_guide_is_not_tried_early_in_the_month_and_a_named_one_is_asked_for_as_it_is(monkeypatch):
+    from services import tu_guide
+    asked, day = guides(monkeypatch, {"2026-12", "2027-01"})
+    day["now"] = datetime(2026, 12, 19, 23, tzinfo=SAST)
+
+    async def scenario(api, tokens, db):
+        await car(db, "g1")
+        await lookup(api, tokens, "g1")(auto=True)
+        day["now"] = datetime(2026, 12, 28, 9, tzinfo=SAST)
+        await lookup(api, tokens, "g1")(guide_year=2026, guide_month=12)
+        return await db.operations_settings.find_one({"id": tu_guide.ROW})
+
+    assert run(monkeypatch, scenario) is None and asked == ["2026-12", "2026-12"]
+    assert tu_guide._after("2026-12") == "2027-01" and tu_guide._after("2027-01") == "2027-02"
+    assert tu_guide._after("2026-09") == "2026-10" and tu_guide._after("2026-11") == "2026-12"

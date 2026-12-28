@@ -27,6 +27,7 @@ from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
 from core.value_estimate import latest_no_price
 from core.vin import VIN_RE, clean_vin, typed_vin
+from services import tu_guide
 
 router = APIRouter()
 
@@ -359,8 +360,8 @@ async def admin_list_submissions(
 
 @router.get("/admin/submissions/counts")
 async def admin_submission_counts(current: dict = Depends(require_admin)):
-    """How many cars are in each part of the admin queue."""
-    return (await _queue())[0]
+    """How many cars are in each part of the admin queue, and the TransUnion guide lookups use now (#1593)."""
+    return {**(await _queue())[0], "tu_guide": await tu_guide.in_use()}
 
 
 @router.get("/admin/submissions/photos")

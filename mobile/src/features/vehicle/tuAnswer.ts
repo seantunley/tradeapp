@@ -84,6 +84,24 @@ export function carValues(sub: any): { trade: number | null; retail: number | nu
   return { trade: f.trade, retail: f.retail, estimate: f.estimate, answered: f.answered };
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "January 2027" for the server's "2027-01"; null for anything else. */
+export function guideMonth(month: unknown): string | null {
+  const [, year, number] = /^(\d{4})-(\d{2})$/.exec(String(month ?? "")) ?? [];
+  const name = MONTHS[Number(number) - 1];
+  return name ? `${name} ${year}` : null;
+}
+
+/** "January 2027 guide": the TransUnion guide a car's shown trade and retail are from (#1593); null for an estimate or
+ *  no value. A value from before the month was kept is from the calendar month (UTC) it was looked up in: the only
+ *  guide the server asked for then. */
+export function tuGuide(sub: any): string | null {
+  const v = carValues(sub);
+  const month = v.estimate || (v.trade == null && v.retail == null) ? null
+    : guideMonth(sub?.tu_values_guide ?? String(sub?.tu_values_fetched_at ?? "").slice(0, 7));
+  return month && `${month} guide`;
+}
+
 export function valueSource(values: ReturnType<typeof carValues>): "Estimate" | "TransUnion" | null {
   if (values.trade == null && values.retail == null) return null;
   return values.estimate ? "Estimate" : "TransUnion";

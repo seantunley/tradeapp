@@ -9,6 +9,7 @@ import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell
 import { Kv, Link, Muted, NUMS } from "./parts";
 import { fullTime, lookupResult, lookupWay, marketGuide, offerInfo, shortTime, tuCard, tuLookupOutcome, tuLookupPatch, valuationInfo, type Car, type CarRecords } from "./model";
 import type { Lazy } from "./useLazyRead";
+import { tuGuide } from "@/src/features/vehicle/tuAnswer";
 
 /**
  * "Look up again" (#1126): TransUnion asked once more for this car, through the dealer's Refresh path
@@ -111,6 +112,7 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
           rows={[
             ["M&M code", tu.mmCode ?? "Not on the car"],
             ...(tu.foundBy ? [["Found by", tu.foundBy === "M&M code" ? "M&M code (VIN not on TransUnion's file)" : "VIN"] as [string, string]] : []),
+            ...(tuGuide(car) ? [["Guide", tuGuide(car)!.replace(" guide", "")] as [string, string]] : []),
             [tu.state === "found" ? "Looked up" : "Last tried", tu.fetchedAt ? fullTime(tu.fetchedAt) : "Not yet"],
           ]}
         />

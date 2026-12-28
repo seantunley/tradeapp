@@ -21,8 +21,7 @@ def test_car_routes_read_only_the_fields_they_use(monkeypatch):
 
     async def scenario(api, tokens, db):
         from routes import live_listings as L
-        from routes import market_values as M
-        from services import market_listings, outvin_client, tu_valuation
+        from services import market_listings, outvin_client, tu_supplier, tu_valuation
         mv = {"status": "ok", "mm_code": "04012345", "trade_price_zar": 150000}
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
             "photos": {"front": "data:image/jpeg;base64," + "A" * 5000}, "license_disk_photo": "data:x;base64,QQ==",
@@ -63,7 +62,7 @@ def test_car_routes_read_only_the_fields_they_use(monkeypatch):
 
         async def no_charge(_uid):
             return None
-        monkeypatch.setattr(M, "get_kredo_client", lambda: Kredo())
+        monkeypatch.setattr(tu_supplier, "get_kredo_client", lambda: Kredo())
         monkeypatch.setattr(tu_valuation, "charge_lookup", no_charge)
         step["now"] = "tu"
         tu = await api.post("/api/kredo/tu-values", headers=b, json={"submission_id": "sub-b"})

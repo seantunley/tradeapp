@@ -9,7 +9,7 @@ import Minus from "lucide-react-native/icons/minus";
 import Plus from "lucide-react-native/icons/plus";
 import { StyleSheet, Text, type TextInput, View, type ViewStyle } from "react-native";
 
-import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues, tuGuide, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, rand } from "../format";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
@@ -51,7 +51,7 @@ export function ReferenceValues({ sub }: { sub: CarDetail["sub"] }) {
         {v.estimate ? <View testID="spec-estimate"><EstimateTag answered={v.answered} wrap /></View>
           : v.trade != null || v.retail != null ? <TransUnionLogo height={26} color={C.white} />
           : <Text style={ds.label}>Reference figures unavailable</Text>}
-        {sub?.tu_values_fetched_at ? <Text style={ds.label}>{`Updated ${dayMonth(sub.tu_values_fetched_at)}`}</Text> : null}
+        {sub?.tu_values_fetched_at ? <Text style={ds.label}>{[tuGuide(sub), `Updated ${dayMonth(sub.tu_values_fetched_at)}`].filter(Boolean).join(" · ")}</Text> : null}
       </View>
       <View style={s.figures}>
         {(["trade", "retail"] as const).map(key => <View key={key} style={[s.figure, key === "retail" ? [s.next, { zIndex: 1 }] : { zIndex: 2 }]}>

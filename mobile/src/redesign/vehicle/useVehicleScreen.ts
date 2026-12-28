@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
-import { tuFigures } from "@/src/features/vehicle/tuAnswer";
+import { tuFigures, tuGuide } from "@/src/features/vehicle/tuAnswer";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { km, parseRand, rand } from "../format";
 import {
@@ -115,7 +115,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
     meta: metaLine(sub),
     marketLine: marketLine(sub),
     // TransUnion values to show as current; after a no-price answer, its note and the older price labelled (#571)
-    tu: tuFigures(sub, rand),
+    tu: { ...tuFigures(sub, rand), guide: tuGuide(sub) },
     track: steps(sub, covers, stage),
     validLine: validLine(sub),
     committed: recordedOutcome(sub, covers),
