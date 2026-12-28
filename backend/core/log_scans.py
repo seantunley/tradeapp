@@ -131,8 +131,8 @@ def _bucket(now: datetime, hours: int = 24) -> str:
 
 
 def signature(scope: str, message: str) -> str:
-    """What makes two log lines "the same error": the scope and the message with numbers and ids taken out."""
-    text = re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{12,}\b", "#", message or "", flags=re.I)
+    """What makes two log lines "the same error": the scope and the message with numbers, ids and VINs taken out."""
+    text = re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{12,}\b|(?-i:\b[A-HJ-NPR-Z0-9]{17}\b)", "#", message or "", flags=re.I)
     text = re.sub(r"\d+", "#", text)
     return f"{scope}: {text.splitlines()[0][:160] if text else ''}"
 
@@ -801,13 +801,14 @@ async def trail_integrity(p: Pass) -> list[dict]:
 AREAS = {"notifications": "Notifications", "auth": "Sign-in", "mfa": "Sign-in", "billing": "Billing", "client": "The app",
          "audit": "The audit trail", "governance": "The audit trail", "jobs": "Background jobs", "worker": "Background jobs",
          "pdf": "Reports and PDFs", "pdf_valuation": "Reports and PDFs", "storage": "File storage", "cover": "Covers",
-         "submissions": "Cars", "partner": "Partner API", "uvicorn": "The web server", "startup": "Start-up"}
+         "submissions": "Cars", "partner": "Partner API", "uvicorn": "The web server", "startup": "Start-up",
+         "governance.request": "The API", "governance.unhandled": "The API", "readiness": "The server's health check"}
 
 
 def _area(scope: str) -> str:
     """notifications.dispatch -> 'Notifications'; an unknown scope reads as its own words."""
     head = (scope or "").split(".")[0]
-    return AREAS.get(head) or (head.replace("_", " ").capitalize() if head else "An unnamed part of the server")
+    return AREAS.get(scope) or AREAS.get(head) or (head.replace("_", " ").capitalize() if head else "An unnamed part of the server")
 
 
 def _said(row: dict) -> str:

@@ -25,7 +25,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `DB_LOCK_TIMEOUT_MS` | Review classification | Private | 10000 | See source and feature-specific reference. |
 | `DB_IDLE_TX_TIMEOUT_MS` | Review classification | Private | 120000 | See source and feature-specific reference. |
 | `DB_ACQUIRE_TIMEOUT_S` | Review classification | Private | 10 | Seconds a request waits for a database connection before a 503 |
-| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503. A quarter of them may be market requests, and half of that quarter may wait for a search in the shared queue (#1565, in review) |
+| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503. A quarter of them may be market requests, and half of that quarter may wait for a search in the shared queue (#1565) |
 | `APP_ECONOMY_MODE` | Review classification | Private | false | DEVELOPMENT ONLY. Before commercial production: set APP_ECONOMY_MODE=false, remove the interval override, and disable EXPO_PUBLIC_APP_ECONOMY_MODE in the web build. Keep APP_ENV=production in hosted development; this flag never weakens security. |
 | `JWT_SECRET` | Yes / protect | Private | Secret / withheld | Auth and secrets: long random values, unique per environment |
 | `JWT_EXPIRES_IN` | Review classification | Private | 604800 | See source and feature-specific reference. |
@@ -582,7 +582,7 @@ No new setting, secret or server switch. Dealers get one more notification choic
 
 The app's display name, the register's descriptions and the default labels spell the brand "TradeApp". No setting was added, renamed or given a new default, and the app identity stays `za.co.tradeapp.app`. An entry of the secrets register opens in the cockpit's one pop-up instead of a side sheet.
 
-## Service intervals have no setting (#1569, in review)
+## Service intervals have no setting (#1569)
 
 How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
 

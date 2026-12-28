@@ -56,7 +56,8 @@ instance. A spike confined to `readiness` or a scheduled scanner warrants a sepa
 check of the `api` workload before attributing an outage to user requests. A cancelled
 connection under a checkout timeout is one incident with two observations. Stale
 events and an empty window provide no availability evidence. Keep these counters out
-of the external availability calculation.
+of the external availability calculation. A failed readiness check logs which part failed
+and the type of a database error (#1576).
 
 ### Sign-in latency (#962)
 

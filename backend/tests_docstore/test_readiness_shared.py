@@ -91,3 +91,32 @@ def test_live_answers_while_the_database_is_down(r, monkeypatch):
         raise ConnectionError("database down")
     monkeypatch.setattr(r, "_database_state", down)
     assert asyncio.run(operations.live(Response())) == {"status": "alive"}
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_a_failed_readiness_says_which_check_failed_once(r, monkeypatch, caplog, draining):
+    """#1576: the log said only "returned 503", under the audit trail's name. A server shutting down is no error."""
+    import governance
+    from core.log_scans import _area
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from routes import operations_status
+    r.STATE["draining"] = draining
+
+    async def down():
+        raise ConnectionResetError("postgresql://user:secret@host/db")
+    monkeypatch.setattr(r, "_database_state", down)
+    app = FastAPI()
+    app.include_router(operations_status.router, prefix="/api")
+
+    async def ask():
+        async with AsyncClient(transport=ASGITransport(app=governance.GovernanceMiddleware(app)), base_url="http://test") as api:
+            return await api.get("/api/operations/ready")
+
+    assert asyncio.run(ask()).status_code == 503
+    errors = [(x.name, x.getMessage()) for x in caplog.records if x.levelname == "ERROR"]
+    assert errors == ([] if draining else [("readiness", "Not ready: started True, draining False, database unreachable, schema unknown")])
+    assert draining or "The database check failed: ConnectionResetError" in caplog.text
+    assert "secret" not in caplog.text
+    assert (_area("readiness"), _area("governance.request"), _area("governance")) == (
+        "The server's health check", "The API", "The audit trail")

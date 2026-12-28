@@ -483,10 +483,10 @@ The [owner decision on 16 December 2026](https://github.com/seantunley/tradeapp/
 The API goes first and the web app follows, so a new screen never asks for an endpoint that isn't there yet. Until 25 December 2026 the web app went first: CI published it, and Railway starts the API only after CI has finished. On that day a phone got 404 from a new endpoint for about two minutes.
 
 1. CI passes on `main`. Its web export is kept as an artifact and nothing is published.
-2. Railway releases the API and marks the commit `success` under `tradeapp-dev - tradeapp-api`. It gives the same mark when the commit changes nothing the API uses ("No deployment needed").
-3. The mark starts [web-release.yml](../../.github/workflows/web-release.yml), which publishes the web app and archives it.
+2. Railway releases the API and marks the commit `success` under `tradeapp-dev - tradeapp-api`. It gives the same mark when the commit changes nothing the API uses ("No deployment needed"), within seconds and before CI has finished.
+3. The mark starts [web-release.yml](../../.github/workflows/web-release.yml), which waits for the commit's CI run to finish, at most 20 minutes, then publishes the web app and archives it. After an API release CI is already done, so it waits only for a commit that changes the app or the documents alone. Without that wait such a commit was never published (#1573). The commit's newest CI run decides: if it failed, was cancelled or doesn't finish in time, nothing is published, even when an older run of the same commit is green. `test_web_release.py` runs the step for each case.
 
-The publishing can't wait inside a workflow run. Railway holds the API until every workflow run on the commit has finished, so each would wait for the other.
+The publishing can't start before the mark and wait for it. Railway holds the API until every workflow run on the commit has finished, so each would wait for the other. After the mark Railway has decided, so waiting for CI is safe.
 
 - **The API release fails or never finishes:** there is no `success` mark, so the web app stays on the version that matches the running API. The failed mark shows on the commit. Fix the release, or run the workflow by hand to publish anyway.
 - **A newer commit reached `main`:** the older commit's mark is ignored and the newer one brings its own.
