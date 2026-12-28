@@ -79,7 +79,8 @@ def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monk
     upper-casing, with no supplier call and no row; a valid lower-case, spaced VIN is kept and sent as one canonical
     VIN. The supplier clients are fakes: no paid or live call is made."""
     import services.bimmervin_client as bimmervin
-    from routes import cartrust, kredo_vin_history, market_values, vin_reports
+    from routes import cartrust, kredo_vin_history, vin_reports
+    from services import tu_supplier
     sent = []
 
     class Supplier:
@@ -99,7 +100,7 @@ def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monk
         sent.append(("bmw", vin))
         return {"status": "ok", "vin": vin, "options": [{"code": "S1AG"}]}
 
-    for module in (cartrust, kredo_vin_history, market_values, vin_reports):
+    for module in (cartrust, kredo_vin_history, tu_supplier, vin_reports):
         monkeypatch.setattr(module, "get_kredo_client", Supplier)
     monkeypatch.setattr(bimmervin, "fetch_bimmer_spec", bimmer)
 

@@ -2,7 +2,7 @@
  *  History are read only when their tab opens. Backend mocked. */
 import { fonts } from "@/src/theme";
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 
 const mockCalls: string[] = [];
 const mockApi = jest.fn(async (path: string): Promise<any> => {
@@ -23,7 +23,7 @@ const mockApi = jest.fn(async (path: string): Promise<any> => {
   return {};
 });
 // What "Look up again" answers: the server sends the estimate dealers see with it (null: TransUnion's value stands).
-const PRICED = { trade: 661000, retail: 744000, list_price: null, mm_code: "29035470", key: "K", fetched_at: "2026-12-15T18:00:00Z", last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: null };
+const PRICED = { trade: 661000, retail: 744000, adjusted: { trade: 699000, retail: 780000 }, list_price: null, mm_code: "29035470", key: "K", fetched_at: "2026-12-15T18:00:00Z", last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: null };
 let mockLookup: any = PRICED;
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
 const mockConfirm = jest.fn(async () => true);
@@ -136,6 +136,18 @@ describe("the car page", () => {
     expect(mockCalls).toHaveLength(1);
   });
 
+  test("shows both TransUnion prices: the guide's, and the one adjusted for the car (#1595)", async () => {
+    const view = await render(<CarPage screen={vm({ selected: { ...vm().selected, tu_values_adjusted: { trade: 701000, retail: 789000 } } })} />);
+    const card = () => within(screen.getByTestId("admin-tu-card"));
+    expect(card().getByText("Guide price, shown to dealers")).toBeTruthy();
+    expect(card().getByText(/658.200/)).toBeTruthy();
+    expect(within(screen.getByTestId("admin-tu-adjusted")).getByText(/701.000/)).toBeTruthy();
+    expect(within(screen.getByTestId("admin-tu-adjusted")).getByText(/789.000/)).toBeTruthy();
+    await view.rerender(<CarPage screen={vm()} />); // looked up before it was kept
+    expect(screen.queryByTestId("admin-tu-adjusted")).toBeNull();
+    expect(screen.getByTestId("admin-tu-adjusted-none")).toBeTruthy();
+  });
+
   test("Look up again asks first, uses the guarded lookup, and shows the new figures", async () => {
     const patchSelected = jest.fn(), loadList = jest.fn();
     await render(<CarPage screen={vm({ patchSelected, loadList })} />);
@@ -147,7 +159,7 @@ describe("the car page", () => {
     await act(async () => {});
     expect(mockConfirm).toHaveBeenCalledTimes(2);
     expect(mockCalls).toEqual(["/api/kredo/tu-values"]);  // the car isn't read again: the answer carries the estimate
-    expect(patchSelected).toHaveBeenCalledWith("S1", expect.objectContaining({ tu_values_trade: 661000, tu_values_retail: 744000 }));
+    expect(patchSelected).toHaveBeenCalledWith("S1", expect.objectContaining({ tu_values_trade: 661000, tu_values_retail: 744000, tu_values_adjusted: { trade: 699000, retail: 780000 } }));
   });
 
   test.each([

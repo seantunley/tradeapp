@@ -1,8 +1,8 @@
-"""TransUnion market values for a submission: fetching, refreshing and the raw Kredo lookup."""
+"""TransUnion market values for a submission: fetching, refreshing and the lookup itself. Who is asked, and how they
+answer, is services/tu_supplier.py's business only."""
 from __future__ import annotations
 
 import asyncio
-import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -10,7 +10,6 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from routes.kredo import MV_RETRY_AFTER_S, _ensure_market_values
-from services.kredo_client import get_kredo_client, KredoAPIError
 
 from core import vin_match
 from core.auth import get_current_user
@@ -22,7 +21,7 @@ from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
 from core.value_estimate import GUIDE_INPUTS, guide_stale
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
-from services import tu_valuation
+from services import tu_guide, tu_supplier, tu_valuation
 from services.kredo_support import log_supplier_failure
 
 router = APIRouter()
@@ -79,32 +78,6 @@ class TUValuesRequest(BaseModel):
     mm_code: Optional[str] = None
     # The car page's own lookup on opening (not a dealer's Refresh): never repeats an answer already stored (#553).
     auto: bool = False
-
-
-def _parse_tu_price(raw: Any) -> Optional[float]:
-    """Kredo returns prices as strings. A finite positive number is a price; '0' / '0.0' / '' / negative / infinite /
-    non-numeric all mean 'unavailable' -> None."""
-    if raw is None:
-        return None
-    s = str(raw).strip()
-    if not s:
-        return None
-    try:
-        v = float(s)
-    except (TypeError, ValueError):
-        return None
-    return v if math.isfinite(v) and v > 0 else None
-
-
-def _tu_prices(vv: dict) -> tuple[Optional[float], Optional[float], bool]:
-    """TransUnion's trade and retail, and whether they are its own estimated figures. For some cars the normal prices
-    come back "0" and the figures are in the Estimated fields of the same reply (#1013). Always one pair: a normal
-    price is never shown beside an estimated one."""
-    trade, retail = _parse_tu_price(vv.get("TradePrice")), _parse_tu_price(vv.get("RetailPrice"))
-    if trade is not None or retail is not None:
-        return trade, retail, False
-    trade, retail = _parse_tu_price(vv.get("EstimatedTradePrice")), _parse_tu_price(vv.get("EstimatedRetailPrice"))
-    return trade, retail, trade is not None or retail is not None
 
 
 def _extract_reg_number_from_submission(sub: dict) -> Optional[str]:
@@ -224,6 +197,7 @@ def _stored_tu_reply(attempt: dict) -> dict:
             # How it was asked, only when recorded (#1122): an older answer leaves it out, so it reads as unknown, not
             # as the VIN (#1182).
             **({"mm_used": attempt["mm_used"]} if "mm_used" in attempt else {}),
+            "vin_vehicle": attempt.get("vin_vehicle"), "guide": attempt.get("guide"),
             "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
             "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"), "key": attempt.get("key"),
             "quote_id": None, "dealership_id": None, "reused": True}
@@ -270,30 +244,30 @@ def _get_path(doc: dict, path: str) -> Any:
 _mm_hint = tu_valuation.mm_code_of
 
 
-def _vehicle_code(vv: dict) -> Optional[str]:
-    """The M&M code TransUnion valued, or None when it found no car (MSG039). Empty sentinels (None, "", [], 0, "0")
-    are no code: `str([])` was once stored as "[]"."""
-    raw = vv.get("VehicleCode")
-    if raw in (None, "", 0, "0") or (isinstance(raw, (list, tuple, dict)) and not raw):
-        return None
-    return str(raw).strip() or None
-
-
 def _vin_missed(answer: dict) -> bool:
-    """TransUnion confirmed it found no car (MSG039, from either reply shape: _read_answer) and gave no price. Only
+    """TransUnion confirmed it found no car (MSG039, from either reply shape: tu_supplier._read) and gave no price. Only
     this sends a lookup on to the car's M&M code (#1120): a reply missing its code, or an empty one, never does."""
     return (str(answer.get("result_code") or "").upper() == "MSG039"
             and answer.get("trade") is None and answer.get("retail") is None)
 
 
+def _not_its_car(answer: dict, code: Optional[str]) -> bool:
+    """A VIN's answer that isn't for the car picked (`code`): TransUnion found no car (#1120), or it named another code
+    and so gave another variant's figures (#1591: a 190 kW diesel valued as the 250 kW petrol). Then the car's own code is
+    asked. A priced reply that names no code can't be compared, so it keeps what the VIN gave."""
+    found = tu_valuation.mm_code_of(answer.get("mm_code"))
+    return bool(code) and (_vin_missed(answer) or (found is not None and found != code))
+
+
 def _misfits(answer: dict, hint: Optional[str]) -> bool:
     """An earlier answer that doesn't stand for a car with this M&M code (#1120), so it is asked again, not reused: an
     answer by a code fits only a car with exactly that code (not another, and not none: the code was removed), and a
-    VIN that found no car fits a car with a code only once asked by it. A price by a code that TransUnion's own
-    returned code doesn't confirm fits no car (such a price is never stored: _for_its_code; this guards older rows)."""
+    VIN that found no car, or another variant, fits a car with a code only once asked by it (_not_its_car). A price by a
+    code that TransUnion's own returned code doesn't confirm fits no car (such a price is never stored: _for_its_code;
+    this guards older rows)."""
     used = answer.get("mm_used")
     if not used:
-        return bool(hint) and _vin_missed(answer)
+        return _not_its_car(answer, hint)
     priced = any(answer.get(k) is not None for k in ("trade", "retail", "list_price"))
     return used != hint or (priced and not tu_valuation.answers_its_code(answer))
 
@@ -307,30 +281,41 @@ def _for_its_code(got: dict, code: str, ref: Optional[str]) -> tuple[dict, bool]
         return got, True
     if got["mm_code"] or any(got[k] is not None for k in ("trade", "retail", "list_price")):
         log_supplier_failure("tu_values_other_code", 0, ref)  # bounded: no figures, no codes
-    return {**got, "trade": None, "retail": None, "estimated": False, "list_price": None, "mm_code": None}, False
+    return {**got, "trade": None, "retail": None, "estimated": False, "list_price": None, "adjusted": None,
+            "mm_code": None}, False
 
 
-def _read_answer(data: dict, vv: dict) -> dict:
-    """One TransUnion reply's figures. MSG039 ("no vehicle code linked to the input provided") comes in two shapes:
-    at `VehicleValueInfo.VehicleValue.ResultCode`, or, when the catalogue layer refuses the VIN and plate (an older BMW
-    E60, WBACV62080LN45065), with `VehicleValueInfo` an empty list and the code at
-    `VehicleCodeAndDescptionInfo.VehicleCodeAndDescription.ResultCode`. Both are read, so the audit log, the
-    `result_code` field and the fallback by code (_vin_missed) see the same answer."""
-    def text(src: dict, k: str) -> Optional[str]:
-        v = src.get(k)
-        return v.strip() if isinstance(v, str) and v.strip() else None
+async def _named(mm_code: Optional[str], year: Optional[int]) -> dict:
+    """The catalogue's make, model, derivative and year for a code TransUnion returned; None for what it doesn't hold.
+    One M&M code is listed for several model years (#654: a 2019 Polo was named 2018 from the first row): the row for the
+    car's own year names it, year included; without one, the code's names only, no year. The catalogue keeps some codes
+    without their leading zeros. Naming is a help: a failed read never breaks a lookup."""
+    names = dict.fromkeys(("make", "model", "derivative", "year"))
+    if not mm_code:
+        return names
+    match = {"mm_code": {"$in": sorted({mm_code, mm_code.lstrip("0")})}}
+    fields = {"_id": 0, "make": 1, "model": 1, "derivative": 1}
+    try:
+        spec = await db.vehicle_specs.find_one({**match, "year_of_production": year}, fields) if year else None
+        if spec:
+            names["year"] = year
+        else:
+            spec = await db.vehicle_specs.find_one(match, fields)
+        names.update({k: (spec or {}).get(k) or None for k in ("make", "model", "derivative")})
+    except Exception:
+        logger.exception("vehicle_specs enrichment failed mm=%s", mm_code)
+    return names
 
-    trade, retail, estimated = _tu_prices(vv)
-    vcd = (data.get("VehicleCodeAndDescptionInfo") or {}).get("VehicleCodeAndDescription") or {}
-    # New-vehicle list price: a reference when TransUnion knows the car but hasn't published trade or retail yet.
-    # Kredo keys it `NewListPrice`; `ListPrice` is a legacy key kept as a fallback. "0" / "" / None are no price.
-    list_price = _parse_tu_price(vv.get("NewListPrice"))
-    if list_price is None:
-        list_price = _parse_tu_price(vv.get("ListPrice"))
-    return {"trade": trade, "retail": retail, "estimated": estimated, "list_price": list_price,
-            "mm_code": _vehicle_code(vv),
-            "result_code": text(vv, "ResultCode") or text(vcd, "ResultCode"),
-            "result_description": text(vv, "ResultCodeDescription") or text(vcd, "ResultCodeDescription")}
+
+async def _vin_vehicle(answer: dict, code: str, year: Optional[int]) -> Optional[dict]:
+    """The other variant TransUnion matched the VIN to, as {mm_code, name}, for telling the dealer (#1591); None when it
+    found no car or this one. `answer`: the VIN's own, or an earlier one by a code, which carries what the VIN had said."""
+    found = (answer.get("vin_vehicle") or {}).get("mm_code") if answer.get("mm_used") else answer.get("mm_code")
+    found = tu_valuation.mm_code_of(found)
+    if not found or found == code:
+        return None
+    names = await _named(found, year)
+    return {"mm_code": found, "name": names["derivative"] or names["model"]}
 
 
 def _stored_tu_answer(state: dict, key: str, auto: bool, failed_meanwhile: bool,
@@ -413,15 +398,17 @@ async def _tu_failed(sub_id: Optional[str], state: dict, key: str, token: Option
     return HTTPException(status_code=502, detail=TU_DOWN)
 
 
-def _attempt_fields(key: str, at: str, got: dict, mm_used: Optional[str]) -> dict:
+def _attempt_fields(key: str, at: str, got: dict, mm_used: Optional[str], vin_vehicle: Optional[dict] = None) -> dict:
     """A car's fields for one TransUnion answer exactly as it came, keyed by its inputs: reused rather than paid for
-    again (#553), and never mixed with an earlier answer's prices. `mm_used`: asked by the car's M&M code (#1120)."""
+    again (#553), and never mixed with an earlier answer's prices. `mm_used`: asked by the car's M&M code (#1120);
+    `vin_vehicle`: the other variant the VIN had been matched to (#1591)."""
     return {
         "tu_values_result_code": got["result_code"],
         "tu_values_result_description": got["result_description"],
         "tu_values_last_attempt_at": at,
         "tu_values_attempt": {"key": key, "at": at, "mm_used": mm_used, **{k: got[k] for k in (
-            "trade", "retail", "list_price", "mm_code", "result_code", "estimated", "result_description")}},
+            "trade", "retail", "list_price", "mm_code", "result_code", "estimated", "result_description", "guide")},
+            **({"vin_vehicle": vin_vehicle} if vin_vehicle else {})},
     }
 
 
@@ -436,8 +423,8 @@ async def _lost_the_car(sub_id: str, car_code) -> HTTPException:
 
 async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token: Optional[str] = None,
                            reload_actor: Optional[Callable[[], Awaitable[dict]]] = None):
-    """Fetch TransUnion trade + retail values via Kredo's TU Values
-    passthrough. Preferred form:
+    """Fetch TransUnion trade + retail values (services/tu_supplier.py).
+    Preferred form:
         { "submission_id": "<uuid>" }
     which resolves VIN / reg / mileage / manufacture_year from the
     submission doc. The alternative direct form is also accepted:
@@ -445,8 +432,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     Both forms cache the result on the submission (if submission_id was
     supplied) under `tu_values_trade`, `tu_values_retail`,
     `tu_values_raw`, `tu_values_fetched_at`, overwriting on each
-    successful call. Error path (timeouts, 4xx/5xx from Kredo, non-zero
-    `code` in envelope) -> HTTP 502 with a plain message; only bounded metadata is logged.
+    successful call. Error path (the supplier gave no answer) -> HTTP 502 with a plain message; only bounded
+    metadata is logged.
     """
     sub = None
     if payload.submission_id:
@@ -490,14 +477,18 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         # second sees the first's answers here: the newest that fits its code is reused; one showing the VIN finds no
         # car sends it straight to the code (#1120).
         quotes = await tu_valuation.recent_quotes(canonical)
+        if quotes and not payload.guide_month:  # an answer from last month's guide is never reused once a newer is out (#1593)
+            newest = (await tu_guide.in_use())["month"]
+            quotes = [q for q in quotes if not tu_guide.older(q, newest)]
         reused = next((q for q in quotes if not _misfits(q, hint)), None)
         if reused:
             return {**{k: reused.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
                                                    "result_description", "make", "model", "derivative", "year")},
                     **({"mm_used": reused["mm_used"]} if "mm_used" in reused else {}),  # unknown when not recorded
+                    "vin_vehicle": reused.get("vin_vehicle"), "guide": reused.get("guide"),
                     "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
                     "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
-        earlier = next((q for q in quotes if q.get("mm_used") or _vin_missed(q)), None)
+        earlier = next((q for q in quotes if q.get("mm_used") or _not_its_car(q, hint)), None)
     key = _tu_key(vin, reg, mileage, manufacture_year, condition, payload)
     state: dict = {}
     car_code = None  # the car's M&M code as stored when its lookup was claimed: the answer is saved only while unchanged
@@ -521,33 +512,46 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             return stored
     if not manufacture_year:  # never a paid lookup with a year that was guessed, or with none
         raise HTTPException(400, "TransUnion needs the car's year of production. Enter it, then look the car up again.")
-    kredo = get_kredo_client()
+    # The first paid call is counted before the guide is planned: someone over their hourly limit is refused here, and
+    # never uses up the platform's check for a newer guide (#1592 review).
+    await tu_valuation.charge_lookup(current.get("id"))
+    counted = True
+    # The newest guide that is out (#1593); a guide named in the request is asked for as it is.
+    named = payload.guide_year and payload.guide_month
+    guide, upcoming = (f"{payload.guide_year}-{payload.guide_month:02d}", None) if named else await tu_guide.plan()
 
     async def ask(mm: Optional[str]) -> tuple[dict, dict]:
-        """One paid lookup: (the answer's data, its VehicleValue). `mm`: ask by this M&M code."""
-        await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
-        try:
-            envelope = await kredo.tu_values(vin_number=vin, reg_number=reg, mileage=mileage,
-                                             manufacture_year=manufacture_year, condition=condition,
-                                             guide_year=payload.guide_year, guide_month=payload.guide_month,
-                                             mm_code=mm)
-        # Dealers call this: the reply never carries the supplier's text; the log keeps only bounded metadata (#511).
-        except KredoAPIError as e:
-            log_supplier_failure("tu_values", e.upstream_status, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm) from None
-        except Exception:
-            log_supplier_failure("tu_values_unexpected", 0, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm) from None
-        upstream_code = envelope.get("code")
-        if upstream_code not in (0, "0"):
-            log_supplier_failure("tu_values_refused", upstream_code, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm)
-        data = envelope.get("data") or {}
-        return data, ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
+        """One lookup, on the newest guide: (the answer's data, its figures and the `guide` they are from). Near the
+        month's end it now and then tries the next guide first (tu_guide), and pays again only when that isn't out yet."""
+        nonlocal guide, upcoming
+        trying, upcoming = upcoming, None
+        if not trying:
+            return await pay(mm, guide)
+        data, got = await pay(mm, trying)
+        if got["trade"] is not None or got["retail"] is not None:  # a list price alone doesn't show a guide is out
+            await tu_guide.found(trying)
+            guide = trying
+            return data, got
+        return await pay(mm, guide)
 
-    async def log_quote(answer: dict, used: Optional[str], names: Optional[dict] = None) -> str:
-        """Record one paid answer of a direct-form lookup in the quote log; its id. `used`: the M&M code it was asked
-        by (the quote then values that code only, #1120), None for the VIN's own answer."""
+    async def pay(mm: Optional[str], month: str) -> tuple[dict, dict]:
+        """One paid lookup. `mm`: ask by this M&M code. `month`: the guide, "2027-01"."""
+        nonlocal counted
+        if not counted:  # every fresh (paid) lookup, the detail refresh too
+            await tu_valuation.charge_lookup(current.get("id"))
+        counted = False
+        try:
+            data, got = await tu_supplier.ask(vin=vin, reg=reg, mileage=mileage, year=manufacture_year,
+                                              condition=condition, guide=month, mm_code=mm, ref=payload.submission_id)
+        except tu_supplier.SupplierFailed:
+            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm) from None
+        return data, {**got, "guide": month}
+
+    async def log_quote(answer: dict, used: Optional[str], vin_vehicle: Optional[dict] = None) -> tuple[str, dict]:
+        """Record one paid answer of a direct-form lookup in the quote log; its id and the names it was logged with.
+        `used`: the M&M code it was asked by (the quote then values that code only, #1120), None for the VIN's own
+        answer. `vin_vehicle`: the other variant the VIN had been matched to (#1591)."""
+        names = await _named(answer["mm_code"], manufacture_year)
         try:
             dealer_info = (current.get("dealer_info") or {})
             user_name = (
@@ -576,42 +580,45 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "fetched_at": now_utc(),
                 "timestamp": datetime.now(timezone.utc),
                 **{k: answer[k] for k in ("result_code", "result_description", "mm_code", "trade", "retail",
-                                          "list_price", "estimated")},
-                **{k: (names or {}).get(k) for k in ("make", "model", "year", "derivative")},
+                                          "list_price", "estimated", "guide", "adjusted")},
+                **names,
                 "mm_used": used,
+                **({"vin_vehicle": vin_vehicle} if vin_vehicle else {}),
                 "source": "tu-values-guide",
             }
             await db.tu_lookup_log.insert_one(row)
-            return row["id"]
+            return row["id"], names
         except Exception as e:
             # No recorded quote, no value shown: the dealer would accept a value the submission can't carry (#331).
             logger.error("tu_lookup_log write failed (%s): the lookup is refused rather than shown", type(e).__name__)
             raise HTTPException(503, "Couldn't record the TransUnion lookup just now. Try again in a moment.") from None
 
-    # By the VIN first: TransUnion's own match. Only when it finds no car for the VIN is it asked once more by the car's
-    # M&M code (#1120): sent with the VIN, the code overrides the VIN's match (tested 15 Dec 2026), so it is never sent
-    # when the VIN works. A VIN already answered "no car" for these inputs goes straight to the code: one call, not two.
-    # Only a confirmed MSG039 with no price counts as "no car" (_vin_missed): a priced reply without its code, or an empty
-    # reply, keeps what the VIN gave.
-    mm_used = hint if hint and earlier and (earlier.get("mm_used") or _vin_missed(earlier)) else None
-    data, vv = await ask(mm_used)
-    got = _read_answer(data, vv)
-    if hint and not mm_used and _vin_missed(got):
-        # The VIN's own "no car" is kept before the code is paid for, so a failed or abandoned second call never
-        # makes a retry pay for the VIN again: the retry goes straight to the code.
+    # By the VIN first: TransUnion's own match, which nobody's pick has influenced. It is asked once more by the car's M&M
+    # code only when the VIN found no car (#1120) or another variant (#1591: _not_its_car): sent with the VIN, the code
+    # overrides the VIN's match (tested 15 Dec 2026), so it is never sent when the VIN gives the car picked. A VIN already
+    # answered for these inputs goes straight to the code: one call, not two. Only a confirmed MSG039 with no price counts
+    # as "no car" (_vin_missed): a priced reply without its code, or an empty reply, keeps what the VIN gave.
+    mm_used = hint if hint and earlier and (earlier.get("mm_used") or _not_its_car(earlier, hint)) else None
+    vin_vehicle = await _vin_vehicle(earlier, hint, manufacture_year) if mm_used else None
+    data, got = await ask(mm_used)
+    if hint and not mm_used and _not_its_car(got, hint):
+        vin_vehicle = await _vin_vehicle(got, hint, manufacture_year)
+        # The VIN's own answer is kept before the code is paid for, so a failed or abandoned second call never makes a
+        # retry pay for the VIN again: the retry goes straight to the code.
         if sub is None:
             await log_quote(got, None)  # also what a request without a code (manual entry) reuses
         else:
             # The same write confirms this request still holds the car's claim and the car still has the code it is
             # about to pay for (the VIN call took time): otherwise nothing more is paid.
+            # Another variant's figures are never kept on this car, not even until the second answer.
+            kept = {**got, "trade": None, "retail": None, "estimated": False, "list_price": None}
             held = await db.submissions.update_one(
                 {"id": payload.submission_id, "tu_values_claim.by": claim_token, "mm_code": car_code},
-                {"$set": _attempt_fields(key, now_utc(), got, None)})
+                {"$set": _attempt_fields(key, now_utc(), kept, None)})
             if not held.matched_count:
                 raise await _lost_the_car(payload.submission_id, car_code)
         mm_used = hint
-        data, vv = await ask(hint)
-        got = _read_answer(data, vv)
+        data, got = await ask(hint)
     if mm_used:
         got, confirmed = _for_its_code(got, mm_used, payload.submission_id)
         if not confirmed:
@@ -623,7 +630,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     fetched_at = now_utc()
 
     if sub is not None and payload.submission_id:
-        attempt = _attempt_fields(key, fetched_at, got, mm_used)
+        attempt = _attempt_fields(key, fetched_at, got, mm_used, vin_vehicle)
         if any(v is not None for v in (trade, retail, list_price)):
             # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no
             # longer wipes a good valuation (CORE-17). Every change is on the audit trail.
@@ -632,6 +639,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "tu_values_retail": retail,
                 "tu_values_estimated": estimated,  # with the figures it describes: an answer without a price keeps both
                 "tu_values_list_price": list_price,
+                "tu_values_guide": got["guide"],  # the guide month these figures are from (#1593)
+                "tu_values_adjusted": got["adjusted"],  # for admins only (#1595: cover_view.ADMIN_ONLY)
                 "tu_values_mm_code": mm_code,
                 "tu_values_found_by": tu_valuation.found_by(mm_used),  # the admin card's "Found by" (#1120)
                 "tu_values_raw": data,
@@ -649,50 +658,13 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             if edited.get("mm_code") != car_code:  # this answer is for the car's old code: not handed out as its value
                 raise HTTPException(409, "This car's details changed just now. Try again.")
 
-    # ─── Catalogue enrichment (direct-form "Values Guide" lookups) ────
-    # Kredo's VehicleValue envelope only returns financial figures +
-    # VehicleCode (M&M). The dealer home TU Values Guide modal shows
-    # a "This VIN resolves to: 2022 Kia Carnival …" confirmation line
-    # above the 4-row block, so when we have an M&M we cross-reference
-    # it against the local `vehicle_specs` catalogue (27 k rows, keyed
-    # on mm_code) to pull make/model/derivative/year. Falls through
-    # silently if the code isn't catalogued — the modal just omits the
-    # confirmation line in that case.
-    catalogue_make: Optional[str] = None
-    catalogue_model: Optional[str] = None
-    catalogue_derivative: Optional[str] = None
-    catalogue_year: Optional[int] = None
-    if mm_code:
-        try:
-            # One M&M code is listed for several model years (#654: a 2019 Polo was named 2018 from the first row).
-            # The row for the car's own year names it, year included; without one, the code's names only, no year.
-            fields = {"_id": 0, "make": 1, "model": 1, "derivative": 1}
-            spec = await db.vehicle_specs.find_one(
-                {"mm_code": mm_code, "year_of_production": manufacture_year}, fields) if manufacture_year else None
-            if spec:
-                catalogue_year = manufacture_year
-            else:
-                spec = await db.vehicle_specs.find_one({"mm_code": mm_code}, fields)
-            if spec:
-                catalogue_make = (spec.get("make") or None)
-                catalogue_model = (spec.get("model") or None)
-                catalogue_derivative = (spec.get("derivative") or None)
-        except Exception:
-            # Enrichment is non-essential; never let a catalogue read
-            # failure break the TU values response.
-            logger.exception("vehicle_specs enrichment failed mm=%s", mm_code)
-
-    # ─── Fire-and-forget audit log (direct-form lookups only) ──────────
-    # The dealer home "TransUnion Values Guide" tile hits this endpoint
-    # WITHOUT a submission_id — those are standalone "pre-submission"
-    # value checks that need an audit trail (Dave Feb 2026). Vehicle-
-    # detail refreshes already persist on the submission doc, so we
-    # skip those to keep the audit collection clean.
-    quote_id: Optional[str] = None
+    # The direct form (the home screen's lookup, and the loading screen before a car is submitted) is logged as a quote,
+    # and submitting with it values the car at this trade value (#331). A car's own lookup is kept on the car instead.
+    # Either way the reply names the vehicle TransUnion valued, from the catalogue ("This VIN resolves to: ...").
     if sub is None:
-        # Submitting with it values the car at this trade value (#331).
-        quote_id = await log_quote(got, mm_used, {"make": catalogue_make, "model": catalogue_model,
-                                                  "year": catalogue_year, "derivative": catalogue_derivative})
+        quote_id, names = await log_quote(got, mm_used, vin_vehicle)
+    else:
+        quote_id, names = None, await _named(mm_code, manufacture_year)
 
     return {
         "trade": trade,
@@ -702,11 +674,11 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         "mm_used": mm_used,  # the M&M code this answer was asked by, or None: by the VIN (#1120)
         "result_code": result_code,
         "result_description": result_description,
-        "make": catalogue_make,
-        "model": catalogue_model,
-        "derivative": catalogue_derivative,
-        "year": catalogue_year,
-        "raw": data,
+        "vin_vehicle": vin_vehicle,  # the other variant TransUnion matched the VIN to, or None (#1591)
+        "guide": got["guide"],  # the guide month asked for, "2027-01" (#1593)
+        **names,
+        # For admins only (#1595): the prices adjusted for mileage and condition, and the whole answer that holds them.
+        **({"adjusted": got["adjusted"], "raw": data} if current.get("role") == "admin" else {"raw": None}),
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
         "last_attempt_at": fetched_at,

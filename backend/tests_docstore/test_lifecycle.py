@@ -97,7 +97,7 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
 def test_a_transunion_lookup_is_paid_once_per_car_and_capped(monkeypatch):
     """#331 (review of #340): the same person's lookup of the same car is reused while fresh (TransUnion is paid),
     a changed input is a new lookup, and fresh lookups are capped per person per hour."""
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
     calls = []
 
@@ -107,7 +107,7 @@ def test_a_transunion_lookup_is_paid_once_per_car_and_capped(monkeypatch):
             return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
                 "TradePrice": "100000", "RetailPrice": "120000", "VehicleCode": "MM1", "ResultCode": "MSG000"}}}}
 
-    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", lambda: FakeKredo())
     monkeypatch.setattr(tu_valuation, "_lookups", __import__("collections").defaultdict(__import__("collections").deque))
     monkeypatch.setattr(tu_valuation, "LOOKUPS_PER_HOUR", 2)
     body = {"vin": "WVWZZZ6RZEY000001", "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020}
@@ -132,14 +132,14 @@ def test_a_transunion_lookup_is_paid_once_per_car_and_capped(monkeypatch):
 def test_a_lookup_whose_quote_cant_be_recorded_shows_no_value(monkeypatch):
     """#331 (re-review of #340): a value is never returned without a recorded quote: the dealer would accept a value
     the submission can't carry. The lookup says so instead (503)."""
-    from routes import market_values
+    from services import tu_supplier
     from services import tu_valuation
 
     class FakeKredo:
         async def tu_values(self, **kw):
             return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {"TradePrice": "100000", "RetailPrice": "120000"}}}}
 
-    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", lambda: FakeKredo())
     monkeypatch.setattr(tu_valuation, "_lookups", __import__("collections").defaultdict(__import__("collections").deque))
 
     async def scenario(api, tokens, db):

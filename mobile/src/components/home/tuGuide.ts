@@ -26,6 +26,8 @@ export type LookupResponse = {
   derivative: string | null;
   year: number | null;
   fetched_at: string | null;
+  /** The guide month the values are from, "2027-01" (#1593). */
+  guide?: string | null;
 };
 
 export const fmtZar = (n: number | null): string | null => {

@@ -365,6 +365,18 @@ Release order: the server first, then the web app. An older app shows no Share b
 
 Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
 
+## TransUnion guide month release (#1593)
+
+No owner job, new table or new credential. `TU_NEXT_GUIDE_FROM_DAY` can stay unset: it defaults to 20. The server and the
+app may be released in either order: an app without the change ignores the new fields, and an admin's app with it shows no
+guide in use until the server sends one.
+
+After the release, open the admin Overview: it names the TransUnion guide in use. Between the 20th and the end of a month
+the first paid lookup after the release tries the next month's guide, so the line may move on after that lookup. Cars
+already loaded keep their figures; nothing is looked up again by the release.
+To go back to the calendar month's guide without a new release, set `TU_NEXT_GUIDE_FROM_DAY` to 32. A guide already found
+stays in use until its own month has passed.
+
 ## Schema changes and the owner job (#1103)
 
 A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.

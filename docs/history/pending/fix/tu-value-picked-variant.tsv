@@ -1,0 +1,18 @@
+docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | A VIN TransUnion matches to another variant is valued by the picked car's code, and the dealer is told (#1591). Only the section on TransUnion by M&M code was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | The TransUnion lookup's `vin_vehicle`, and prices for the picked variant only (#1591). Only that paragraph was checked. |
+docs/architecture/database-architecture.md	| 2026-12-28 | {version} | `vin_vehicle` on lookup log rows and a car's last TransUnion answer (#1591). Only the VIN match section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-28 | {version} | The lookup limit also counts a second lookup when the VIN is matched to another variant (#1591). Only that row was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | "Check the variant" on the last step of loading a car (#1591). Only the section on TransUnion lookups by M&M code was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A TransUnion value is for the variant picked, and the model warning reads what the VIN was matched to (#1591). Only those two sentences were checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | The newest TransUnion guide is used and its month kept (#1593), and one module knows who answers for TransUnion. Only those two sections and the lookup sentence were checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | `guide` on the TransUnion lookup, `tu_values_guide` on a car and `tu_guide` on the admin counts (#1593). Only that section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-28 | {version} | The guide month on lookups and cars, and the `tu_guide` settings row (#1593). Only that paragraph was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The guide in use and a car's guide month, on admin screens only (#1593). Only those paragraphs were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A quote from an older TransUnion guide is refused (#1593). Only that sentence was checked. |
+docs/architecture/configuration-register.md	| 2026-12-28 | {version} | `TU_NEXT_GUIDE_FROM_DAY` (#1593). Only that row was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | Releasing the TransUnion guide month (#1593). Only that section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Both TransUnion prices on the admin's car page, and the Home lookup's untrue line removed (#1595). Only those paragraphs were checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | The guide price and the adjusted price (#1595). Only that section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | `adjusted` and `raw` for admins only (#1595). Only that paragraph was checked. |
+docs/architecture/database-architecture.md	| 2026-12-28 | {version} | `adjusted` and `tu_values_adjusted` (#1595). Only that sentence was checked. |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-28 | {version} | What the attach reply leaves out (#1595). Only that row was checked. |

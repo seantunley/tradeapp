@@ -1,11 +1,12 @@
-/** #331 (re-review of #340): TransUnion is asked once per car, session and dealership, for that dealership, and a
- * value is offered only with a recorded quote for it; answers are forgotten at any change of session. */
+/** #331 (re-review of #340): the server is asked for the car's dealership, and a value is offered only with a recorded
+ * quote for it. No answer is kept in the app: the server reuses paid ones, and knows the newest guide (#1592 review). */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, renderHook } from "@testing-library/react-native";
 
 const mockApiFetch = jest.fn<(path: string, init?: any) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockApiFetch(path, init) }));
 
-const { forgetQuotes, lookUp, quoteKey } = require("@/src/features/submit/useTuQuote");
+const { lookUp, quoteKey, useTuQuote } = require("@/src/features/submit/useTuQuote");
 const { bumpAuthGeneration } = require("@/src/context/authGeneration");
 
 describe("TransUnion quote key", () => {
@@ -16,7 +17,6 @@ describe("TransUnion quote key", () => {
   });
 
   it("carries the car's M&M code when it has one, and sends it (#1120)", async () => {
-    forgetQuotes();
     mockApiFetch.mockReset();
     mockApiFetch.mockResolvedValue({ trade: 1, quote_id: "q", dealership_id: "DA" });
     const car = { vin: "WVWZZZ6RZEY000001", plate: "CA1", mileage: 1, year: 2020 };
@@ -41,33 +41,53 @@ describe("TransUnion quote key", () => {
 
 describe("paid lookups", () => {
   const A = "V1|P1|1000|2020", B = "V1|P1|2000|2020";
-  beforeEach(() => {
-    forgetQuotes();
-    mockApiFetch.mockReset();
-  });
+  beforeEach(() => { mockApiFetch.mockReset(); });
 
-  it("one request per car and dealership, made for that dealership; kept for revisits; in-flight shared", async () => {
+  it("one request per car and dealership at a time, made for that dealership", async () => {
     mockApiFetch.mockResolvedValue({ trade: 100000, retail: 120000, quote_id: "q1", dealership_id: "DA" });
     const [x, y] = await Promise.all([lookUp(A, "DA"), lookUp(A, "DA")]); // StrictMode / double render
     expect(x).toEqual({ state: "ok", trade: 100000, retail: 120000, id: "q1" });
     expect(y).toEqual(x);
     expect(mockApiFetch.mock.calls[0][1].headers).toEqual({ "X-Dealership-Id": "DA" });
-    await lookUp(B, "DA");
-    await lookUp(A, "DA"); // back to the first car: kept, not paid again
-    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
     mockApiFetch.mockResolvedValue({ trade: 100000, quote_id: "q2", dealership_id: "DB" });
     expect(await lookUp(A, "DB")).toEqual({ state: "ok", trade: 100000, retail: null, id: "q2" }); // another dealership: its own
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("says which variant the VIN was matched to when it isn't the one picked (#1591)", async () => {
+    mockApiFetch.mockResolvedValueOnce({ trade: 5, quote_id: "q1", dealership_id: "DA", vin_vehicle: { mm_code: "1", name: "3.0 HSE (250KW)" } });
+    expect(await lookUp(A, "DA")).toEqual({ state: "ok", trade: 5, retail: null, id: "q1", other: "3.0 HSE (250KW)" });
+    mockApiFetch.mockResolvedValueOnce({ trade: null, quote_id: "q2", dealership_id: "DA", vin_vehicle: { mm_code: "1", name: null } });
+    expect(await lookUp(B, "DA")).toEqual({ state: "none", trade: null, id: null, other: "another variant" });
+  });
+
+  it("coming back to the last step asks the server again, for a missing value and for an older one (#1592 review)", async () => {
+    const car = { vin: "WVWZZZ6RZEY000001", plate: "CA1", mileage: 1, year: 2020 };
+    const answer = (trade: number | null, id: string) => mockApiFetch.mockResolvedValueOnce({ trade, quote_id: id, dealership_id: "DA" });
+    answer(null, "q1");
+    const { result, rerender } = await renderHook(({ on }: { on: boolean }) => useTuQuote(car, on, "DA"), { initialProps: { on: true } });
+    await act(async () => {});
+    expect(result.current.state).toBe("none");
+    let arrive = (_: unknown) => {};
+    for (const [trade, id] of [[589900, "q2"], [584100, "q3"]] as const) {
+      await rerender({ on: false });
+      mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+      await rerender({ on: true });
+      expect(result.current.state).toBe("loading"); // Submit waits: the earlier answer is never sent
+      await act(async () => { arrive({ trade, quote_id: id, dealership_id: "DA" }); });
+      expect(result.current).toMatchObject({ state: "ok", trade, id });
+    }
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
   });
 
-  it("a change of session, or a refused submit, forgets the kept answers", async () => {
-    mockApiFetch.mockResolvedValue({ trade: 5, quote_id: "q1", dealership_id: "DA" });
-    await lookUp(A, "DA");
+  it("an answer for the session before is never shown", async () => {
+    let arrive = (_: unknown) => {};
+    mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+    const asked = lookUp(A, "DA");
     bumpAuthGeneration();
-    await lookUp(A, "DA");
-    forgetQuotes();
-    await lookUp(A, "DA");
-    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    arrive({ trade: 5, quote_id: "q1", dealership_id: "DA" });
+    expect(await asked).toEqual({ state: "error", trade: null, id: null });
   });
 
   it("never offers a value without a recorded quote, or one for another dealership", async () => {

@@ -9,6 +9,7 @@ import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell
 import { Kv, Link, Muted, NUMS } from "./parts";
 import { fullTime, lookupResult, lookupWay, marketGuide, offerInfo, shortTime, tuCard, tuLookupOutcome, tuLookupPatch, valuationInfo, type Car, type CarRecords } from "./model";
 import type { Lazy } from "./useLazyRead";
+import { tuGuide } from "@/src/features/vehicle/tuAnswer";
 
 /**
  * "Look up again" (#1126): TransUnion asked once more for this car, through the dealer's Refresh path
@@ -85,12 +86,21 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
   };
   return (
     <View testID="admin-price-panel" style={{ gap: 16 }}>
-      <Card title="TransUnion" description="What dealers see as TransUnion's value" testID="admin-tu-card">
+      <Card title="TransUnion" description="The guide price dealers see, and the price adjusted for this car" testID="admin-tu-card">
         {tu.state === "found" ? (
           <>
+            <Muted>Guide price, shown to dealers</Muted>
             <Figure label="Trade" value={formatRand(tu.trade)} big />
             <Figure label="Retail" value={formatRand(tu.retail)} big />
             <Figure label="New list price" value={formatRand(tu.listPrice)} />
+            <Sep />
+            <Muted>Adjusted for mileage and condition, not shown to dealers</Muted>
+            {tu.adjusted ? (
+              <View testID="admin-tu-adjusted">
+                <Figure label="Adjusted trade" value={formatRand(tu.adjusted.trade)} big />
+                <Figure label="Adjusted retail" value={formatRand(tu.adjusted.retail)} big />
+              </View>
+            ) : <Muted testID="admin-tu-adjusted-none">Not kept with this lookup. Look up again to see it.</Muted>}
           </>
         ) : (
           <View style={{ gap: 4 }}>
@@ -111,6 +121,7 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
           rows={[
             ["M&M code", tu.mmCode ?? "Not on the car"],
             ...(tu.foundBy ? [["Found by", tu.foundBy === "M&M code" ? "M&M code (VIN not on TransUnion's file)" : "VIN"] as [string, string]] : []),
+            ...(tuGuide(car) ? [["Guide", tuGuide(car)!.replace(" guide", "")] as [string, string]] : []),
             [tu.state === "found" ? "Looked up" : "Last tried", tu.fetchedAt ? fullTime(tu.fetchedAt) : "Not yet"],
           ]}
         />

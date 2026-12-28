@@ -16,8 +16,8 @@ jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewR
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: ({ vm }: any) => { mockForm = vm; return null; } }));
 jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({}) }));
 jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
-const mockForget = jest.fn(), mockInfo = jest.fn();
-jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }), forgetQuotes: () => mockForget() }));
+const mockInfo = jest.fn();
+jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { info: (...a: unknown[]) => mockInfo(...a), warning: () => {}, success: () => {}, error: () => {} } }));
 jest.mock("@/src/features/submit/useReconSuggestions", () => ({ useReconSuggestions: () => null }));
 jest.mock("@/src/redesign/recon/preference", () => ({ useReconPreference: () => ({}) }));
@@ -79,7 +79,6 @@ const FULL = {
 beforeEach(() => {
   mockScan = null;
   mockParams = {};
-  mockForget.mockClear();
   mockInfo.mockClear();
   mockApi.mockReset().mockImplementation(async (url) => {
     if (url.startsWith("/api/vehicles/options")) return { makes: ["Toyota", "Volkswagen"], years: [2019] };
@@ -222,7 +221,6 @@ describe("a submit whose answer was lost (S3)", () => {
     await act(async () => { result.current.setMileage("87,000"); });
     await submit(result);
     expect(result.current).toMatchObject({ submittedModalOpen: false, error: "This vehicle was already submitted as TA-1.", mileage: "87,000" });
-    expect(mockForget).not.toHaveBeenCalled(); // no second paid lookup for a car that is in
   });
 
   test("a photo changed after the lost answer is said", async () => {

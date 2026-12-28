@@ -26,7 +26,7 @@ def ago(**kw):
 
 def supplier(monkeypatch, replies, delay=0.0, plates=None):
     """The TransUnion lookup, faked: each call takes the next reply (the last one repeats); an exception is raised."""
-    from routes import market_values
+    from services import tu_supplier
     calls = []
 
     class Supplier:
@@ -40,7 +40,7 @@ def supplier(monkeypatch, replies, delay=0.0, plates=None):
                 raise reply
             return reply
 
-    monkeypatch.setattr(market_values, "get_kredo_client", Supplier)
+    monkeypatch.setattr(tu_supplier, "get_kredo_client", Supplier)
     return calls
 
 
@@ -146,10 +146,10 @@ def test_the_estimated_mark_stays_with_the_figures_it_describes(monkeypatch):
 
 def test_a_price_that_is_no_real_amount_is_no_price(monkeypatch):
     """#1016 review: an infinite, negative or unreadable figure is never stored, and never hides a good estimated one."""
-    from routes.market_values import _tu_prices
+    from services.tu_supplier import _prices
     for bad in ("1e999", "-1e999", "inf", "nan", "-5", "0.0", "", "n/a", None, []):
-        assert _tu_prices({"TradePrice": bad, "RetailPrice": bad, **ESTIMATED}) == (220200, 255300, True), bad
-        assert _tu_prices({"EstimatedTradePrice": bad, "EstimatedRetailPrice": bad}) == (None, None, False), bad
+        assert _prices({"TradePrice": bad, "RetailPrice": bad, **ESTIMATED}) == (220200, 255300, True), bad
+        assert _prices({"EstimatedTradePrice": bad, "EstimatedRetailPrice": bad}) == (None, None, False), bad
     calls = supplier(monkeypatch, [vehicle_value(TradePrice="-1", RetailPrice="nan", NewListPrice="inf",
                                                  EstimatedTradePrice="1e999", EstimatedRetailPrice="255300")])
 
@@ -164,11 +164,11 @@ def test_a_price_that_is_no_real_amount_is_no_price(monkeypatch):
 
 
 def test_transunions_normal_price_is_never_mixed_with_an_estimated_one():
-    from routes.market_values import _tu_prices
-    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "290000", **ESTIMATED}) == (250000, 290000, False)
-    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "0", **ESTIMATED}) == (250000, None, False)
-    assert _tu_prices({"TradePrice": "0", "RetailPrice": "0"}) == (None, None, False)
-    assert _tu_prices({}) == (None, None, False)
+    from services.tu_supplier import _prices
+    assert _prices({"TradePrice": "250000", "RetailPrice": "290000", **ESTIMATED}) == (250000, 290000, False)
+    assert _prices({"TradePrice": "250000", "RetailPrice": "0", **ESTIMATED}) == (250000, None, False)
+    assert _prices({"TradePrice": "0", "RetailPrice": "0"}) == (None, None, False)
+    assert _prices({}) == (None, None, False)
 
 
 def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch):

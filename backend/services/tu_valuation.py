@@ -10,8 +10,10 @@ A quote counts only when all of these hold (quote_for):
 - it is at most QUOTE_HOURS old and not dated in the future;
 - it is for this car: the same VIN and mileage; the same manufacture year when both are known; and, when the car's
   licence disc gives its numbers, one of them (plate or register number);
-- it is on the current guide in the standard condition ("G", no guide year or month override);
-- when it was asked by the car's M&M code (TransUnion found no car for the VIN, #1120), the car still has that code;
+- it is on the guide the server chose (services/tu_guide.py), with no newer one out since (#1593), in the standard
+  condition ("G", no guide year or month override);
+- it is for the car's M&M code: one asked by a code (TransUnion found no car for the VIN, #1120, or another variant,
+  #1591) only for a car that still has that code, and the VIN's own answer only when it names no other code;
 - its trade value is a finite positive number.
 
 A submission that names a quote which fails any of these is refused (QuoteRefused, 409 at the route): the dealer was
@@ -43,8 +45,10 @@ from core import notify_outbox
 from core.db import db
 from core.util import now_utc
 from core.vin import clean_vin
+from services import tu_guide
 
 QUOTE_HOURS = 24
+UNCLEAR_MINUTES = 10  # as long as a loaded car's answer is reused on Refresh (market_values.TU_REUSE_S)
 FUTURE_SKEW_S = 120
 SOURCE = "transunion"
 LOOKUPS_PER_HOUR = int(os.environ.get("TU_LOOKUPS_PER_HOUR", "40"))
@@ -140,6 +144,9 @@ def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[date
         return "the vehicle changed"  # valued by an M&M code (#1120): only for a car with that code
     if q.get("mm_used") and not answers_its_code(q):
         return "TransUnion valued a different vehicle"  # asked by a code, answered for another or none
+    picked, valued = mm_code_of(doc.get("mm_code")), mm_code_of(q.get("mm_code"))
+    if picked and valued and picked != valued:
+        return "TransUnion valued a different vehicle"  # the VIN was matched to another variant (#1591)
     if (q.get("condition") or "G") != "G" or q.get("guide_year") or q.get("guide_month"):
         return "it wasn't on the current guide"
     if not _valid_trade(q.get("trade")):
@@ -155,6 +162,8 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
     if quote_id:
         q = await db.tu_lookup_log.find_one({"id": str(quote_id)[:64]}, {"_id": 0})
         problem = quote_problem(q, doc, user_id)
+        if not problem and tu_guide.older(q, (await tu_guide.in_use())["month"]):
+            problem = "TransUnion has newer values"  # the guide month is for admins only (#1593)
         if problem:
             raise QuoteRefused(f"The TransUnion value you accepted can't be used for this car: {problem}. "
                                "Go back to the last step to look it up again.")
@@ -168,6 +177,8 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
         fields.update({"tu_quote_id": q["id"], "tu_values_trade": trade, "tu_values_retail": q.get("retail"),
                        "tu_values_estimated": bool(q.get("estimated")),  # TransUnion's own estimated figures (#1013)
                        "tu_values_list_price": q.get("list_price"), "tu_values_mm_code": q.get("mm_code"),
+                       "tu_values_adjusted": q.get("adjusted"),
+                       "tu_values_guide": q.get("guide"),  # the guide month (#1593); None: a quote from before it was kept
                        "tu_values_result_code": q.get("result_code"),
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
         if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
@@ -215,15 +226,19 @@ def _answered(row: dict) -> bool:
 
 async def recent_quotes(canonical: dict) -> list[dict]:
     """Fresh answers for the same user, dealership and lookup inputs, including definite misses, newest first: the
-    caller reuses the newest that fits the car's M&M code (#1120)."""
+    caller reuses the newest that fits the car's M&M code (#1120). A miss TransUnion left unclear counts for
+    UNCLEAR_MINUTES: the last step of loading a car asks each time it is opened, and must not pay each time (#1592 review)."""
     # The filter still matches every original input. Only decision and response fields leave storage.
     fields = {"_id": 0, **dict.fromkeys((
         "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
         "list_price", "result_code", "result_description", "make", "model", "derivative", "year", "fetched_at",
+        "vin_vehicle", "guide",
     ), 1)}
     rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
-    return sorted((r for r in rows if _fresh(r, now) and _answered(r)),
+    unclear = now - timedelta(minutes=UNCLEAR_MINUTES)
+    return sorted((r for r in rows if _fresh(r, now) and (
+        _answered(r) or (r.get("source") == "tu-values-guide" and _at(r.get("timestamp")) > unclear))),
                   key=lambda r: _at(r.get("timestamp")), reverse=True)
 
 

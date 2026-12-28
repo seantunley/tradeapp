@@ -1307,7 +1307,10 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         await _enrich_submissions_with_covers([sub], found=covers)
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
-        elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
+        elif not sub.get("tu_values_adjusted"):  # a car looked up before they were kept (#1595)
+            from services import tu_supplier
+            sub["tu_values_adjusted"] = tu_supplier.kept_adjusted(sub)
+        if current.get("role") == "admin" and isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
             # The admin cockpit offers Kredo's original only when one is stored (#469 review).
             # On the record or in the store (#588).
             from services import cartrust_files

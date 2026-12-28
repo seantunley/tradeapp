@@ -702,6 +702,16 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 
 `GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
 
+## TransUnion guide month (#1593)
+
+`POST /api/kredo/tu-values` returns `guide`, the month of the TransUnion guide the figures are from, as `"2027-01"`. It is
+null on a reused answer from before the month was kept. A request that names `guide_year` and `guide_month` is asked for
+that guide as it is. A car carries `tu_values_guide`; covering dealers don't receive it. Only admin screens show either.
+
+For an admin the lookup's reply also has `adjusted` (`trade` and `retail` adjusted for mileage and condition, or null) and `raw`, TransUnion's whole answer; for anyone else `raw` is null (#1595). `GET /api/submissions/{id}` gives an admin `tu_values_adjusted` and `tu_values_raw`; a dealer receives neither, there, in a list, on submitting (or a repeated Submit) or after scanning a licence disc.
+`GET /api/admin/submissions/counts` returns `tu_guide`: `month`, `found_at` (null when it is simply the calendar month's)
+and `checked_at`. Submitting with a quote from an older guide than the one in use answers 409, like any other stale quote.
+
 ## TransUnion values reply (#1013)
 
 `POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
@@ -714,7 +724,10 @@ after this answer, for a fresh or a reused answer, or null when TransUnion's val
 the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
 
 The direct form also accepts an optional `mm_code`: the car's M&M code, used only when TransUnion finds no car for the VIN
-(#1120). The car form takes the car's own code. The reply's fields are unchanged. The car form replies 409
+(#1120) or matches it to another variant (#1591). The car form takes the car's own code. In the second case the prices
+are those of the car's own code, or null, never the other variant's, and `vin_vehicle` says what the VIN was matched to:
+`{mm_code, name}`, `name` null when the catalogue doesn't hold it. `vin_vehicle` is null otherwise. A quote from the VIN's
+own answer is refused on submission for a car with another code. The car form replies 409
 ("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
 returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
 it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries

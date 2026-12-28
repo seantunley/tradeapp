@@ -131,6 +131,7 @@ export function useHomeScreen() {
   // `/api/admin/submissions/counts` endpoint (no submission payload)
   // so it's safe to refresh on every focus.
   const [incoming, setIncoming] = useState<{ count: number; partial: boolean } | null>(null);
+  const [guideInUse, setGuideInUse] = useState<string | null>(null); // the TransUnion guide lookups use now, "2027-01" (#1593)
   const loadIncomingCount = useCallback(async () => {
     if (user?.role !== "admin") {
       setIncoming(null);
@@ -138,6 +139,7 @@ export function useHomeScreen() {
     }
     try {
       const r = await apiFetch("/api/admin/submissions/counts");
+      setGuideInUse((r as any)?.tu_guide?.month ?? null);
       const n = (r as any)?.counts?.incoming;
       if (typeof n === "number") setIncoming({ count: n, partial: r.counts_truncated === true });
     } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base hint */ }
@@ -236,6 +238,7 @@ export function useHomeScreen() {
     setHeroEnded,
     HERO_FREEZE_AT,
     tuGuideOpen,
+    guideInUse,
     setTuGuideOpen,
     heroTime,
     coversTotal30d,

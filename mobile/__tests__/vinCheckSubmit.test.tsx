@@ -19,8 +19,9 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
   SubmitDealershipPicker: () => null, submitDealershipId: () => mockPicked, useActingDealership: () => null }));
 const mockLookupFor: (string | null)[] = []; // the dealership each TransUnion lookup is asked for
+let mockQuote: object = {};
 jest.mock("@/src/features/submit/useTuQuote", () => ({
-  useTuQuote: (_inputs: unknown, _on: boolean, dealership: string | null) => { mockLookupFor.push(dealership); return { state: "ok", id: "q1", trade: 100000 }; } }));
+  useTuQuote: (_inputs: unknown, _on: boolean, dealership: string | null) => { mockLookupFor.push(dealership); return { state: "ok", id: "q1", trade: 100000, ...mockQuote }; } }));
 jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({ check: async () => null }) }));
 jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
@@ -56,6 +57,7 @@ beforeEach(() => {
   mockSend.mockClear();
   mockPicked = "D1";
   mockLookupFor.length = 0;
+  mockQuote = {};
   mockEdit = { from: null, dealership: null };
 });
 
@@ -81,4 +83,17 @@ it("asks for the dealership an edited car belongs to, as the submit sends it", a
   await submit();
   expect(mockCheck.mock.calls.map((c) => c[0].dealership)).toEqual(["D9", "D9"]);
   expect(new Set(mockLookupFor)).toEqual(new Set(["D9"]));  // the picker still says D1: the lookup is for the edited car's dealership
+});
+
+it("tells the dealer when TransUnion matched the VIN to another variant (#1591)", async () => {
+  await submit();
+  expect(screen.queryByTestId("tu-other-variant")).toBeNull();
+  await screen.unmount();
+  mockQuote = { other: "3.0 HSE (250KW)" };
+  await submit();
+  expect(screen.getByText(/matched this VIN to 3\.0 HSE \(250KW\)\. The value shown is for the variant you picked\./)).toBeTruthy();
+  await screen.unmount();
+  mockQuote = { other: "3.0 HSE (250KW)", state: "none", id: null, trade: null };
+  await submit();
+  expect(screen.getByText(/It has no trade figure for the variant you picked\./)).toBeTruthy();
 });

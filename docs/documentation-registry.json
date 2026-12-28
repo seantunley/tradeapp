@@ -806,6 +806,8 @@
         "backend/services/site_models.json",
         "backend/services/site_names.py",
         "backend/services/submission_builder.py",
+        "backend/services/tu_guide.py",
+        "backend/services/tu_supplier.py",
         "backend/services/tu_valuation.py",
         "backend/services/webuycars_models.py"
       ]

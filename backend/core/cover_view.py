@@ -574,7 +574,9 @@ def vin_order_view(row: Any) -> Any:
     return out
 
 
-ADMIN_ONLY = ("loaded_location",)  # on the car's record, for TradeAPP admins only (#1563)
+# On the car's record, for TradeAPP admins only: where it was loaded (#1563), TransUnion's whole answer and its prices
+# adjusted for the car's mileage and condition. Dealers see the guide price only (owner, 28 December 2026, #1595).
+ADMIN_ONLY = ("loaded_location", "tu_values_adjusted", "tu_values_raw")
 
 
 def without_vendor_report(sub: dict) -> dict:

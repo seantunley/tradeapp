@@ -24,7 +24,7 @@ jest.mock("@/src/redesign/submit/CarCard", () => ({ CarCard: () => null }));
 jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({ check: async () => null }) }));
 jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
 jest.mock("@/src/redesign/submit/vinCheck", () => ({ checkVin: async () => "ok" }));
-jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }), forgetQuotes: () => {} }));
+jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { info: () => {}, warning: () => {}, success: () => {}, error: () => {} } }));
 jest.mock("@/src/features/submit/useReconSuggestions", () => ({ useReconSuggestions: () => ({ lines: [] }) }));
 jest.mock("@/src/redesign/recon/preference", () => ({ useReconPreference: () => ({}) }));

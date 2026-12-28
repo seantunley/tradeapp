@@ -339,7 +339,7 @@ class KredoClient:
         `mm_code`: value this M&M code. TransUnion then values the code, not the VIN's own match (tested 15 Dec 2026),
         so callers send it only when the VIN found no car (#1120). The VIN and registration are still required.
         """
-        if guide_year is None or guide_month is None:
+        if guide_year is None or guide_month is None:  # lookups name the guide themselves (services/tu_guide.py)
             from datetime import datetime, timezone as _tz
             now = datetime.now(_tz.utc)
             guide_year = guide_year if guide_year is not None else now.year

@@ -101,8 +101,11 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const listPath = queue ? `/api/admin/submissions?state=${queueState}${search ? "" : "&limit=40&omit_images=1"}` : "/api/admin/submissions/counts";
   const listQuery = useMemo(() => ({ path: listPath, revision }), [listPath, revision]);
   const listRequest = useCallback(() => apiFetch(listQuery.path), [listQuery]);
+  // The TransUnion guide lookups use now (#1593); it comes with the counts read, not with the queue's rows.
+  const [guideInUse, setGuideInUse] = useState<{ month: string; found_at: string | null; checked_at: string | null } | null>(null);
   const applyList = useCallback((data: any) => {
     setListError(false);
+    if (data?.tu_guide?.month) setGuideInUse(data.tu_guide);
     setCounts(readCounts(data?.state_counts));
     setReasons(readReasons(data?.attention_reasons));
     setCountsTruncated(data?.counts_truncated === true);
@@ -164,6 +167,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     reasons,
     countsReady,
     countsTruncated,
+    guideInUse,
     selectedId,
     selectionLoading: !!selectedId && recordOpening && !selected,
     setSelectedId,

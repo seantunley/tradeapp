@@ -275,7 +275,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover every submission (#1444). `state` (#1126) filters by the car's real state (queue_state) beside `buck |
-| GET | `/api/admin/submissions/counts` | admin | How many cars are in each part of the admin queue. |
+| GET | `/api/admin/submissions/counts` | admin | How many cars are in each part of the admin queue, and the TransUnion guide lookups use now (#1593). |
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |

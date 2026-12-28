@@ -13,7 +13,6 @@ import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
-import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
 /** How many cars whose answers were lost one form looks past before it says so. */
@@ -265,10 +264,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         setSubmitting(false);
         return;
       }
-      // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
-      // the last step looks the car up again instead of offering the refused one.
-      // Not for a car that was already submitted (#1499): that would only look it up, and pay, once more.
-      if (e?.status === 409 && tuQuoteId && ask?.code !== "already_submitted") forgetQuotes();
       const detail = e?.data?.detail;
       const rejected = refusedField(detail);
       const said = typeof detail === "string" ? detail : typeof detail?.detail === "string" ? detail.detail : null;

@@ -39,6 +39,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
 import { VIN_REGEX, isYear, fmtZar, fmtWhen, resolveState, noteFor, type LookupState, type LookupResponse } from "./tuGuide";
+import { guideMonth } from "@/src/features/vehicle/tuAnswer";
 import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
 
 const MONO = Platform.select({
@@ -300,6 +301,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
           {renderRow("NEW LIST PRICE", fmtZar(result.list_price), "tu-guide-new-list")}
           {renderRow("TRADE VALUE", fmtZar(result.trade), "tu-guide-trade")}
           {renderRow("RETAIL VALUE", fmtZar(result.retail), "tu-guide-retail")}
+          {guideMonth(result.guide) ? renderRow("GUIDE", guideMonth(result.guide)!, "tu-guide-month") : null}
         </View>
         {note ? (
           <View style={styles.statusNote} testID="tu-guide-status-note">
