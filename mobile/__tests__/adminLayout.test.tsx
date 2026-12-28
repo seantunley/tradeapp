@@ -12,6 +12,7 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 const mockNavigatorMounts = jest.fn();
 let mockWidth = 1280;
 
+jest.mock("@/src/pwa/pwa", () => ({ isIos: () => false, isStandalone: () => false })); // it listens to a real browser as it loads
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   const { useEffect } = require("react");
