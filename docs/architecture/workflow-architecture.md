@@ -29,7 +29,7 @@ For a vehicle still open for a decision, My Valuations counts open offers and so
 
 On a phone, a pending or failed first read has a separate state from an empty result. Returning to the detail rechecks the covers. History resets its offset-based list of given covers when the version changes so it cannot append older pages to an incompatible result. Cancelled offers carry the vehicle change label.
 
-## From inspection to workshop invoice (#1414, in review)
+## From inspection to workshop invoice (#1414)
 
 Smart pricing prioritises reliable recent invoice history, eligible provincial comparisons, dealership rates and verified quotes ahead of market evidence. Changed findings can trigger background research for missing costs. Dealership only skips shared pricing and external searches. Accept or override individual costs. Once a deal completes, managers can record invoices. Future estimates reflect actual spend without rewriting the offer or original estimate. See [recon estimates](../modules/recon-estimates.md).
 
@@ -80,7 +80,7 @@ sequenceDiagram
 
 POST /submissions requires dealer role; an idempotency key protects repeated submit attempts, and a repeat returns the stored car without its supplier report (#1510). Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
 
-### Submission timings (#923, in review)
+### Submission timings (#923)
 
 For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
@@ -314,7 +314,7 @@ retains the existing sign-in and acting dealership boundaries during refresh.
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
 
-The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). A search reads its state whole, without photos, and each row asks for its photo when it comes on screen (#1459, in review). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). A search reads its state whole, without photos, and each row asks for its photo when it comes on screen (#1459). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
 
 ```mermaid
 flowchart TD
@@ -533,7 +533,7 @@ The log gives no line of its own to bookkeeping fields that travel with a TransU
 fetched, its M&M code and, from #1120, how the car was found (`tu_values_found_by`, and from #1182
 `price_found_by` for the set valuation): the value's own line covers them.
 
-## Opening photos on repair lines (#609, in review)
+## Opening photos on repair lines (#609)
 
 For an owning dealership or admin, [the light detail read](../../backend/routes/submissions.py) can return links inside the existing repair lines. Each image loads on demand. The assignment and amount stay on the same line. An edit that changes a line’s binding displaces the old image. Original media still comes from the separate authenticated read during edit and re-submit. Existing apps and covering dealers retain the inline flow.
 
@@ -556,6 +556,14 @@ A message has one attempt count, the outbox's, which its delivery copies (#1038)
 ## Submitting with recon photos (#1029)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
+
+## The car's own province (#1558)
+
+1. The dealer loads a car. Province starts as the dealership's, and the dealer can pick another for this car.
+2. The car goes to the live feed. Other dealers see that province on its card and page, can filter Give cover by it, and get saved-search alerts for it.
+3. Editing the car can change it. The new version is matched with saved searches again, as for any edit.
+
+Changing it doesn't alter the dealership's record or its other cars.
 
 ## Days in the live feed (#1063)
 
@@ -602,7 +610,7 @@ The page never shows ownership details, covers or offers. A cover given after si
 
 The route reads the requested car independently of the navigation queue. The queue returns IDs only, with the same dealership exclusions, open feed window, personal declines and existing cover checks as the standalone list. Cars needing a new price come first. An unavailable queue leaves the requested detail usable. The in-feed phone view keeps its own filtered order.
 
-## Admin looking at one car (#1126, in review)
+## Admin looking at one car (#1126)
 
 ```mermaid
 flowchart TD
@@ -658,7 +666,7 @@ Two years was the owner's choice on 14 December 2026: a car is often built in on
 
 A car's ownership report whose delivered document has no ownership section at all (`not_included`) gets a 15-minute wait inside a service window (#1449). Its hold is written with the delivery. When the hold is due and the owners are still missing, the system re-orders the report once (`routes/cartrust_reorder.py`), as the dealer who ordered it and free to them, after checking again that the dealer, the car and the VIN are still allowed. The first report stays in place, now waiting on the re-order, and is checked again after 15 minutes in an eligible service window. The report remains available during the check and call. Parts of either order update it like any later delivery. If the owners are still missing, the hold closes and TradeAPP staff get one admin finding and one support email with the car, the VIN and both orders' times and client GUIDs. The same alert follows a re-order that could not be placed, one whose outcome is unknown (never sent again until staff reconcile it with the supplier), and a report that reached the 30-minute limit before its re-order. A check that finds the evidence changed to unreadable or "no record" drops the hold and leaves the report to the 30-minute rule. This is the only time the system orders a report. It starts only from the check job (one pass reads every due open hold, so none is dropped), never from a page, poll or retry. The paid send is one fenced step: the claim, the pinned first order, VIN and dealership, the report still `not_included` with its hold open, the car not retracted, the dealer's authorization read on that locked data, and the hour's quota slot are all checked or taken in one transaction before the supplier is called. Every write that closes or alerts a hold names the exact state, attempt, GUID, phase and due time it read, so a stale reader changes nothing; a soft-deleted car or a draft is never ordered. An acceptance that arrives after recovery has called the outcome unknown is stored on the record with a finding and an email, and never sent again. It happens at most once per report and at most `KREDO_AUTO_REORDER_PER_HOUR` paid sends in a rolling hour across the platform, counted durably when a send is dispatched; when that limit is reached, staff get one alert an hour. A full quota defers an unsent claim to the next eligible service hour. Standalone VIN reports open on delivery, keep their 30-minute duplicate guard and have no automatic reorder. `history_arriving` tracks enrichment; `submission_report_arriving` gates first delivery only.
 
-## Give cover personalisation (#1159, in review)
+## Give cover personalisation (#1159)
 
 Setup offers a familiar opening twelve, themed collections and a searchable catalogue. A pass can replace a bubble. Undo restores the previous vote. The agent sees how many loaded Waiting cars match before saving. The make menu on Waiting can change just one make while preserving the other preferences. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
 
@@ -706,9 +714,9 @@ The [dealer selector](../../backend/core/vehicle_page.py) counts records matchin
 
 A draft's new photos are stored before the save takes the photo lock, and the background clean-ups hold that lock only while they delete a batch (#1499). Saving or submitting a car just after a server restart no longer answers "The system is busy" because of a clean-up.
 
-## Lists before their photos (#1459, in review)
+## Lists before their photos (#1459)
 
-On phones My Valuations keeps the filters in place while the first card loads. A short opening list can bring the small photos of one or two cars with it (#1474, in review). Otherwise a dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
+On phones My Valuations keeps the filters in place while the first card loads. A short opening list can bring the small photos of one or two cars with it (#1474). Otherwise a dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
 
 ## Read and display performance (#1444)
 
@@ -730,30 +738,30 @@ My Valuations and History keep their search and page controls inside the scrolli
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
 
-Waiting starts from the cars that are still open, so it grows with them and not with every car ever loaded (#1444, in review). The sweep that expires deals left without an answer has PostgreSQL pick them out on the light copy ([`_unanswered`](../../backend/core/deals.py)), so cars that already have an answer are no longer sent to the API. Given, Declined and Saved start from the agent's own cars. When a car changes, other dealers' lists reload only if something they can see changed, and with many dealers online their reloads are spread over up to 20 seconds. The dealership that owns the car, and the agent whose cover it is, see it at once.
+Waiting starts from the cars that are still open, so it grows with them and not with every car ever loaded (#1444). The sweep that expires deals left without an answer has PostgreSQL pick them out on the light copy ([`_unanswered`](../../backend/core/deals.py)), so cars that already have an answer are no longer sent to the API. Given, Declined and Saved start from the agent's own cars. When a car changes, other dealers' lists reload only if something they can see changed, and with many dealers online their reloads are spread over up to 20 seconds. The dealership that owns the car, and the agent whose cover it is, see it at once.
 
-## Admin steps that ask who you are (#1459, in review)
+## Admin steps that ask who you are (#1459)
 
 In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed. The Security actions on the Operations screen, blocking an address included, now work the same way (#1499); before, they were shown as unavailable. So do its kill switches, stopping a query, thresholds, ownership history hours, and assigning an incident or retiring a server. Acknowledging an incident needs the security operator but no recent check, as before.
 
 ## Partners, adverts and the catalogue in the cockpit (#1499)
 
-- **Partner month.** A [partner's usage](../../backend/routes/partner_api.py) is counted over the calendar month in South African time, for the partner and in the cockpit. A limit of 0 is no limit. Switching a revoked partner on again gives it a new key in the same step, so the revoked key never works again. That asks for a passkey or authenticator code like the steps above.
+- **Partner month.** A [partner's usage](../../backend/routes/partner_api.py) is counted over the calendar month in South African time, for the partner and in the cockpit. A vehicle lookup is counted only when the supplier was really asked: the five-minute hold on a repeat after a failed answer is for dealers' orders, and a partner's call never uses it (#1579). A limit of 0 is no limit. Switching a revoked partner on again gives it a new key in the same step, so the revoked key never works again. That asks for a passkey or authenticator code like the steps above.
 - **Adverts.** A booked slot is not shown to dealers yet. A cleared advert goes back only into an empty slot.
 - **Make catalogue.** A tick changes that make or model only, on top of what is stored. **Hide these** and **Offer these** ask first.
 - **Voucher requests.** The alert to administrators opens the requests on a phone too.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Vehicle reports can arrive before their ownership section. The initial delivery unlocks the available report. Ownership can appear later from either request. For VIN purchases the same stored service start drives list status, detail, PDF access and duplicate checks. A populated result can release either wait early. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Picking the Trust Report's reports (#1479, in review)
+## Picking the Trust Report's reports (#1479)
 
 The owning dealer ticks the reports to include, or uses Run all, and generates the PDF. Reports the car already has are reused; the others are ordered. The PDF waits while one is on its way, and prints only the bought report sections. A later pick adds to them.
 
-A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". In the first case the car's page still offers the ownership report, and ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". In the first case the car's page still offers the ownership report, and ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479).
 
-## Helpdesk and trading updates (#1472, in review)
+## Helpdesk and trading updates (#1472)
 
 Support agents and managers work from the ticket queue. [Session validation](../../backend/core/auth.py) skips the trading audience cache for these roles. The [change feed](../../backend/routes/changes.py) returns a null version for helpdesk credentials before opening a stream or calculating activity counters. The shared-store branch also checks the live role. This prevents a support session from observing dealership activity through the trading watcher. [Access tests](../../backend/tests_docstore/test_helpdesk_staff.py) check the poll response for both roles.
 
@@ -763,7 +771,7 @@ The ticket's transaction also queues one notice for staff devices (#1562): every
 
 A deploy between two billing passes sends nothing early: the [sync worker](../../backend/billing/sync.py) waits for the next 15:00 SAST. The operator's view now matches that. The billing job shows the last finished pass and the next planned one instead of an unknown state. A pass that is due, stopped at its limit, or falls on a month's last day still runs at once, and shows as running. **Sync now** is unchanged.
 
-## Editing a car that has reports (#1499, in review)
+## Editing a car that has reports (#1499)
 
 - **Same VIN.** The bought reports, an ownership report still on its way and the Trust Report's picks move to the new version. So does an answer that was paid for but couldn't be saved. Nothing is ordered or charged again.
 - **Another VIN.** The reports are about the old VIN, so they stay with the old version. After saving, the dealer reads which ones didn't move.
@@ -771,15 +779,15 @@ A deploy between two billing passes sends nothing early: the [sync worker](../..
 - **A replaced version** can't order reports.
 - **Saved searches.** The new version is matched again. Nobody is alerted twice about the same car.
 
-The rules and their locks are in [report_carry.py](../../backend/core/report_carry.py). See also the [reporting reference](reporting-architecture.md#reports-of-an-edited-car-1499-in-review).
+The rules and their locks are in [report_carry.py](../../backend/core/report_carry.py). See also the [reporting reference](reporting-architecture.md#reports-of-an-edited-car-1499).
 
 The TransUnion value lookups on Home and on the admin phone ask for the year of production. The VIN's year letter is used only when it can mean one year ([vin_match.py](../../backend/core/vin_match.py)). The lookup used to work a year out by a North American rule, so a 2014 Polo was looked up as a 1984 car.
 
-## Ordering an ownership report without a plate (#1459, in review)
+## Ordering an ownership report without a plate (#1459)
 
 An ownership order needs the car's number plate. When the car has none and no readable barcode text, the order reads the stored licence disc photo with the same decoder as the scanner. If the disc shows another car's whole VIN, however it is spaced, the order stops with a request for this car's own disc. The car keeps the plate it had and nothing is ordered. A disc whose VIN can't be read in full gives no verdict, so its plate is used. Reading the photo has a time limit that always holds (#1456), so a slow read ends as no plate found instead of keeping the dealer waiting. See [the API contract](api-architecture.md).
 
-The saved barcode text is held to the same rule (#1493, in review). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
+The saved barcode text is held to the same rule (#1493). When the text shows another car's whole VIN, even one written with spaces, and Registration is empty or was copied from that disc, the order stops and asks for this car's own disc. Scanning the right disc in Edit also replaces a Registration that came from the wrong one. Correcting Registration to this car's plate also lets the order go ahead.
 
 ## Fewer database round trips (#1444)
 
@@ -798,7 +806,7 @@ Statuses, the days in the feed, who may accept a cover and what each person may 
 
 On Valuation History, covers given, the trading desk, Get cover, Home, cover deadlines and a regional manager's cars, the rows and their figures appear first and the photos follow for the rows on screen. Nothing waits for a photo: a dealer can search, open a car or change a price straight away. If a photo can't be read, the row keeps an empty frame.
 
-## Covers that stand, and the cars in Give Cover (#1499, in review)
+## Covers that stand, and the cars in Give Cover (#1499)
 
 These rules correct lists and records that disagreed with the cover rules above. No table, column or index changed.
 
@@ -823,7 +831,7 @@ flowchart TD
   W -->|Swiped again| D
 ```
 
-## How a car loaded unseen is completed after its deal (#1533, in review)
+## How a car loaded unseen is completed after its deal (#1533)
 
 A car loaded "Vehicle unseen" is valued as if perfect and shown to others as "Subject to View". Once its deal is done the dealership has usually seen it, so the app offers the recon, service history and condition steps then (owner, 25 Dec 2026).
 
@@ -852,6 +860,10 @@ My Valuations holds the cars still being worked on. Valuation History holds the 
 On the desktop Give cover page, declining a car opens the next one in the queue. Without a queue it returns to the list. A declined car is left out of Previous and Next. The queue answer carries `saved_ids`, so Save for later works on the page as it does in the list.
 
 Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Trading Desk says "active" for a cover that stands, and "Closing times" for the days left. These are wording changes only: the stored statuses and the rules behind them are the same.
+
+## Which services a car is due on Submit (#1569)
+
+The step shows one block for each service the car should have had by its mileage. How often it is serviced comes from a list by make, model and engine. The dealer can change it, and is asked when the car isn't in the list. Ticking is optional: Skip, no tick, an unseen car or "No Service History" stores nothing. Changing a submitted car's history to "No Service History" clears what was ticked. The ticks don't change the ratings, the weighted condition or the valuation. A car loaded unseen gets the same blocks when its details are added after the deal.
 
 ## Where a car was loaded (#1563, in review)
 

@@ -99,7 +99,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
-| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459, in review) | Yes |
+| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
@@ -312,7 +312,7 @@ Each layer, and what it does not stop:
 
 Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
 
-**Deployment procedure in review.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
+**Deployment procedure.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
 
 ### Signing an existing trail and retaining evidence
 
@@ -380,6 +380,8 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 - **Standing findings follow their gaps** (#1499). A gap that no standing finding covers raises its own finding and e-mail, also when an older one was acknowledged. When none of a finding's gaps is reported any more, the scan closes it with a note and a `finding.cleared` entry. A gap that is back within a day reopens its finding without another e-mail; back later, it is told again. A server that started less than 15 minutes ago and hasn't yet compared the trail with its outside copy isn't a gap.
 - Notices that fail for the same reason on the same channel are one finding a day, which holds the day's number of notices and the last 20 of their ids. Restarting the server adds none: a clean-up opens maintenance only when there is an entry to change, and entries about users and dealerships are marked as redacted when they are written.
 - **Counters in a server's memory** (lost events, refusals before the audit layer) are compared with that server's own previous reading, so a restart or a second server cannot hide new failures.
+- **A failed health check says what failed** (#1576). `/api/operations/ready` logs which check failed under `readiness`, and the type of a database error as a warning; the request log leaves that path out. A server that is shutting down for a release logs nothing. In findings, a failed request is "The API", no longer "The audit trail".
+- **What makes two errors the same** (#1575). The scope and the message, with numbers, ids and VINs taken out. A VIN's letters used to stay in, so one failure was reported as new for each make of car.
 - **Findings say who did what to whom** (#1149). A finding's title and detail name the admin, the person and the dealership in a sentence, with the time in SAST ("TradeAPP Admin reset Jaco Smith's password at Northcliff Motors"). The event name, record ids, request path, code location and raw message are kept on a separate `technical` line, which the Findings tab shows under the sentence. Names are read by the background scan (one small projected read per person or dealership, cached for the pass), never when the cockpit lists findings. Sign-in renewals, sign-ins and sign-outs (`NOT_CHANGES`) are not counted as changes outside working hours. Findings stored before this carry no `wording` mark and are reworded once, up to 200 a pass: access changes from their audit entry (read by its indexed id, only the fields used), errors and out-of-hours findings from what the finding itself kept. A known error repeated in a window is described over that window and never called new. An admin's out-of-hours finding carries the day's changes (up to 50, all counted) across passes, and a repeat updates the title with its detail and evidence. Finding e-mails carry names and detail only to active admins; any other `AUDIT_ALERT_EMAILS` address gets severity, kind and a pointer to the cockpit.
 
 ## Reports
@@ -427,11 +429,11 @@ again. Managers see the covering dealer, amount, reason, actor and local time un
 log permissions. Failure to write any required event rolls back the edit, all closures and queued
 notifications. A cancelled confirmation writes no closure event.
 
-## Work the system does during a request (#1499, in review)
+## Work the system does during a request (#1499)
 
 Some of the system's work runs because a person happens to open a screen. The automatic close of a car without an outcome is one: a daily job does it for every car (#1499), and the pages that show outcomes do it for their own cars in between. `system_actor(name, in_request=True)` in [governance.py](../../backend/governance.py) records such work under the job's name and leaves out that person's request, address and device. Only the wrapped work is affected: the rest of the request keeps its own actor. Entries written before this keep the actor they were sealed with, and the [deal log](../../backend/core/deal_log.py) recognises them by the automatic close in the same request.
 
-## Condition added after a deal (#1533, in review)
+## Condition added after a deal (#1533)
 
 Completing a car loaded unseen records one required `submission.condition_updated` event with `loaded_unseen: true`, the person, and the inspection fields and recon lines before and after ([condition route](../../backend/routes/submission_condition.py)). If it can't be written, nothing is saved, no photo is claimed and no dealer is told. The notices are entered in the outbox in the same transaction.
 

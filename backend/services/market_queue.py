@@ -27,8 +27,8 @@ LEASE_MS = 30_000  # exceeds the worker's entire site deadline (25s)
 MAX_RESULT = 384 * 1024
 # One version for every kept search result: here in Redis for 30 minutes and in market_snapshots for hours. Raise it
 # whenever advert_features or its trim/attribute rules change, or a kept advert gains a field: results kept from before
-# the release would go on without it. 2: WeBuyCars' condition (#1540).
-FEATURE_VERSION = 2
+# the release would go on without it. 2: WeBuyCars' condition (#1540). 3: power, seats and engine codes (#1582).
+FEATURE_VERSION = 3
 _FORMAT = f'D{{"v":{FEATURE_VERSION},'  # how a finished search of this version starts
 
 
@@ -50,7 +50,7 @@ def _advert_digest(path):
 
 def _valid(source, make, model, criteria):
     def label(s):
-        return (isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .+&'/-]{0,39}", s)
+        return (isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .+&'/!-]{0,39}", s)
                 and not re.search(r"(?i)\b[A-HJ-NPR-Z0-9]{17}\b|\d{9,}", s))
 
     return (source in ll.SOURCES and source not in ll.LINK_ONLY and label(make) and label(model)

@@ -4,7 +4,7 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
-## Phone scan feedback (#1222, in review)
+## Phone scan feedback (#1222)
 
 16 December 2026, compared with `1eacefc`. [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) keeps the decoded-disc message. On supported phone web screens a decorative tick settles beside it over 200 ms when the VIN passes the existing 17-character pattern and there is no outstanding manual check. A printed VIN still requires the dealer's explicit confirmation. A registration alone, an invalid VIN or a pending review gets no tick. This cue indicates scan completion only and makes no ownership or vehicle-history claim.
 
@@ -65,7 +65,7 @@ Verify that opening the picker does not ask for camera access, that replaying a 
 | GEMINI_API_KEY / GOOGLE_API_KEY | either enables text reader; provider configuration separate from text AI |
 | REGISTER_NO | separate eNaTIS format three letters, three digits, letter |
 
-Server prepares working RGB image, bounded worker thread; tries barcode first including rotations/tilts, edge-based orientations and candidate cropped regions, darkening pass variants. The budget is not total HTTP deadline; ongoing read can exceed it. If no usable barcode and Gemini disabled ->422 with specific unavailable-reader message; invalid image, oversize and busy distinct outcomes, not all no_read. If OCR enabled, shrink image, use bounded text read; schema instructs return JSON only, null if illegible, no fabrication. VIN, engine number, plate, register identifier, expiry, vehicle descriptors are distinct fields. Never copy plate into register number; validate and allow user correction. A VIN read from the printed text loses its spaces before the 17-character check, so one written in groups is kept (#1459, in review). A shorter one, or one with I, O or Q, is still dropped. OCR estimate is not authoritative ownership/identity proof. A barcode success may request optional bounded register top-up; timeout returns available barcode data without top-up. Read [licence_disc.py](../../backend/routes/licence_disc.py) for exact transformations and error mappings. No raw customer scan image inspected.
+Server prepares working RGB image, bounded worker thread; tries barcode first including rotations/tilts, edge-based orientations and candidate cropped regions, darkening pass variants. The budget is not total HTTP deadline; ongoing read can exceed it. If no usable barcode and Gemini disabled ->422 with specific unavailable-reader message; invalid image, oversize and busy distinct outcomes, not all no_read. If OCR enabled, shrink image, use bounded text read; schema instructs return JSON only, null if illegible, no fabrication. VIN, engine number, plate, register identifier, expiry, vehicle descriptors are distinct fields. Never copy plate into register number; validate and allow user correction. A VIN read from the printed text loses its spaces before the 17-character check, so one written in groups is kept (#1459). A shorter one, or one with I, O or Q, is still dropped. OCR estimate is not authoritative ownership/identity proof. A barcode success may request optional bounded register top-up; timeout returns available barcode data without top-up. Read [licence_disc.py](../../backend/routes/licence_disc.py) for exact transformations and error mappings. No raw customer scan image inspected.
 
 | Endpoint (under /api) | Contract |
 | --- | --- |
@@ -79,13 +79,13 @@ Server prepares working RGB image, bounded worker thread; tries barcode first in
 | POST /scan-events | Signed-in, closed telemetry schema,204 |
 | GET /operations/scan-metrics | Admin aggregates 7/30 days |
 
-### Reading another disc into the same form (#1493, in review)
+### Reading another disc into the same form (#1493)
 
 Each disc read into Get cover replaces the one before it. [useVehiclePicker](../../mobile/src/features/submit/hooks/useVehiclePicker.tsx) stores the new barcode text, or clears the old text when only the print was read. A Registration that came from the earlier disc is replaced by the new plate. It is emptied when the new disc gives no plate, unless both discs show the same VIN. A plate the dealer typed stays. This covers a photo on the computer, the phone scanner and a scan link, so a car saved with another car's disc is corrected by scanning its own.
 
 A disc from another car no longer mixes with the car in the form (#1499). Scanned from Get cover or Home, it opens a form of its own, and the car that was open goes to its own draft. Read inside the form (Re-scan, or a photo or scan link on the computer), it fills in the registration, VIN, make and colour of the new disc. The model, derivative, years, fuel, gearbox and body type are emptied, and the dealer is asked to check the mileage, photos and condition. `anotherCar` decides by the VIN first and then by the plate. A VIN typed by hand that differs on the same registration is taken for a typing slip. The scanner hands the disc over through the app's own store, and the address carries no registration or VIN.
 
-### Reading a disc into a report order (#1499, in review)
+### Reading a disc into a report order (#1499)
 
 One disc is one car on the report order form too. [afterDisc](../../mobile/src/redesign/vin/model.ts) compares the disc with the form: by VIN, or by plate when either VIN is missing. For the same car, or a form with no VIN and plate yet, the typed mileage, make and any plate the disc doesn't give stay. For another car the VIN, plate, mileage and make all start again from the new disc, so the first car's details can't go out on a paid order for the second. The report picked stays picked. The office form follows the same rule. When the form is still open behind the scanner, [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) goes back to it instead of opening a second one.
 

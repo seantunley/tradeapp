@@ -43,6 +43,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     mileage,
     reconItems,
     bodyType,
+    province,
     feedDays,
     extrasFitted,
     extrasOther,
@@ -164,6 +165,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           reconditioning_items: recon,
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
+          province,
           feed_days: (daysKept && feedDaysOf(feedDays)) || undefined, // only when the dealer was shown the choice (#1063)
           // Extras fitted (#631): known without seeing the car.
           extras_fitted: extrasFitted,

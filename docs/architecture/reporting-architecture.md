@@ -83,7 +83,7 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 [core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
 
-### Owner report originals (#925 and #439, in review)
+### Owner report originals (#925 and #439)
 
 [Submission PDFs](../../backend/routes/submission_pdfs.py) use [pdf_inputs](../../backend/core/photo_store.py) after the ownership check. The media-v1 fingerprint identifies each main photo, licence disc, recon photo and applicable submitter picture by its original content key, exact prefix and position. It includes the other report inputs, including the certificate identity, covers, selected offer, expiry and edition. Mixed and older records use the full rebuild with inline values taking priority. Normalising those values preserves the fingerprint across a lossless move or restore. Older versions rebuild on first use.
 
@@ -146,7 +146,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. There is no profit endpoint: it was removed with the buy-in (#833).
 
-## Owning dealer Trust Report combinations (#940, in review)
+## Owning dealer Trust Report combinations (#940)
 
 Each Generate PDF action selects one existing route under `/api/submissions/{id}/`. A customer copy never includes a cover schedule.
 
@@ -187,7 +187,7 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 
 The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings in one place, the condition step of the Submit form that Edit opens.
 
-## Recon images in exports (#609, in review)
+## Recon images in exports (#609)
 
 Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
 
@@ -215,11 +215,11 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
-## Ownership in the covering dealer's Trust Report (#1124, in review)
+## Ownership in the covering dealer's Trust Report (#1124)
 
 `GET /api/cover/submissions/{sub_id}/trust-report.pdf` builds the covering dealer's copy from the allowlisted cover view, which keeps only the ownership report's status. [The route](../../backend/routes/submission_pdfs.py) now passes the car's stored `reports.kredo_cartrust` to the builder, so the copy prints the same Ownership history table and Ownership report pages as the loading dealer's copy, through the same cleaner: names, dates and status shown; identifiers and contact details hidden; no links; the supplier's PDF never appended (owner, 15 Dec 2026). The record also feeds the copy's fingerprint, so a stored copy made before the report arrived is rebuilt. The cover detail response and shared links are unchanged. Speed and cost: no extra read (the route already reads the whole record) and no supplier call.
 
-## Recovery of stored reports (#1158, in review)
+## Recovery of stored reports (#1158)
 
 A stored PDF is eligible for mirror reads only under its complete content hash. The verifier authenticates the named object, checks its size and SHA-256, and validates its association with the restored submission. The API reopens the sealed bytes under the same name and checks the PDF signature and digest. Existing document authorisation remains in force. Report creation, signing and storage stay on the normal write path.
 
@@ -279,15 +279,15 @@ The owner report reads submitter details, dealership and both sets of image desc
 
 For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
 
-## Report inputs and the light copy (#1459, in review)
+## Report inputs and the light copy (#1459)
 
 A report still reads the full car record, photos and stored supplier reports included. Only finding the car changed: it uses the ID index on the light copy. The Deal Outcomes screen reads its rows from the copy and its photos separately. The figures, buckets and percentages are worked out as before.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Reports of an edited car (#1499, in review)
+## Reports of an edited car (#1499)
 
 A dealer who edits a car loads it again as a new version. The bought reports belong to the car, so while the VIN is unchanged [report_carry.py](../../backend/core/report_carry.py) moves them to the new version, in the transaction that saves it:
 
@@ -303,7 +303,7 @@ The admin route `/api/admin/report-orders` and its file are removed. An admin st
 
 Tests: [test_vehicle_edit.py](../../backend/tests_docstore/test_vehicle_edit.py) and [test_paid_order_kept.py](../../backend/tests_docstore/test_paid_order_kept.py).
 
-## Reports that were paid for but couldn't be saved (#1499, in review)
+## Reports that were paid for but couldn't be saved (#1499)
 
 The delivery, the charge and the audit event are one transaction, so when it fails nothing is delivered. The supplier has been paid by then. The answer is therefore kept, in up to three tries, in the `answer` field of the order's own row, and the row's status becomes `interrupted`. No table, column or index was added.
 
@@ -319,9 +319,9 @@ The delivery, the charge and the audit event are one transaction, so when it fai
 - **It has no end date.** An answer waits until that report is ordered again, however long that takes.
 - **If all three tries fail**, the answer is lost, the server log says so, and a new order is a new call.
 
-Ownership reports arrive by callback and have rules of their own: see [orders without an answer](../modules/ownership-hours.md#orders-without-an-answer-1499-in-review).
+Ownership reports arrive by callback and have rules of their own: see [orders without an answer](../modules/ownership-hours.md#orders-without-an-answer-1499).
 
-## The Trust Report's picked reports (#1479, in review)
+## The Trust Report's picked reports (#1479)
 
 The owner decided this on 23 December 2026. When the owning dealer builds the Trust Report in the [builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx), they tick which reports it includes. The choices are Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, and a **Run all** control ticks every one still open. Purchase Offer and Covers Received are unchanged. The screen shows no prices.
 
@@ -381,11 +381,11 @@ Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_repo
 
 The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads the car, its reports and the state of its tyre check in one statement: two round trips instead of four, sign-in included. What may be picked, what is charged and the check when the report is made are the same.
 
-## Finding stored ownership reports to derive again (#1444, in review)
+## Finding stored ownership reports to derive again (#1444)
 
 Each server start derives again every completed ownership report that an older version derived. [`_cars_due`](../../backend/routes/cartrust_reports.py) asks for a page of those car IDs through the car's index, and [`rederive_stored_ownership`](../../backend/routes/cartrust_reports.py) then reads and checks each report by itself, as before. The search used to open every car in full, photos and stored PDFs included. Its cost now follows the number of completed ownership reports, not the number of cars. Reports ordered on their own, without a car, use the general filter as before.
 
-## Ownership report files and a new encryption key (#1499, in review)
+## Ownership report files and a new encryption key (#1499)
 
 A stored ownership report file is named by the hash of its sealed bytes. Sealing it with a new key therefore makes a new file.
 [`cartrust_files.reseal`](../../backend/services/cartrust_files.py) stores that file, reads it back and changes the car, the VIN
@@ -394,7 +394,7 @@ from the car stay current and are not made again. That also holds for a car in t
 or after the move. A report file that won't open is passed by and reported, and the other files still move. No supplier is
 called.
 
-## Names and dates on the printed documents (#1499, in review)
+## Names and dates on the printed documents (#1499)
 
 - **One dealership name.** The Trust Report's [header](../../backend/pdf_valuation/header.py) prints the same present name as its dealership block. The valuation layout version moved on, so a stored report with the older name is built again when it is next opened.
 - **The archive date.** An archived car's report gives the day the car left the lists, worked out by [the same rule](../../backend/core/deals.py) as the lists. It used to print the day the car was loaded or priced.
@@ -405,9 +405,13 @@ called.
 
 The valuation PDF is the "TradeApp Trust Report" in its title, terms, seal and file name (owner, 25 Dec 2026). Only the spelling changed in the terms. Stored versions keep the name they were built with.
 
-## Photos in reports of a car completed after its deal (#1533, in review)
+## Photos in reports of a car completed after its deal (#1533)
 
 A report built after the car is completed reads its recon photos from the same manifest as before. Those saved while the car was unseen stay with their lines in the [photo store](../../backend/core/photo_store.py), so they are printed beside the ones added on completion. Inspection photos are not printed. The details are part of what a report is built from, so the next request builds a new version; one already stored does not change.
+
+## The services in the service book (#1569)
+
+When the dealer ticked the services due by the car's mileage, the [Trust Report](../../backend/pdf_valuation/service.py) prints "Services done" and, when any are missing, "Not in the book" with the service history, in the words the app uses. Nothing is printed when the dealer skipped them. The record is part of what a report is built from, so a stored version doesn't change and the next request builds a new one.
 
 ## Revision history
 

@@ -414,11 +414,11 @@ Dependabot moves four actions to new major versions: `upload-artifact` 7.0.2, `d
 
 A pull request exercises only part of this. The [documentation workflow](../../.github/workflows/documentation.yml) runs the new `setup-python` and `upload-artifact`. The web build upload, its download by the publish and archive jobs, and the AWS sign-in run only on `main`. After merging a change to these actions, check the jobs listed in [deployment](deployment-and-release.md#actions-used-by-the-deployment-jobs-1442).
 
-Every action in every workflow is now pinned to a commit (#1459, in review). `checkout` 7.0.1, `setup-node` 7.2.0, `setup-uv` 7.6.0, `gitleaks-action` 3.0.0 and `release-please-action` 5.0.4 followed a moving tag before. The pins are the commits those tags pointed to on 22 December 2026, so nothing changed version. A new workflow step should name a commit, with the version in a comment. Release Please runs only on `main`, so check its next run after the merge.
+Every action in every workflow is now pinned to a commit (#1459). `checkout` 7.0.1, `setup-node` 7.2.0, `setup-uv` 7.6.0, `gitleaks-action` 3.0.0 and `release-please-action` 5.0.4 followed a moving tag before. The pins are the commits those tags pointed to on 22 December 2026, so nothing changed version. A new workflow step should name a commit, with the version in a comment. Release Please runs only on `main`, so check its next run after the merge.
 
 `test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address. It also orders through the endpoint with the disc's VIN matching, differing and unread. One test runs the real decoder with only the text reader stubbed, so a VIN written with spaces is checked end to end.
 
-It also orders with saved barcode text whose VIN is the car's, another car's or missing, and with a Registration that was corrected or copied from another car's text. A VIN saved with a space is covered both ways (#1493, in review).
+It also orders with saved barcode text whose VIN is the car's, another car's or missing, and with a Registration that was corrected or copied from another car's text. A VIN saved with a space is covered both ways (#1493).
 
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
@@ -450,11 +450,11 @@ In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, val
 
 For visual checks, compare a phone and a desktop with passkeys available. Check the waiting state and then the ready state. With reduced motion enabled, the delayed status text should remain readable without the spinner. These checks do not exercise a real authenticator or a hosted challenge.
 
-## Dealer onboarding verification (#968, in review)
+## Dealer onboarding verification (#968)
 
 Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_api.py) in the isolated PostgreSQL harness. Cover rejected browser starts before persistence, reserved capacity, revision conflicts, draft expiry and replay. Submit one application and leave another in draft, then assert the administrator receives only the submitted ID and dealers receive 403. The [mobile model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover conditional fields and contact normalization. In the [wizard](../modules/dealer-onboarding.md), simulate a stale autosave and check that further writes stop until Reload. Verify a separate web check at final submission.
 
-## Web export check (#1171, in review)
+## Web export check (#1171)
 
 The `mobile-build` job in [ci.yml](../../.github/workflows/ci.yml), whose result the required `mobile` check reads (#1310), runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
 
@@ -512,7 +512,7 @@ The CI web export (the build that is published to the Cloudflare development web
 
 Compare web exports with the same synthetic cars, a 390 by 844 viewport and a 320 ms delay in the detail handler. Sample every animation frame from pointer release. Count frames with a visible detail photo before the gallery page, certificate, cover panel and action bar are all mounted. Exclude the list image and hidden neighbour. Record full-page latency, compressed bytes, detail reads and explicit views separately. Repeat with a slow response and cancel before it arrives.
 
-## Give cover picker (#1159, in review)
+## Give cover picker (#1159)
 
 For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and a make outside the opening twelve using search and collections. Check pass, replacement, Undo and a one-make feed edit that preserves learning. Verify the popularity query ignores sparse cohorts and unavailable names stay out of the response. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
 
@@ -537,7 +537,7 @@ CI is the full check, but a push that fails a cheap check costs a whole CI run a
 
 - ESLint errors on changed app `.ts` and `.tsx` files (the CI lint ratchet counts errors);
 - the changed app test files, plus the rule tests that scan the whole app: no AI wording, no data-source names, silent catches, dependency boundary;
-- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused);
+- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused). Only what the branch adds counts (#1565): `server.py` and `notification_worker.py` import 91 names for tests and scripts to use, and those stopped every push that touched either file;
 - changed server test files, only when `PREPUSH_DATABASE_URL` names a disposable test database;
 - the documentation validator.
 
@@ -575,15 +575,15 @@ Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same
 
 The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
 
-`test_session_reset` fails when code outside its list changes a session setting, takes a session lock or listens on a connection (#1459, in review). Use `SET LOCAL` and transaction locks, or take the connection with `pool.acquire()` and add the reason to the list. `test_query_indexes` checks that a look-up on an indexed field sends no containment test. `test_pushdown` compares every filter shape with a full scan, with and without indexes. Measure look-ups on wide rows and on a table of about 1,000 cars, because the planner changes its choice with table size.
+`test_session_reset` fails when code outside its list changes a session setting, takes a session lock or listens on a connection (#1459). Use `SET LOCAL` and transaction locks, or take the connection with `pool.acquire()` and add the reason to the list. `test_query_indexes` checks that a look-up on an indexed field sends no containment test. `test_pushdown` compares every filter shape with a full scan, with and without indexes. Measure look-ups on wide rows and on a table of about 1,000 cars, because the planner changes its choice with table size.
 
-`test_light_copy` compares the light copy with the record after every kind of write, plain SQL included. It runs the same filters, sorts and projections with and without the copy and expects identical results, and checks that a restricted server refuses a database without it (#1459, in review). When a new large field joins the car record, add it to `docstore.LIGHT` under a new column name.
+`test_light_copy` compares the light copy with the record after every kind of write, plain SQL included. It runs the same filters, sorts and projections with and without the copy and expects identical results, and checks that a restricted server refuses a database without it (#1459). When a new large field joins the car record, add it to `docstore.LIGHT` under a new column name.
 
 ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
 
 For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
 
-## Closing the audit's security gaps (#1459, in review)
+## Closing the audit's security gaps (#1459)
 
 | Test | What it proves |
 | --- | --- |
@@ -651,9 +651,13 @@ The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) re
 
 Help desk notifications (#1562): `test_helpdesk.py` follows a ticket from opening to reassignment and checks which devices ring, what they show and who can open it. `pwa.test.tsx` runs the worker's tap for both apps. `helpdeskStaff.test.tsx` and `helpdeskApp.test.tsx` check that a tap opens the ticket and keeps a draft.
 
-## Completing a car loaded unseen (#1533, in review)
+## Completing a car loaded unseen (#1533)
 
 The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover the refusals before the deal, for another dealership, for unknown or missing fields and for a repeat; that a failed audit entry saves nothing; that the price, deal and covers do not move and no valuation runs; what a covering dealer sees before and after; who is told, once; that recon, marks and photos saved while unseen are kept, whether the request repeats them or leaves them out, and a further photo can still be added; that an older line with only a name and a photo stays, beside a new line with its own photo; and that covers reopened with the deal stand at their old price and can be accepted. The [app tests](../../mobile/__tests__/completeVehicle.test.tsx) cover the offer and Skip, the three steps and their checks, the exact request, opening with saved details, saved lines that lack an amount or a category, a save held open on a computer and a phone, a photo still being added, leaving with and without answers, and the later button. In a browser, check 1440 x 900 and 390 x 844: Deal done on an unseen car, Skip, the button in Condition & recon, the three steps with a photo of a damaged part, and the completed panel.
+
+## The services due by a car's mileage (#1569)
+
+[test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_submission_condition](../../backend/tests_docstore/test_submission_condition.py) covers the ticks going when the history is changed to "No Service History", and not coming back. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the list, with names as the catalogue has them, the blocks, Change, a car that isn't in the list, Skip, a saved draft, and the wording on the screens that show the result.
 
 ## Where a car was loaded (#1563, in review)
 

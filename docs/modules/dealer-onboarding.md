@@ -159,7 +159,7 @@ Navigation saves the target step and current values before moving. Save and exit
 
 No infrastructure changes. Admin workflow enhancements came in #724; cross-device email resume, verified email and the applicant receipt in #727 (above), secure upload in #728. Live-device accessibility and performance tests remain a separate launch gate. The marketing website link is outside this PR.
 
-## Accepting an application and the send limits (#1459, in review)
+## Accepting an application and the send limits (#1459)
 
 Accept makes a dealer account, so it needs the administrator's passkey or authenticator code from the last 10 minutes. The cockpit asks before the Accept form opens, because the check makes a new session and that would close the form. Declining and asking for more information do not need it. The limits on starting and sending applications count an IPv6 visitor by their /64 network.
 
@@ -185,7 +185,7 @@ The application form, its emails and the answer page spell the brand "TradeApp".
 
 15 December 2026 — #724. Accept and decline in Cockpit > Accounts > Applications: one step creates the dealership and the dealer account from the application, with a one-time password.
 
-16 December 2026 — #724, #727 (in review). "Needs information" with the applicant's one answer and documents, the receipt email with an AP- reference, the one-time link to continue on another device and the optional email check (off).
+16 December 2026 — #724, #727. "Needs information" with the applicant's one answer and documents, the receipt email with an AP- reference, the one-time link to continue on another device and the optional email check (off).
 
 15 December 2026 — #728. Supporting documents: optional uploads in the wizard, sealed in private R2, read by admins from the application review; accepted dealerships keep theirs on file until an admin removes them.
 

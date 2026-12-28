@@ -197,7 +197,7 @@ Measure first and repeated opens separately with the same car, account and devic
 
 Separate password and passkey outcomes and count errors alongside successful request durations. On 18 December 2026 nine consecutive development password requests failed in 16 to 86 ms. The browser security check could not establish HTTPS trust. The readiness probe and passkeys still succeeded. Including those fast failures as successful latency samples would hide the outage. The first confirmed password success after restoring public trust took 1,076 ms at Railway. This is a single recovery observation.
 
-The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) in review decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
+The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
 
 ## Capacity checks for 20,000 cars (#1302)
 
@@ -217,7 +217,7 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 Admission also notes when a server got its first real request, once, in memory (`request_admission.first_request_at`). The
 hosting's readiness and liveness checks don't count. For 90 seconds from then, new cars are refused with 503 in the one release
-that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)). Those
+that changes submission keys ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499)). Those
 answers are fast and prepare nothing, so leave them out of submission response times and error counts for that release (#1499).
 
 Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
@@ -315,7 +315,28 @@ The balance is on purpose. Every card shows its details without a press, but an 
 
 A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
-## What the report order fixes cost (#1499, in review)
+## What searching under the right name costs (#1582, in review)
+
+The number of requests doesn't change: one AutoTrader search and one WeBuyCars search, which now carries every name the site uses for the car. A car whose own year gives an exact match needs no second search, and against the saved adverts 635 more versions on AutoTrader and 133 on WeBuyCars now get one. Reading and matching a full list of 72 saved adverts took about 10 ms on the development computer, against 8 ms before, and a kept advert is about 27 bytes larger (seats and power). Each kept result is read again once after the release. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
+
+## What the first look-up of a car costs in the market lists (#1565)
+
+On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:
+
+| Search | One page after another | Now | WeBuyCars |
+|---|---|---|---|
+| Ford Ranger 2022, 75 adverts on 3 pages | 0.67 s | 0.50 s | 0.22 s |
+| Toyota Corolla Cross 2023, 75 adverts on 3 pages | 0.61 s | 0.34 s | 0.27 s |
+| Suzuki Jimny 2021, 18 adverts on 1 page | 0.20 s | 0.14 s | 0.36 s |
+
+The rest was our own waiting. The server queued the search and said "not yet" at once. The app then waited 1.25 s before it asked again, and 1.9 s the time after. Two changes:
+
+- **The request waits for its answer**, looking every 0.1 s for up to 2.5 s (`SHARED_WAIT_S` in [live_listings](../../backend/services/live_listings.py)). A search that takes longer still gets "not yet", and the app asks again as before. No app change is needed, so older installed apps gain too.
+- **AutoTrader's second and third pages are read together.** The same pages are read, in the same order in the list, and never more than two at a time.
+
+**Cost.** No more requests to the sites. Waiting takes up to ten small Redis reads a second for each search, and saves the app's second request. A waiting request also keeps a place on the server, so at most half of the places for market requests (25 of 50 by default) may wait. In a rush the others hear "not yet" at once, as all of them did before.
+
+## What the report order fixes cost (#1499)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
 - **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.

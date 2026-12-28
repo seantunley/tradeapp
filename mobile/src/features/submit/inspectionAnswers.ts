@@ -7,7 +7,7 @@ import { formatMoneyInput } from "@/src/utils/format";
 import { reconSlot } from "@/src/utils/photoUploads";
 
 type Fields = Pick<ReturnType<typeof useSubmitFields>, "mechanicalRating" | "cosmeticRating" | "interiorRating" | "historyRating"
-  | "serviceHistory" | "lastServiceDate" | "lastServiceMileage" | "paintEvidence" | "paintQuality" | "accidentDamage"
+  | "serviceHistory" | "lastServiceDate" | "lastServiceMileage" | "serviceRecord" | "paintEvidence" | "paintQuality" | "accidentDamage"
   | "accidentTypes" | "reconItems" | "factoryWarrantyStatus" | "maintenancePlanStatus" | "servicePlanStatus"
   | "overallCondition" | "markedPanels">;
 
@@ -32,6 +32,7 @@ export function inspectionAnswers(f: Fields) {
     service_history: f.serviceHistory,
     last_service_date: f.lastServiceDate || null,
     last_service_mileage: f.lastServiceMileage ? parseInt(f.lastServiceMileage.replace(/,/g, "")) : null,
+    service_record: f.serviceRecord,
     paint_evidence: f.paintEvidence,
     paint_quality: f.paintEvidence ? f.paintQuality : null,
     accident_damage: f.accidentDamage,

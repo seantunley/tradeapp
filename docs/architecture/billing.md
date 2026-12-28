@@ -12,7 +12,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 | #890 | Admin screens: Billing in the cockpit | Merged (`0aade102`) |
 | #908 | This document and the rule change in `CLAUDE.md` | Merged (`55946026`) |
 
-**On in development, for testing only (#927).** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. It was switched on for the hosted development server on 12 December 2026. There is no production environment yet.
+**Off in development since 26 December 2026, on the owner's decision (#927).** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. It was first switched on for the hosted development server on 12 December 2026 and is switched on there only for tests, most recently from 23 to 26 December. While it is off, the Lago services and their backup job are stopped and their volumes keep the data. There is no production environment yet.
 
 - **Checked that day against the live Lago (v1.57.0), with a throwaway client that was removed afterwards:** prices, starting a client, one charged report, a price change, stopping the client, the final invoice (pro-rata subscription and 15% VAT), its sealed PDF, and a payment marked in Lago. The same run was made from a developer's machine with a test database, not through the hosted screens.
 - **Checked on the hosted server:** the billing routes answer, an unsigned delivery is refused (401), TradeAPP's webhook is registered in Lago, and a real signed delivery from Lago through Cloudflare was accepted (200).
@@ -230,7 +230,7 @@ No list is capped, so no payer is dropped.
   - One read of Lago runs at a time on the server, for at most 5 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
   - The database reads are small projected ones: clients (with their recorded endings), prices, open invoices, unsent charges, the subscription invoices of ended payers, and payer names.
 
-## 12. Credits (#1479, in review)
+## 12. Credits (#1479)
 
 `billing/credits.py`, with its use in `billing/capture.py`, its invoices in `billing/dunning.py` and `billing/invoices.py`, and its routes in `billing/api.py` and `billing/routes.py`. Decided by the owner on 23 December 2026.
 
@@ -323,7 +323,7 @@ The five-minute estimate and the plan fee have separate lifetimes. A checked fee
 
 For an operational check, compare the same number of payers before and after a change. Count usage requests separately from plan lookups and compare response times after idle and again while warm. A successful health check alone only confirms availability.
 
-## Estimate cache and audit storage (#1255, in review)
+## Estimate cache and audit storage (#1255)
 
 The five-minute estimate snapshot is derived data. Saving it can replace up to 512 KiB of cache content. Its initial save and later payload updates leave the values in the cache alone, avoiding permanent copies in `audit_events`. Changes to the billing schedule, sync counters, notice claims, prices, clients, invoices, payments, holds and credits are on the audit trail, with billing on or off. Left out are the two job locks in `billing_state` (`lease` and `dunning-lease`, renewed at every step), the charge rows (`billing_charges`, each its own permanent record) and Lago's deliveries (`billing_webhook_deliveries`). Until #1498, switching billing on took all of `billing_state` off the trail. See [the retention rule](data-governance.md) and [the save test](../../backend/tests_docstore/test_balance_snapshot_audit.py).
 
@@ -356,19 +356,19 @@ Certificates are rendered on demand, with no persisted PDF versions and no addit
 
 Each owner edition reads its media descriptors, submitter and dealership together during preparation and again at the final check. This read never captures a charge. The existing trust_report capture runs only after the PDF has passed the current access and fingerprint checks. The first eligible edition still bills once per car. A failed build, stale fingerprint or denied request produces no new capture.
 
-## Orders whose plate comes from the disc photo (#1459, in review)
+## Orders whose plate comes from the disc photo (#1459)
 
 Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate, or a disc with another car's VIN, is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
 
-An order whose saved barcode text shows another car's VIN is refused the same way, before any paid read or supplier call (#1493, in review).
+An order whose saved barcode text shows another car's VIN is refused the same way, before any paid read or supplier call (#1493).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Charges for the Trust Report's picks (#1479, in review)
+## Charges for the Trust Report's picks (#1479)
 
-The Trust Report's pick list ([routes](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review)) records two new items. The item codes, their prices and their switches come from the billing module's item list.
+The Trust Report's pick list ([routes](reporting-architecture.md#the-trust-reports-picked-reports-1479)) records two new items. The item codes, their prices and their switches come from the billing module's item list.
 
 | Item | Key | Recorded when |
 | --- | --- | --- |
@@ -391,7 +391,7 @@ The [client list](../../backend/billing/routes.py) reads the groups, the dealers
 
 The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and reads only the newest invoices up to its limit, so its cost no longer grows with every invoice ever issued. Overdue invoices, holds and balances have no fixed limit on the number of payers ([dunning](../../backend/billing/dunning.py)): a payer past an old limit could have been left out without anyone being told. The billing wall groups its reads as described in [its own page](../modules/billing-noc.md#reading-the-ledger-in-fewer-trips-1444).
 
-## One charge for an order that was repeated, interrupted or moved (#1499, in review)
+## One charge for an order that was repeated, interrupted or moved (#1499)
 
 - **An edited car.** While the VIN is unchanged, the bought reports and their orders move to the new version ([report_carry.py](../../backend/core/report_carry.py)). `report_car_id` keeps the ID of the version they were first bought on. `charge_id` uses it in the `trust:`, `finance:` and `tyres:` keys, so an edit never charges them again. With another VIN nothing moves, and the new version's reports are new purchases.
 - **An interrupted order.** A factory options or service history order on a car, or any VIN Reports order except ownership, that was cut off keeps its order ID when the next request takes it over, so its `report:<order id>` key can be charged once. An answer that was paid for and couldn't be stored is kept uncharged, and is charged when it is delivered.

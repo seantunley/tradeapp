@@ -374,6 +374,7 @@ def test_poll_rechecks_access_without_catalogue_or_history_work(monkeypatch):
     monkeypatch.setattr(route.market_listings, "remember_search", write)
     monkeypatch.setattr(route.market_listings, "storing", lambda: True)
     monkeypatch.setattr(queue, "dispatch", dispatch)
+    monkeypatch.setattr(ll, "SHARED_WAIT_S", 0)  # one look; the waiting has its own tests below
 
     async def poll():
         return await route.get_live_listings(SITE, "Toyota", "Corolla", 2020, None, "", "", "", "",
@@ -441,3 +442,127 @@ def test_worker_checks_the_database_switch_again_before_every_hop(monkeypatch):
             net.market_lease.reset(lease)
 
     asyncio.run(scenario())
+
+
+def _answers(monkeypatch, replies):
+    """A shared queue that gives these answers in turn, then the last one for good. Returns what it was asked."""
+    _activate(monkeypatch)
+    monkeypatch.delenv("MARKET_LOCAL_READS", raising=False)
+    found = {"listings": [], "read": 0, "total_on_site": 0, "fetched_at": time.time(),
+             "left_out": {"year": 0, "other_vehicle": 0, "duplicate": 0, "fuel_or_gearbox": 0}}
+    asked = []
+
+    async def dispatch(*args, poll=False, defer=False):
+        asked.append(poll)
+        state = replies[min(len(asked), len(replies)) - 1]
+        return state, dict(found) if state == "ok" else None
+
+    monkeypatch.setattr(queue, "dispatch", dispatch)
+    return asked
+
+
+def test_a_search_is_answered_as_soon_as_it_is_in(monkeypatch):
+    """The app waits at least 1.25 s before it asks again, so "not yet" is for searches that really take long (#1565)."""
+    asked = _answers(monkeypatch, ["pending", "pending", "pending", "ok"])
+    start = time.monotonic()
+    result = asyncio.run(ll.search(SITE, "Toyota", "Corolla", CAR, defer=True))
+    assert result["status"] == "ok" and time.monotonic() - start < 1
+    assert asked == [False, True, True, True]  # queued once; the waiting only looks
+    assert ll._shared_waits == 0
+
+
+@pytest.mark.parametrize("poll", [False, True])
+def test_a_slow_search_still_says_not_yet(monkeypatch, poll):
+    asked = _answers(monkeypatch, ["pending"])
+    monkeypatch.setattr(ll, "SHARED_WAIT_S", 0.25)
+    result = asyncio.run(ll.search(SITE, "Toyota", "Corolla", CAR, defer=True, poll=poll))
+    assert result["status"] == "pending" and result["retry_after_ms"] == 1250
+    assert 2 <= len(asked) <= 5 and all(asked[1:]) and ll._shared_waits == 0
+
+
+def test_a_rush_of_searches_cannot_fill_the_server(monkeypatch):
+    """Only half of the market requests may wait; the others hear "not yet" at once and leave their place free."""
+    _answers(monkeypatch, ["pending"])
+    monkeypatch.setenv("MAX_CONCURRENT_REQUESTS", "32")  # 8 market requests, so 4 may wait
+    monkeypatch.setattr(ll, "SHARED_WAIT_S", 0.6)
+
+    async def one():
+        start = time.monotonic()
+        assert (await ll.search(SITE, "Toyota", "Corolla", CAR, defer=True))["status"] == "pending"
+        return time.monotonic() - start
+
+    async def rush():
+        return await asyncio.gather(*(one() for _ in range(20)))
+
+    took = asyncio.run(rush())
+    assert sum(t >= 0.5 for t in took) == 4 and sum(t < 0.4 for t in took) == 16
+    assert ll._shared_waits == 0
+
+
+def test_a_dealer_who_leaves_gives_the_place_back(monkeypatch):
+    _answers(monkeypatch, ["pending"])
+
+    async def leave():
+        task = asyncio.create_task(ll.search(SITE, "Toyota", "Corolla", CAR, defer=True))
+        await asyncio.sleep(0.05)
+        assert ll._shared_waits == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(leave())
+    assert ll._shared_waits == 0
+
+
+def test_a_failure_while_waiting_is_said_and_not_raised(monkeypatch):
+    _activate(monkeypatch)
+    monkeypatch.delenv("MARKET_LOCAL_READS", raising=False)
+
+    async def dispatch(*args, poll=False, defer=False):
+        if poll:
+            raise ConnectionError("private address")
+        return "pending", None
+
+    monkeypatch.setattr(queue, "dispatch", dispatch)
+    result = asyncio.run(ll.search(SITE, "Toyota", "Corolla", CAR, defer=True))
+    assert result["status"] == "unavailable" and "private" not in json.dumps(result) and ll._shared_waits == 0
+
+
+@pytest.mark.parametrize("pages,wanted", [(1, [1]), (2, [1, 2]), (9, [1, 2, 3])])
+def test_autotraders_later_pages_are_read_together_and_kept_in_order(monkeypatch, pages, wanted):
+    """No page more than before, each once, and never more than two requests at the site (#1565)."""
+    import re
+
+    asked, open_now, most = [], [0], [0]
+
+    class Answer:
+        status_code, headers = 200, {}
+
+        def __init__(self, page):
+            self.page = page
+
+        async def __aenter__(self):
+            open_now[0] += 1
+            most[0] = max(most[0], open_now[0])
+            await asyncio.sleep(0.05 / self.page)  # the later page answers first
+            return self
+
+        async def __aexit__(self, *_):
+            open_now[0] -= 1
+
+        async def aiter_bytes(self):
+            yield str(self.page).encode()
+
+    class Client:
+        def stream(self, _method, url, **_kw):
+            page = int((re.search(r"pagenumber=(\d+)", url) or [0, 1])[1])
+            asked.append(page)
+            return Answer(page)
+
+    monkeypatch.delenv("MARKET_QUEUE_ENABLED", raising=False)
+    monkeypatch.setattr(net, "client", Client)
+    monkeypatch.setattr(ll, "parse_autotrader", lambda html, exact: ([f"{html}-{n}" for n in range(25)], 25 * pages, pages))
+    rows, total, exact = asyncio.run(ll._autotrader("Toyota", "Corolla", CAR))
+    assert sorted(asked) == wanted and asked[0] == 1
+    assert rows == [f"{page}-{n}" for page in wanted for n in range(25)]
+    assert total == 25 * pages and exact and most[0] == min(2, max(1, len(wanted) - 1))

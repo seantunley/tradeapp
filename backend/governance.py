@@ -1049,7 +1049,7 @@ class GovernanceMiddleware:
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
                                  details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),
                                           **({"document": True} if status["document"] else {})})
-                if code >= 500:
+                if code >= 500 and ctx["path"] != "/api/operations/ready":  # it logs its own reason
                     logging.getLogger("governance.request").error("%s %s returned %s", ctx["method"], ctx["path"], code)
             finally:
                 _request.reset(token)

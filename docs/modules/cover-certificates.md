@@ -48,17 +48,17 @@ On a direct car link [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) rea
 
 The combined read of dealership details and original image descriptors is confined to the owner report path. Give Cover still builds the certificate from the agent’s allowed vehicle fields and the live qualifying cover. Each download reloads the user and checks the cover again before recording the release. A browser revalidating a vehicle photo cannot reuse that link to fetch a certificate.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The Give Cover report area can show a scheduled ownership check even after the initial report is available. The certificate still requires an eligible active cover. The server checks permission again at download. The scheduled stage and the push notification grant no right to a certificate. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## The owner's picked reports (#1479, in review)
+## The owner's picked reports (#1479)
 
 The covering dealer's copy prints the same report sections the owning dealer bought for the car's Trust Report (`trust_sections.bought`, read from the car's `trust_report_sections` and its orders). It is still free.
 
-An edited car is a new version with an ID of its own. While its VIN is unchanged, the bought reports move to it (#1499, in review), so a certificate for the new version prints them too. Covers on the old version are cancelled by the edit, so its certificate can no longer be downloaded.
+An edited car is a new version with an ID of its own. While its VIN is unchanged, the bought reports move to it (#1499), so a certificate for the new version prints them too. Covers on the old version are cancelled by the edit, so its certificate can no longer be downloaded.
 
-The sections are part of the copy's fingerprint, so a later pick by the owner rebuilds it on next download. Sections the owner did not buy are left out of the copy too. Everything else about the certificate is unchanged: its permissions, its cover checks and its private fields. See the [reporting reference](../architecture/reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+The sections are part of the copy's fingerprint, so a later pick by the owner rebuilds it on next download. Sections the owner did not buy are left out of the copy too. Everything else about the certificate is unchanged: its permissions, its cover checks and its private fields. See the [reporting reference](../architecture/reporting-architecture.md#the-trust-reports-picked-reports-1479).
 
 ## Fewer database round trips (#1444)
 
@@ -68,7 +68,7 @@ The [pick list](../../backend/routes/submission_pdfs.py) finds the car's certifi
 
 The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from the server and from the Give cover page. A failed download asks the dealer to contact TradeApp. Who can download it, its checks and its contents are unchanged.
 
-## Market listings on Give cover (#1532, in review)
+## Market listings on Give cover (#1532)
 
 [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) passes the car's name, mileage and first photo to the AutoTrader and WeBuyCars listings, which show where this car would fit among the adverts. The dealer uses it to judge what the car could retail for before pricing a cover. It shows no price for the car, fills in nothing on the cover form and says it isn't a suggested selling price or cover. It uses only what the page has already loaded, and the certificate, its permissions and its content don't change. The rules are in the [frontend architecture](../architecture/frontend-architecture.md), "Where a car fits in the market listings".
 

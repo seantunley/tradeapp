@@ -138,6 +138,10 @@ SAVED = ("last_service_date", "last_service_mileage", "factory_warranty_status",
          "service_plan_status", "paint_evidence", "paint_quality", "accident_damage", "accident_damage_types")
 
 
+# What the form finds the service interval by, and the mileage the services are due by (#1569).
+CAR = ("make_name", "model_name", "derivative_name", "year_of_production", "fuel_type", "mileage")
+
+
 async def editable(current, sub, *, write=True):
     if not sub or sub.get("deleted_at"):
         raise HTTPException(404, "Valuation not found")
@@ -225,7 +229,7 @@ def audit_recon(items):
 @router.get("/submissions/{sub_id}/condition")
 async def get_submission_condition(sub_id: str, current: dict = Depends(get_current_user)):
     """Load the current edit snapshot without fetching vehicle media or asking a supplier."""
-    sub = await db.submissions.find_one({"id": sub_id}, {**PROJECTION, **car_fields(*TITLE, *SAVED, "year_registered", "deal.done")})
+    sub = await db.submissions.find_one({"id": sub_id}, {**PROJECTION, **car_fields(*TITLE, *SAVED, *CAR, "year_registered", "deal.done")})
     await editable(current, sub, write=False)
     # The rest is for the page that completes a car loaded unseen (#1533).
     answer = {**snapshot(sub), "id": sub_id, "reference": sub.get("reference"), "name": condition_covers.car_title(sub),
@@ -235,7 +239,7 @@ async def get_submission_condition(sub_id: str, current: dict = Depends(get_curr
     from routes.submissions import _photo_signer
     shown = await photo_store.with_recon({"id": sub_id, RECON: sub.get(RECON) or []}, sign=_photo_signer(current))
     panels = await photo_store.links(sub_id, _photo_signer(current), (photo_store.PANEL_PHOTOS,)) if sub.get("panel_photo_ids") else None
-    return {**answer, **{key: sub.get(key) for key in SAVED}, photo_store.PANEL_PHOTOS: (panels or {}).get(photo_store.PANEL_PHOTOS, {}),
+    return {**answer, **{key: sub.get(key) for key in (*SAVED, *CAR)}, photo_store.PANEL_PHOTOS: (panels or {}).get(photo_store.PANEL_PHOTOS, {}),
             RECON: [{**line_details(row), "photos": row.get("photos") or []} for row in shown[RECON]]}
 
 
@@ -259,7 +263,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
     await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL, "notification_deliveries"])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
-        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days", "service_record")}
         sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
@@ -267,6 +271,8 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             raise HTTPException(409, "These details changed while you were editing. Reopen the editor to load the latest values.")
         update = {key: value for key, value in payload.model_dump(include=set(FIELDS), exclude_unset=True).items()
                   if value != sub.get(key)}
+        if update.get("service_history") == "No Service History" and sub.get("service_record"):
+            update["service_record"] = None  # the services ticked go with it (#1569)
         before, after = {key: sub.get(key) for key in update}, dict(update)
         if update.keys() & AREA_WEIGHTS.keys():
             if sub.get("unseen"):

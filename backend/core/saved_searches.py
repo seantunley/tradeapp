@@ -75,7 +75,7 @@ def matches(sub: dict, f: dict, province: Optional[str], has_trust_report: bool 
             and (not f.get("body") or sub.get("body_type") == f["body"])
             and (not f.get("trans") or _trans(sub.get("transmission")) == f["trans"])
             and (not f.get("fuel") or _fuel(sub.get("fuel_type")) == f["fuel"])
-            and (not f.get("prov") or province == f["prov"])
+            and (not f.get("prov") or (sub.get("province") or province) == f["prov"])  # the car's own first (#1558)
             and (not f.get("reports") or (f["reports"] == "with") == has_trust_report)
             and (not f.get("cond") or _condition(sub) == f["cond"])
             and (not f.get("mil") or _band(sub) in f["mil"])

@@ -5,7 +5,7 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
-## On-demand recon research (#1414, in review)
+## On-demand recon research (#1414)
 
 After opt-in a changed finding or explicit choice can trigger a search for prices missing from eligible invoice history, provincial comparisons and cached research. The dealership guard serialises claims. A worker runs outside the transaction with a 95-second deadline and a two-minute claim. Status polls check live claim IDs within one dealership and return a boolean. A fresh estimate follows completion. Matching saved rates and verified quotes skip research. Expired work can be requested again. See [recon estimates](../modules/recon-estimates.md).
 
@@ -201,11 +201,11 @@ A notice's destination is checked again before it is sent. The fingerprint it wa
 
 The [registration path](../../backend/push_direct.py) records the session handle when available. Signing out another device removes that family’s registrations before the transaction commits. Workers that select recipients after commit no longer see those rows. Delivery already handed to a provider cannot be recalled. Registrations made before session binding need a fresh registration for targeted cleanup.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The worker keeps the phase and next due time on each open hold. When hours change it revisits future work as well as due checks. A late callback can complete the request while the service is closed. The push outbox rechecks whether a cover remains open before attempting delivery again. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Helpdesk notices (#1472, in review)
+## Helpdesk notices (#1472)
 
 The ticket transaction queues a helpdesk_email row per recipient. Staff devices get one helpdesk_push row per event, delivered with the other pushes and never held up by a slow email (#1562). Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
 
@@ -215,13 +215,17 @@ The ticket transaction queues a helpdesk_email row per recipient. Staff devices 
 
 The [running-costs pass](../../backend/core/running_costs/store.py) still claims each UTC date once. If a free reading failed, the book also stores when to try those services again: one hour later, at most twice a day. A server that finds the retry already taken does nothing. AWS Cost Explorer charges for each request and is never retried. The loop picks its next wake-up from its own copy of that time, so choosing it reads nothing from the database.
 
-## Saved searches after an edit (#1499, in review)
+## Saved searches after an edit (#1499)
 
 An edited car queues `saved-search-scan:<new version>` in the transaction that saves it, as a new car does. The scan skips a dealer who was alerted about an earlier version, or gave a cover on one, and points the alert they have at the current version. Its message rows are keyed by the car's first version, so a retry or a later edit adds none.
 
 A message still waiting when its car is edited is sent about the current version: the sender follows `replaced_by_id`. While the edit is being saved it raises `Retry` and goes out with the next attempt. Before this change such a message was dropped.
 
 One scan per edit reads the saved searches with alerts on once, on the worker, as for a new car. No timer or job is added.
+
+## The car's own province (#1558)
+
+The saved-search scan compares a search's province with the car's own first, and with its dealership's when the car has none. The scan already reads both records, so it makes no extra read. No job or timer is added.
 
 ## NOC alert jobs (#1468)
 
@@ -238,19 +242,19 @@ A pass writes nothing while the open red problems stay the same. When one starts
 
 A new, raised, reduced or re-priced cover queues the owner's push in the cover's own transaction, and the alert is stored with it. The outbox worker reads the owner's switches and calls the push provider after the answer, and tries again if the provider fails. The key names the cover and its version, so a repeated request tells the owner once.
 
-## A second saved-search scan with the first report (#1499, in review)
+## A second saved-search scan with the first report (#1499)
 
 A car is loaded before it has a Trust Report, so a saved search for cars with one could never match at the first scan. [Storing](../../backend/core/stored_documents.py) the owner's first Trust Report for a car now queues one more `saved_search_scan` row in the same transaction, keyed `saved-search-scan:<car>:report`. The key is the same for every edition of the report, so a car gets at most one such scan. It reads only the searches that ask for a report, and a dealer already alerted to the car isn't alerted again. Nothing polls for reports. The scan happens only where stored PDFs are on (`STORED_DOCUMENTS_ENABLED`).
 
 [The scan](../../backend/core/saved_searches.py) sends nothing for a car whose dealership is switched off, and checks that again just before each message goes. It works out the condition word from the average of the scores in the same way as the Give Cover filter.
 
-## The daily close of cars without an outcome (#1499, in review)
+## The daily close of cars without an outcome (#1499)
 
 `outcome_expiry` ([deals.py](../../backend/core/deals.py)) runs at each server start and every 24 hours after that. PostgreSQL picks the cars out on the light copy and returns only their ids. Each car is then closed in its own transaction, as the system actor `outcome-expiry`. The lists of outcomes still run the same close for their own cars. Two servers, or a page and the job, can run at once: the second finds the car already closed. The job fails, and Operations shows **Automatic closing of cars**, when the cars can't be read or any of them can't be closed. The others are closed first.
 
 With 10,000 cars from 300 dealerships the read took 90 to 161 ms and returned 162 bytes for 25 cars. The pass that closed those 25 took 1.7 seconds, and the next one 90 ms. It grows with the cars that are priced and unanswered.
 
-## Cars kept under their draft's key (#1499, in review)
+## Cars kept under their draft's key (#1499)
 
 A server from before this change could keep a car under the key as its form sent it. Its Saved draft names another key, so a dealer
 who sent the car again from there could load it twice. `submission_builder.keep_by_draft` changes such a car to its draft's key.
@@ -268,7 +272,7 @@ who sent the car again from there could load it twice. `submission_builder.keep_
   as it is. A car already saved is still answered at once. After that everything the older server saved is there to be found.
   The hosting's readiness checks don't count as a request (`request_admission.first_request_at`). It also happens when no
   car is there yet, because the first one may still be on its way in. Once the row is there it never happens again. A restart in the first ten minutes repeats it. The hosting's overlap and draining time together must stay under
-  90 seconds ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499-in-review)).
+  90 seconds ([release steps](deployment-and-release.md#releasing-the-submission-keys-1499)).
 - **After going back to an older server.** Delete that row before the newer version goes live again, so that the change runs again.
 - **Which cars.** Only those with `idempotency_details`, because older keys never belonged to a draft. A car already loaded twice
   stays as it is, and so does its double.

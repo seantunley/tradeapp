@@ -182,17 +182,12 @@ def test_network_is_opt_in_provincial_anonymous_and_reversible(monkeypatch):
     run(monkeypatch, scenario)
 
 
-def test_recent_invoices_avoid_buying_the_same_search_and_relearn_on_correction(monkeypatch):
+def test_recent_invoices_answer_without_a_market_price_and_relearn_on_correction(monkeypatch):
     async def scenario(api, tokens, db):
         from services import recon_research
         await managers(db)
         owner = auth(tokens["b"])
-        calls = []
-        async def provider(*args):
-            calls.append(1)
-            raise AssertionError("Covered work cannot start a paid request")
-        monkeypatch.setattr(recon_research, "_key", lambda: "fixture")
-        monkeypatch.setattr(recon_research, "_provider", provider)
+        monkeypatch.setattr(recon_research, "_key", lambda: "")  # no market search on this server
         for i, amount in enumerate((1800, 1900, 2000)):
             await db.submissions.insert_one(dict(id=f"learn-{i}", dealership_id="DB", condition_revision=2,
                 deal={"done": True}, make_name="Renault", model_name="Duster", year_of_production=2022,
@@ -204,7 +199,7 @@ def test_recent_invoices_avoid_buying_the_same_search_and_relearn_on_correction(
         result = (await api.post("/api/recon/research", headers=owner, json=request)).json()
         line, = result["lines"]
         assert line["learned"] and line["amount"] == 1900 and "24% below" in line["reason"]
-        assert not result["search_required"] and not line["search_pending"] and not calls
+        assert not result["search_required"] and not line["search_pending"]
         assert await db.recon_research.count_documents({}) == 0
         assert "vehicle_sample" not in str(result) and "learn-" not in str(result)
         corrected = await api.put("/api/recon/actuals/learn-1/0", headers=owner, json=invoice(amount=2100, revision=1))
@@ -213,7 +208,7 @@ def test_recent_invoices_avoid_buying_the_same_search_and_relearn_on_correction(
         assert result["lines"][0]["amount"] == 2000
         await db.submissions.update_one({"id": "learn-1"}, {"$set": {"retracted": True}})
         result = (await api.post("/api/recon/estimate", headers=owner, json=request)).json()
-        assert not result["lines"][0].get("learned") and result["search_required"] and not calls
+        assert not result["lines"][0].get("learned")
     run(monkeypatch, scenario)
 
 

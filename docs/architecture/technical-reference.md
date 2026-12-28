@@ -1,6 +1,6 @@
 # TradeAPP living technical reference
 
-[Helpdesk](../modules/helpdesk.md) covers support access, dealer tickets, private screenshots, review of engineering issues and alert delivery (#1472, in review).
+[Helpdesk](../modules/helpdesk.md) covers support access, dealer tickets, private screenshots, review of engineering issues and alert delivery (#1472).
 
 The [capacity and worker guide](../modules/capacity.md) describes the optional shared store, API roles, queue deadlines, test workloads and rollback. Use the single API defaults until deployment checks pass (#1304).
 
@@ -12,7 +12,7 @@ The [Give cover preferences module](../modules/cover-picks.md) describes the per
 
 This index is the entry point for historical repository engineering contracts. The private client technical-pack PDFs are the canonical client-facing architecture backup; detailed runtime snapshots, provider settings and recovery evidence belong in the private reports store. Public source contracts are canonical only for their explicitly reviewed revision. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
-## Dealer application (#968, in review)
+## Dealer application (#968)
 
 [Dealer onboarding](../modules/dealer-onboarding.md) covers the public application, encrypted draft lifecycle, manual admin intake and outstanding release decisions for #701. This entry describes the PR branch only.
 
@@ -65,9 +65,9 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
 - [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
-- [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
-- [NOC overview, status page and alerts](../modules/noc-status.md) covers the shared colour for each NOC panel, the overview board, the phone page and the messages to administrators (#1468, in review).
-- [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
+- [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066).
+- [NOC overview, status page and alerts](../modules/noc-status.md) covers the shared colour for each NOC panel, the overview board, the phone page and the messages to administrators (#1468).
+- [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053).
 - [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
 - [Ownership history service hours](../modules/ownership-hours.md) covers the check schedule, report availability, dealer notifications and Operations controls.
 - [Private Cover Certificates](../modules/cover-certificates.md): active-cover authorisation, on-demand PDF generation and download audit.
@@ -77,7 +77,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Public valuation portal and delivery](public-valuation-architecture.md)
 - [Licence-disc scanning and telemetry](licence-disc-scanning-architecture.md)
 - [AI provider controls and durable processing](ai-processing-architecture.md)
-- [Notifications: the communication layer](notifications-architecture.md): design for email and SMS first, then push, WhatsApp and the inbox (#866). Stage 1 (adapters, settings, delivery log, switched off) is in review; the rest is proposed.
+- [Notifications: the communication layer](notifications-architecture.md): design for email and SMS first, then push, WhatsApp and the inbox (#866). Stage 1 (adapters, settings, delivery log) is on `main`; the rest is proposed.
 
 These supplement cross-cutting architecture rather than duplicate it. Additional dedicated coverage still needs a source-to-document gap review, especially catalogue administration, dealer onboarding, supplier management, saved searches, individual report-order workflows and statistics. Feature availability depends on deployed flags and revision.
 

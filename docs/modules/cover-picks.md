@@ -32,7 +32,7 @@ Waiting keeps the previous and next pictures ready. A short history of 12 eligib
 
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.
 
-Cars loaded past the first page stay on screen when a live update arrives, and the same number of pages is read again behind them (#1499, in review). The car being read stays too when the new order puts it further down. Saving new picks or changing the learning switch still starts the list at its first page, because the order is a new one.
+Cars loaded past the first page stay on screen when a live update arrives, and the same number of pages is read again behind them (#1499). The car being read stays too when the new order puts it further down. Saving new picks or changing the learning switch still starts the list at its first page, because the order is a new one.
 
 ## Reusing pictures across Home and Waiting (#1302)
 
@@ -166,7 +166,7 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 [cover.py](../../backend/routes/cover.py) marks each cover push with its alert kind (`cover` for a new cover, `up`, `down`, `lost` for a decline) and the decline push with the `cover_lost` switch. Picks and recommendations are unchanged. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
 
 
-## Who may give covers (#1459, in review)
+## Who may give covers (#1459)
 
 An administrator grants or removes the Give Cover right on the person's page. The change now needs the administrator's passkey or authenticator code from the last 10 minutes. The lists, picks and covers on this page are unchanged.
 
@@ -181,21 +181,25 @@ The Give Cover detail returns `can_download_certificate` from the server using t
 
 The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps. The custom ranked path retains its existing ordering. Eligibility and previously declined vehicles are still checked after loading.
 
-## Photos on the whole list (#1459, in review)
+## Photos on the whole list (#1459)
 
 The older read of the whole list sends a photo with the first 40 cars and marks the rest `thumbnail_pending`. The selection reads up to 500 candidates without their photos. The trading desk adds photos for the page it shows. The paged list and its first picture are unchanged.
 
-## Reading candidates (#1459, in review)
+## Reading candidates (#1459)
 
 Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
 
-## Edited cars and saved searches (#1499, in review)
+## The car's own province (#1558)
+
+The province on a card is the one the dealer picked for the car, or its dealership's. The province filter, the list of provinces in it, sorting by province and saved searches all use the same value.
+
+## Edited cars and saved searches (#1499)
 
 A car the dealership edits is matched with every saved search again, because its corrected details may be what another dealer is looking for. A dealer who was alerted about the car before, or gave a cover on an earlier version, isn't alerted again. The alert they have opens the current version. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
 
 The reports shown with a car leave out an order that was cut off, and one whose answer came but couldn't be saved (`report_catalog.shown_orders`).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
@@ -209,7 +213,7 @@ The trading desk's Giving side asks for its rows without photos and reads them f
 
 Give cover's Cover deadlines sheet reads `POST /api/cover/deadlines`, one page of the covers the agent gave. It takes no part in the ranking and reads no preferences. The sheet's search looks through every cover, not only the rows already loaded. Give cover's own lists of named cars (Cover given, Declined and Saved) and this sheet leave out a car whose ID another car shares, which only an older store can hold.
 
-## Which cars are candidates (#1499, in review)
+## Which cars are candidates (#1499)
 
 Two rules changed before ranking starts; the ranking itself didn't. A car whose dealership is switched off is no candidate. A car that the dealer covered after swiping it away is one again once that cover is declined or cancelled, and it stands with the cars that need another price unless the dealer swipes it away again.
 

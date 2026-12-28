@@ -171,7 +171,7 @@ async def lookup(site, make, model, criteria):
         features = data["features"]
         if len(features) != len(public["listings"]) or any(
             not isinstance(label, str) or not isinstance(key, str) or not isinstance(got, dict)
-            or got.keys() != ll._ATTRS.keys() or any(v is not None and not isinstance(v, str) for v in got.values())
+            or got.keys() != ll.feature_names(make) or any(v is not None and not isinstance(v, str) for v in got.values())
             for label, key, got in features
         ):
             raise ValueError("Invalid comparison features")

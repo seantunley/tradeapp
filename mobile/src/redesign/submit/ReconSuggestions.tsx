@@ -45,7 +45,7 @@ function Basis({ quote }: { quote: ReconSuggestions }) {
       <Btn small label="Dealership only" style={s.button} on={basis.pricing === "local"}
         onPress={() => change({ pricing: "local" })} />
     </View>
-    <Text style={s.hint}>{basis.pricing === "local" ? "Only your rates, invoices and quotes." : "Checks invoices, benchmarks and saved prices before searching."}</Text>
+    <Text style={s.hint}>{basis.pricing === "local" ? "Only your rates, invoices and quotes." : "Looks up market prices first. Your own prices are used when none are found."}</Text>
     <Text style={s.body}>Repairer</Text>
     <View style={s.row}>
       {(["approved", "independent"] as const).map(value =>

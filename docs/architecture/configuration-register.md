@@ -6,7 +6,7 @@
 
 This register records the historical repository example variables only. Values and comments are source examples, not deployed settings. Actual variable presence and provider scopes belong in private operator evidence. Never publish credentials, endpoints or recovery material.
 
-## Recon availability (#1414, in review)
+## Recon availability (#1414)
 
 The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. See [recon estimates](../modules/recon-estimates.md).
 
@@ -25,7 +25,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `DB_LOCK_TIMEOUT_MS` | Review classification | Private | 10000 | See source and feature-specific reference. |
 | `DB_IDLE_TX_TIMEOUT_MS` | Review classification | Private | 120000 | See source and feature-specific reference. |
 | `DB_ACQUIRE_TIMEOUT_S` | Review classification | Private | 10 | Seconds a request waits for a database connection before a 503 |
-| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503 |
+| `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503. A quarter of them may be market requests, and half of that quarter may wait for a search in the shared queue (#1565) |
 | `APP_ECONOMY_MODE` | Review classification | Private | false | DEVELOPMENT ONLY. Before commercial production: set APP_ECONOMY_MODE=false, remove the interval override, and disable EXPO_PUBLIC_APP_ECONOMY_MODE in the web build. Keep APP_ENV=production in hosted development; this flag never weakens security. |
 | `JWT_SECRET` | Yes / protect | Private | Secret / withheld | Auth and secrets: long random values, unique per environment |
 | `JWT_EXPIRES_IN` | Review classification | Private | 604800 | See source and feature-specific reference. |
@@ -86,7 +86,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `LIVE_LISTINGS_ENABLED` | Review classification | Private | Blank | Live listings (AutoTrader, WeBuyCars, Cars.co.za read in the app): true or false. Unset means on in development and OFF in production until the client confirms reading these sites is permitted (each site then offers its link). |
 | `REWARDS_ENABLED` | Review classification | Private | Blank | TradeAPP Rewards (points, referrals and vouchers; #440): a module switched on later. Unset or false (the default): the app shows no rewards, the rewards routes answer 404 and no points are earned; points already recorded are kept. true: everything works as before, with no new app build (the app reads it from GET /api/app-config). |
-| `PUBLIC_VALUATION_ENABLED` | Review classification | Private | Blank | The public valuation module (#1459, in review): the anonymous valuation form, its admin leads and its PDF links. No screen uses it. Unset or false (the default): every route of the module answers 404; stored leads are kept. See [public valuation](public-valuation-architecture.md). |
+| `PUBLIC_VALUATION_ENABLED` | Review classification | Private | Blank | The public valuation module (#1459): the anonymous valuation form, its admin leads and its PDF links. No screen uses it. Unset or false (the default): every route of the module answers 404; stored leads are kept. See [public valuation](public-valuation-architecture.md). |
 | `STORED_DOCUMENTS_ENABLED` | Review classification | Private | Blank | Stored PDFs (core/stored_documents, #383): keep every generated PDF on the car's record, versioned. Unset or false (the default): built fresh on every download and nothing stored. On in development for the owner's testing; leave off elsewhere until private storage (#148) and retention (#364) are in place. Limits: largest PDF stored (bytes, default 10 MB; larger ones are served unstored), versions kept per car, kind and audience (default 5), copies kept per car in all (default 80), bytes kept per car (default 50 MB; the newest copy is always kept) and in all (default 2 GB, or 20 GB with MEDIA_STORE=r2 and R2 configured; past it PDFs are served unstored), builds at once per server (default 4) and downloads queued for one (default 4 x builds; a queued download waits 30 s, then 503). |
 | `STORED_DOCUMENTS_MAX_BYTES` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `STORED_DOCUMENTS_MAX_VERSIONS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -265,7 +265,7 @@ The archive deadline cannot cut this window short. The existing `APP_BASE_URL` s
 the Give cover link in email. The push uses an in-app path. No additional deployment setting
 or supplier credential is required.
 
-## Media compatibility settings (#609, in review)
+## Media compatibility settings (#609)
 
 The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
 
@@ -298,6 +298,10 @@ The server reads these settings for administrator Worker metrics and, in develop
 
 Leaving a field blank produces `not_configured` without an outbound request. Invalid scope produces `invalid_configuration`. A timeout, permission failure or malformed response produces `unavailable`. No rows produce `no_data`. Remove the credential and restart to disconnect. The existing zone health probe and the Worker analytics query are independent.
 
+## The car's own province (#1558)
+
+No setting is added. The nine provinces are a fixed list in the code, in [models/registration.py](../../backend/models/registration.py) for the server and [addressLines.ts](../../mobile/src/features/dealers/addressLines.ts) for the app.
+
 ## Days in the live feed (#1063)
 
 `COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
@@ -308,7 +312,7 @@ Leaving a field blank produces `not_configured` without an outbound request. Inv
 
 The fallback requires `APP_STAGE=development`, `OPS_CF_WORKER=tradeapp-test` and all three zone settings absent. Production defaults to the hostname feed. Omit the development binding and test script from production. Follow the [production checklist](deployment-and-release.md).
 
-## Optional Cloudflare security analytics (#1053, in review)
+## Optional Cloudflare security analytics (#1053)
 
 These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
 
@@ -392,7 +396,7 @@ Keep the gateway's existing origin credentials and limiter bindings. Do not reus
 
 The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. The separate Backup NOC change introduces its own optional backend bucket name when that reader lands. Its report policy grants no access to builds.
 
-## Recovery configuration (#1158, in review)
+## Recovery configuration (#1158)
 
 The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
 
@@ -493,23 +497,23 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 [Vehicle tiles](../../backend/pdf_valuation/vehicle.py) use at most two concurrent tasks per report, capped by the existing report pool size from STORED_DOCUMENTS_MAX_BUILDS. The existing pending limit still applies. A single worker processes one tile at a time. No new setting is required.
 
-## Image hosts and the web host's https header (#1459, in review)
+## Image hosts and the web host's https header (#1459)
 
 `IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
 
-Checking the VIN in saved licence disc text before an ownership order is always on and has no setting (#1493, in review).
+Checking the VIN in saved licence disc text before an ownership order is always on and has no setting (#1493).
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
 
-## The spread of live updates has no setting (#1444, in review)
+## The spread of live updates has no setting (#1444)
 
 [`CROWD_WAIT_S` and `CROWD_MAX_S`](../../backend/routes/changes.py) are fixed in code: 0.1 seconds for each open stream and 20 seconds at most. Keep the most well under the 35 seconds after which the app gives up on a silent stream.
 
-## The light copy has no setting (#1459, in review)
+## The light copy has no setting (#1459)
 
 No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).
 
@@ -523,15 +527,15 @@ The time limits in the app are fixed in code: eight seconds to release a device 
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
 
-## Trust Report picked reports (#1479, in review)
+## Trust Report picked reports (#1479)
 
 No new setting, secret or switch. A new valuation is stored with `trust_report_sections: []` ([submission builder](../../backend/services/submission_builder.py)), and a car without the field is treated as from before the change ([trust_sections](../../backend/core/trust_sections.py)). The two new charge items follow the billing module's switches and admin prices. Until they exist there, nothing is recorded for them.
 
-## Support issue integration (#1472, in review)
+## Support issue integration (#1472)
 
 HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, preview an issue, correct its link or read its status. Removing a ticket link does not change the GitHub issue. Without the variable remote actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).
 
-## Limits for interrupted orders and long searches (#1499, in review)
+## Limits for interrupted orders and long searches (#1499)
 
 No new setting, secret or switch. These limits are constants in the code:
 
@@ -547,6 +551,10 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
+
+## Each site's own names (#1582, in review)
+
+No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
 
 ## Advert details (#1529)
 
@@ -566,17 +574,21 @@ The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer w
 
 This work adds no setting. The connection pool keeps statements of any length prepared; that is fixed in [docstore](../../backend/docstore/__init__.py) and is not configurable. Home's [figures](../../backend/services/home_analytics.py) use at most two of the `DB_POOL_SIZE` connections at a time, and one when no other is free.
 
-## Dealership names and switched-off dealerships (#1499, in review)
+## Dealership names and switched-off dealerships (#1499)
 
 No new setting, secret or switch. A new valuation takes the dealership's present name from its record ([submission builder](../../backend/services/submission_builder.py)). An admin's existing Active switch on a dealership now also decides whether its cars are in Give Cover. The saved-search scan after a car's first Trust Report runs only while `STORED_DOCUMENTS_ENABLED` is on.
 
-## Completing a car loaded unseen (#1533, in review)
+## Completing a car loaded unseen (#1533)
 
 No new setting, secret or server switch. Dealers get one more notification choice, `cover_completed`, in Profile, Preferences ([account routes](../../backend/routes/account.py)).
 
 ## After the UX check of 25 December 2026 (#1536)
 
 The app's display name, the register's descriptions and the default labels spell the brand "TradeApp". No setting was added, renamed or given a new default, and the app identity stays `za.co.tradeapp.app`. An entry of the secrets register opens in the cockpit's one pop-up instead of a side sheet.
+
+## Service intervals have no setting (#1569)
+
+How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
 
 ## Where a car was loaded (#1563, in review)
 
@@ -678,7 +690,7 @@ Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` co
 
 ## Development inspection assistance (#1350)
 
-The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556, in review). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
+The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
 
 `OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 

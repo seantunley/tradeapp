@@ -37,7 +37,7 @@ Budget one additional indexed lookup on the existing database connection for the
 
 The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
 
-A live update reads the pages a dealer has already opened again (#1499, in review). With only the first page open it costs nothing extra. Each further page adds one 40-row read, sent one after the other, and known pictures are matched by key instead of sent again. When the car being read is no longer in those pages, one more read asks for that car alone. On a local database with 3,000 open cars it took 15 ms and 0.9 KB, against 21 ms and 24 KB for a page of 40 rows without pictures. A list that changes again during the refresh starts over at most once in five seconds. Leaving the screen, changing the list or a newer change stops the rest. Count these reads when many dealers scroll far during a busy hour. Transfer on a hosted server has not been measured yet.
+A live update reads the pages a dealer has already opened again (#1499). With only the first page open it costs nothing extra. Each further page adds one 40-row read, sent one after the other, and known pictures are matched by key instead of sent again. When the car being read is no longer in those pages, one more read asks for that car alone. On a local database with 3,000 open cars it took 15 ms and 0.9 KB, against 21 ms and 24 KB for a page of 40 rows without pictures. A list that changes again during the refresh starts over at most once in five seconds. Leaving the screen, changing the list or a newer change stops the rest. Count these reads when many dealers scroll far during a busy hour. Transfer on a hosted server has not been measured yet.
 
 ### Waiting photo history on phones (#1439)
 
@@ -47,7 +47,7 @@ A local 390 × 844 Chromium run used a synthetic page of 40 rows reporting 20,00
 
 ### Local market comparisons (#1306)
 
-The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request. The reads are one or two: first the car's own year and, only if that year has no exact match, its production years (#1483). One search covers at most 15 production years (`live_listings.MAX_YEARS`). For a version sold for longer, the 15 years around the car's own year are searched. Until #1499 such a search was refused, so 55 versions had no comparisons at all.
+The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request. The reads are one or two: first the car's own year and, only if that year has no exact match, its production years (#1483). One search covers at most 15 production years (`live_listings.MAX_YEARS`). For a version sold for longer, the 15 years around the car's own year are searched. Until #1499 such a search was refused, so 55 versions had no comparisons at all. Results are kept under the name the site uses for the car (#1582, in review), so the first look-up of a car whose name was corrected reads the site afresh.
 
 ```mermaid
 flowchart TD
@@ -73,6 +73,8 @@ With local reads on, the scheduler runs at 05:00, 07:00, 09:00, 11:00, 13:00, 15
 In economy mode a short-lived Redis activity marker lets the scheduler skip database reads on idle slots. The first claimed slot of the day still runs history retention. The snapshot sweep runs separately after a check, removing at most 500 rows older than 24 hours. A cleanup failure increments the failure counter and logs a warning. Disabling the feature pauses snapshot cleanup. Clear outstanding rows under the retention policy before decommissioning it.
 
 A saved nonempty observation shows a warning from 30 minutes and expires after six hours. Opening it before two hours or between 20:00 and 05:00 SAST cannot trigger a background refresh. Empty results expire at 30 minutes. A dealer can still request a missing comparison at any time. On-demand activity, including reopening an older comparison during the day, has its own limits and can wake the database.
+
+A request for a market list waits up to 2.5 seconds for its search to come out of the shared queue (#1565), because the sites answer in 0.14 to 0.67 seconds. At most half of the server's places for market requests may wait like this: 25 of 50 with the default `MAX_CONCURRENT_REQUESTS`. The others hear `pending` at once and ask again later, so lists that are already saved are still answered in a rush.
 
 The initial deployment still needs the owner migration in development. Keep `MARKET_LOCAL_READS=0` until the approved sources, retention permission, restricted role, Redis, queue and worker are verified. Enable `MARKET_LOCAL_READS=1` on the API and market worker with `MARKET_QUEUE_ENABLED=1`, `MARKET_LISTINGS_STORE=1` and live searches allowed. Missing source permission prevents active indexing. Use the operator's capacity response to distinguish the configured flag from the active state. Disable local reads on all roles to revert to ordinary shared dispatch. Leave the table in place through rollback.
 
@@ -123,9 +125,9 @@ Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies
 
 A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
 
-Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 (in review) an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
+Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. Since #1444 an index of the open cars comes before the date screen, so closed and archived cars are not read at all. The planner can still choose a sequential scan while most cars are open. Check actual row counts and buffer reads in staging.
 
-## Round trips and look-ups (#1459, in review)
+## Round trips and look-ups (#1459)
 
 Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121 accounts and 8 ms added to every database round trip. Both versions ran side by side on one machine. The numbers compare the two versions and do not predict hosted times.
 
@@ -143,7 +145,7 @@ Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121
 
 Each checkout of a pooled connection costs one round trip less. A path that checks out several connections saves one for each. The Give Cover vehicle gallery and the windowed Give Cover page did not change measurably, because their time is spent in the statement itself.
 
-## Lighter car records (#1459, in review)
+## Lighter car records (#1459)
 
 The same method on top of the figures above: 1,000 synthetic cars with a 44 KB list photo, 8 ms added to every database round trip, medians of six requests. "After" uses the light copy of a car and sends list rows before their photos.
 
@@ -237,6 +239,17 @@ Advert pages share the site's two slots and the 600 requests an hour with search
 
 A list's size no longer grows with its photos. A row is about 1 KB and a small photo about 39 KB, so a page of 50 rows used to carry up to 2 MB whether or not the dealer scrolled. It now carries the rows, and each screenful of photos is one request for 12 cars at most. Photos already in the app's memory are not asked for again (200 at most). A phone build asks for those within half a screen of what is showing, however long the list is. This matters most for a dealer with thousands of cars, whose pages are always full. The figures are in the [performance document](../architecture/performance-architecture.md#photos-for-the-rows-on-screen-1444).
 
+## The car's own province (#1558)
+
+Give cover's list was measured on a local database with 3,000 open cars from 120 dealerships, one car in five with its own province, before and after the change. Each figure is the median of 20 requests in two separate runs, on an otherwise idle computer.
+
+| Request | Before | After |
+| --- | --- | --- |
+| First page, no filter | 21 to 22 ms, 19,562 bytes | 22 ms, 19,562 bytes |
+| First page, one province | 22 ms, 19,564 bytes | 21 ms, 19,524 bytes |
+
+The filtered pages list different cars, because some now have their own province. The hosted database is further away, so requests take longer there.
+
 ## Thousands of cars and hundreds of dealers (#1444)
 
 Measured on 24 December 2026, on one PC that ran the API, PostgreSQL 18 and the load together. The data was made up: 10,000 cars of about 76 KB, 300 dealerships, and one dealership with 971 cars. Every trip to the database had 9 ms added, as between Amsterdam and Frankfurt. The times leave out the network between a dealer and the server, about 0.2 seconds a call from South Africa. They compare builds and don't predict hosted times.
@@ -276,7 +289,7 @@ Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 
 
 **To repeat it.** From `backend`, against a local database: `python scripts/bench_routes.py --cars 10000 --dealerships 300 --keep big --out after.json --compare before.json`.
 
-### The first page of the feed with switched-off dealerships left out (#1499, in review)
+### The first page of the feed with switched-off dealerships left out (#1499)
 
 [The page query](../../backend/core/cover_browse.py) now reads each dealership's switch in the pass that already read its province, and compares a swipe's time with the cover's. It is still one statement. Measured on 23 December 2026 on one machine shared with other work, with 1,000 cars in the feed, 1,000 older cars, 300 dealerships and 4,300 covers, the median of repeated reads:
 

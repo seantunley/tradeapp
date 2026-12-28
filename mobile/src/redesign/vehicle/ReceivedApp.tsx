@@ -16,7 +16,7 @@ import type { DetailPhotos } from "./useDetailPhotos";
 import { Contact, StateCallout } from "./parts";
 import { useExternalCoverSheets } from "./ExternalCovers";
 import { externalColor, externalStatus, externalTime, type ExternalCover } from "./useExternalCovers";
-import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
+import { feedBanner, isOpen, mmCodeOf, serviceRows, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -146,6 +146,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
   const banner = feedBanner(x.sub?.feed_until, now);
   const spec = (k: string) => x.specs.find((sp) => sp.k === k)?.v || "—";
   const mm = mmCodeOf(x.sub);
+  const services = serviceRows(x.sub);
   const limited = x.coverActivity?.truncated || x.v.totalCoverOffers > x.covers.length;
   const external = useExternalCoverSheets(x);
   const top = current[0]?.price_zar === x.highest ? null : x.external.items.find(c => c.phase === "matched" && c.amount === x.highest);
@@ -197,6 +198,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
         {/* Colour, service history, the M&M code when known, and the VIN replace Identity & mileage (owner, 18 Dec 2026, #1342). */}
         <FactRow testID="vehicle-facts-more" items={[["Colour", spec("Colour"), 1], ["Service history", spec("Service history"), 1.3],
           ...(mm ? [["M&M code", mm, 1, true] as Fact] : [])]} />
+        {services.length ? <FactRow testID="vehicle-services" items={services.map(([label, value]) => [label, value, 1] as const)} /> : null}
         {x.sub?.vin ? <FactRow testID="vehicle-vin" items={[["VIN", String(x.sub.vin), 1, true]]} /> : null}
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
         {/* TransUnion trade and retail share this block, just above the covers (owner, 23 Dec 2026; was under the facts, #1339). */}

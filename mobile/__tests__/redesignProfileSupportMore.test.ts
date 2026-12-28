@@ -53,6 +53,21 @@ describe("Support FAQ", () => {
     expect(FAQ.find(([, q]) => q === "Does my phone stay awake while Ava listens?")![2]).toMatch(/asks your phone.*Battery saver.*start again/);
     expect(faq("live listings")).toEqual(["Which adverts do Live listings show?"]);
   });
+  it("covers the changes of 25 December (#1567)", () => {
+    const guide = (q: string) => GUIDES.filter((g) => matchesGuide(q, g)).map((g) => g.title);
+    const faq = (q: string) => FAQ.filter((f) => matchesFaq(q, f)).map(([, question]) => question);
+    expect(guide("skip add details")).toEqual(["Add condition and recon after the deal"]);
+    expect(faq("isizulu")).toEqual(["Which languages can I speak to Ava?"]);
+    expect(faq("province")).toEqual(["Which province does my vehicle show?"]);
+    expect(faq("lost signal")).toEqual(["I lost signal while sending a vehicle. Was it sent?"]);
+    expect(faq("collapse menu")).toEqual(["Can I make the menu smaller?"]);
+    expect(faq("12 hours")).toEqual(["How long do I stay signed in?"]);
+    expect(faq("closes by itself 30 days")).toContain("What if I never record an outcome?");
+    // The Trading desk is on a computer only (owner, 25 December 2026): nothing sends a phone there.
+    const desk = GUIDES.find((g) => g.icon === "tradingDesk")!;
+    expect([desk.summary, ...desk.steps].join(" ")).not.toMatch(/More on a phone/);
+    expect(desk.steps[0]).toMatch(/On a computer.*isn't on the phone/);
+  });
   it("keeps help wording dealer-safe (#823)", () => {
     const text = [...FAQ.flat(), ...GUIDES.flatMap((g) => [g.title, g.summary, ...g.steps])].join(" ");
     expect(text).not.toMatch(/\b(AI|ChatGPT|OpenAI|Gemini|prompt|generated|OutVIN|Kredo|CarTrust|Bimmervin|mbtools|TU|fees?|prices? per|Rewards)\b/);

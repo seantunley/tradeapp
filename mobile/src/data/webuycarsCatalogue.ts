@@ -1,105 +1,179 @@
-// -----------------------------------------------------------------------------
-// WeBuyCars canonical make / model catalogue — full SA passenger-vehicle
-// coverage.
-//
-// Source: Live capture of WeBuyCars.co.za `/buy-a-car` Make + Model filter
-// facets, scanned 2026-06 across every top passenger brand + adjacent
-// commercial / motorbike overlaps that WBC groups under the same make.
-// WBC doesn't expose a public API for their catalogue (Cloudflare + PoW
-// anti-bot header protected), so this static snapshot is the pragmatic
-// fallback until we invest in a backend proxy.
-//
-// USAGE
-// -----
-// - Keys are the WBC-canonical Make labels EXACTLY as they appear on the
-//   site's filter dropdown (e.g. `BMW`, `KIA`, `Mini`, `Mercedes-Benz`).
-//   The site's URL parser is CASE-SENSITIVE on the JSON-array make label
-//   (`Make=["KIA"]` returns hits, `Make=["Kia"]` returns none).
-// - Each value is a sorted list of WBC-canonical Model labels for that
-//   make. WBC's model names are often quirky (`A Class` with a SPACE,
-//   `X-Class` with a HYPHEN — inconsistent even inside one brand).
-//   Preserve the EXACT casing / spacing / punctuation we see on their
-//   filter panel.
-// - When a Kredo make/model can't be matched to a canonical entry here,
-//   the caller can fall back to the auto-derived keyword logic in
-//   `WeBuyCarsListingsCard.tsx` (kept as a safety net).
-//
-// UPDATING
-// --------
-// Re-run the scan documented in `/app/backend/scripts/wbc_scan.py`
-// (WIP). If a model shows on WBC but not here, add it as the label
-// appears on their filter panel (spaces vs hyphens matter). Prefer
-// canonical marketing names over chassis-code variants unless there's
-// ambiguity in the WBC UI itself.
-//
-// NOTE ON "A-CLASS" vs "A CLASS"
-// ------------------------------
-// WBC uses "A Class" (SPACE), NOT "A-Class" (HYPHEN). The whole
-// Mercedes-Benz class family is space-separated on their filter panel
-// (`B Class`, `C Class`, `E Class`, `G Class`, `M Class`, `S Class`,
-// `V Class`, `SL Class`, `SLK Class`, ...), with a single lonely
-// exception: `X-Class` (hyphenated). Getting this wrong is the #1
-// cause of "no matches" on the compare deep-link.
-// -----------------------------------------------------------------------------
+// WeBuyCars' own make and model names, exactly as its search spells them: the search is case-sensitive ("KIA", "A Class").
+// Read from the site's own filter lists on 28 Dec 2026 (#1582), plus names from the June list for cars it has none of
+// today. siteModel.ts picks from this list and never guesses, so a missing name means "no adverts": check it
+// against the site's filter list. The server adds the site's other names for the same car
+// (backend/services/webuycars_models.py).
 export const WEBUYCARS_CATALOGUE: Record<string, string[]> = {
-  Toyota: ["Agya", "Auris", "Avanza", "Avensis", "Aygo", "C-HR", "Camry", "Condor", "Conquest", "Corolla", "Corolla Cross", "Corolla Quest", "Cressida", "Dyna", "Etios", "Fortuner", "HI ACE", "Hilux", "Land Cruiser", "Land Cruiser 70 Series", "Prado", "Prius", "Quantam", "Quantum", "RAV 4", "Rumion", "Runx", "Rush", "Stallion", "Starlet", "Tazz", "Urban Cruiser", "Venture", "Verso", "Vitz", "Yaris"],
-  Volkswagen: ["Amarok", "Beetle", "CC", "Caddy", "Citi", "Crafter", "FOX", "Golf", "Golf 3", "Golf 4", "Golf 5", "Golf 6", "Golf 7", "Golf 8", "Golf Bakkies", "Golf SV", "Jetta", "Jetta 4", "Jetta 5", "Jetta 6", "Kombi AND Microbus", "Kombi D/cab", "Passat", "Polo", "Polo Classic", "Polo Playa", "Polo Vivo", "Scirocco", "T-Cross", "T-ROC", "T5", "T6", "Taigo", "Tiguan", "Touareg", "Touran", "Transporter", "UP", "Volksbus"],
-  Ford: ["4000", "B-MAX", "Bantam", "Courier", "Ecosport", "Escort", "Everest", "Fiesta", "Figo", "Focus", "Fusion", "Ikon", "KA", "Kuga", "Mustang", "Puma", "Ranger", "Territory", "Tourneo", "Tourneo Connect", "Transit"],
-  BMW: ["1 Series", "2 Series", "2 Series Active Tour", "2 Series Gran Coupe", "3 Series", "3 Series GT", "4 Series", "4 Series Gran Coupe", "5 Series", "6 Series", "7 Series", "C", "F Series", "G Series", "GT", "K Series", "M3", "M5", "M6", "R Series", "S Series", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "Z4", "i3"],
-  "Mercedes-Benz": ["A Class", "A Class Sedan", "B Class", "C Class", "C Class Coupe", "C Class Estate", "C Class Sedan", "CL Class", "CLA", "CLC Coupe", "CLK Class Cabriolet", "CLK Class Coupe", "CLS Class", "CLS Shooting Brake", "E Class", "E Class Cabriolet", "E Class Coupe", "E Class Sedan", "G Class", "GL Class", "GLA", "GLB", "GLC", "GLE", "M Class", "S Class", "SL Class Cabriolet", "SLK", "SLK Class", "Sprinter", "V Class", "V250", "Viano", "Vito", "Vito BUS", "W115 Shape Sedan", "X-Class"],
-  Audi: ["A1", "A3", "A3 Sportback", "A4", "A4 Allroad", "A5", "A6", "A7", "A8", "Q2", "Q3", "Q5", "Q7", "Q8", "RS3", "RS4", "S3", "S4", "TT"],
-  Nissan: ["Almera", "Cabstar", "Grand Livina", "Hardbody", "Interstar", "Juke", "Livina", "Magnite", "Maxima", "Maxima QX", "Micra", "Murano", "NP200", "Navara", "Nv200", "Pathfinder", "Patrol", "Qashqai", "Sani", "Sentra", "Skyline", "Tiida", "X Trail"],
-  Hyundai: ["Accent", "Atos", "Atos/Atoz", "Creta", "EX-8", "Elantra", "Exter", "Getz", "Grand Creta", "H-1", "H1", "H100", "Kona", "Palisade", "Santa-FE", "Sonata", "Staria", "Terracan", "Tucson", "Veloster", "Venue", "i10", "i20", "i30", "iX35"],
-  KIA: ["Carnival", "Cerato", "K 2500", "K 2700", "Pegas", "Picanto", "Proceed", "RIO", "Sedona", "Seltos", "Shuma", "Sonet", "Sorento", "Soul", "Sportage", "Stinger"],
-  Renault: ["Captur", "Clio", "Clio III", "Clio IV", "Duster", "Kadjar", "Kangoo", "Kiger", "Koleos", "Kwid", "Laguna", "Megane", "Megane II", "Megane III", "Megane IV", "Megane RS", "Sandero", "Scenic", "Scenic III", "Trafic", "Triber", "Twingo"],
-  "Land Rover": ["Defender", "Defender 110", "Defender 90", "Discovery", "Discovery Sport", "Evoque", "Freelander", "Range Rover", "Range Rover Sport", "Velar"],
-  Jeep: ["Cherokee", "Compass", "Grand Cherokee", "Patriot", "Renegade", "Srt8", "Willys", "Wrangler"],
-  Mini: ["Clubman", "Cooper", "Cooper 5DR", "Cooper Clubman", "Cooper Convertible", "Cooper Countryman", "Cooper Paceman", "Cooper Roadster", "Mini ONE"],
-  Mahindra: ["Bolero", "Genio", "KUV 100", "PIK UP", "Scorpio", "Scorpio-N", "TUV", "Thar", "XUV", "XUV 700", "Xuv300", "Xuv3xo"],
-  Isuzu: ["D-MAX", "FSR", "FTR", "FVM", "KB", "MU-X", "N Series", "NLR", "NMR"],
-  Suzuki: ["AN", "Alto", "Baleno", "Boulevard", "Celerio", "Ciaz", "DL", "Eeco", "Ertiga", "Fronx", "GSR", "GSX", "GSX-R", "GSX-S", "Grand Vitara", "Ignis", "Jimny", "RMZ", "S-Presso", "SJ", "SX4", "Super Carry", "Swift", "UR", "VZ", "Vitara", "XL6"],
-  Mazda: ["323", "B Series", "BT 50 Series", "BT-50 Series", "CX-3", "CX-30", "CX-5", "CX-60", "CX-7", "Etude", "MX5", "MX6", "Mazda 2", "Mazda 3", "Mazda 5", "Mazda 6", "Rustler"],
-  Honda: ["ACE", "Accord", "Africa Twin", "Amaze", "BR-V", "Ballade", "Brio", "CB", "CBF", "CBR", "CR-V", "CRF", "CRV", "Civic", "Elevate", "FIT", "HR-V", "Jazz", "NC", "Nx500", "VFR", "WR-V", "XL", "XR", "XRL"],
-  Chevrolet: ["Aveo", "Captiva", "Cruze", "Lumina", "Optra", "Orlando", "Sonic", "Spark", "Trailblazer", "Utility"],
-  Opel: ["Adam", "Astra", "Combo", "Corsa", "Corsa Utility", "Crossland", "Crossland X", "Grandland X", "Meriva", "Mokka", "Zafira"],
-  Peugeot: ["107", "107 / 108", "2008", "206", "207", "208", "3008", "306", "307", "308", "407", "5008", "508", "Boxer", "Expert", "Landtrek", "Partner", "RCZ"],
-  Citroen: ["C1", "C2", "C3", "C4", "C5", "Dispatch", "Relay"],
-  Fiat: ["500", "500x", "Doblo", "Ducato", "Fiorino", "Fullback", "Grande Punto", "Palio", "Panda", "Qubo", "Tipo"],
-  Volvo: ["850", "C30", "FH", "S40", "S60", "S80", "S90", "V40", "V50", "V60", "V90", "XC 90", "Xc40", "Xc60", "Xc90"],
-  Porsche: ["Boxster", "Cayenne", "Cayenne Coupe", "Cayman", "Macan", "Panamera"],
-  Jaguar: ["E-Pace", "F-Pace", "F-Type", "S-Type", "X-Type", "XE", "XF", "XJ", "XKR"],
-  GWM: ["CB", "Florid", "H5", "H6", "M4", "P-Series", "P500", "Steed", "Steed 5", "Tank 300", "Tank 500"],
-  Haval: ["H1", "H2", "H6", "H7", "H9", "Jolion"],
-  Chery: ["Omoda", "Tiggo", "Tiggo 4", "Tiggo 7", "Tiggo 8 PRO"],
-  Lexus: ["ES", "GS", "IS", "LS", "LX", "NX", "RX", "UX"],
-  Subaru: ["Forester", "Impreza", "Legacy", "Outback", "XV"],
-  "Alfa Romeo": ["156", "Giulia", "Giulietta", "MiTO", "Tonale"],
-  Mitsubishi: ["ASX", "Colt", "Eclipse Cross", "Lancer", "Mirage", "Outlander", "Pajero", "Pajero Sport", "Triton", "Xpander"],
   Abarth: ["500/695"],
-  BYD: ["Dolphin", "Shark"],
-  Baic: ["B30", "B40", "X25", "X55"],
+  "Alfa Romeo": ["156", "Giulia", "Giulietta", "GT", "MiTO", "Stelvio", "Tonale"],
+  "Aston Martin": ["Vantage"],
+  Audi: [
+    "100", "A1", "A3", "A3 Sportback", "A4", "A4 Allroad", "A5", "A6", "A7", "A8", "Q2", "Q3", "Q5", "Q7", "Q8", "R8",
+    "RS3", "RS4", "RS5", "S3", "S4", "S5", "TT",
+  ],
+  Baic: ["B30", "B40", "D20", "X25", "X55"],
+  Bajaj: ["Avenger"],
   Bentley: ["Continental"],
-  Chrysler: ["Grand Voyager"],
+  BMW: [
+    "1 Series", "1 Series (f40)", "2 Series", "2 Series Active Tour", "2 Series Gran Coupe", "3 Series",
+    "3 Series (g80)", "3 Series GT", "4 Series", "4 Series Gran Coupe", "5 Series", "6 Series", "7 Series",
+    "8 Series", "C", "F Series", "G Series", "GT", "i3", "K Series", "M3", "M5", "M6",
+    "R 1150 / R 1200 / R 1250 / R Nine T/ R18", "R Series", "R1250", "S Series", "X1", "X2", "X3", "X4", "X5", "X5 M",
+    "X6", "X7", "Z3", "Z4",
+  ],
+  "Brandt Brv": ["S 89"],
+  BYD: ["Atto 3", "Dolphin", "Dolphin Surf", "Sealion", "Sealion 5", "Sealion 7", "Shark"],
+  "C.a.m": ["Rhino"],
+  Changan: ["Star"],
+  Chery: ["Omoda", "QQ3", "Tiggo", "Tiggo 4", "Tiggo 4 Pro", "Tiggo 7", "Tiggo 8 PRO", "Tiggo Cross"],
+  Chevrolet: [
+    "Aveo", "Captiva", "Commodore", "Corsa Utility", "Cruze", "Lumina", "Optra", "Orlando", "Sonic", "Spark",
+    "Trailblazer", "Utility",
+  ],
+  Chrysler: ["300c", "Grand Voyager"],
+  Citroen: ["C1", "C2", "C3", "C4", "C5", "Dispatch", "Relay"],
   Daihatsu: ["Charade", "Copen", "Gran MAX", "Sirion", "Terios"],
   Datsun: ["GO", "GO +"],
+  Dayun: ["DY3"],
   Dodge: ["Caliber", "Journey"],
-  FAW: ["V2"],
-  Foton: ["Truck Mate", "Tunland"],
-  Geely: ["CK", "LC"],
+  Dongfeng: ["BOX"],
+  FAW: ["11 Series", "15 Series", "28 Series", "6 Series", "8 Series", "Tiger", "V2"],
+  Fiat: [
+    "500", "500x", "Doblo", "Ducato", "Fiorino", "Fullback", "Grande Punto", "Palio", "Panda", "Punto", "Qubo",
+    "Siena", "Strada", "Tipo", "UNO",
+  ],
+  Ford: [
+    "4000", "B-MAX", "Bantam", "Capri", "Cortina Bakkie", "Courier", "Ecosport", "Escort", "Everest", "F250",
+    "Falcon", "Fiesta", "Figo", "Focus", "Fusion", "Ikon", "KA", "Kuga", "Laser", "LNT", "Mondeo", "Mustang", "Puma",
+    "Ranger", "Sierra", "Territory", "Tourneo", "Tourneo Connect", "Transit", "Triton",
+  ],
+  Foton: ["Truck Mate", "Tunland", "View CS2"],
+  "Gac Motor": ["GS3"],
+  Geely: ["CK", "Emgrand", "LC"],
+  GWM: [
+    "C30", "C50", "CB", "Florid", "H5", "H6", "Hover", "M4", "P-Series", "P500", "Steed", "Steed 5", "Tank 300",
+    "Tank 500",
+  ],
+  Haval: ["H1", "H2", "H6", "H7", "H9", "Jolion"],
+  Hino: ["15 Series", "200 Series", "300 Series", "500 Series"],
+  Honda: [
+    "750", "Accord", "ACE", "Africa Twin", "Amaze", "Ballade", "BR-V", "Brio", "CB", "CBF", "CBR", "Civic", "CR-V",
+    "CR-Z", "CRF", "CRV", "Elevate", "FIT", "FR-V", "HR-V", "Insight", "Jazz", "Mobilio", "NC", "Nx500", "Steed",
+    "TRX", "VFR", "VTX", "WR-V", "XL", "XR", "XRL",
+  ],
   Hummer: ["H3"],
+  Hyundai: [
+    "Accent", "Atos", "Atos/Atoz", "Creta", "Elantra", "EX-8", "Exter", "Getz", "Grand Creta", "H-1", "H1", "H100",
+    "HD 72", "i10", "i20", "i30", "I30n", "iX35", "Kona", "Matrix", "Palisade", "Santa-FE", "Sonata", "Staria",
+    "Terracan", "Tiburon", "Tucson", "Veloster", "Venue",
+  ],
   Ineos: ["Grenadier"],
-  Infiniti: ["EX", "FX/QX70", "M", "Q50"],
+  Infiniti: ["EX", "FX/QX70", "G", "M", "Q50", "Qx80"],
+  Isuzu: [
+    "1400", "D-MAX", "FRR", "FSR", "FTR", "FVM", "FXZ", "JCR", "KB", "MU-X", "N Series", "NLR", "NMR", "NMR 250",
+    "NPR 275", "NQR 500",
+  ],
+  Iveco: ["Daily"],
   JAC: ["N56", "T6", "T8", "T9", "X200"],
-  Jaecoo: ["J7"],
-  Jetour: ["Dashing", "T1", "T2", "X70"],
-  LDV: ["T60"],
-  MG: ["MG6", "MGB", "TF"],
-  Maserati: ["Granturismo", "Quattroporte"],
+  Jaecoo: ["J5", "J7"],
+  Jaguar: ["E-Pace", "F-Pace", "F-Type", "I-Pace", "S-Type", "X-Type", "XE", "XF", "XJ", "XJ6", "XK8", "XKR"],
+  Jeep: ["Cherokee", "Compass", "Gladiator", "Grand Cherokee", "Patriot", "Renegade", "Srt8", "Willys", "Wrangler"],
+  Jetour: ["Dashing", "T1", "T2", "X70", "X70plus"],
+  JMC: ["Carrying", "Landwind", "Vigus"],
+  KIA: [
+    "Carnival", "Cerato", "K 2500", "K 2700", "Optima", "Pegas", "Picanto", "Proceed", "RIO", "Sedona", "Seltos",
+    "Shuma", "Sonet", "Sorento", "Soul", "Sportage", "Stinger",
+  ],
+  KTM: [
+    "1090 Adventure", "1150 Adventure", "1190 Adventure", "1290 Super Adventure", "Adventure", "Duke", "RC", "SMC R",
+    "Super Duke", "Super Moto", "SX", "SX-F", "XC-F", "XCF",
+  ],
+  "Land Rover": [
+    "Defender", "Defender 110", "Defender 130", "Defender 90", "Discovery", "Discovery Sport", "Evoque", "Freelander",
+    "Range Rover", "Range Rover Sport", "Velar",
+  ],
+  LDV: ["D90", "T60"],
+  Lepas: ["L4"],
+  Lexus: ["ES", "GS", "IS", "LS", "LX", "NX", "RX", "UX"],
+  Mahindra: [
+    "Bolero", "Genio", "KUV 100", "PIK UP", "Scorpio", "Scorpio-N", "Thar", "TUV", "XUV", "XUV 700", "Xuv300",
+    "Xuv3xo",
+  ],
+  Maserati: ["Granturismo", "Levante", "Quattroporte"],
+  Mazda: [
+    "323", "626", "Astina", "B Series", "BT 50 Series", "BT-50 Series", "CX-3", "CX-30", "CX-5", "CX-60", "CX-7",
+    "Etude", "Mazda 2", "Mazda 3", "Mazda 5", "Mazda 6", "MX5", "MX6", "Rustler", "RX 8", "Soho",
+  ],
+  "Mercedes-Benz": [
+    "1113", "1726", "26 Series", "26 Series Actros", "A Class", "A Class Sedan", "B Class", "C Class",
+    "C Class Coupe", "C Class Estate", "C Class Sedan", "CL Class", "CLA", "CLC Coupe", "CLK Class Cabriolet",
+    "CLK Class Coupe", "CLS Class", "CLS Shooting Brake", "E Class", "E Class Cabriolet", "E Class Coupe",
+    "E Class Estate", "E Class Sedan", "EQC", "G Class", "GL Class", "GLA", "GLB", "GLC", "GLE", "M Class", "ML",
+    "S Class", "SL Class Cabriolet", "SLK", "SLK Class", "Sprinter", "V Class", "V250", "Viano", "Vito", "Vito BUS",
+    "W115 Shape Sedan", "X-Class",
+  ],
+  MG: ["Cyberster", "MG ZS", "MG6", "MGB", "MGF", "TF", "ZR"],
+  Mini: [
+    "Clubman", "Cooper", "Cooper 5DR", "Cooper Clubman", "Cooper Convertible", "Cooper Countryman", "Cooper Coupe",
+    "Cooper Paceman", "Cooper Roadster", "Leyland", "Mini ONE",
+  ],
+  Mitsubishi: [
+    "3000GT/GTO", "ASX", "Colt", "Eclipse Cross", "L300", "Lancer", "Mirage", "Outlander", "Outlander Sport",
+    "Pajero", "Pajero Sport", "Triton", "Xpander",
+  ],
+  Nissan: [
+    "1 Tonner", "1.8 Ton", "1400", "Almera", "Cabstar", "Grand Livina", "Hardbody", "Interstar", "Juke", "Livina",
+    "Magnite", "Maxima", "Maxima QX", "Micra", "Murano", "Navara", "NP200", "NV", "Nv200", "Nv350", "NV350",
+    "Pathfinder", "Patrol", "Primastar/ NV 200", "Qashqai", "Sani", "Sentra", "Sentra 2013", "Skyline", "SX", "Terra",
+    "Tiida", "UD", "X Trail",
+  ],
   Omoda: ["C5", "C9", "Omoda"],
+  Opel: [
+    "Adam", "Astra", "Combo", "Corsa", "Corsa Utility", "Crossland", "Crossland X", "Grandland", "Grandland X",
+    "Meriva", "Mokka", "Tigra", "Vivaro", "Zafira",
+  ],
+  Peugeot: [
+    "107", "107 / 108", "2008", "206", "207", "208", "3008", "306", "307", "308", "406", "407", "5008", "508",
+    "Boxer", "Expert", "Landtrek", "Partner", "RCZ",
+  ],
+  Porsche: ["911", "Boxster", "Cayenne", "Cayenne Coupe", "Cayman", "Macan", "Panamera"],
   Proton: ["GEN 2", "Saga", "X50", "X70", "X90"],
-  Smart: ["Coupe", "Forfour", "Fortwo"],
-  Ssangyong: ["Korando"],
-  Tata: ["Daewoo Novus", "Indica", "LPT", "Super ACE", "Tiago", "Xenon"],
+  Renault: [
+    "Captur", "Clio", "Clio III", "Clio IV", "Duster", "Fluence", "Kadjar", "Kangoo", "Kiger", "Koleos", "Kwid",
+    "Laguna", "Logan", "Megane", "Megane II", "Megane III", "Megane IV", "Megane RS", "Modus", "Premium", "Sandero",
+    "Scenic", "Scenic II", "Scenic III", "Trafic", "Triber", "Twingo",
+  ],
+  Saic: ["Maxus"],
+  Smart: ["Cabrio", "Coupe", "Forfour", "Fortwo"],
+  Ssangyong: ["Actyon Sports", "Korando", "Musso"],
+  Subaru: ["Crosstrek", "Forester", "Impreza", "Legacy", "Outback", "XV"],
+  Suzuki: [
+    "250", "800", "Alto", "AN", "Baleno", "Boulevard", "Celerio", "Ciaz", "DL", "DR", "DRZ", "Eeco", "Ertiga",
+    "Fronx", "Grand Vitara", "GSF", "GSR", "GSX", "GSX-R", "GSX-S", "Ignis", "Jimny", "Kizashi", "RMZ", "S-Presso",
+    "SJ", "Super Carry", "Swift", "SX4", "UR", "Vitara", "VZ", "XL6",
+  ],
+  Tata: [
+    "Bolt", "Daewoo Novus", "Indica", "Indigo", "LP", "LPT", "Lpta", "Super ACE", "Telcoline", "Tiago", "Ultra",
+    "Ultra 1418", "Xenon",
+  ],
+  Toyota: [
+    "42-7FG25", "86", "Agya", "Auris", "Avanza", "Avensis", "Aygo", "C-HR", "Camry", "Condor", "Conquest", "Corolla",
+    "Corolla Cross", "Corolla Quest", "Cressida", "Crown", "Dyna", "Etios", "Fortuner", "HI ACE", "Hilux", "Innova",
+    "Land Cruiser", "Land Cruiser 70 Series", "Prado", "Prius", "Quantam", "Quantum", "RAV 4", "Rumion", "Runx",
+    "Rush", "Stallion", "Starlet", "Tazz", "Urban Cruiser", "Venture", "Verso", "Vitz", "Yaris",
+  ],
+  Volkswagen: [
+    "Amarok", "Arteon", "Beetle", "Caddy", "CC", "Citi", "Constellation", "Crafter", "FOX", "Golf", "Golf 3",
+    "Golf 4", "Golf 5", "Golf 6", "Golf 7", "Golf 8", "Golf Bakkies", "Golf I", "Golf SV", "Jetta", "Jetta 1I",
+    "Jetta 3", "Jetta 4", "Jetta 5", "Jetta 6", "Kombi AND Microbus", "Kombi D/cab", "LT", "Microbus Syncro / T4",
+    "Panel VAN", "Passat", "Polo", "Polo Classic", "Polo Playa", "Polo Vivo", "Scirocco", "Sharan", "T-Cross",
+    "T-ROC", "T5", "T6", "T7", "Taigo", "Tiguan", "Touareg", "Touran", "Transporter", "UP", "Volksbus",
+  ],
+  Volvo: [
+    "850", "C30", "C70", "FH", "FM", "S40", "S60", "S80", "S90", "V40", "V50", "V60", "V70", "V90", "XC 90", "Xc40",
+    "Xc60", "Xc70", "Xc90",
+  ],
+  Zotye: ["Nomad"],
 };
 
 /** Sorted list of WBC-canonical make labels (used by the dropdown). */
@@ -116,6 +190,46 @@ function normKey(s: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Other spellings of a make, lower case. */
+export const WEBUYCARS_ALIASES: Record<string, string> = {
+  // Volkswagen family
+  vw: "Volkswagen",
+  volkswagon: "Volkswagen",
+  vokswagen: "Volkswagen",
+  // Mercedes family — Kredo uses both "MERCEDES-BENZ" and
+  // "MERCEDES BENZ", plus dealers often just type "Mercedes".
+  "mercedes benz": "Mercedes-Benz",
+  "mercedes-benz": "Mercedes-Benz",
+  mercedes: "Mercedes-Benz",
+  // Land Rover / Range Rover (Kredo splits these; WBC groups both
+  // under "Land Rover").
+  landrover: "Land Rover",
+  "land-rover": "Land Rover",
+  "range rover": "Land Rover",
+  "range-rover": "Land Rover",
+  // GWM / Great Wall Motors
+  "great wall motors": "GWM",
+  "great wall": "GWM",
+  greatwall: "GWM",
+  // Case variants for makes where WBC's canonical differs from
+  // TitleCase — MINI → Mini, KIA stays uppercase, Mercedes stays
+  // hyphenated. Map lower-case forms explicitly so free-text hits
+  // resolve.
+  mini: "Mini",
+  "mini cooper": "Mini",
+  kia: "KIA",
+  // Nissan alias
+  nissan: "Nissan",
+  // Emerging Chinese brands often appear in various casings
+  baic: "Baic",
+  "jac motors": "JAC",
+  jaecoo: "Jaecoo",
+  jetour: "Jetour",
+  omoda: "Omoda",
+  "alfa romeo": "Alfa Romeo",
+  alfaromeo: "Alfa Romeo",
+};
 
 /**
  * Case-insensitive lookup for a make. Handles common aliases used by
@@ -138,108 +252,13 @@ export function resolveWbcMake(raw?: string | null): string | null {
 
   // 2. Common aliases — cover Kredo's ALL-CAPS habits plus common typos
   //    dealers enter free-text.
-  const aliases: Record<string, string> = {
-    // Volkswagen family
-    vw: "Volkswagen",
-    volkswagon: "Volkswagen",
-    vokswagen: "Volkswagen",
-    // Mercedes family — Kredo uses both "MERCEDES-BENZ" and
-    // "MERCEDES BENZ", plus dealers often just type "Mercedes".
-    "mercedes benz": "Mercedes-Benz",
-    "mercedes-benz": "Mercedes-Benz",
-    mercedes: "Mercedes-Benz",
-    // Land Rover / Range Rover (Kredo splits these; WBC groups both
-    // under "Land Rover").
-    landrover: "Land Rover",
-    "land-rover": "Land Rover",
-    "range rover": "Land Rover",
-    "range-rover": "Land Rover",
-    // GWM / Great Wall Motors
-    "great wall motors": "GWM",
-    "great wall": "GWM",
-    greatwall: "GWM",
-    // Case variants for makes where WBC's canonical differs from
-    // TitleCase — MINI → Mini, KIA stays uppercase, Mercedes stays
-    // hyphenated. Map lower-case forms explicitly so free-text hits
-    // resolve.
-    mini: "Mini",
-    "mini cooper": "Mini",
-    kia: "KIA",
-    // Nissan alias
-    nissan: "Nissan",
-    // Emerging Chinese brands often appear in various casings
-    baic: "Baic",
-    "jac motors": "JAC",
-    jaecoo: "Jaecoo",
-    jetour: "Jetour",
-    omoda: "Omoda",
-    "alfa romeo": "Alfa Romeo",
-    alfaromeo: "Alfa Romeo",
-  };
-  const alias = aliases[s.toLowerCase()];
+  const alias = WEBUYCARS_ALIASES[s.toLowerCase()];
   if (alias) return alias;
 
   // 3. Loose match — strip punctuation / whitespace and compare.
   const target = normKey(s);
   for (const key of WEBUYCARS_MAKES) {
     if (normKey(key) === target) return key;
-  }
-  return null;
-}
-
-/**
- * Best-effort fuzzy match of a Kredo model / derivative keyword to a
- * WBC-canonical model name in the given make's catalogue.
- *
- *  1. Exact case-insensitive match wins.
- *  2. Then hyphen/space-normalised equality (`"A-CLASS"` matches
- *     `"A Class"` — the primary reported bug).
- *  3. Then longest-prefix-shared wins ("Defender 90" beats "Defender"
- *     when the derivative starts with "Defender 90 D240 SE").
- *  4. Then any WBC model where the first-word matches the first
- *     meaningful token of the derivative.
- *
- * Returns `null` if nothing plausibly matches — the caller should
- * fall back to a text-input override.
- */
-export function guessWbcModel(make: string, keyword?: string | null): string | null {
-  const catalogue = WEBUYCARS_CATALOGUE[make];
-  if (!catalogue || !keyword) return null;
-  const raw = keyword.trim();
-  if (!raw) return null;
-  const kw = raw.toLowerCase();
-  const kwNorm = normKey(raw);
-
-  // 1. Exact case-insensitive.
-  for (const m of catalogue) if (m.toLowerCase() === kw) return m;
-
-  // 2. Hyphen/space-normalised equality. This is the fix for
-  //    Mercedes "A-CLASS" → "A Class", Hyundai "SANTA-FE" → "Santa-FE"
-  //    (idempotent), Toyota "RAV4" → "RAV 4" (space vs no-space).
-  for (const m of catalogue) if (normKey(m) === kwNorm) return m;
-
-  // 2b. Compact match — strip ALL whitespace + punctuation so "RAV4"
-  //     matches "RAV 4", "XC60" matches "XC 60", "iX35" matches
-  //     "iX35" (idempotent), etc.
-  const kwCompact = kwNorm.replace(/\s+/g, "");
-  for (const m of catalogue) {
-    if (normKey(m).replace(/\s+/g, "") === kwCompact) return m;
-  }
-
-  // 3. Longest prefix — sort catalogue by length desc so the more
-  //    specific model wins ("Defender 90" > "Defender").
-  const byLen = [...catalogue].sort((a, b) => b.length - a.length);
-  for (const m of byLen) {
-    const mNorm = normKey(m);
-    if (kwNorm.startsWith(mNorm)) return m;
-    if (mNorm.startsWith(kwNorm) && kwNorm.length >= 2) return m;
-  }
-
-  // 4. First-word overlap on the normalised strings.
-  const firstNorm = kwNorm.split(" ")[0];
-  for (const m of catalogue) {
-    const mFirst = normKey(m).split(" ")[0];
-    if (mFirst === firstNorm) return m;
   }
   return null;
 }

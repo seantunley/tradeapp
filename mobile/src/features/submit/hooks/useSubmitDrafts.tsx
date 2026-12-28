@@ -38,6 +38,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setInteriorRating,
     setHistoryRating,
     setServiceHistory,
+    setServiceRecord,
     setLastServiceDate,
     setLastServiceMileage,
     setPhotos,
@@ -48,6 +49,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setAccidentTypes,
     setReconItems,
     setBodyType,
+    setProvince,
     setOverallCondition,
     setFeedDays,
     setExtrasFitted,
@@ -112,6 +114,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setInteriorRating(d.interior_condition ?? null);
     setHistoryRating(d.history_condition ?? null);
     setServiceHistory(d.service_history ?? null);
+    setServiceRecord(d.service_record ?? null); // after the derivative, which clears it
     setLastServiceDate(d.last_service_date ?? "");
     setLastServiceMileage(d.last_service_mileage != null ? formatMoneyInput(String(d.last_service_mileage)) : "");
     {
@@ -158,6 +161,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         : [],
     );
     setBodyType(d.body_type ?? null);
+    setProvince(d.province ?? null);
     setOverallCondition(d.overall_condition ?? null);
     setFeedDays(String(d.feed_days ?? FEED_DAYS));
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars

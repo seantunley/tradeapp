@@ -1,0 +1,2604 @@
+{
+ "models": {
+  "autotrader": {
+   "Abarth": [
+    "124 Spider",
+    "500",
+    "595",
+    "695"
+   ],
+   "AC": [
+    "Cobra"
+   ],
+   "AIM": [
+    "Roadrunner",
+    "S89 M3"
+   ],
+   "Alfa Romeo": [
+    "105 Coupe",
+    "156",
+    "166",
+    "4C",
+    "Alfetta",
+    "Alfetta GTV",
+    "Giulia",
+    "Giulietta",
+    "GT",
+    "GTV",
+    "GTV6",
+    "Junior",
+    "MiTo",
+    "Spider",
+    "Stelvio",
+    "Tonale"
+   ],
+   "Ashok Leyland": [
+    "Dost",
+    "Partner",
+    "Phoenix"
+   ],
+   "Aston Martin": [
+    "DB11",
+    "DB12",
+    "DB7",
+    "DB9",
+    "DBS",
+    "DBX",
+    "Rapide",
+    "Vanquish",
+    "Vantage"
+   ],
+   "Audi": [
+    "A1",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "e-tron",
+    "e-tron GT",
+    "Q2",
+    "Q3",
+    "Q5",
+    "Q7",
+    "Q8",
+    "R8",
+    "RS e-tron GT",
+    "RS3",
+    "RS4",
+    "RS5",
+    "RS6",
+    "RS7",
+    "RSQ3",
+    "RSQ8",
+    "S1",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+    "S8",
+    "SQ5",
+    "SQ7",
+    "SQ8",
+    "TT"
+   ],
+   "Baic": [
+    "B30",
+    "B40 Plus",
+    "Beijing X55",
+    "D20",
+    "X25"
+   ],
+   "Bajaj": [
+    "Qute"
+   ],
+   "Bentley": [
+    "Arnage",
+    "Bentayga",
+    "Continental",
+    "Flying Spur",
+    "MK Vi",
+    "Turbo"
+   ],
+   "Birkin": [
+    "Lotus"
+   ],
+   "BMW": [
+    "1 Series",
+    "2 Series",
+    "2 Series Active Tourer",
+    "3 Series",
+    "4 Series",
+    "5 Series",
+    "5 Series Gran Turismo",
+    "6 Series",
+    "6 Series Gran Turismo",
+    "7 Series",
+    "8 Series",
+    "Alpina",
+    "i3",
+    "i4",
+    "i5",
+    "i7",
+    "i8",
+    "Isetta",
+    "iX",
+    "iX1",
+    "iX2",
+    "iX3",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M8",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6",
+    "X7",
+    "XM",
+    "Z3",
+    "Z4"
+   ],
+   "BYD": [
+    "Atto 2",
+    "Atto 3",
+    "Atto 8",
+    "Dolphin",
+    "Dolphin Surf",
+    "Seal",
+    "Sealion 5",
+    "Sealion 6",
+    "Sealion 7",
+    "Shark 6"
+   ],
+   "Changan": [
+    "Alsvin",
+    "CS75 Pro",
+    "Deepal S05",
+    "Deepal S07",
+    "Hunter",
+    "Star",
+    "Uni S"
+   ],
+   "Chery": [
+    "J1",
+    "J2",
+    "J3",
+    "Q",
+    "QQ3",
+    "Tiggo",
+    "Tiggo 4 Pro",
+    "Tiggo 7",
+    "Tiggo 7 Pro",
+    "Tiggo 8",
+    "Tiggo 8 Pro",
+    "Tiggo 9",
+    "Tiggo Cross"
+   ],
+   "Chevrolet": [
+    "Apache",
+    "Aveo",
+    "Bel Air",
+    "C10",
+    "Camaro",
+    "Captiva",
+    "Corsa Utility",
+    "Corvette",
+    "Coupe",
+    "Cruze",
+    "El Camino",
+    "Lumina",
+    "Optra",
+    "Orlando",
+    "Sonic",
+    "Spark",
+    "Spark Lite",
+    "Ss",
+    "Suburban",
+    "Trailblazer",
+    "Utility"
+   ],
+   "Chrysler": [
+    "300C",
+    "Grand Voyager",
+    "Voyager"
+   ],
+   "Citroen": [
+    "2CV",
+    "Aircross",
+    "Basalt",
+    "Berlingo",
+    "C1",
+    "C2",
+    "C3",
+    "C3 Aircross",
+    "C4",
+    "C4 Aircross",
+    "C4 Cactus",
+    "C4 Picasso",
+    "C5",
+    "C5 Aircross",
+    "DS",
+    "DS3",
+    "DS4",
+    "DS5",
+    "Light 15"
+   ],
+   "CMC": [
+    "Plutus"
+   ],
+   "Daihatsu": [
+    "Charade",
+    "Materia",
+    "Sirion",
+    "Terios"
+   ],
+   "Datsun": [
+    "120Y",
+    "1400",
+    "GO",
+    "Go And"
+   ],
+   "Dayun": [
+    "DY3"
+   ],
+   "DFSK": [
+    "C35",
+    "K01S",
+    "Mini"
+   ],
+   "Dodge": [
+    "Caliber",
+    "Journey",
+    "Ram"
+   ],
+   "Dongfeng": [
+    "007",
+    "Box",
+    "Vigo"
+   ],
+   "FAW": [
+    "V2",
+    "V5",
+    "Bestune T77"
+   ],
+   "Ferrari": [
+    "12CILINDRI",
+    "246",
+    "250",
+    "296",
+    "308",
+    "328",
+    "348",
+    "355",
+    "365",
+    "456",
+    "458",
+    "488",
+    "512",
+    "550",
+    "599",
+    "612 Scaglietti",
+    "812",
+    "California",
+    "Dino",
+    "F430",
+    "F8",
+    "Ff",
+    "GTC4LUSSO",
+    "Mondial",
+    "Portofino",
+    "Purosangue",
+    "Roma",
+    "SF90",
+    "Testarossa"
+   ],
+   "Fiat": [
+    "500",
+    "500L",
+    "500X",
+    "Doblo",
+    "Ducato",
+    "Fiorino",
+    "Fullback",
+    "Palio",
+    "Panda",
+    "Punto",
+    "Qubo",
+    "Seicento",
+    "Siena",
+    "Tipo",
+    "Uno"
+   ],
+   "Ford": [
+    "3 Window",
+    "B-Max",
+    "Bantam",
+    "Corsair",
+    "Cortina",
+    "Courier",
+    "EcoSport",
+    "Escort",
+    "Everest",
+    "Excursion",
+    "F Series",
+    "F100",
+    "F150",
+    "F250",
+    "Fairlane",
+    "Fairmont",
+    "Fiesta",
+    "Figo",
+    "Focus",
+    "Fusion",
+    "Grand Tourneo Connect",
+    "GT40",
+    "Ikon",
+    "KA",
+    "Kuga",
+    "Laser",
+    "Model T",
+    "Mustang",
+    "Puma",
+    "Ranger",
+    "Sapphire",
+    "Sierra",
+    "Tanus P7",
+    "Telstar",
+    "Territory",
+    "Tourneo Connect",
+    "Tourneo Custom",
+    "Transit",
+    "Transit Connect",
+    "Transit Custom"
+   ],
+   "Foton": [
+    "Asambe",
+    "Eview",
+    "Miler",
+    "Miler Lite",
+    "Truckmate",
+    "Tunland",
+    "Tunland G7",
+    "Tunland V7",
+    "Tunland V9",
+    "View"
+   ],
+   "GAC": [
+    "Emkoo",
+    "GS3 Emzoom",
+    "M8"
+   ],
+   "Geely": [
+    "Coolray",
+    "E2",
+    "E5",
+    "Emgrand",
+    "LC",
+    "MK",
+    "Riddara"
+   ],
+   "GWM": [
+    "Florid Cross",
+    "H5",
+    "H6",
+    "M4",
+    "Multi Wagon",
+    "Ora 03",
+    "Ora 5",
+    "P-Series",
+    "P300",
+    "P500",
+    "Steed",
+    "Steed 5",
+    "Steed 5E",
+    "Steed 6",
+    "Tank 300",
+    "Tank 500"
+   ],
+   "Haval": [
+    "H1",
+    "H2",
+    "H6",
+    "H6 C",
+    "H6 GT",
+    "H7",
+    "H9",
+    "Jolion",
+    "Jolion Max",
+    "Jolion Pro"
+   ],
+   "Hino": [],
+   "Honda": [
+    "Accord",
+    "Amaze",
+    "Ballade",
+    "BR-V",
+    "Brio",
+    "Civic",
+    "CR-V",
+    "CR-Z",
+    "Elevate",
+    "Fit",
+    "FR-V",
+    "HR-V",
+    "Jazz",
+    "Mobilio",
+    "NSX",
+    "S2000",
+    "WR-V"
+   ],
+   "Hummer": [
+    "H3"
+   ],
+   "Hyundai": [
+    "Accent",
+    "Alcazar",
+    "Atos",
+    "Atos Prime",
+    "Creta",
+    "Elantra",
+    "Exter",
+    "Getz",
+    "Grand Creta",
+    "Grand i10",
+    "H-1",
+    "H-100",
+    "i10",
+    "i20",
+    "i30",
+    "ix35",
+    "Kona",
+    "Matrix",
+    "Palisade",
+    "Santa Fe",
+    "Sonata",
+    "Staria",
+    "Tiburon",
+    "Tucson",
+    "Veloster",
+    "Venue"
+   ],
+   "iCaur": [
+    "03T",
+    "V23",
+    "V27"
+   ],
+   "Ineos": [
+    "Grenadier"
+   ],
+   "Infiniti": [
+    "EX",
+    "FX",
+    "G",
+    "Q50",
+    "Q70",
+    "QX50",
+    "QX70",
+    "QX80"
+   ],
+   "Isuzu": [
+    "D-Max",
+    "D Max Gen 6",
+    "Frontier",
+    "KB",
+    "mu-X"
+   ],
+   "Iveco": [
+    "Daily"
+   ],
+   "JAC": [
+    "T6",
+    "T8",
+    "T9",
+    "X200"
+   ],
+   "Jaecoo": [
+    "J5",
+    "J7"
+   ],
+   "Jaguar": [
+    "E-Pace",
+    "E Type",
+    "F-Pace",
+    "F-Type",
+    "I-Pace",
+    "Mark 2",
+    "S-Type",
+    "X-Type",
+    "XE",
+    "XF",
+    "XJ",
+    "XJ6",
+    "XJR",
+    "Xjsc",
+    "XK"
+   ],
+   "Jeep": [
+    "Cherokee",
+    "Commander",
+    "Compass",
+    "Gladiator",
+    "Grand Cherokee",
+    "Patriot",
+    "Renegade",
+    "Wrangler"
+   ],
+   "Jetour": [
+    "Dashing",
+    "T1",
+    "T2",
+    "X70",
+    "X70 Plus"
+   ],
+   "Jinbei": [
+    "Haise"
+   ],
+   "JMC": [
+    "Boarding",
+    "Carrying",
+    "Carrying Plus",
+    "Grand Avenue",
+    "Landwind 5",
+    "Vigus",
+    "Vigus Pro"
+   ],
+   "JY": [
+    "Air"
+   ],
+   "Kia": [
+    "Carens",
+    "Carnival",
+    "Cerato",
+    "Grand Sedona",
+    "K2500",
+    "K2700",
+    "Optima",
+    "Pegas",
+    "Picanto",
+    "Rio",
+    "Sedona",
+    "Seltos",
+    "Sonet",
+    "Sorento",
+    "Soul",
+    "Sportage",
+    "Stinger",
+    "Tasman"
+   ],
+   "Lamborghini": [
+    "Aventador",
+    "Gallardo",
+    "Huracan",
+    "Revuelto",
+    "Urus"
+   ],
+   "Land Rover": [
+    "109",
+    "Defender",
+    "Discovery",
+    "Discovery 3",
+    "Discovery 4",
+    "Discovery Sport",
+    "Freelander",
+    "Freelander 2",
+    "Range Rover",
+    "Range Rover Evoque",
+    "Range Rover Sport",
+    "Range Rover Velar",
+    "Series I",
+    "Series II",
+    "Series IIA"
+   ],
+   "LDV": [
+    "D90",
+    "G10",
+    "T60",
+    "Terron 9"
+   ],
+   "Leapmotor": [
+    "B10",
+    "C10"
+   ],
+   "Lepas": [
+    "L4",
+    "L6"
+   ],
+   "Lexus": [
+    "CT",
+    "ES",
+    "GS",
+    "GX",
+    "IS",
+    "LC",
+    "LS",
+    "LX",
+    "NX",
+    "RC",
+    "RX",
+    "RZ",
+    "UX"
+   ],
+   "Lotus": [
+    "Elan",
+    "Emira",
+    "Model 7"
+   ],
+   "Mahindra": [
+    "Bolero",
+    "Genio",
+    "KUV100",
+    "KUV100 Nxt",
+    "Pik-Up",
+    "Quanto",
+    "Scorpio",
+    "Scorpio-N",
+    "Scorpio Pik Up",
+    "Thar",
+    "TUV300",
+    "XUV 3XO",
+    "XUV300",
+    "XUV500",
+    "XUV700",
+    "Xylo"
+   ],
+   "Maserati": [
+    "Ghibli",
+    "GranCabrio",
+    "Gransport",
+    "GranTurismo",
+    "Grecale",
+    "Kyalami",
+    "Levante",
+    "MC20",
+    "Quattroporte"
+   ],
+   "Mazda": [
+    "323",
+    "626",
+    "B2500",
+    "B2600",
+    "BT-50",
+    "CX-3",
+    "CX-30",
+    "CX-5",
+    "CX-60",
+    "CX 7",
+    "Drifter",
+    "Etude",
+    "Mazda2",
+    "Mazda3",
+    "Mazda5",
+    "Mazda6",
+    "MX-5",
+    "RX 7",
+    "RX-8"
+   ],
+   "Mclaren": [
+    "570",
+    "600LT",
+    "650S",
+    "720S",
+    "750S",
+    "765",
+    "Artura",
+    "GT",
+    "MP4 12C"
+   ],
+   "Mercedes-AMG": [
+    "A-Class",
+    "C-Class",
+    "CLA",
+    "CLE",
+    "CLS",
+    "E-Class",
+    "EQE Sedan",
+    "G-Class",
+    "GLA",
+    "GLB",
+    "GLC",
+    "GLE",
+    "GLS",
+    "GT",
+    "S-Class",
+    "SL",
+    "SLC",
+    "SLK"
+   ],
+   "Mercedes-Benz": [
+    "190",
+    "190 E",
+    "200",
+    "200D W110",
+    "220",
+    "220S",
+    "230",
+    "230 E W123",
+    "230 SL",
+    "230E",
+    "230S",
+    "280",
+    "280 SL",
+    "280S",
+    "450",
+    "450 Se",
+    "500 Sec",
+    "500 SL",
+    "A-Class",
+    "B-Class",
+    "C-Class",
+    "CL",
+    "CLA",
+    "CLC",
+    "CLE",
+    "CLK",
+    "CLS",
+    "E-Class",
+    "EQA",
+    "EQB",
+    "EQC",
+    "EQE Sedan",
+    "EQE SUV",
+    "EQS Sedan",
+    "EQV",
+    "G-Class",
+    "Gelandewagen",
+    "GL",
+    "GLA",
+    "GLB",
+    "GLC",
+    "GLE",
+    "GLS",
+    "ML",
+    "R-Class",
+    "S-Class",
+    "SL",
+    "SLC",
+    "SLK",
+    "SLS AMG",
+    "Sprinter",
+    "SSK",
+    "Unimog",
+    "V-Class",
+    "Viano",
+    "Vito",
+    "W111",
+    "X-Class"
+   ],
+   "Mercedes-Maybach": [
+    "62",
+    "GLS",
+    "S-Class"
+   ],
+   "MG": [
+    "Cyberster",
+    "HS",
+    "MG3",
+    "MG6",
+    "Mga",
+    "MGB",
+    "Mgf",
+    "TF",
+    "ZS",
+    "ZS Pro"
+   ],
+   "Mini": [
+    "Aceman",
+    "Clubman",
+    "Convertible",
+    "Cooper",
+    "Countryman",
+    "Coupe",
+    "Hatch",
+    "Paceman"
+   ],
+   "Mitsubishi": [
+    "3000",
+    "ASX",
+    "Colt",
+    "Destinator",
+    "Eclipse Cross",
+    "L300",
+    "Lancer",
+    "Lcv",
+    "Mirage",
+    "Outlander",
+    "Outlander Sport",
+    "Pajero",
+    "Pajero Sport",
+    "Triton",
+    "Xpander"
+   ],
+   "Morgan": [
+    "Plus 4",
+    "Plus 8"
+   ],
+   "Nissan": [
+    "1400",
+    "300 Zx",
+    "350Z",
+    "370Z",
+    "Almera",
+    "Grand Livina",
+    "GT-R",
+    "Hardbody",
+    "Juke",
+    "Leaf",
+    "Livina",
+    "Magnite",
+    "Micra",
+    "Micra Active",
+    "Murano",
+    "Navara",
+    "NP200",
+    "NP300 Hardbody",
+    "NV200",
+    "NV350",
+    "Pathfinder",
+    "Patrol",
+    "Qashqai",
+    "Qashqai And 2",
+    "Sani",
+    "Sentra",
+    "Skyline",
+    "Tekton",
+    "Terra",
+    "Tiida",
+    "X-Trail",
+    "Zx"
+   ],
+   "Omoda": [
+    "C5",
+    "C7",
+    "C9"
+   ],
+   "Opel": [
+    "Adam",
+    "Astra",
+    "Combo",
+    "Corsa",
+    "Corsa Lite",
+    "Corsa Utility",
+    "Crossland",
+    "Crossland X",
+    "Grandland",
+    "Grandland X",
+    "Kadett",
+    "Meriva",
+    "Mokka",
+    "Mokka X",
+    "Monza",
+    "Senator",
+    "Vivaro",
+    "Zafira"
+   ],
+   "Peugeot": [
+    "1007",
+    "107",
+    "108",
+    "2008",
+    "203",
+    "207",
+    "208",
+    "3008",
+    "307",
+    "308",
+    "407",
+    "5008",
+    "508",
+    "Boxer",
+    "Landtrek",
+    "Partner",
+    "RCZ"
+   ],
+   "Porsche": [
+    "356",
+    "550",
+    "718",
+    "718 Boxster",
+    "718 Cayman",
+    "911",
+    "924",
+    "928",
+    "944",
+    "Boxster",
+    "Carrera",
+    "Cayenne",
+    "Cayman",
+    "Macan",
+    "Panamera",
+    "Taycan"
+   ],
+   "Proton": [
+    "Saga",
+    "X50",
+    "X70",
+    "X90"
+   ],
+   "Renault": [
+    "Captur",
+    "Clio",
+    "Duster",
+    "Fluence",
+    "Kadjar",
+    "Kangoo",
+    "Kiger",
+    "Koleos",
+    "Kwid",
+    "Laguna",
+    "Logan",
+    "Megane",
+    "Modus",
+    "Sandero",
+    "Scenic",
+    "Trafic",
+    "Triber",
+    "Twingo"
+   ],
+   "Rolls-Royce": [
+    "Corniche",
+    "Cullinan",
+    "Ghost",
+    "Phantom",
+    "Phantom II",
+    "Silver",
+    "Spectre",
+    "Wraith"
+   ],
+   "Smart": [
+    "ForFour",
+    "ForTwo"
+   ],
+   "Ssangyong": [
+    "Actyon Sports",
+    "Korando",
+    "Rexton",
+    "Rodius"
+   ],
+   "Subaru": [
+    "BRZ",
+    "Crosstrek",
+    "Forester",
+    "Impreza",
+    "Legacy",
+    "Outback",
+    "Tribeca",
+    "WRX",
+    "XV"
+   ],
+   "Suzuki": [
+    "Across",
+    "Alto",
+    "Baleno",
+    "Carry",
+    "Celerio",
+    "Ciaz",
+    "Dzire",
+    "Eeco",
+    "Ertiga",
+    "Fronx",
+    "Grand Vitara",
+    "Ignis",
+    "Jimny",
+    "Kizashi",
+    "S-Presso",
+    "Super Carry",
+    "Swift",
+    "SX4",
+    "Vitara",
+    "Vitara Brezza",
+    "XL6"
+   ],
+   "Tata": [
+    "Bolt",
+    "Curvv",
+    "Harrier",
+    "Indica",
+    "Indica Vista",
+    "Indigo",
+    "Osprey",
+    "Punch",
+    "Super Ace",
+    "Telcoline",
+    "Tiago",
+    "Vista",
+    "Worker",
+    "Xenon"
+   ],
+   "Toyota": [
+    "86",
+    "Agya",
+    "Auris",
+    "Avanza",
+    "Avensis",
+    "Aygo",
+    "bZ4X",
+    "C-HR",
+    "Camry",
+    "Condor",
+    "Conquest",
+    "Corolla",
+    "Corolla Cross",
+    "Corolla Quest",
+    "Corolla Verso",
+    "Cressida",
+    "Dyna",
+    "Etios",
+    "FJ Cruiser",
+    "Fortuner",
+    "GR Corolla",
+    "GR Supra",
+    "GR Yaris",
+    "GR86",
+    "Hiace",
+    "Hilux",
+    "Innova",
+    "Land Cruiser",
+    "Land Cruiser 100",
+    "Land Cruiser 105",
+    "Land Cruiser 200",
+    "Land Cruiser 300",
+    "Land Cruiser 70",
+    "Land Cruiser 70 Series",
+    "Land Cruiser 76",
+    "Land Cruiser 78",
+    "Land Cruiser 79",
+    "Land Cruiser 80",
+    "Land Cruiser FJ",
+    "Land Cruiser Prado",
+    "Mr 2",
+    "Prius",
+    "Quantum",
+    "RAV4",
+    "Rumion",
+    "Runx",
+    "Rush",
+    "Stallion",
+    "Starlet",
+    "Starlet Cross",
+    "Supra",
+    "Supra MK4 Sz",
+    "Tazz",
+    "Urban Cruiser",
+    "Verso",
+    "Vitz",
+    "Yaris"
+   ],
+   "Volkswagen": [
+    "Amarok",
+    "Arteon",
+    "Beach Buggy",
+    "Beetle",
+    "Caddy",
+    "California",
+    "Caravelle",
+    "CC",
+    "Citi",
+    "Crafter",
+    "Cross Polo",
+    "Eos",
+    "Golf",
+    "Golf SV",
+    "Jetta",
+    "Karmann",
+    "Kombi",
+    "Microbus",
+    "Passat",
+    "Polo",
+    "Polo Vivo",
+    "Scirocco",
+    "T-Cross",
+    "T-Roc",
+    "T1",
+    "Taigo",
+    "Tayron",
+    "Tiguan",
+    "Tiguan Allspace",
+    "Touareg",
+    "Touran",
+    "Transporter",
+    "Type 181",
+    "Up!"
+   ],
+   "Volvo": [
+    "C30",
+    "C40",
+    "C70",
+    "EC40",
+    "ES90",
+    "EX30",
+    "EX90",
+    "S40",
+    "S60",
+    "S90",
+    "V40",
+    "V40 Cross Country",
+    "V60",
+    "V60 Cross Country",
+    "V90",
+    "XC40",
+    "XC60",
+    "XC70",
+    "XC90"
+   ]
+  },
+  "webuycars": {
+   "Abarth": [
+    "500/695"
+   ],
+   "Alfa Romeo": [
+    "156",
+    "Giulia",
+    "Giulietta",
+    "GT",
+    "MiTO",
+    "Stelvio",
+    "Tonale"
+   ],
+   "Aston Martin": [
+    "Vantage"
+   ],
+   "Audi": [
+    "100",
+    "A1",
+    "A3",
+    "A3 Sportback",
+    "A4",
+    "A4 Allroad",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "Q2",
+    "Q3",
+    "Q5",
+    "Q7",
+    "Q8",
+    "R8",
+    "RS3",
+    "RS4",
+    "RS5",
+    "S3",
+    "S4",
+    "S5",
+    "TT"
+   ],
+   "Baic": [
+    "B30",
+    "B40",
+    "D20",
+    "X25",
+    "X55"
+   ],
+   "Bajaj": [
+    "Avenger"
+   ],
+   "Bentley": [
+    "Continental"
+   ],
+   "BMW": [
+    "1 Series",
+    "1 Series (f40)",
+    "2 Series",
+    "2 Series Active Tour",
+    "2 Series Gran Coupe",
+    "3 Series",
+    "3 Series (g80)",
+    "3 Series GT",
+    "4 Series",
+    "4 Series Gran Coupe",
+    "5 Series",
+    "6 Series",
+    "7 Series",
+    "8 Series",
+    "C",
+    "F Series",
+    "G Series",
+    "GT",
+    "i3",
+    "K Series",
+    "M3",
+    "M5",
+    "M6",
+    "R 1150 / R 1200 / R 1250 / R Nine T/ R18",
+    "R Series",
+    "R1250",
+    "S Series",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X5 M",
+    "X6",
+    "X7",
+    "Z3",
+    "Z4"
+   ],
+   "Brandt Brv": [
+    "S 89"
+   ],
+   "BYD": [
+    "Atto 3",
+    "Dolphin",
+    "Dolphin Surf",
+    "Sealion",
+    "Sealion 5",
+    "Sealion 7",
+    "Shark"
+   ],
+   "C.a.m": [
+    "Rhino"
+   ],
+   "Changan": [
+    "Star"
+   ],
+   "Chery": [
+    "Omoda",
+    "QQ3",
+    "Tiggo",
+    "Tiggo 4",
+    "Tiggo 4 Pro",
+    "Tiggo 7",
+    "Tiggo 8 PRO",
+    "Tiggo Cross"
+   ],
+   "Chevrolet": [
+    "Aveo",
+    "Captiva",
+    "Commodore",
+    "Corsa Utility",
+    "Cruze",
+    "Lumina",
+    "Optra",
+    "Orlando",
+    "Sonic",
+    "Spark",
+    "Trailblazer",
+    "Utility"
+   ],
+   "Chrysler": [
+    "300c",
+    "Grand Voyager"
+   ],
+   "Citroen": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "Dispatch",
+    "Relay"
+   ],
+   "Daihatsu": [
+    "Charade",
+    "Copen",
+    "Gran MAX",
+    "Sirion",
+    "Terios"
+   ],
+   "Datsun": [
+    "GO",
+    "GO +"
+   ],
+   "Dayun": [
+    "DY3"
+   ],
+   "Dodge": [
+    "Caliber",
+    "Journey"
+   ],
+   "Dongfeng": [
+    "BOX"
+   ],
+   "FAW": [
+    "11 Series",
+    "15 Series",
+    "28 Series",
+    "6 Series",
+    "8 Series",
+    "Tiger",
+    "V2"
+   ],
+   "Fiat": [
+    "500",
+    "500x",
+    "Doblo",
+    "Ducato",
+    "Fiorino",
+    "Fullback",
+    "Grande Punto",
+    "Palio",
+    "Panda",
+    "Punto",
+    "Qubo",
+    "Siena",
+    "Strada",
+    "Tipo",
+    "UNO"
+   ],
+   "Ford": [
+    "4000",
+    "B-MAX",
+    "Bantam",
+    "Capri",
+    "Cortina Bakkie",
+    "Courier",
+    "Ecosport",
+    "Escort",
+    "Everest",
+    "F250",
+    "Falcon",
+    "Fiesta",
+    "Figo",
+    "Focus",
+    "Fusion",
+    "Ikon",
+    "KA",
+    "Kuga",
+    "Laser",
+    "LNT",
+    "Mondeo",
+    "Mustang",
+    "Puma",
+    "Ranger",
+    "Sierra",
+    "Territory",
+    "Tourneo",
+    "Tourneo Connect",
+    "Transit",
+    "Triton"
+   ],
+   "Foton": [
+    "Truck Mate",
+    "Tunland",
+    "View CS2"
+   ],
+   "Gac Motor": [
+    "GS3"
+   ],
+   "Geely": [
+    "CK",
+    "Emgrand",
+    "LC"
+   ],
+   "GWM": [
+    "C30",
+    "C50",
+    "CB",
+    "Florid",
+    "H5",
+    "H6",
+    "Hover",
+    "M4",
+    "P-Series",
+    "P500",
+    "Steed",
+    "Steed 5",
+    "Tank 300",
+    "Tank 500"
+   ],
+   "Haval": [
+    "H1",
+    "H2",
+    "H6",
+    "H7",
+    "H9",
+    "Jolion"
+   ],
+   "Hino": [
+    "15 Series",
+    "200 Series",
+    "300 Series",
+    "500 Series"
+   ],
+   "Honda": [
+    "750",
+    "Accord",
+    "ACE",
+    "Africa Twin",
+    "Amaze",
+    "Ballade",
+    "BR-V",
+    "Brio",
+    "CB",
+    "CBF",
+    "CBR",
+    "Civic",
+    "CR-V",
+    "CR-Z",
+    "CRF",
+    "CRV",
+    "Elevate",
+    "FIT",
+    "FR-V",
+    "HR-V",
+    "Insight",
+    "Jazz",
+    "Mobilio",
+    "NC",
+    "Nx500",
+    "Steed",
+    "TRX",
+    "VFR",
+    "VTX",
+    "WR-V",
+    "XL",
+    "XR",
+    "XRL"
+   ],
+   "Hummer": [
+    "H3"
+   ],
+   "Hyundai": [
+    "Accent",
+    "Atos",
+    "Atos/Atoz",
+    "Creta",
+    "Elantra",
+    "EX-8",
+    "Exter",
+    "Getz",
+    "Grand Creta",
+    "H-1",
+    "H1",
+    "H100",
+    "HD 72",
+    "i10",
+    "i20",
+    "i30",
+    "I30n",
+    "iX35",
+    "Kona",
+    "Matrix",
+    "Palisade",
+    "Santa-FE",
+    "Sonata",
+    "Staria",
+    "Terracan",
+    "Tiburon",
+    "Tucson",
+    "Veloster",
+    "Venue"
+   ],
+   "Ineos": [
+    "Grenadier"
+   ],
+   "Infiniti": [
+    "EX",
+    "FX/QX70",
+    "G",
+    "M",
+    "Q50",
+    "Qx80"
+   ],
+   "Isuzu": [
+    "1400",
+    "D-MAX",
+    "FRR",
+    "FSR",
+    "FTR",
+    "FVM",
+    "FXZ",
+    "JCR",
+    "KB",
+    "MU-X",
+    "N Series",
+    "NLR",
+    "NMR",
+    "NMR 250",
+    "NPR 275",
+    "NQR 500"
+   ],
+   "Iveco": [
+    "Daily"
+   ],
+   "JAC": [
+    "N56",
+    "T6",
+    "T8",
+    "T9",
+    "X200"
+   ],
+   "Jaecoo": [
+    "J5",
+    "J7"
+   ],
+   "Jaguar": [
+    "E-Pace",
+    "F-Pace",
+    "F-Type",
+    "I-Pace",
+    "S-Type",
+    "X-Type",
+    "XE",
+    "XF",
+    "XJ",
+    "XJ6",
+    "XK8",
+    "XKR"
+   ],
+   "Jeep": [
+    "Cherokee",
+    "Compass",
+    "Gladiator",
+    "Grand Cherokee",
+    "Patriot",
+    "Renegade",
+    "Srt8",
+    "Willys",
+    "Wrangler"
+   ],
+   "Jetour": [
+    "Dashing",
+    "T1",
+    "T2",
+    "X70",
+    "X70plus"
+   ],
+   "JMC": [
+    "Carrying",
+    "Landwind",
+    "Vigus"
+   ],
+   "KIA": [
+    "Carnival",
+    "Cerato",
+    "K 2500",
+    "K 2700",
+    "Optima",
+    "Pegas",
+    "Picanto",
+    "Proceed",
+    "RIO",
+    "Sedona",
+    "Seltos",
+    "Shuma",
+    "Sonet",
+    "Sorento",
+    "Soul",
+    "Sportage",
+    "Stinger"
+   ],
+   "KTM": [
+    "1090 Adventure",
+    "1150 Adventure",
+    "1190 Adventure",
+    "1290 Super Adventure",
+    "Adventure",
+    "Duke",
+    "RC",
+    "SMC R",
+    "Super Duke",
+    "Super Moto",
+    "SX",
+    "SX-F",
+    "XC-F",
+    "XCF"
+   ],
+   "Land Rover": [
+    "Defender",
+    "Defender 110",
+    "Defender 130",
+    "Defender 90",
+    "Discovery",
+    "Discovery Sport",
+    "Evoque",
+    "Freelander",
+    "Range Rover",
+    "Range Rover Sport",
+    "Velar"
+   ],
+   "LDV": [
+    "D90",
+    "T60"
+   ],
+   "Lepas": [
+    "L4"
+   ],
+   "Lexus": [
+    "ES",
+    "GS",
+    "IS",
+    "LS",
+    "LX",
+    "NX",
+    "RX",
+    "UX"
+   ],
+   "Mahindra": [
+    "Bolero",
+    "Genio",
+    "KUV 100",
+    "PIK UP",
+    "Scorpio",
+    "Scorpio-N",
+    "Thar",
+    "TUV",
+    "XUV",
+    "XUV 700",
+    "Xuv300",
+    "Xuv3xo"
+   ],
+   "Maserati": [
+    "Granturismo",
+    "Levante",
+    "Quattroporte"
+   ],
+   "Mazda": [
+    "323",
+    "626",
+    "Astina",
+    "B Series",
+    "BT 50 Series",
+    "BT-50 Series",
+    "CX-3",
+    "CX-30",
+    "CX-5",
+    "CX-60",
+    "CX-7",
+    "Etude",
+    "Mazda 2",
+    "Mazda 3",
+    "Mazda 5",
+    "Mazda 6",
+    "MX5",
+    "MX6",
+    "Rustler",
+    "RX 8",
+    "Soho"
+   ],
+   "Mercedes-Benz": [
+    "1113",
+    "1726",
+    "26 Series",
+    "26 Series Actros",
+    "A Class",
+    "A Class Sedan",
+    "B Class",
+    "C Class",
+    "C Class Coupe",
+    "C Class Estate",
+    "C Class Sedan",
+    "CL Class",
+    "CLA",
+    "CLC Coupe",
+    "CLK Class Cabriolet",
+    "CLK Class Coupe",
+    "CLS Class",
+    "CLS Shooting Brake",
+    "E Class",
+    "E Class Cabriolet",
+    "E Class Coupe",
+    "E Class Estate",
+    "E Class Sedan",
+    "EQC",
+    "G Class",
+    "GL Class",
+    "GLA",
+    "GLB",
+    "GLC",
+    "GLE",
+    "M Class",
+    "ML",
+    "S Class",
+    "SL Class Cabriolet",
+    "SLK",
+    "SLK Class",
+    "Sprinter",
+    "V Class",
+    "V250",
+    "Viano",
+    "Vito",
+    "Vito BUS",
+    "W115 Shape Sedan",
+    "X-Class"
+   ],
+   "MG": [
+    "Cyberster",
+    "MG ZS",
+    "MG6",
+    "MGB",
+    "MGF",
+    "TF",
+    "ZR"
+   ],
+   "Mini": [
+    "Clubman",
+    "Cooper",
+    "Cooper 5DR",
+    "Cooper Clubman",
+    "Cooper Convertible",
+    "Cooper Countryman",
+    "Cooper Coupe",
+    "Cooper Paceman",
+    "Cooper Roadster",
+    "Leyland",
+    "Mini ONE"
+   ],
+   "Mitsubishi": [
+    "3000GT/GTO",
+    "ASX",
+    "Colt",
+    "Eclipse Cross",
+    "L300",
+    "Lancer",
+    "Mirage",
+    "Outlander",
+    "Outlander Sport",
+    "Pajero",
+    "Pajero Sport",
+    "Triton",
+    "Xpander"
+   ],
+   "Nissan": [
+    "1 Tonner",
+    "1.8 Ton",
+    "1400",
+    "Almera",
+    "Cabstar",
+    "Grand Livina",
+    "Hardbody",
+    "Interstar",
+    "Juke",
+    "Livina",
+    "Magnite",
+    "Maxima",
+    "Maxima QX",
+    "Micra",
+    "Murano",
+    "Navara",
+    "NP200",
+    "NV",
+    "Nv200",
+    "Nv350",
+    "NV350",
+    "Pathfinder",
+    "Patrol",
+    "Primastar/ NV 200",
+    "Qashqai",
+    "Sani",
+    "Sentra",
+    "Sentra 2013",
+    "Skyline",
+    "SX",
+    "Terra",
+    "Tiida",
+    "UD",
+    "X Trail"
+   ],
+   "Omoda": [
+    "C5",
+    "C9",
+    "Omoda"
+   ],
+   "Opel": [
+    "Adam",
+    "Astra",
+    "Combo",
+    "Corsa",
+    "Corsa Utility",
+    "Crossland",
+    "Crossland X",
+    "Grandland",
+    "Grandland X",
+    "Meriva",
+    "Mokka",
+    "Tigra",
+    "Vivaro",
+    "Zafira"
+   ],
+   "Peugeot": [
+    "107",
+    "107 / 108",
+    "2008",
+    "206",
+    "207",
+    "208",
+    "3008",
+    "306",
+    "307",
+    "308",
+    "406",
+    "407",
+    "5008",
+    "508",
+    "Boxer",
+    "Expert",
+    "Landtrek",
+    "Partner",
+    "RCZ"
+   ],
+   "Porsche": [
+    "911",
+    "Boxster",
+    "Cayenne",
+    "Cayenne Coupe",
+    "Cayman",
+    "Macan",
+    "Panamera"
+   ],
+   "Proton": [
+    "GEN 2",
+    "Saga",
+    "X50",
+    "X70",
+    "X90"
+   ],
+   "Renault": [
+    "Captur",
+    "Clio",
+    "Clio III",
+    "Clio IV",
+    "Duster",
+    "Fluence",
+    "Kadjar",
+    "Kangoo",
+    "Kiger",
+    "Koleos",
+    "Kwid",
+    "Laguna",
+    "Logan",
+    "Megane",
+    "Megane II",
+    "Megane III",
+    "Megane IV",
+    "Megane RS",
+    "Modus",
+    "Premium",
+    "Sandero",
+    "Scenic",
+    "Scenic II",
+    "Scenic III",
+    "Trafic",
+    "Triber",
+    "Twingo"
+   ],
+   "Saic": [
+    "Maxus"
+   ],
+   "Smart": [
+    "Cabrio",
+    "Coupe",
+    "Forfour",
+    "Fortwo"
+   ],
+   "Ssangyong": [
+    "Actyon Sports",
+    "Korando",
+    "Musso"
+   ],
+   "Subaru": [
+    "Crosstrek",
+    "Forester",
+    "Impreza",
+    "Legacy",
+    "Outback",
+    "XV"
+   ],
+   "Suzuki": [
+    "250",
+    "800",
+    "Alto",
+    "AN",
+    "Baleno",
+    "Boulevard",
+    "Celerio",
+    "Ciaz",
+    "DL",
+    "DR",
+    "DRZ",
+    "Eeco",
+    "Ertiga",
+    "Fronx",
+    "Grand Vitara",
+    "GSF",
+    "GSR",
+    "GSX",
+    "GSX-R",
+    "GSX-S",
+    "Ignis",
+    "Jimny",
+    "Kizashi",
+    "RMZ",
+    "S-Presso",
+    "SJ",
+    "Super Carry",
+    "Swift",
+    "SX4",
+    "UR",
+    "Vitara",
+    "VZ",
+    "XL6"
+   ],
+   "Tata": [
+    "Bolt",
+    "Daewoo Novus",
+    "Indica",
+    "Indigo",
+    "LP",
+    "LPT",
+    "Lpta",
+    "Super ACE",
+    "Telcoline",
+    "Tiago",
+    "Ultra",
+    "Ultra 1418",
+    "Xenon"
+   ],
+   "Toyota": [
+    "42-7FG25",
+    "86",
+    "Agya",
+    "Auris",
+    "Avanza",
+    "Avensis",
+    "Aygo",
+    "C-HR",
+    "Camry",
+    "Condor",
+    "Conquest",
+    "Corolla",
+    "Corolla Cross",
+    "Corolla Quest",
+    "Cressida",
+    "Crown",
+    "Dyna",
+    "Etios",
+    "Fortuner",
+    "HI ACE",
+    "Hilux",
+    "Innova",
+    "Land Cruiser",
+    "Land Cruiser 70 Series",
+    "Prado",
+    "Prius",
+    "Quantam",
+    "Quantum",
+    "RAV 4",
+    "Rumion",
+    "Runx",
+    "Rush",
+    "Stallion",
+    "Starlet",
+    "Tazz",
+    "Urban Cruiser",
+    "Venture",
+    "Verso",
+    "Vitz",
+    "Yaris"
+   ],
+   "Volkswagen": [
+    "Amarok",
+    "Arteon",
+    "Beetle",
+    "Caddy",
+    "CC",
+    "Citi",
+    "Constellation",
+    "Crafter",
+    "FOX",
+    "Golf",
+    "Golf 3",
+    "Golf 4",
+    "Golf 5",
+    "Golf 6",
+    "Golf 7",
+    "Golf 8",
+    "Golf Bakkies",
+    "Golf I",
+    "Golf SV",
+    "Jetta",
+    "Jetta 1I",
+    "Jetta 3",
+    "Jetta 4",
+    "Jetta 5",
+    "Jetta 6",
+    "Kombi AND Microbus",
+    "Kombi D/cab",
+    "LT",
+    "Microbus Syncro / T4",
+    "Panel VAN",
+    "Passat",
+    "Polo",
+    "Polo Classic",
+    "Polo Playa",
+    "Polo Vivo",
+    "Scirocco",
+    "Sharan",
+    "T-Cross",
+    "T-ROC",
+    "T5",
+    "T6",
+    "T7",
+    "Taigo",
+    "Tiguan",
+    "Touareg",
+    "Touran",
+    "Transporter",
+    "UP",
+    "Volksbus"
+   ],
+   "Volvo": [
+    "850",
+    "C30",
+    "C70",
+    "FH",
+    "FM",
+    "S40",
+    "S60",
+    "S80",
+    "S90",
+    "V40",
+    "V50",
+    "V60",
+    "V70",
+    "V90",
+    "XC 90",
+    "Xc40",
+    "Xc60",
+    "Xc70",
+    "Xc90"
+   ],
+   "Zotye": [
+    "Nomad"
+   ]
+  }
+ },
+ "aliases": {
+  "autotrader": {
+   "vw": "Volkswagen",
+   "volkswagon": "Volkswagen",
+   "mercedes benz": "Mercedes-Benz",
+   "mercedes-benz": "Mercedes-Benz",
+   "mercedes": "Mercedes-Benz",
+   "landrover": "Land Rover",
+   "land-rover": "Land Rover",
+   "range rover": "Land Rover",
+   "great wall motors": "GWM",
+   "great wall": "GWM",
+   "greatwall": "GWM",
+   "mini": "Mini",
+   "mini cooper": "Mini",
+   "kia": "Kia",
+   "alfa romeo": "Alfa Romeo",
+   "alfaromeo": "Alfa Romeo",
+   "gac motor": "GAC",
+   "riddara": "Geely"
+  },
+  "webuycars": {
+   "vw": "Volkswagen",
+   "volkswagon": "Volkswagen",
+   "vokswagen": "Volkswagen",
+   "mercedes benz": "Mercedes-Benz",
+   "mercedes-benz": "Mercedes-Benz",
+   "mercedes": "Mercedes-Benz",
+   "landrover": "Land Rover",
+   "land-rover": "Land Rover",
+   "range rover": "Land Rover",
+   "range-rover": "Land Rover",
+   "great wall motors": "GWM",
+   "great wall": "GWM",
+   "greatwall": "GWM",
+   "mini": "Mini",
+   "mini cooper": "Mini",
+   "kia": "KIA",
+   "nissan": "Nissan",
+   "baic": "Baic",
+   "jac motors": "JAC",
+   "jaecoo": "Jaecoo",
+   "jetour": "Jetour",
+   "omoda": "Omoda",
+   "alfa romeo": "Alfa Romeo",
+   "alfaromeo": "Alfa Romeo"
+  }
+ },
+ "filed": [
+  [
+   "Abarth",
+   "\\| (?:ABARTH )?(500|595|695)\\b",
+   [
+    "$1",
+    "500/695"
+   ]
+  ],
+  [
+   "BMW",
+   "\\| GRAN TURISMO",
+   [
+    "5 Series Gran Turismo",
+    "5 Series"
+   ]
+  ],
+  [
+   "BMW",
+   "\\| 6\\d\\d\\w* GRAN TURISMO",
+   [
+    "6 Series Gran Turismo",
+    "6 Series"
+   ]
+  ],
+  [
+   "BMW",
+   "\\| 3\\d\\d\\w* GT\\b",
+   [
+    "3 Series GT"
+   ]
+  ],
+  [
+   "BMW",
+   "ACTIVE TOURER",
+   [
+    "2 Series Active Tourer",
+    "2 Series Active Tour"
+   ]
+  ],
+  [
+   "BMW",
+   "\\| 1 M COUPE",
+   [
+    "1 Series"
+   ]
+  ],
+  [
+   "Baic",
+   "\\| B40",
+   [
+    "B40",
+    "B40 Plus"
+   ]
+  ],
+  [
+   "BYD",
+   "\\| SHARK",
+   [
+    "Shark",
+    "Shark 6"
+   ]
+  ],
+  [
+   "Chery",
+   "TIGGO (4 )?CROSS",
+   [
+    "Tiggo Cross"
+   ]
+  ],
+  [
+   "Chery",
+   "\\| TIGGO 4\\b",
+   [
+    "Tiggo 4",
+    "Tiggo 4 Pro"
+   ]
+  ],
+  [
+   "GWM",
+   "\\| 2\\.\\d .*HOVER",
+   [
+    "Hover"
+   ]
+  ],
+  [
+   "GWM",
+   "\\| ORA [34]00",
+   [
+    "Ora 03",
+    "Ora"
+   ]
+  ],
+  [
+   "Geely",
+   "\\| RD6",
+   [
+    "Riddara"
+   ]
+  ],
+  [
+   "Hyundai",
+   "\\| GRAND I10",
+   [
+    "Grand i10",
+    "i10"
+   ]
+  ],
+  [
+   "Hyundai",
+   "\\| BAKKIE",
+   [
+    "H-100",
+    "H100"
+   ]
+  ],
+  [
+   "iCaur",
+   "\\| O3T",
+   [
+    "03T"
+   ]
+  ],
+  [
+   "Ineos",
+   ".",
+   [
+    "Grenadier"
+   ]
+  ],
+  [
+   "Infiniti",
+   "\\| M\\d.*Q70",
+   [
+    "Q70"
+   ]
+  ],
+  [
+   "Infiniti",
+   "\\| FX",
+   [
+    "FX",
+    "FX/QX70"
+   ]
+  ],
+  [
+   "Jaguar",
+   "\\| XKR",
+   [
+    "XKR",
+    "XK"
+   ]
+  ],
+  [
+   "KIA",
+   "\\| GRAND SEDONA",
+   [
+    "Grand Sedona",
+    "Sedona"
+   ]
+  ],
+  [
+   "Land Rover",
+   "EVOQUE",
+   [
+    "Range Rover Evoque",
+    "Evoque"
+   ]
+  ],
+  [
+   "Land Rover",
+   "VELAR",
+   [
+    "Range Rover Velar",
+    "Velar"
+   ]
+  ],
+  [
+   "Land Rover",
+   "\\| FREELANDER (II|2)\\b",
+   [
+    "Freelander 2"
+   ]
+  ],
+  [
+   "Lexus",
+   "\\| RC\\b",
+   [
+    "RC",
+    "IS"
+   ]
+  ],
+  [
+   "Mahindra",
+   "\\| .*SCORPIO.*(P\\/U|PIK)",
+   [
+    "Scorpio Pik Up",
+    "Scorpio"
+   ]
+  ],
+  [
+   "Mahindra",
+   "\\| .*SCORPIO (?!-?N)",
+   [
+    "Scorpio"
+   ]
+  ],
+  [
+   "Mazda",
+   "\\| BT-50",
+   [
+    "BT-50",
+    "BT 50 Series"
+   ]
+  ],
+  [
+   "Mercedes-Benz",
+   "\\| \\d+ VITO",
+   [
+    "Vito"
+   ]
+  ],
+  [
+   "Mercedes-Benz",
+   "\\| CLC",
+   [
+    "CLC",
+    "CLC Coupe"
+   ]
+  ],
+  [
+   "Mercedes-Benz",
+   "\\| ((AMG|MAYBACH) )?GLS",
+   [
+    "GLS",
+    "GL Class"
+   ]
+  ],
+  [
+   "MG",
+   "\\| ZS ?PRO",
+   [
+    "ZS Pro",
+    "MG ZS"
+   ]
+  ],
+  [
+   "MG",
+   "\\| ZS\\b",
+   [
+    "ZS",
+    "MG ZS"
+   ]
+  ],
+  [
+   "Mini",
+   "CLUBMAN",
+   [
+    "Clubman"
+   ]
+  ],
+  [
+   "Mini",
+   "COUNTRYMAN",
+   [
+    "Countryman",
+    "Cooper Countryman"
+   ]
+  ],
+  [
+   "Mini",
+   "PACEMAN",
+   [
+    "Paceman",
+    "Cooper Paceman"
+   ]
+  ],
+  [
+   "Mini",
+   "CABRIO|CONVERT",
+   [
+    "Convertible",
+    "Cooper Convertible"
+   ]
+  ],
+  [
+   "Mini",
+   "\\| COOPER (C|E|60|ESSENTIAL)\\b|\\(F6[56]\\)",
+   [
+    "Cooper"
+   ]
+  ],
+  [
+   "Mini",
+   "\\| (MINI )?(COOPER|ONE|JCW)\\b",
+   [
+    "Hatch"
+   ]
+  ],
+  [
+   "Nissan",
+   "\\| HARDBODY",
+   [
+    "Hardbody",
+    "NP300 Hardbody"
+   ]
+  ],
+  [
+   "Opel",
+   "\\| CORSA LITE 1\\.2T",
+   [
+    "Corsa"
+   ]
+  ],
+  [
+   "Opel",
+   "\\| CROSSLAND (?!X)",
+   [
+    "Crossland"
+   ]
+  ],
+  [
+   "Opel",
+   "\\| GRANDLAND (?!X)",
+   [
+    "Grandland"
+   ]
+  ],
+  [
+   "Porsche",
+   "\\| 718 (BOXS?TER|SPYDER)",
+   [
+    "718 Boxster",
+    "Boxster"
+   ]
+  ],
+  [
+   "Porsche",
+   "\\| BOXS?TER",
+   [
+    "Boxster"
+   ]
+  ],
+  [
+   "Porsche",
+   "CAYENNE",
+   [
+    "Cayenne"
+   ]
+  ],
+  [
+   "Renault",
+   "\\| GRAND SCENIC",
+   [
+    "Grand Scenic",
+    "Scenic"
+   ]
+  ],
+  [
+   "Smart",
+   "\\| (?:SMART )?(COUPE|CABRIO)\\b",
+   [
+    "$1",
+    "Fortwo"
+   ]
+  ],
+  [
+   "Subaru",
+   "\\bWRX\\b",
+   [
+    "WRX",
+    "Impreza"
+   ]
+  ],
+  [
+   "Suzuki",
+   "\\| .*DZIRE",
+   [
+    "Dzire",
+    "Swift"
+   ]
+  ],
+  [
+   "Toyota",
+   "\\| (L\\/CRUISER FJ 4|FJ CRUISER)",
+   [
+    "FJ Cruiser",
+    "Land Cruiser"
+   ]
+  ],
+  [
+   "Toyota",
+   "\\| L\\/CRUISER FJ",
+   [
+    "Land Cruiser FJ",
+    "Land Cruiser"
+   ]
+  ],
+  [
+   "Toyota",
+   "\\bPRADO\\b",
+   [
+    "Prado",
+    "Land Cruiser Prado"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| (T\\d|TRANSPORTER).*KOMBI",
+   [
+    "Kombi",
+    "Kombi AND Microbus"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| (T\\d|TRANSPORTER).*CARAVELLE",
+   [
+    "Caravelle"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| (T\\d|TRANSPORTER).*CALIFORNIA",
+   [
+    "California"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| T([567])",
+   [
+    "T$1",
+    "Transporter"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| .*\\bUP!",
+   [
+    "Up"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| (VELOCITI|CHICO|TENACITI)",
+   [
+    "Citi Golf",
+    "Citi"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "VIVO",
+   [
+    "Polo Vivo"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| POLO CROSS",
+   [
+    "Cross Polo",
+    "Polo"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| GOLF (VIII|8)\\b",
+   [
+    "Golf 8"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| GOLF (VII|7)\\b",
+   [
+    "Golf 7"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| GOLF (VI|6)\\b",
+   [
+    "Golf 6"
+   ]
+  ],
+  [
+   "Volvo",
+   "\\| V40 CC\\b",
+   [
+    "V40 Cross Country"
+   ]
+  ],
+  [
+   "Volvo",
+   "\\| V60 CC\\b",
+   [
+    "V60 Cross Country"
+   ]
+  ]
+ ]
+}

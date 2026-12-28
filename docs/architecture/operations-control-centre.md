@@ -4,7 +4,7 @@
 
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Replaces early stages 1–5 WIP description (historical Git history retained). Source inspected, live provider settings separately dated; no actual ops DB provisioning or incident mutation. [HA](ha-plan.md), [audit](audit-and-logging.md), [background](background-processing.md), [API](api-architecture.md).
 
-## Recon research review (#1414, in review)
+## Recon research review (#1414)
 
 Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
 
@@ -166,7 +166,7 @@ All below under /api/operations. Admin reads require current app session, except
 | Route | Contract |
 | --- | --- |
 | GET /live | {status:alive}; process only, no DB |
-| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend) |
+| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend; economy mode on the development stage reuses a good answer for six hours, #1577, but the Operations diagnostics never reuse a finished answer, only a check already running) |
 | GET /status | OPS_STATUS_TOKEN >=24 chars, constant-time comparison; missing/short404, bad401, separate ops store only; 503 unavailable; no topology/settings |
 | GET /snapshot | Local snapshot plus shared status/controls |
 | GET /history?hours= | 1–168h, minute points |
@@ -229,7 +229,7 @@ Use [configuration register](configuration-register.md) for complete names and d
 
 | Symptom | Verify and safe next step |
 | --- | --- |
-| Snapshot unavailable | Check external live/ready, API host, business DB auth; use dedicated status path if configured |
+| Snapshot unavailable | Check external live/ready, the `readiness` lines in the system log (they name the failed check, #1576), API host, business DB auth; use dedicated status path if configured |
 | Shared schema_outdated | Inspect schema/grants and independence read-only; apply reviewed migration to correct DB, never primary. The notice on Incidents gives the server's own reason (#1499); it used to say that `OPS_DATABASE_URL` was off |
 | Unknown or stale | Check sample age and source; lack of traffic not recovery; obtain fresh safe observation |
 | DB pool/latency | Distinguish cold start, pool wait, query time, locks, max connections; no raw credential/SQL values in logs |
@@ -458,7 +458,7 @@ A successful **Postmark connection check** measures access only. If there are no
 
 The [send adapter](../../backend/notifications/channels/email/postmark.py) records the attempt after validation and marks its request to skip duplicate HTTP measurement. The [meter](../../backend/core/ops_telemetry.py) keeps aggregate timings and counts, never addresses, message identifiers, credentials or content. A restart clears local counters. The existing admin snapshot, data flows and collector consume these readings with no extra polling or provider traffic. Reverting both changes restores the previous grouping. Tests cover ambiguous replies, refusals, throttling, transport failures, duplicate counts, inactive periods and server-specific readings in `test_notifications_postmark.py` and `operationsNoc.test.tsx`.
 
-## Security wall workflow (#1053, in review)
+## Security wall workflow (#1053)
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
@@ -474,7 +474,7 @@ Open **Audit integrity** on the live Security NOC for the most recent signed com
 
 Open Operations → Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. An unpaid credit bundle is owed but never puts a payer on hold, so it raises no hold warning here or on the NOC overview, and charges paid with credits are left out of the share Lago accepted (#1499). A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
-## Recovery on the wall and in Protection (#1158, in review)
+## Recovery on the wall and in Protection (#1158)
 
 The private recovery reader replaces the generic backups probe when configured. The wall uses the resulting state and short reason. Encryption & backups distinguishes copy completion from the last verified snapshot and restore time, shows row and file totals, and provides the next action. A failed restore retains the earlier verified time. A partial or malformed response cannot clear an incident. Fallback counters cover the current API process. Confirm delivery independently if the external operations store is paused.
 
@@ -608,15 +608,15 @@ Treat access exchange like renewal when separating background traffic from user 
 
 The [freshness clock](../../mobile/src/features/operations/useReadingClock.ts) tracks separate deadlines for main, database and edge readings. It checks visibility, page resume and system time changes. Only a transition in freshness or changed inputs require a new wall calculation. The displayed clock continues to tick separately and source polling intervals stay unchanged.
 
-## Blocking an IPv6 address (#1459, in review)
+## Blocking an IPv6 address (#1459)
 
 Blocking an IPv6 address blocks its whole /64 network, which is one home, phone or server. The audit entry shows the network with `/64`. The check that refuses your own address compares networks too. Releasing the block takes any address in that network. IPv4 is unchanged.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
-Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499, in review). Every admin can read them. The actions Release order, Attach and Dismiss use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499-in-review).
+Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499). Every admin can read them. The actions Release order, Attach and Dismiss use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
 
 ## Verification recovery and monitoring (#1470)
 
@@ -713,6 +713,6 @@ The [isolated confirmation page](../../backend/routes/outside_guest.html) serves
 
 For [purchase requests](../modules/outside-sales.md), distinguish email delivery from a buyer decision. The manager report resolves terminal failures in the outside_purchase outbox channel even when the sale still says queued. Provider acceptance does not prove the buyer opened the message. Direct the manager to the sale for a controlled correction or replacement. Keep contact details, signed fragments, cookies, codes and submitted prices out of operational incident notes.
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Development inspection assistance · #1350 (PR #1349)
 
 Running costs now distinguishes inspection condition extraction, still-photo analysis and confirmed voice duration. The voice group records terminal provider counters and missing final readings; USD audio estimates are separate from token pricing and included in the current and production estimates. Unclassified voice time is priced conservatively. Cross-worker and crash reconciliation, per-vehicle attribution and provider/device testing are outstanding; do not infer invoice completeness from these figures. See [Inspection assistance](../modules/inspection-assistance.md) and [Running costs](../modules/running-costs.md).

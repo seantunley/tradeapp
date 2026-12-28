@@ -4,7 +4,7 @@
 
 The Give Cover change uses existing tables and requires no data migration. After rollback, older cards omit the opening revision and the phone waits for live detail. During recovery compare [the combined read and ordinary cursors](../../backend/tests_docstore/test_cover_opening.py) with synthetic data. Confirm that a withdrawn vehicle is refused, certificate access follows the current offer and repeated view writes leave a single audited record.
 
-## Recovering recon costs (#1414, in review)
+## Recovering recon costs (#1414)
 
 Restore submissions, suppliers and `recon_costs` to the same recovery point. Compare a completed vehicle’s line revisions and actual costs with workshop invoices before relying on summary totals. Verify the review queue separately. Let expired research claims lapse and require a fresh request for missing work to avoid replaying a charge. See [recon estimates](../modules/recon-estimates.md).
 
@@ -84,7 +84,7 @@ flowchart TD
  V -->|Fail| H[Keep isolated and investigate]
 ```
 - For a frontend failure, compare the Cloudflare release with the last known good export. Roll back the static Worker or test the [AWS copy](../modules/web-recovery.md) in isolation. Confirm API compatibility, service worker updates and cache behaviour.
-- API failure: compare actual deploy SHA, logs and readiness; rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
+- API failure: compare actual deploy SHA, logs and readiness (a `readiness` log line names the check that failed, #1576); rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
 - Database loss/corruption: suspend writes, establish last known-good time and suspected bad transactions, restore branch separately, preserve damaged branch for evidence. Reconcile objects and outbox before enabling writes; avoid duplicate external charges.
 - R2 loss: restore object inventory or retained DB copies only after manifest reconciliation. Missing objects cannot be repaired by PostgreSQL PITR alone.
 - Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
@@ -138,7 +138,7 @@ histograms and empty recent connection and acquisition failure lists. The operat
 collector never persists them, so a database restore cannot recover them. Record the
 observation and process start times privately before a planned restart. During an
 outage the operator endpoint may itself lose authentication. Use external probes and
-the readiness checks in the recovery drill to establish the time service returned.
+the readiness checks in the recovery drill to establish the time service returned. In economy mode (development) a good readiness answer is reused for six hours (#1577), so restart the API or open the Operations diagnostics for a fresh one.
 
 ### Market checks after a restart (#982)
 
@@ -152,7 +152,7 @@ Private certificates are not stored or restored as personalised PDF objects. Rec
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.
 
-### Recovering interrupted media writes (#923 and #925, in review)
+### Recovering interrupted media writes (#923 and #925)
 
 After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) for uploads, submissions and re-submissions first record a short-lived hold row in `photo_uploads` (id `hold-…`) under the sweep lock, then store the files with no lock held, then take the lock again only to swap the references and delete the hold (#923). Every sweep keeps the keys a hold names, so files written during an interruption survive until the hold expires. A failed write releases its hold. If a hold has expired before the swap, the write stores its files under the lock as before. Recovery checks and the R2 certification snapshot skip hold rows, so a restore taken mid-write may contain a hold that simply expires. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
 
@@ -174,7 +174,7 @@ After restoring a newer inspection, confirm that tyre and rim slot IDs resolve s
 
 Restore the matching server, the map JSON and all three WebP illustrations. Restore the submission, its `submission_media` manifest and the private objects together. Compare `panel_photo_ids` against the manifest and retrieve an original and a later addition through the owner account. Confirm a new report shows the findings while leaving the photos private.
 
-## Sessions after a restore (#714, in review)
+## Sessions after a restore (#714)
 
 Every request checks the sign-in's row in `session_families`. After a restore to an earlier point, anyone who signed in
 after that point has no row and must sign in again. A sign-out made after that point is lost too, so its token could work
@@ -188,7 +188,7 @@ After restoring regional accounts, verify that [startup](../../backend/core/star
 
 Before testing invitation or password recovery after a restore, check the email provider under Notifications in the cockpit: every email goes through it ([#1297](https://github.com/seantunley/tradeapp/issues/1297)), and nothing is sent while the layer is off, sending is paused or email is switched off.
 
-## Recon link recovery (#609, in review)
+## Recon link recovery (#609)
 
 Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
 
@@ -218,7 +218,7 @@ After replacing a development API, confirm the intended stage before restoring t
 
 For commercial recovery, keep the development binding out of the replacement. Restore the approved hostname and verify zone analytics through the [production checklist](deployment-and-release.md). Never treat the test counters as proof that firewall protection recovered.
 
-## Recovering security monitoring (#1053, in review)
+## Recovering security monitoring (#1053)
 
 Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
 
@@ -242,7 +242,7 @@ Check the responding instance and wait for its next authorised send. The local E
 
 For a development web outage, [select and test a retained export](../modules/web-recovery.md) by digest. Check the independent API path, allowed web origin, cookies, challenge and media before moving users. A successful ZIP check only proves recoverability of static assets. Restore a previous release through the same workflow if the new site fails acceptance. Keep the original gateway intact for failback.
 
-## Rehearsal of an encrypted recovery point (#1158, in review)
+## Rehearsal of an encrypted recovery point (#1158)
 
 The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
 
@@ -276,7 +276,7 @@ After restoring or switching object stores, start a fresh API process for the re
 
 For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
 
-## Restoring the light copy of a car (#1459, in review)
+## Restoring the light copy of a car (#1459)
 
 A dump holds the definition of `submissions.light`, not its values. PostgreSQL works them out again as the rows are restored, so there is nothing extra to back up or to compare. A database restored from before this change has no such column. Run the owner job on it before a restricted server starts, or the server refuses with "The light copy is missing". An older release runs on a restored database either way, because it ignores the column.
 
@@ -321,11 +321,11 @@ The Operations remediation picker fetches up to 50 eligible operators in email o
 
 After restoring media, check a standard display photo with its submission and manifest from the same recovery point. Verify that a revoked viewer cannot revalidate the URL. The combined lookup adds no durable state.
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Operations, Ownership History lists those orders with their references (#1499). Ask the supplier about each one before releasing it, because a restored database may lack an order or a report that did arrive. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Support recovery (#1472, in review)
+## Support recovery (#1472)
 
 Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
 
@@ -337,7 +337,7 @@ A draft save that brings no new photo bytes no longer waits for the photo store'
 
 The admin's Home totals, the outcome counts and the [reward balances](../../backend/routes/rewards.py) are added up from the records on every read. No total is stored, so a restored database needs no summary rebuilt and can't show a total that disagrees with its records. They do rely on the indexes the owner job builds. Without them the answers are the same but slower.
 
-## Restored covers and first reports (#1499, in review)
+## Restored covers and first reports (#1499)
 
 [Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.
 
@@ -347,7 +347,7 @@ Restoring a removed dealer from the trash restores the account only. Covers that
 
 Alert and undelivered-notice emails spell the brand "TradeApp". [Request counting](../../backend/core/ops_inbound.py) recognises the phone app by both spellings of its name, so older installed apps are still told apart after a restore or a rollback.
 
-## Photos of a car completed after its deal (#1533, in review)
+## Photos of a car completed after its deal (#1533)
 
 Completing a car loaded unseen adds no store and no new kind of reference. The [photo store](../../backend/core/photo_store.py) writes the car's manifest once, with the saved and the new recon and inspection photos, in the same transaction as the record. After a restore the two therefore agree, and the offline checker finds these photos as it finds any other. A save that fails leaves its new files unnamed, for the sweep to remove.
 

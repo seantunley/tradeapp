@@ -9,7 +9,7 @@
 
 The client excludes generic Other slots in `pendingRepairs`, and the server returns no pricing operations for those IDs in `options_for`. A badge or clip recorded there can retain the dealer’s spoken or typed amount. Its free text does not trigger a market search or select a supplier rate for an unrelated repair. The recording upload and playback paths use TradeApp media storage, without an additional AI request.
 
-## Recon searches and photo hints (#1414, in review)
+## Recon searches and photo hints (#1414)
 
 A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
 
@@ -110,7 +110,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
 | CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs. `reseal` moves a report file to a new encryption key without asking the supplier again (#1499) |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
-| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459, in review) |
+| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459). A failed lookup's log line gives the reason in our own fixed words, or the error's type; for a 429 it says whether the vendor named a quota or too many requests, and the seconds to wait when it gives a plain number. The vendor's own text is never logged (#1575). After a failed or empty answer a dealer's order for the same VIN is not sent again for five minutes; it gets the same answer (#1579). Partners are never answered from that hold, so each of their recorded supplier calls is a real one. The hold is in the server's memory, so a restart ends it |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |
 | Ferrari / Porsche | [ferrari_vin.py](../../backend/services/ferrari_vin.py), [porsche_vin.py](../../backend/services/porsche_vin.py) | Manufacturer VIN-specific data |
 | Mercedes | [mbtools_client.py](../../backend/services/mbtools_client.py) | Manufacturer data |
@@ -137,7 +137,7 @@ answer without a price. A figure that is not a finite positive number counts as 
 is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
-## TransUnion by M&M code (#1120, in review)
+## TransUnion by M&M code (#1120)
 
 TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
 [lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
@@ -279,14 +279,18 @@ A security operator can stop listing-site reads from the Operations console (Con
 
 - A later delivery's title holders added to owners on record (`_keep_known_owners`) keep the newest `MAX_OWNERS` (100) rows, so repeated deliveries can't grow the stored summary (#1094). The admin reports card passes only title-holder rows to the timeline for a record without owners, as the Car Feed VIN view does.
 - Plate recovery for an ownership order reads the licence-disc original from the photo store directly; the temporary fallback from before the store is gone (#597).
-- That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459, in review). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
-- The saved barcode text gets the same check (#1493, in review). `_kredo_order` passes the car's VIN to `_extract_plate_from_license_disk`, which raises `OtherCarsDisc` when the text holds another whole VIN. The order stops before the photo is read, so nothing is paid for. The app fills Registration in from the scan, so when the VINs differ a Registration that also appears in the text is refused too, and only a different one is sent. A VIN written with spaces in its own field still counts. Text with no whole VIN gives no verdict. Lists and vehicle pages call the reader without a VIN and show the plate as before.
+- That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
+- The saved barcode text gets the same check (#1493). `_kredo_order` passes the car's VIN to `_extract_plate_from_license_disk`, which raises `OtherCarsDisc` when the text holds another whole VIN. The order stops before the photo is read, so nothing is paid for. The app fills Registration in from the scan, so when the VINs differ a Registration that also appears in the text is refused too, and only a different one is sent. A VIN written with spaces in its own field still counts. Text with no whole VIN gives no verdict. Lists and vehicle pages call the reader without a VIN and show the plate as before.
 - A push carries the screen to open (`action_url`). The app opens only the paths in [pushOpen](../../mobile/src/features/notifications/pushOpen.ts). `/vin-reports`, sent with "Ownership history ready", was missing, so that tap opened nothing (#1499). A test now reads every path the server sends and fails when the app doesn't know one.
 - Android notifications use the brand green `#22C78A`, the same as `mobile/app.json` (#1075).
 
 ## Supplier orders and their named event (#326)
 
 The ownership report order, its automatic re-order and the accident and claim history lookup write `report.ordered` in the same transaction as the stored order or answer. The supplier call stays outside the transaction, so a slow supplier never holds a database connection. A re-order the record has moved past records no event, as before.
+
+## The car's own province (#1558)
+
+The province picked for a car stays inside TradeApp. No supplier request carries it, and the market listings searches don't use it. Repair-cost research still sends the dealership's province, where the work is done.
 
 ## Which VIN the accident lookup uses (#1509)
 
@@ -328,23 +332,46 @@ Compare mixed fuel and transmission results, conflicting body types and differen
 
 Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim words, such a derivative has an engine figure and nothing else, and `same_trim` refused every pair without a real trim word. So an E 220d Cabriolet advert never matched our E 220d CABRIOLET exactly: the app's default view (exact, the car's own year) showed nothing, and the adverts only appeared under All adverts. Now, when neither side has a trim word, a three-digit model number ("220", "320", "250C") that is the same on both sides is an exact trim; a different number ("E 200") or an extra trim word on the advert ("320i M Sport") is not. A bare engine size ("1.5") still never names a trim. Fuel, gearbox and body are still checked as before.
 
+## Each site's own names and wording (#1582, in review)
+
+A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that. AutoTrader files no Sports there and WeBuyCars only some. The same fault touched most makes.
+
+**The name searched.** [siteModel](../../mobile/src/features/vehicle/siteModel.ts) picks the model from the site's own list ([AutoTrader](../../mobile/src/data/autotraderCatalogue.ts), [WeBuyCars](../../mobile/src/data/webuycarsCatalogue.ts), both read from the sites on 28 December 2026). The derivative leads, a short table covers the cars whose own words don't say where a site files them, and nothing is guessed: a car the site doesn't list keeps our name and finds nothing. Omoda is a make of its own on both sites, and AMG and Maybach are on AutoTrader.
+
+**The market estimate uses the same names.** The server starts its own searches for the estimate, so [site_names](../../backend/services/site_names.py) applies the app's rules there. Its lists are a copy written from the app's by `siteNamesShared.test.ts`, never by hand. That test and `test_site_names.py` compare both sides on every car in the catalogue file, so neither can change alone. Before, the estimate took the name from whatever search was still kept: with none it asked for the wrong car, and a kept Mercedes-AMG search could be used for a C200.
+
+**Several names for one car.** WeBuyCars files one car under more than one name: a Golf 7 under "Golf 7" or "Golf", some Range Rover Sports under "Range Rover", an Omoda C5 under "C5" or "Omoda", and that under Omoda or Chery. [webuycars_models](../../backend/services/webuycars_models.py) lists them. All the names go in the one search request, and an advert counts only when its name and variant are the car's.
+
+**Engine wording.** Land Rover and Jaguar adverts name the engine by code ("SE TDV6", "D180", "P250") where our catalogue gives its power ("3.0D SE (190KW)"). [engine_words](../../backend/services/engine_words.py) turns both into the same facts: power, cylinders, tune, charging and wheelbase. Two adverts that state different facts are never the same car. For the other makes, a stated power more than 4 kW apart a different number of seats, or a different engine size when both give one now rules an exact match out, and a word that means the same thing ("Auto", "2.0T" beside "2.0") no longer does when only one side says it.
+
+**Kept results.** The advert's facts gained seats and power, so `FEATURE_VERSION` is 3 and each kept result is read again once.
+
+Measured against the same saved adverts (up to about 50 a model, so the figures compare with each other only) for the 7,264 versions sold since 2006:
+
+| | AutoTrader before | AutoTrader now | WeBuyCars before | WeBuyCars now |
+|---|---|---|---|---|
+| Searched under a name the site has | 6,357 | 6,984 | 6,423 | 6,574 |
+| At least one exact match | 1,515 | 2,150 | 1,854 | 1,987 |
+
+The cars left are ones the site had no adverts for that day. `siteNamesCatalogue.test.ts` runs every car in the catalogue file through the names and fails when more of them stop matching. When a site renames a model, update its list and, where the derivative doesn't name it, the table.
+
 ## Protected image delivery (#1444)
 
 A signed [display request](../../backend/routes/submissions.py) can resolve the vehicle access fields and matching public WebP entry alongside the session. Permission checks still precede any object read or conditional response. Private positions and legacy media use the dedicated lookup. Blob storage and object names stay unchanged.
 
-## Supplier answers and the light copy (#1459, in review)
+## Supplier answers and the light copy (#1459)
 
-Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444, in review).
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition. Lists also no longer open the full record, supplier answers included, of a car they leave out (#1444).
 
-## Ownership service hours (#1449, in review)
+## Ownership service hours (#1449)
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
 
-## Dealership name on a new valuation (#1499, in review)
+## Dealership name on a new valuation (#1499)
 
 [The submission builder](../../backend/services/submission_builder.py) reads the car's dealership once by id and stores its present name on the car. The read is of our own database: no supplier is asked, and nothing sent to a supplier changed.
 
-## Ownership orders for the Trust Report (#1479, in review)
+## Ownership orders for the Trust Report (#1479)
 
 The ownership order record (`reports.kredo_cartrust`) now carries `sections`, which says what the order is for: `ownership`, `finance` or both. One supplier call delivers both, because finance history is the report's title holders (#1087).
 
@@ -355,7 +382,7 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 - New valuations start with an empty `trust_report_sections` list ([submission builder](../../backend/services/submission_builder.py)). It is a few short codes, so it is small enough for the light copy.
 - No new supplier, credential or call.
 
-## At most one paid call per need (#1499, in review)
+## At most one paid call per need (#1499)
 
 | Supplier call | What stops a second payment |
 | --- | --- |
@@ -374,7 +401,7 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 
 ## Advert details in the market listings (#1529)
 
-**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts and the warning labels leave the module; phone numbers, sales people and everything else on the page are dropped.
+**AutoTrader.** The search page doesn't carry the previous owners, the service history, the last update or the seller's note. [advert_details](../../backend/services/advert_details.py) reads them from the advert's own page: about 29 KB compressed and 0.4 seconds each, measured on 12 adverts on 25 December 2026. Only a link of the form `/car-for-sale/<make>/<model>/.../<number>` on AutoTrader's own host is ever requested, and the page's data must carry the same advert number. Only those four facts, the warning labels and the service interval leave the module; phone numbers, sales people and everything else on the page are dropped.
 
 - The connection to a site stays open for a minute after a read, so the next advert doesn't set one up again (#1540).
 - One read serves every dealer for 24 hours. A failed read is remembered for 2 minutes. Details are kept in memory, or in Redis with the shared worker, and never in the vehicle market database.
@@ -384,6 +411,8 @@ A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production yea
 - `LIVE_LISTINGS_ENABLED` and the live listings kill switch stop these reads and the answers already held.
 
 **Warning labels.** `warnings` reads the seller's note for "Stolen and recovered", "Rebuilt" (or the "code 3" status) and "Accident damaged". Denials, rebuilt engines or gearboxes, and a dealer's own advertising are left out. Each is read clause by clause: a denial holds through the list it starts ("not stolen and recovered, accident damaged or rebuilt"), and one "no" at the end answers the whole question ("stolen and recovered, accident damaged or rebuilt? No"), while "no finance available" or "trade-ins welcome" beside a disclosure leaves its label in place. When in doubt there is no label, so a missing label is not proof of a clean history.
+
+**The list itself (#1565).** With `MARKET_QUEUE_ENABLED=1` a request waits up to 2.5 seconds for its search to come out of the shared queue before it answers `pending`. AutoTrader's first page says how many there are, and pages 2 and 3 are then read together, within the limit of two requests at a time for the site.
 
 **WeBuyCars.** `webuycars_condition` in [live_listings](../../backend/services/live_listings.py) takes the condition grade (1 to 5), the category (Certified, Ready or Note), the service history and the roadworthy issues from the search answer already read, so they cost no request. Results saved for later (`market_snapshots`) carry it too. Those saved before the release that added it did not, and were served for up to six hours, so the cards had no grade or condition. `FEATURE_VERSION` in [market_queue](../../backend/services/market_queue.py) now goes up whenever a kept advert gains a field, and a test fails when a field changes without it (#1540). It covers both stores: `market_snapshots`, and the shared result Redis keeps for 30 minutes, which starts with the version it was made in. A result of another version is read again. The admission script replaces it with the job in one step, so everyone else joins that one read. While the site is paused or a limit is reached, the older Redis result is shown instead of nothing. The site's interactive condition report is closed to automated readers in its robots.txt, and TradeAPP doesn't request it. The search answer says nothing about stolen, recovered or salvage cars: none of its fields did for 121 adverts on 25 December 2026.
 
@@ -398,13 +427,51 @@ No supplier is called more or less often. [Home's figures](../../backend/service
 
 One search covers at most 15 production years. A version sold for longer, such as the Land Cruiser 79 (2009 to 2026), is searched over the 15 years around the car's own year (`within_limit`, #1499). The listings, the queue's own check and the market estimate use the same limit. Such a search used to be refused.
 
-## No supplier is asked when a car loaded unseen is completed (#1533, in review)
+## No supplier is asked when a car loaded unseen is completed (#1533)
 
 The save values nothing and orders nothing: no call to a valuation, history or market supplier is made, and the stored figures stay. The [server tests](../../backend/tests_docstore/test_unseen_completed.py) fail if it values the car. A result worked out from the earlier details, such as a market estimate, is no longer shown once they change, as for any condition edit ([submission_ai.py](../../backend/routes/submission_ai.py)); the save does not ask for a new one. Notices use the existing push and email providers.
 
 ## After the UX check of 25 December 2026 (#1536)
 
 Text added to the ownership report spells the brand "TradeApp". Supplier calls, their claims and their cached answers are unchanged.
+
+## Service intervals (#1569)
+
+How often a car is serviced comes from a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), by make, model, engine and, where a maker changed it, year. Nothing is looked up when a car is loaded, so there is no request, no waiting and no cost. The list was checked on 25 December 2026. It answers 21 483 of the 27 916 cars in the catalogue (77%). For the others the dealer is asked how often the car is serviced, and the dealer can change any figure.
+
+The sources are the maker's own South African pages and booklets first, then dealers and the motoring press. Used-car adverts only benchmark prices; they are not a source for facts about a car (owner, 25 December 2026). When a maker changes an interval, change the rule and its line here together.
+
+| Make | Distance in the list | Source |
+| --- | --- | --- |
+| Volkswagen | 15 000 km | Maker: [service questions](https://www.vw.co.za/en/owners-services/service-and-parts.html/__layer/layers/service---frequently-asked-questions/master.layer) |
+| Suzuki | 15 000 km | Maker: [guide](https://content.suzukiauto.co.za/hubfs/Service%20Maintenance%20Pillar%20Page%20CO%20-%20May%202020/Guide%20to%20extending%20the%20lifespan%20of%20your%20car.pdf?hsLang=en) |
+| Isuzu KB, D-Max, MU-X | 15 000 km | Maker: [news](https://isuzu.co.za/newsroom/isuzu-extends-service-plans-by-two-months) |
+| Hyundai | 15 000 km; light commercial vehicles 10 000 km; Tucson 1.7 diesel 30 000 km. The booklet doesn't say which group the H-1 and Staria people carriers are in, so the dealer is asked | Maker: [2025 booklet](https://cdn.hyundai.co.za/Hyundai_Service_Passport_-_Passenger_Vehicles_2025.pdf) |
+| Kia | 15 000 km | Maker: [manual, petrol engines in South Africa](https://ownersmanual.kia.com/docview/webhelp/doc/af7a2e9f-2fe6-45c3-ba58-4ff01242ce3f/topics/chapter8_4.html). Diesel engines were not confirmed |
+| Nissan | 15 000 km; Magnite 10 000 km | Maker: [Magnite](https://www.nissan.co.za/content/dam/Nissan/za/Maintenance/Magnite-Service-Schedule.pdf), [NP200](https://www.nissan.co.za/content/dam/Nissan/za/Maintenance/NP200.pdf). Dealer: [Navara](https://www.group1nissan.co.za/nissan-navara-service/) |
+| GWM, Haval | 15 000 km | Maker: [2024 guide](https://www.autocitygwm.co.za/wp-content/uploads/sites/7/2024/09/GWM-South-Africa_Vehicle-Warranty-and-Service-Guide_Jan-2024.pdf) |
+| Omoda, Jaecoo | 10 000 km, then every 15 000 km | Maker: [Omoda](https://www.omoda.co.za/owners-guide/warranty), [Jaecoo](https://www.jaecoo.co.za/owners-guide/warranty) |
+| Chery | 15 000 km | Dealer: [Tiggo 4 Pro](https://www.group1chery.co.za/chery-tiggo-4-pro-service) |
+| JAC T8 and T9, 2.0 turbodiesel | 10 000 km, then every 15 000 km. The T9 of 2024, except the Hunter: 10 000 km, then every 20 000 km. Cars from before 2024: every 10 000 km. The T9 plug-in hybrid has no published figure, so the dealer is asked | Maker: brochures for the [T9, December 2026](https://jacmotors.co.za/wp-content/uploads/2026/12/JAC-T9-Brochure-Spec-Brochure-Dec-2026.pdf), the [Hunter, October 2025](https://jacmotors.co.za/wp-content/uploads/2025/10/JAC-T9-Hunter-Spec-Brochure-Oct-2025.pdf) and the [T8, September 2026](https://jacmotors.co.za/wp-content/uploads/2026/09/JAC-T8-2.0-CTi-Spec-Brochure-Sept-2026.pdf); [change of 1 July 2024](https://jacmotors.co.za/jac-motors-extends-service-intervals/). When the T9 went from 20 000 to 15 000 km wasn't announced: 2025 follows the Hunter's brochure of that year |
+| Mahindra Pik Up | 10 000 km, then every 20 000 km | Maker: [S11 brochure](https://www.rolamahindra.co.za/wp-content/uploads/2026/08/20430-Mahindra-Karoo-DC-S11AT-PikUp-Brochure-Nov-2025.pdf). Press, for the S6 |
+| Mahindra XUV 3XO | 15 000 km | New-car specification: [cars.co.za](https://www.cars.co.za/newcars/Mahindra/XUV-3XO/1.2T-AX7L/) |
+| LDV, MG, BAIC, Changan | 15 000 km | Maker: [LDV](https://ldvsouthafrica.co.za/book-a-service/), [MG](https://www.mgmotor.co.za/service-maintenance-plan.html), [BAIC](https://baicwestrand.co.za/wp-content/uploads/2024/06/BAIC-Warranty-Manual-South-Africa-20221014.pdf), [Changan](https://www.changanmotors.co.za/service-plans/) |
+| Subaru, Mitsubishi, Opel | 15 000 km | Maker: [Subaru](https://www.subaru.co.za/owners/maintainence-plan/), [Mitsubishi](https://mitsubishi-motors.co.za/?p=6571) (Triton and Outlander Sport), [Opel](https://opel.co.za/owners.html) |
+| Land Rover | About 26 000 km; Si4 petrol engines about 16 000 km; Defender 2.2 diesel 20 000 km | Maker: [interval change](https://www.landrover.co.za/ownership/service-and-maintenance/faq-service-interval-change.html) for 26 000 km. The figures by engine were read in search results of the same site, not on a page. Its [general questions](https://www.landrover.co.za/ownership/contact-us/faq.html) say newer cars work out their own service, so it is a guide |
+| BMW | About 15 000 km | Retailer: [15 000 km or 12 months](https://www.cfaomobility.co.za/bmw/blog/bmw-service-plans-maintenance-costs-and-ownership-guide/). The [maker](https://www.bmw.co.za/en/service-portal.html) says the car works it out |
+| Mercedes-Benz | About 15 000 km | Maker, other markets: [15 000 km](https://www.mercedes-benz-mena.com/static/pdfs/1-2&3-years-warranty_booklet-ice.pdf), [25 000 km](https://mercedes-benz.com.au/passengercars/services/maintenance.html). [15 000 to 25 000 km](https://www.warrantyextender.co.za/extended-service-plans/mercedes-benz/) is usual in South Africa |
+| Audi | About 15 000 km | Maker, not only South Africa: [oil service 15 000 km, inspection 30 000 km](https://emea-dam.audi.com/adobe/assets/urn:aaid:aem:1a4901c1-9a50-41e9-964f-c9b24983dd6f/original/as/MY23_Audi_Service_Intervals_website.pdf) |
+| Mini | About 20 000 km | Press: [CAR magazine](https://www.carmag.co.za/news/7-cheapest-cars-in-sa-with-a-maintenance-plan-as-standard/) |
+| Toyota | 10 000 km for Hilux, Fortuner diesel, FJ Cruiser, Prado, Land Cruiser 200, Quantum and Etios; 15 000 km for the other cars. The list gives the Land Cruiser 300 the 200's figure. The Land Cruiser 70 and Dyna ask the dealer | Press: [CAR magazine](https://www.carmag.co.za/news/heres-how-toyota-sas-revamped-service-plans-work/), [Corolla Cross](https://citizen.co.za/motoring/2637342/toyota-corolla-cross-video-preview-price-south-africa-2021) |
+| Ford | 15 000 km | Press: [Dealerfloor](https://dealerfloor.co.za/dont-underestimate-the-value-of-a-good-service?token=n9) |
+| Honda | 15 000 km; CR-V 1.5 turbo 10 000 km | Press: [HR-V](https://www.cars.co.za/motoring-news/honda-hr-v-2022-review/127518/). New-car specification: [CR-V](https://www.car-specs.za.net/honda/cr-v/1-5t-exclusive-cvt-february-2024/) |
+| Mazda, Peugeot | 15 000 km | Workshops: [Mazda](https://www.autoworks.co.za/car-services/mazda-service/), [Peugeot](https://www.propeugeotspares.co.za/blog/peugeot-service-schedule-intervals-costs-sa/) |
+| Volvo | 20 000 km | Press: [CAR magazine](https://www.carmag.co.za/news/volvo-south-africa-introduces-extended-maintenance-plan-for-new-xc60-models/) |
+| Renault, Lexus, Abarth, Alfa Romeo, Foton Tunland, Proton X50, Jeep Wrangler | 15 000 km | Press: [Lexus](https://autoworld.co.za/result/Articles/LEXUS-LC-500-WELCOMES-A-SPEC-CHANGE-IN-SOUTH-AFRICA-2507), [Abarth and Alfa Romeo](https://www.carmag.co.za/news/7-cheapest-cars-in-sa-with-a-maintenance-plan-as-standard/), [Foton](https://topchinesecarbrands.co.za/articles/foton-service-plan-cost-south-africa/), [Jeep](https://www.cars.co.za/motoring-news/jeep-wrangler-2021-review/85087/). New-car specification: [Proton](https://newcars.changecars.co.za/buy/proton/x50-15t/1196). Renault is from reviews of the Duster and Clio |
+| Jetour Dashing and X70 | 10 000 km | Dealer: [Jetour](https://williamsimpsonjetour.co.za/news/jetour-after-sales-support/) |
+| Electric cars: Audi, Porsche, Volvo 30 000 km; BYD, Mercedes-Benz 20 000 km; GWM 15 000 km | As shown. Any other electric car asks the dealer | Press: [MyBroadband](https://mybroadband.co.za/news/motoring/588676-electric-car-service-problem-in-south-africa.html) |
+
+Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan say the normal services still fall at 15 000, 30 000 and 45 000 km after it, so it isn't listed.
 
 ## Where a car was loaded (#1563, in review)
 
@@ -449,9 +516,9 @@ No supplier is called. The position comes from the device: the browser or operat
 [Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 
-## Inspection provider admission (#1350, in review)
+## Inspection provider admission (#1350)
 
-The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556, in review). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 

@@ -12,6 +12,7 @@ from test_panel_photos import _jpeg, _ready
 SEEN = {"revision": 0, "overall_condition": "Good", "mechanical_condition": 9, "cosmetic_condition": 6,
         "interior_condition": 9, "history_condition": 9, "service_history": "Full Service History with Agents",
         "last_service_date": "2026-06-01", "last_service_mileage": 45000, "maintenance_plan_status": "active",
+        "service_record": {"interval_km": 15000, "done": [30000, 15000]},
         "factory_warranty_status": "expired", "paint_evidence": True, "paint_quality": "Fair", "accident_damage": False,
         "accident_damage_types": ["Structural"],  # left over from a Yes: not kept with a No, as on Submit
         "marked_panels": [{"panel": "bonnet", "state": "Dents", "recon_zar": 1200}]}
@@ -53,12 +54,15 @@ def test_an_unseen_car_is_completed_once_after_its_deal(monkeypatch):
         done = await api.patch(path + "/deal", headers=owner, json={"done": True, "sold": True, "sale_price_zar": 90000,
                                                                     "buyer": {"kind": "stock"}})
         assert done.status_code == 200, done.text
-        assert (await api.get(url, headers=owner)).json()["can_complete"] is True
+        page = (await api.get(url, headers=owner)).json()
+        assert page["can_complete"] is True
+        # What the form looks up the service interval by, and the mileage the services are due by (#1569).
+        assert (page["make_name"], page["model_name"], page["mileage"]) == (CAR["make"], CAR["model"], CAR["mileage"])
         before = await db.submissions.find_one({"id": sid}, {"_id": 0})
 
         # Submit's own rules: every rating, the overall word and the service history are needed; nothing else is taken.
         for bad in ({"overall_condition": None}, {"service_history": None}, {"mechanical_condition": 0}, {"unseen": True},
-                    {"price": 1}, {"tu_quote_id": "q"}, {"note": "x" * 1_100_000},  # over 1 MB is read: photos can come with it
+                    {"service_record": {"interval_km": 15000, "done": [20000]}}, {"price": 1}, {"tu_quote_id": "q"}, {"note": "x" * 1_100_000},  # over 1 MB is read: photos can come with it
                     {"marked_panels": [{"panel": "bonnet", "state": "Torn"}]},
                     {"reconditioning_items": [{"category": "Tyres", "amount_zar": -1}]},
                     {"reconditioning_items": [{"category": "Tyres", "amount_zar": 1, "photos": ["https://example.test/a.jpg", *["x"] * 5]}]},
@@ -94,6 +98,7 @@ def test_an_unseen_car_is_completed_once_after_its_deal(monkeypatch):
         assert car["paint_quality"] == "Fair" and car["accident_damage_types"] == [] and car["factory_warranty"] is False
         assert [(r["category"], r["amount_zar"]) for r in car["reconditioning_items"]] == [("Tyres", 3000), ("Bodywork", 1200)]
         shared = cover_view.for_cover_agent(car)
+        assert car["service_record"] == shared["service_record"] == {"interval_km": 15000, "done": [15000, 30000]}
         assert shared["unseen"] is False and shared["overall_condition"] == "Good"
 
         shown = (await api.get(path + "/panel-photos", headers=owner)).json()

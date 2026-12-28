@@ -403,6 +403,33 @@ def test_the_four_areas_are_edited_with_the_word_and_unseen_cars_are_not_rated(m
     run(monkeypatch, scenario)
 
 
+def test_the_services_go_when_the_history_becomes_none(monkeypatch):
+    """#1569: ticked services never stand beside "No Service History", and don't come back with another answer."""
+    async def scenario(api, tokens, db):
+        from core import cover_view
+
+        record = {"interval_km": 15000, "done": [15000, 30000]}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "service_history": "Partial Service History", "service_record": record, "mileage": 47300, "created_at": RECENT}})
+        owner = auth(tokens["b"])
+
+        async def save(revision, **data):
+            response = await api.patch(PATH, json={"revision": revision, **data}, headers=owner)
+            assert response.status_code == 200, response.text
+            return await db.submissions.find_one({"id": "sub-b"})
+
+        kept = await save(0, service_history="Full Service History with Agents")
+        assert cover_view.for_share(kept)["service_record"] == record
+        gone = await save(1, service_history="No Service History")
+        assert gone["service_record"] is None and "service_record" not in cover_view.for_share(gone)
+        event = await db[docstore.AUDIT_COLLECTION].find_one(
+            {"event": "submission.condition_updated", "entity_id": "sub-b", "details.revision": 2})
+        assert event["details"]["before"]["service_record"] == record and event["details"]["after"]["service_record"] is None
+        back = await save(2, service_history="Partial Service History")
+        assert back["service_record"] is None and "service_record" not in cover_view.for_share(back)
+    run(monkeypatch, scenario)
+
+
 def test_the_deal_log_words_the_areas_and_leaves_out_the_worked_out_number():
     from core import deal_log
 
