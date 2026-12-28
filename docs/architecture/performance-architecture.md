@@ -315,7 +315,7 @@ The balance is on purpose. Every card shows its details without a press, but an 
 
 A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
-## What the first look-up of a car costs in the market lists (#1565, in review)
+## What the first look-up of a car costs in the market lists (#1565)
 
 On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:
 
@@ -332,7 +332,7 @@ The rest was our own waiting. The server queued the search and said "not yet" at
 
 **Cost.** No more requests to the sites. Waiting takes up to ten small Redis reads a second for each search, and saves the app's second request. A waiting request also keeps a place on the server, so at most half of the places for market requests (25 of 50 by default) may wait. In a rush the others hear "not yet" at once, as all of them did before.
 
-## What the report order fixes cost (#1499, in review)
+## What the report order fixes cost (#1499)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
 - **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.

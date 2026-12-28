@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 from datetime import datetime
 from typing import Literal, Optional
@@ -46,6 +47,9 @@ async def ready(response: Response, x_tradeapp_challenge: Optional[str] = Header
     response.headers["Cache-Control"] = "no-store"
     result = await ops_readiness.check()
     response.status_code = 200 if result["ready"] else 503
+    if not result["ready"] and not result["checks"]["draining"]:  # draining is a normal release
+        # Which check failed (#1576); the request log leaves this path out, so it is one line and one alert.
+        logging.getLogger("readiness").error("Not ready: %s", ", ".join(f"{k} {v}" for k, v in result["checks"].items()))
     if result["ready"] and isinstance(x_tradeapp_challenge, str):
         from core.standby import proof
         if signature := proof(x_tradeapp_challenge):

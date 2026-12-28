@@ -24,6 +24,7 @@ the deployment's schema manifest. So this is readiness for one server, not a cla
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 from core import ops_telemetry
@@ -71,7 +72,8 @@ async def _database_checks() -> tuple[str, str]:
         got = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
     except asyncio.TimeoutError:
         got = ("timeout", "unknown")
-    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
+    except Exception as e:
+        logging.getLogger("readiness").warning("The database check failed: %s", type(e).__name__)  # why, for #1576
         got = ("unreachable", "unknown")
     _last = (time.monotonic(), got)
     return got

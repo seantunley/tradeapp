@@ -12,7 +12,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 | #890 | Admin screens: Billing in the cockpit | Merged (`0aade102`) |
 | #908 | This document and the rule change in `CLAUDE.md` | Merged (`55946026`) |
 
-**On in development, for testing only (#927).** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. It was switched on for the hosted development server on 12 December 2026. There is no production environment yet.
+**Off in development since 26 December 2026, on the owner's decision (#927).** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. It was first switched on for the hosted development server on 12 December 2026 and is switched on there only for tests, most recently from 23 to 26 December. While it is off, the Lago services and their backup job are stopped and their volumes keep the data. There is no production environment yet.
 
 - **Checked that day against the live Lago (v1.57.0), with a throwaway client that was removed afterwards:** prices, starting a client, one charged report, a price change, stopping the client, the final invoice (pro-rata subscription and 15% VAT), its sealed PDF, and a payment marked in Lago. The same run was made from a developer's machine with a test database, not through the hosted screens.
 - **Checked on the hosted server:** the billing routes answer, an unsigned delivery is refused (401), TradeAPP's webhook is registered in Lago, and a real signed delivery from Lago through Cloudflare was accepted (200).

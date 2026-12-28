@@ -283,7 +283,7 @@ async def partner_vin_lookup(
             # -----------------------------------------------------------
             outvin_hit = True
             try:
-                raw = await fetch_outvin_spec(vin)
+                raw = await fetch_outvin_spec(vin, hold=False)
             except Exception as e:
                 # The partner gets plain words; the detail stays in our log and the admin's call list (#1459).
                 logger.exception("partner_api: supplier call failed for VIN %s", vin)
