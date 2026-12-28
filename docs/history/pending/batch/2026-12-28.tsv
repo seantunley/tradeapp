@@ -4,3 +4,4 @@ docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | No car scr
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
 docs/architecture/notifications-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
 docs/modules/inspection-assistance.md	| 2026-12-28 | {version} | The Extras fitted choices are gone (#1586). Only that sentence was checked. |
+docs/modules/capacity.md	| 2026-12-28 | {version} | The gap the shared-limits tests leave between a block and its release (#1588). Only that sentence was checked. |
