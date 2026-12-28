@@ -43,6 +43,8 @@ export type TuCard = {
   adjusted: { trade: number | null; retail: number | null } | null;
   mmCode: string | null;
   foundBy: "M&M code" | "VIN" | null;
+  /** The other variant TransUnion matched the VIN to, when that is why the M&M code was used (#1591). */
+  vinVariant: string | null;
   /** When the figures shown were looked up; for none and estimate, when TransUnion was last asked. */
   fetchedAt: string | null;
   /** TransUnion answered "no car for this VIN" (result code MSG039). */
@@ -83,6 +85,8 @@ export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
     adjusted: state === "found" && s.tu_values_adjusted ? { trade: num(s.tu_values_adjusted.trade), retail: num(s.tu_values_adjusted.retail) } : null,
     mmCode: latest ? code(latest.mmCode) ?? code(s.mm_code) : code(s.tu_values_mm_code) ?? code(s.mm_code),
     foundBy: state !== "found" ? null : s.tu_values_found_by === "mm_code" ? "M&M code" : s.tu_values_found_by === "vin" ? "VIN" : null,
+    vinVariant: state === "found" && s.tu_values_found_by === "mm_code" && attempt?.vin_vehicle
+      ? text(attempt.vin_vehicle.name) ?? "another variant" : null,
     fetchedAt: state === "found" ? text(s.tu_values_fetched_at) : text(attempt?.at) ?? text(s.tu_values_last_attempt_at),
     noCarForVin: state !== "found" && resultCode === "MSG039",
     note: shown.note,
@@ -101,7 +105,7 @@ export function tuLookupPatch(r: Car): Car {
   const mm = code(r?.mm_code);
   return {
     tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: mm, result_code: text(r?.result_code),
-      ...(r && "mm_used" in r ? { mm_used: code(r.mm_used) } : {}) },
+      ...(r && "mm_used" in r ? { mm_used: code(r.mm_used) } : {}), ...(r?.vin_vehicle ? { vin_vehicle: r.vin_vehicle } : {}) },
     tu_values_last_attempt_at: at,
     tu_values_result_code: text(r?.result_code),
     ...(trade != null || retail != null || listPrice != null

@@ -89,6 +89,14 @@ describe("the car page", () => {
     expect(mockCalls).toEqual([]);  // nothing but the open read is made on opening
   });
 
+  test("a VIN matched to another variant is named, never called missing from TransUnion's file (#1596)", async () => {
+    const car = { ...selected, tu_values_attempt: { ...(selected as any).tu_values_attempt, vin_vehicle: { mm_code: "35081410", name: "RRS 3.0 V6 HSE" } } };
+    await render(<CarPage screen={vm({ selected: car })} />);
+    expect(screen.getByText("M&M code (TransUnion matched the VIN to RRS 3.0 V6 HSE)")).toBeTruthy();
+    expect(screen.getByText(/^TransUnion matched the VIN to RRS 3\.0 V6 HSE, so/)).toBeTruthy();
+    expect(screen.queryByText(/not on TransUnion/)).toBeNull();
+  });
+
   test("vehicle, covers and reports tabs read from the car and its covers", async () => {
     await render(<CarPage screen={vm()} />);
     await open("vehicle");
