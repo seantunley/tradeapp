@@ -58,8 +58,9 @@ def test_the_answer_expires_and_a_failure_is_not_kept_forever(r, monkeypatch):
 
 def test_in_economy_mode_the_health_check_lets_the_database_sleep(r, monkeypatch):
     """#1577: Railway asks every 30 seconds all day. A good answer lasts six hours; a bad one does not."""
-    from core import economy
+    from core import config, economy
     monkeypatch.setattr(r, "CACHE_S", 0)
+    monkeypatch.setattr(config, "APP_STAGE", "development")
     clock = [1000.0]
     monkeypatch.setattr(r.time, "monotonic", lambda: clock[0])
     answer = [("unreachable", "unknown")]
@@ -82,8 +83,30 @@ def test_in_economy_mode_the_health_check_lets_the_database_sleep(r, monkeypatch
     assert polls(economy.SHARED_WAKE_S // 30) == 1         # six hours of polling, one look at the database
     assert polls(1) == 1
     assert asyncio.run(r.check(fresh=True))["ready"] and len(r.calls) == 6  # an admin's own check still looks
+    monkeypatch.setattr(config, "APP_STAGE", "production")
+    assert polls(3) == 3                                   # production, with the flag copied over by mistake
     monkeypatch.setenv("APP_ECONOMY_MODE", "false")
-    assert polls(3) == 3                                   # production is as before
+    assert polls(3) == 3                                   # and as it is set
+
+
+def test_an_admins_check_never_reuses_a_finished_answer(r, monkeypatch):
+    """Review of #1578: within the normal two seconds the diagnostics repeated a public check's "ready"."""
+    monkeypatch.setattr(r, "CACHE_S", 2.0)
+
+    async def down():
+        r.calls.append(1)
+        raise ConnectionError("database down")
+
+    async def go():
+        public = await r.check()
+        both = await asyncio.gather(r.check(fresh=True), r.check(fresh=True))  # a running check is still shared
+        shared = len(r.calls)
+        monkeypatch.setattr(r, "_database_state", down)
+        return public, both, shared, await r.check(fresh=True)
+
+    public, both, shared, after = asyncio.run(go())
+    assert public["ready"] and all(b["ready"] for b in both) and shared == 2
+    assert not after["ready"] and after["checks"]["database"] == "unreachable"
 
 
 def test_a_cancelled_caller_does_not_cancel_the_shared_check(r):

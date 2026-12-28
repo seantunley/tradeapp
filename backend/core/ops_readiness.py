@@ -14,8 +14,9 @@ stays the separate "the process answers" check; the console's database card is c
 The endpoint is public (no origin secret, no admission), so a burst of calls must not become a burst of database
 work: concurrent calls share one database check, and its answer is reused for CACHE_S seconds (monotonic clock),
 failures included. A caller that goes away doesn't cancel the shared check. started/draining are never cached.
-Economy mode (development) reuses a good answer for six hours: Railway asks every 30 seconds, day and night,
-and each check kept the database from sleeping (#1577). A new server still checks before it is ready.
+On the development stage, economy mode reuses a good answer for six hours: Railway asks every 30 seconds, day and night,
+and each check kept the database from sleeping (#1577). A new server still checks before it is ready. The production
+stage never does, whatever its economy setting. An admin's own check (`fresh`) reads the database every time.
 
 Not yet proven here (logged, #39/#112): that this is the current writer after a failover (a fencing epoch), and
 the deployment's schema manifest. So this is readiness for one server, not a claim that HA-03 is complete.
@@ -27,7 +28,7 @@ import time
 
 from core import ops_telemetry
 from core.db import client, db
-from core import economy
+from core import config, economy
 from core.economy import connection_budget, diagnostic_budget
 
 TIMEOUT = 2.0
@@ -79,9 +80,11 @@ async def _database_checks() -> tuple[str, str]:
 async def _shared_database_checks(fresh: bool) -> tuple[str, str]:
     """The recent answer, else the check already running, else a new one: one database check per process at a time."""
     global _inflight
-    rest = not fresh and economy.enabled() and _last is not None and _last[1] == ("writable", "present")
-    if _last is not None and time.monotonic() - _last[0] < (economy.SHARED_WAKE_S if rest else CACHE_S):
-        return _last[1]
+    if not fresh and _last is not None:
+        # APP_STAGE, not APP_ENV: hosted development runs as production in every other way.
+        rest = economy.enabled() and config.APP_STAGE == "development" and _last[1] == ("writable", "present")
+        if time.monotonic() - _last[0] < (economy.SHARED_WAKE_S if rest else CACHE_S):
+            return _last[1]
     loop = asyncio.get_running_loop()
     if _inflight is None or _inflight.done() or _inflight.get_loop() is not loop:
         _inflight = loop.create_task(_database_checks())
@@ -89,7 +92,7 @@ async def _shared_database_checks(fresh: bool) -> tuple[str, str]:
 
 
 async def check(fresh: bool = False) -> dict:
-    """`fresh`: a person asked, so economy mode's long reuse doesn't apply."""
+    """`fresh`: a person asked, so no finished answer is reused; a check already running is shared."""
     checks = {"started": STATE["started"], "draining": STATE["draining"], "database": "unknown", "schema": "unknown"}
     if not checks["draining"]:  # draining is not ready whatever the database says: no need to ask it
         from core import scale_store
