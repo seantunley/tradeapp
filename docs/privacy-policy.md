@@ -1,7 +1,7 @@
 # Privacy Policy — TradeAPP
 
 **Effective date:** 8 October 2026
-**Last updated:** 25 December 2026
+**Last updated:** 28 December 2026
 
 ## 1. Who we are
 
@@ -55,6 +55,7 @@ When you order a VIN report (factory options, ownership, accident history or ser
 ## 4. How we use this information
 
 - **Service delivery** — valuations, submissions, VIN reports, deal tracking, stock management
+- **Vehicle location** — checking that the province given for a vehicle is correct
 - **Invoice details** — printing your dealership's invoice details on documents
 - **Account management** — authentication, role-based access, security
 - **Platform improvement** — understanding usage patterns to improve features

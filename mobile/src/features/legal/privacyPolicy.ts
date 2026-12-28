@@ -11,7 +11,7 @@ export type Block =
   | { kind: "table"; headers: string[]; rows: string[][] };
 
 export const EFFECTIVE_DATE = "8 October 2026";
-export const LAST_UPDATED = "25 December 2026";
+export const LAST_UPDATED = "28 December 2026";
 
 export const BLOCKS: Block[] = [
   { kind: "p", text: `**Effective date:** ${EFFECTIVE_DATE}  \n**Last updated:** ${LAST_UPDATED}` },
@@ -99,6 +99,7 @@ export const BLOCKS: Block[] = [
     kind: "ul",
     items: [
       "**Service delivery** — valuations, submissions, VIN reports, deal tracking, stock management",
+      "**Vehicle location** — checking that the province given for a vehicle is correct",
       "**Invoice details** — printing your dealership's invoice details on documents",
       "**Account management** — authentication, role-based access, security",
       "**Platform improvement** — understanding usage patterns to improve features",

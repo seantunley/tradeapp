@@ -326,7 +326,7 @@ New log findings, reports and business events spell the brand "TradeApp"; stored
 
 ## Where a car was loaded (#1563, in review)
 
-`loaded_location` can say where a person was, so it is personal data. It is kept on the car record with the same trash and retention, and is shown to admins only. The permanent audit trail never copies it (`AUDIT_OMIT_FIELDS` in [governance](../../backend/governance.py)). The dealer is told on Submit's vehicle step, and the device asks for permission. The [privacy policy](../privacy-policy.md) names it in section 3.2 and lists the permission in section 12.
+`loaded_location` can say where a person was, so it is personal data. It is kept on the car record with the same trash and retention, and is shown to admins only. The permanent audit trail never copies it (`AUDIT_OMIT_FIELDS` in [governance](../../backend/governance.py)). The dealer is told on Submit's vehicle step, and the device asks for permission. The [privacy policy](../privacy-policy.md) names it in section 3.2, gives its purpose in section 4 (checking the province given for a vehicle; owner, 28 December 2026) and lists the permission in section 12. Admins make that check by eye; the app doesn't compare the two.
 
 ## Revision history
 
