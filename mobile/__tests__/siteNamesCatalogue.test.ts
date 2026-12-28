@@ -1,5 +1,6 @@
 /** Every car in our catalogue is searched under a model name the site really has (#1582). A Range Rover Sport was
  *  searched as "Range Rover", so its 26 adverts were never found. */
+import { describe, expect, it } from "@jest/globals";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
