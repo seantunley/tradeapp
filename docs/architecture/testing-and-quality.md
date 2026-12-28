@@ -661,7 +661,7 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 ## Where a car was loaded (#1563, in review)
 
-[test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) covers an admin's read, every dealer answer of the loading and a covering dealership, a repeated submit, an edit, broken values and the audit trail. [carLocation.test](../../mobile/__tests__/carLocation.test.ts) covers one read per car, the 3-second limit and later tries, a device call that fails, the browser's answers and the admin wording. [submitLocation.test](../../mobile/__tests__/submitLocation.test.tsx) runs the real Submit form: a draft opened on the last step and midway, one read across a sent draft, none for an edit, and a failing device. The web header test expects `geolocation=(self)`. How accurate a real phone is can only be checked by hand.
+[test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) covers an admin's read, every dealer answer of the loading and a covering dealership, a repeated submit, an edit, broken values and the audit trail. [carLocation.test](../../mobile/__tests__/carLocation.test.ts) covers one read per car, the 100 ms limit and later tries, a device call that fails, the browser's answers and the admin wording. [submitLocation.test](../../mobile/__tests__/submitLocation.test.tsx) runs the real Submit form: a draft opened on the last step and midway, one read across a sent draft, none for an edit, a silent device that must not delay the send, and a failing device. The web header test expects `geolocation=(self)`. How accurate a real phone is can only be checked by hand.
 
 ## Revision history
 
