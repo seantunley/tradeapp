@@ -37,7 +37,7 @@ export function ReconSection({ section, compact }: { section: Section; compact?:
   const text = compact ? null : s.large;
   return <View>
     <Pressable onPress={() => setOpen(!open)} disabled={!opens} accessibilityRole={opens ? "button" : undefined}
-      accessibilityState={opens ? { expanded: open } : undefined} accessibilityLabel={`${name}, ${reconRand(total)}`} testID={`recon-section-${name}`}
+      aria-expanded={opens ? open : undefined} accessibilityLabel={`${name}, ${reconRand(total)}`} testID={`recon-section-${name}`}
       style={[ds.row, !compact && s.tall]}>
       <Text style={[ds.rowLabel, ds.rowName, text]}>{name}</Text>
       {opens ? <NavIcon name={open ? "chevUp" : "down"} size={compact ? 14 : 16} color={C.sand} /> : null}
