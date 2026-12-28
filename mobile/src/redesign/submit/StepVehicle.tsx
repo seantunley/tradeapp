@@ -156,11 +156,6 @@ export function StepVehicle({ vm, cat, cols, forId, linked, attempt = 0, scroll 
       </View>
       <Check on={vm.unseen} onPress={() => vm.setUnseen(!vm.unseen)} testID="unseen"
         label="I haven’t inspected the car. Covers are subject to inspection." />
-      {vm.resubmitFromId ? null : (
-        <Text testID="location-note" style={[TYPE.textSm, { color: C.sand, marginTop: 14 }]}>
-          Your device’s location is saved with this car. Only TradeApp staff can see it.
-        </Text>
-      )}
     </View>
   );
 }

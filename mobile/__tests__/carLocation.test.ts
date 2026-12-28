@@ -1,45 +1,64 @@
 /** #1563: the device is asked for its position once per car, and Submit never waits long for it. */
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
-import { renderHook } from "@testing-library/react-native";
+import { act, renderHook } from "@testing-library/react-native";
 
 const mockRead = jest.fn<() => Promise<any>>();
 jest.mock("@/src/features/submit/deviceLocation", () => ({ readDeviceLocation: () => mockRead() }));
 // eslint-disable-next-line import/first
-import { carLocation, useCarLocation } from "@/src/features/submit/carLocation";
+import { useCarLocation } from "@/src/features/submit/carLocation";
 // eslint-disable-next-line import/first
 import { readDeviceLocation as readInBrowser } from "../src/features/submit/deviceLocation.web";
 // eslint-disable-next-line import/first
 import { loadedAt } from "@/src/features/admin-dashboard/sections/car/model";
 
 const HERE = { status: "ok", lat: -26.1, lng: 28.05, accuracy_m: 12, read_at: "2026-12-25T10:00:00.000Z" };
-type Props = { on: boolean; draft: string | null };
-const form = (initialProps: Props) => renderHook(({ on, draft }: Props) => useCarLocation(on, draft), { initialProps });
-
 beforeEach(() => { mockRead.mockReset(); mockRead.mockResolvedValue(HERE); });
 afterEach(() => { jest.useRealTimers(); });
+const form = async () => (await renderHook(() => useCarLocation())).result;
 
-it("asks past the vehicle step only, once per car, and again for the next one", async () => {
-  const view = await form({ on: false, draft: null });
-  expect(await carLocation()).toBeNull();
+it("asks when told to, once per car, and again for the next one", async () => {
+  const car = await form();
+  expect(await car.current.carLocation()).toBeNull();
   expect(mockRead).not.toHaveBeenCalled();
-  await view.rerender({ on: true, draft: null });
-  expect(await carLocation()).toEqual(HERE);
-  expect(await carLocation()).toEqual(HERE);
+  for (let press = 0; press < 3; press += 1) await act(async () => { car.current.askLocation(); });
+  expect(car.current.locationAsked).toBe(true);
+  expect(await car.current.carLocation()).toEqual(HERE);
   expect(mockRead).toHaveBeenCalledTimes(1);
-  await view.rerender({ on: true, draft: "another" }); // a draft opened over it is another car
-  expect(await carLocation()).toEqual(HERE);
+  await act(async () => { car.current.forgetLocation(); });
+  expect(car.current.locationAsked).toBe(false);
+  expect(await car.current.carLocation()).toBeNull();
+  await act(async () => { car.current.askLocation(); });
   expect(mockRead).toHaveBeenCalledTimes(2);
-  await view.rerender({ on: false, draft: "another" });
-  expect(await carLocation()).toBeNull();
 });
 
-it("lets the car go after three seconds without an answer", async () => {
+it("counts the wait from when the device was asked, and uses an answer that came late", async () => {
   jest.useFakeTimers();
-  mockRead.mockReturnValue(new Promise(() => {}));
-  await form({ on: true, draft: null });
-  const sent = carLocation();
-  await jest.advanceTimersByTimeAsync(3_000);
-  expect(await sent).toEqual({ status: "timeout" });
+  let answer: (v: unknown) => void = () => {};
+  mockRead.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const car = await form();
+  await act(async () => { car.current.askLocation(); });
+  const early = car.current.carLocation();
+  let settled = false;
+  void early.then(() => { settled = true; });
+  await jest.advanceTimersByTimeAsync(2_900);
+  expect(settled).toBe(false);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(await early).toEqual({ status: "timeout" });
+  // A second try, and one a minute later: no timer runs, so these would hang if they waited.
+  expect(await car.current.carLocation()).toEqual({ status: "timeout" });
+  await jest.advanceTimersByTimeAsync(60_000);
+  expect(await car.current.carLocation()).toEqual({ status: "timeout" });
+  answer(HERE);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(await car.current.carLocation()).toEqual(HERE);
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+it("takes a device call that fails as no position", async () => {
+  mockRead.mockImplementation(() => { throw new Error("blocked"); });
+  const car = await form();
+  await act(async () => { car.current.askLocation(); });
+  expect(await car.current.carLocation()).toEqual({ status: "unavailable" });
 });
 
 it("turns the browser's answers into a position or a reason", async () => {
@@ -52,6 +71,8 @@ it("turns the browser's answers into a position or a reason", async () => {
       browser({ getCurrentPosition: (_: unknown, no: any) => no({ code }) });
       expect(await readInBrowser()).toEqual({ status });
     }
+    browser({ getCurrentPosition: () => { throw new Error("blocked"); } });
+    expect(await readInBrowser()).toEqual({ status: "unavailable" });
     browser(undefined);
     expect(await readInBrowser()).toEqual({ status: "unavailable" });
   } finally {

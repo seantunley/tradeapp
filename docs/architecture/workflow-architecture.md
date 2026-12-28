@@ -867,9 +867,9 @@ The step shows one block for each service the car should have had by its mileage
 
 ## Where a car was loaded (#1563, in review)
 
-1. The vehicle step of a new car says that the device's location is saved with it.
-2. Moving on asks the device once. The dealer keeps working while it answers.
-3. Submit sends the position, or the reason there is none: refused, not available, or too slow (after 3 seconds).
+1. The vehicle step of a new car says that the device's location is saved with it. A saved draft says so on the step it opens at.
+2. The next Continue, or Submit on the last step, asks the device once. The dealer keeps working while it answers.
+3. Submit sends the position, or the reason there is none: refused, not available, or too slow (3 seconds after it was asked).
 4. The car is saved either way. An edit keeps the position of the first version.
 
 ## Revision history

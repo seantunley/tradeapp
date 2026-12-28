@@ -1,3 +1,4 @@
+import { useCarLocation } from "@/src/features/submit/carLocation";
 import type { ServiceRecord, WarrantyStatus } from "@/src/features/submit/submitTypes";
 import { useCallback, useRef, useState } from "react";
 import { useNavigation, useLocalSearchParams } from "expo-router";
@@ -17,6 +18,8 @@ export function useSubmitFields() {
   const [inspectionNotes] = useState(notesHolder);
   // A disc scan or manual catalogue change invalidates lookups, not the inspection.
   const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
+  const location = useCarLocation();
+  const { forgetLocation } = location;
   // Progressive-filter picks
   const [make, setMake] = useState<string | null>(null);
   const [fuelType, setFuelType] = useState<string | null>(null);
@@ -151,6 +154,7 @@ export function useSubmitFields() {
    */
   const resetAll = useCallback(() => {
     bumpForm();
+    forgetLocation();
     inspectionNotes.set(null);
     setRecordingIds([]);
     setMake(null);
@@ -196,7 +200,7 @@ export function useSubmitFields() {
     setError(null);
     setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     clearDraft();
-  }, [clearDraft, bumpForm, inspectionNotes, setDerivative]);
+  }, [clearDraft, bumpForm, forgetLocation, inspectionNotes, setDerivative]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -246,6 +250,7 @@ export function useSubmitFields() {
 
   return {
     formEpoch,
+    ...location,
     inspectionNotes,
     recordingIds,
     setRecordingIds,

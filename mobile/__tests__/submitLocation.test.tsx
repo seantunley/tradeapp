@@ -1,0 +1,120 @@
+/** #1563 (review of #1564): the real Submit form asks the device once per new car, only from a press with the notice on
+ *  screen, and never for an edit. A device that fails or stays silent doesn't stop the car. */
+import { beforeEach, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+
+const mockApi = jest.fn<(url: string, init?: any) => Promise<any>>();
+const mockRead = jest.fn<() => Promise<any>>();
+let mockParams: Record<string, string> = {};
+let mockDesk = false;
+jest.mock("@/src/features/submit/deviceLocation", () => ({ readDeviceLocation: () => mockRead() }));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk, nativeApp: () => !mockDesk }));
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: unknown) => mockApi(path, init) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer", role: "dealer" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewRecord: () => ({}),
+  SubmitDealershipPicker: () => null, submitDealershipId: () => "D1", useActingDealership: () => null }));
+jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
+jest.mock("@/src/redesign/submit/StepPhotos", () => ({ StepPhotos: () => null }));
+jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
+jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
+jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/CarCard", () => ({ CarCard: () => null }));
+jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({ check: async () => null }) }));
+jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
+jest.mock("@/src/redesign/submit/vinCheck", () => ({ checkVin: async () => "ok" }));
+jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "missing", id: null }), forgetQuotes: () => {} }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { info: () => {}, warning: () => {}, success: () => {}, error: () => {} } }));
+jest.mock("@/src/features/submit/useReconSuggestions", () => ({ useReconSuggestions: () => ({ lines: [] }) }));
+jest.mock("@/src/redesign/recon/preference", () => ({ useReconPreference: () => ({}) }));
+jest.mock("@/src/features/submit/useInspectionAudio", () => ({ useInspectionAudio: () => ({ blocked: false }) }));
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ feedDays: false }) }));
+jest.mock("expo-router", () => ({
+  useFocusEffect: () => {}, useRouter: () => ({}), useLocalSearchParams: () => mockParams,
+  useNavigation: () => ({ setParams: () => {} }), useIsFocused: () => true, usePathname: () => "/submit", Link: "Link",
+}));
+jest.mock("@/src/features/scan/discScan", () => ({ takeScan: async () => null }));
+// eslint-disable-next-line import/first
+import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
+
+const HERE = { status: "ok", lat: -26.1, lng: 28.05, accuracy_m: 12, read_at: "2026-12-25T10:00:00.000Z" };
+const photo = (n: string) => `data:image/jpeg;base64,${n.repeat(40)}`;
+const CAR = {
+  make_name: "Toyota", fuel_type: "Diesel", year_of_production: 2019, transmission: "Manual", model_name: "Hilux",
+  derivative_name: "2.4", year_registered: 2019, license_number: "AAA111GP", manual_entry: true, colour: "White", vin: "AHTFR22G106012345",
+  engine_number: "ENGA", mileage: "86000", body_type: "Bakkie", unseen: true,
+  photos: { front_quarter: photo("a"), front: photo("b"), driver_side: photo("c"), passenger_side: photo("d"), rear: photo("e"), interior: photo("f") },
+};
+const wait = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const press = async (id: string) => { await act(async () => { fireEvent.press(screen.getByTestId(id)); }); await wait(); };
+const posts = (path = "/api/submissions") => mockApi.mock.calls.filter(([u, i]) => u === path && i?.method === "POST")
+  .map(([, i]) => JSON.parse(i.body));
+/** Opens a saved draft at one of the wizard's steps. */
+async function draft(step: number) {
+  mockParams = { draft: "d1" };
+  mockApi.mockImplementation(async (url) => {
+    if (url === "/api/drafts/d1") return { draft: { id: "d1", updated_at: "r1", data: { ...CAR, wizard_step: step } } };
+    if (url === "/api/submissions") return { submission: { id: "A", reference: "TA-A" }, id: "A" };
+    return { draft: { id: "d1", updated_at: "r1" } };
+  });
+  const page = await render(<SubmitRedesign />);
+  await wait();
+  return page;
+}
+
+beforeEach(() => {
+  mockDesk = false;
+  mockApi.mockReset();
+  mockRead.mockReset().mockResolvedValue(HERE);
+});
+
+test("a draft opened on the last step shows the notice first, and is read once, at Submit", async () => {
+  await draft(5);
+  expect(screen.getByTestId("location-note")).toBeTruthy();
+  expect(screen.queryByTestId("continue")).toBeNull();
+  expect(mockRead).not.toHaveBeenCalled();
+  await press("submit");
+  await wait(50);
+  expect(screen.queryByTestId("submit")).toBeNull(); // the confirmation is up
+  expect(posts().map((b) => b.loaded_location)).toEqual([HERE]);
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+test("a draft opened midway is read when the dealer continues, and not again after it is sent", async () => {
+  await draft(3);
+  expect(screen.getByTestId("location-note")).toBeTruthy();
+  expect(mockRead).not.toHaveBeenCalled();
+  await press("continue");
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("location-note")).toBeNull();
+  while (screen.queryByTestId("continue")) await press("continue");
+  await press("submit");
+  await wait(50);
+  expect(posts()).toHaveLength(1);
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+test("a device that throws still sends the car, once", async () => {
+  mockRead.mockImplementation(() => { throw new Error("blocked"); });
+  await draft(5);
+  await press("submit");
+  await wait(50);
+  expect(posts().map((b) => b.loaded_location)).toEqual([{ status: "unavailable" }]);
+});
+
+test("an edited car is never read, before or after it is saved", async () => {
+  mockDesk = true;
+  mockParams = { resubmit_from: "S1" };
+  mockApi.mockImplementation(async (url) => (url === "/api/submissions/S1" ? { submission: { ...CAR, id: "S1", reference: "TA-1" } }
+    : url.includes("/media") ? { media: { photos: CAR.photos } } : { submission: { id: "S2", reference: "TA-1-v2" }, id: "S2" }));
+  await render(<SubmitRedesign />);
+  await wait();
+  expect(screen.getByTestId("submit-editing")).toBeTruthy();
+  expect(screen.queryByTestId("location-note")).toBeNull();
+  while (screen.queryByTestId("continue")) await press("continue");
+  await press("submit");
+  await wait(50);
+  const [sent, ...more] = posts("/api/submissions/S1/resubmit");
+  expect(more).toEqual([]);
+  expect(sent).not.toHaveProperty("loaded_location");
+  expect(mockRead).not.toHaveBeenCalled();
+});

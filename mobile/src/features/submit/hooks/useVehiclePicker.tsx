@@ -73,6 +73,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     pendingScannedMake,
     setPendingScannedMake,
     bumpForm,
+    forgetLocation,
   } = prev;
   // Fetch options with current filters applied.
   const fetchOptions = useCallback(async (partial: Partial<Record<string, any>>) => {
@@ -156,6 +157,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setLicenseDisk(text || null);
     setLicenseDiskInfo(parsed);
     if (anotherCar(before, before, parsed ?? {})) {
+      forgetLocation();
       // Nothing that names the last car stays: a mix of the two would go out as one car (#1499).
       setManualLicenseNumber((parsed?.licenseNumber || "").toUpperCase());
       setVin("TBC"); setEngineNo("TBC"); setColour(null); setMake(null); setPendingScannedMake(null);
@@ -202,7 +204,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
         fetchOptions({}).catch(() => {});  // silent-ok: apiFetch reports a failed request; the scanned make is matched when the catalogue next loads
       }
     }
-  }, [options.makes, fetchOptions, bumpForm]);
+  }, [options.makes, fetchOptions, bumpForm, forgetLocation]);
   // Reconcile a stashed scanned make against the catalogue once it
   // loads. Runs on every `options.makes` update. If a case-insensitive
   // match is found and the user hasn't already overridden Make with

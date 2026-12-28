@@ -75,6 +75,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     resetAll,
     collectDraftPayload,
     bumpForm,
+    forgetLocation,
     setLicenseDiskInfo,
     setManualLicenseNumber,
     setPendingScannedMake,
@@ -86,6 +87,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
+    forgetLocation();
     inspectionNotes.set(null);
     setRecordingIds(Array.isArray(d.inspection_recording_ids)
       ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
@@ -188,7 +190,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, [bumpForm, setRecordingIds, inspectionNotes]);
+  }, [bumpForm, forgetLocation, setRecordingIds, inspectionNotes]);
   // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts).
   // Keep the last confirmed revision too, so a later edit from another device cannot be overwritten.
   useEffect(() => offerUnfinished(() => {

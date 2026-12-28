@@ -13,7 +13,6 @@ import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
-import { carLocation } from "@/src/features/submit/carLocation";
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
@@ -101,7 +100,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       if (prev.recordingIds?.length) await prev.writer.settled();
       const answers = inspectionAnswers(prev);
       const recon = unseen ? [] : answers.reconditioning_items;
-      const loadedLocation = resubmitFromId ? null : await carLocation(); // an edited car keeps its own (#1563)
+      const loadedLocation = resubmitFromId ? null : await prev.carLocation(); // an edited car keeps its own (#1563)
       const payload = {
           ...(loadedLocation ? { loaded_location: loadedLocation } : {}),
           ...(prev.recordingIds?.length ? {
