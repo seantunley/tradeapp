@@ -48,6 +48,7 @@ from core.vin import clean_vin
 from services import tu_guide
 
 QUOTE_HOURS = 24
+UNCLEAR_MINUTES = 10  # as long as a loaded car's answer is reused on Refresh (market_values.TU_REUSE_S)
 FUTURE_SKEW_S = 120
 SOURCE = "transunion"
 LOOKUPS_PER_HOUR = int(os.environ.get("TU_LOOKUPS_PER_HOUR", "40"))
@@ -225,7 +226,8 @@ def _answered(row: dict) -> bool:
 
 async def recent_quotes(canonical: dict) -> list[dict]:
     """Fresh answers for the same user, dealership and lookup inputs, including definite misses, newest first: the
-    caller reuses the newest that fits the car's M&M code (#1120)."""
+    caller reuses the newest that fits the car's M&M code (#1120). A miss TransUnion left unclear counts for
+    UNCLEAR_MINUTES: the last step of loading a car asks each time it is opened, and must not pay each time (#1592 review)."""
     # The filter still matches every original input. Only decision and response fields leave storage.
     fields = {"_id": 0, **dict.fromkeys((
         "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
@@ -234,7 +236,9 @@ async def recent_quotes(canonical: dict) -> list[dict]:
     ), 1)}
     rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
-    return sorted((r for r in rows if _fresh(r, now) and _answered(r)),
+    unclear = now - timedelta(minutes=UNCLEAR_MINUTES)
+    return sorted((r for r in rows if _fresh(r, now) and (
+        _answered(r) or (r.get("source") == "tu-values-guide" and _at(r.get("timestamp")) > unclear))),
                   key=lambda r: _at(r.get("timestamp")), reverse=True)
 
 

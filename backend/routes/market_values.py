@@ -512,6 +512,10 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             return stored
     if not manufacture_year:  # never a paid lookup with a year that was guessed, or with none
         raise HTTPException(400, "TransUnion needs the car's year of production. Enter it, then look the car up again.")
+    # The first paid call is counted before the guide is planned: someone over their hourly limit is refused here, and
+    # never uses up the platform's check for a newer guide (#1592 review).
+    await tu_valuation.charge_lookup(current.get("id"))
+    counted = True
     # The newest guide that is out (#1593); a guide named in the request is asked for as it is.
     named = payload.guide_year and payload.guide_month
     guide, upcoming = (f"{payload.guide_year}-{payload.guide_month:02d}", None) if named else await tu_guide.plan()
@@ -524,21 +528,18 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         if not trying:
             return await pay(mm, guide)
         data, got = await pay(mm, trying)
-        if priced(got):
+        if got["trade"] is not None or got["retail"] is not None:  # a list price alone doesn't show a guide is out
             await tu_guide.found(trying)
             guide = trying
             return data, got
-        data, got = await pay(mm, guide)
-        if not priced(got):
-            await tu_guide.unsure()
-        return data, got
-
-    def priced(got: dict) -> bool:
-        return got["trade"] is not None or got["retail"] is not None  # a list price alone doesn't show a guide is out
+        return await pay(mm, guide)
 
     async def pay(mm: Optional[str], month: str) -> tuple[dict, dict]:
         """One paid lookup. `mm`: ask by this M&M code. `month`: the guide, "2027-01"."""
-        await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
+        nonlocal counted
+        if not counted:  # every fresh (paid) lookup, the detail refresh too
+            await tu_valuation.charge_lookup(current.get("id"))
+        counted = False
         try:
             data, got = await tu_supplier.ask(vin=vin, reg=reg, mileage=mileage, year=manufacture_year,
                                               condition=condition, guide=month, mm_code=mm, ref=payload.submission_id)

@@ -154,8 +154,9 @@ shows which one that is. Paid lookups that day for one car (a 2019 Range Rover S
 A guide that isn't out yet answers normally with every price 0, so the lookups find a new one themselves
 ([tu_guide.py](../../backend/services/tu_guide.py)). From the 20th of a month (`TU_NEXT_GUIDE_FROM_DAY`), a paid lookup
 asks for the next month's guide first when nobody has in the last 4 hours. A trade or retail price means it is out, and
-every lookup uses it from then on. No price means the same lookup asks again for this month's guide. A car with no price
-in either says nothing about the new guide, so the next lookup tries it.
+every lookup uses it from then on. No price means the same lookup asks again for this month's guide. A paid check always
+counts, also when its car has no price in either guide: the next one is 4 hours later. Someone over their hourly limit is
+refused before the check is claimed, so they never use it up.
 
 - **Kept.** The month found, when, and when one was last looked for are one row in `operations_settings` (`tu_guide`).
   `guide` is on each answer, logged lookup and quote; `tu_values_guide` is on the car, beside its figures.

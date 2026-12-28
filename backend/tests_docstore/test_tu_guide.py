@@ -86,18 +86,78 @@ def test_a_guide_that_is_not_out_costs_one_extra_lookup_in_four_hours(monkeypatc
         (589900, "2026-12"), (589900, "2026-12"), (589900, "2026-12"), (584100, "2027-01")]
 
 
-def test_a_car_without_a_price_gives_the_check_back(monkeypatch):
+def test_a_check_with_a_car_without_a_price_still_waits_four_hours(monkeypatch):
+    """It was paid for, so it counts, whatever it showed (#1592 review). A miss from the older guide isn't reused either."""
+    asked, day = guides(monkeypatch, {"2026-12", "2027-01"})
+
+    async def scenario(api, tokens, db):
+        async def quote():
+            return (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={
+                "vin": VIN, "reg": "NOPRICE", "mileage": 1000, "manufacture_year": 2020})).json()
+        replies = [await quote()]
+        await car(db, "g1", license_plate="NOPRICE", mileage=2000)
+        replies.append((await lookup(api, tokens, "g1")(auto=True)).json())
+        replies.append(await quote())
+        assert asked == ["2027-01", "2026-12", "2026-12"] and replies[2]["reused"]
+        day["now"] = datetime(2026, 12, 28, 13, 1, tzinfo=SAST)
+        await car(db, "g2")
+        replies.append((await lookup(api, tokens, "g2")(auto=True)).json())
+        replies.append(await quote())
+        return replies
+
+    replies = run(monkeypatch, scenario)
+    assert asked == ["2027-01", "2026-12", "2026-12", "2027-01", "2027-01"]
+    assert [r["trade"] for r in replies] == [None, None, None, 584100, None] and replies[4]["guide"] == "2027-01"
+
+
+def test_someone_over_their_hourly_limit_does_not_use_up_the_check(monkeypatch):
+    """#1592 review: they are refused before anything is claimed or paid; and the first paid lookup counts once."""
+    import time
+
+    from services import tu_valuation
     asked, _ = guides(monkeypatch, {"2026-12", "2027-01"})
 
     async def scenario(api, tokens, db):
-        await car(db, "g1", license_plate="NOPRICE")
-        await car(db, "g2")
-        none = (await lookup(api, tokens, "g1")(auto=True)).json()
-        return none, (await lookup(api, tokens, "g2")(auto=True)).json()
+        tu_valuation._lookups["ua"].extend([time.monotonic()] * tu_valuation.LOOKUPS_PER_HOUR)
+        await car(db, "g1")
+        refused = (await lookup(api, tokens, "g1")(auto=True)).status_code
+        assert not asked
+        other = (await api.post("/api/kredo/tu-values", headers=auth(tokens["b"]), json={
+            "vin": VIN, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020})).json()
+        return refused, other, len(tu_valuation._lookups["ub"])
 
-    none, priced = run(monkeypatch, scenario)
-    assert asked == ["2027-01", "2026-12", "2027-01"]
-    assert none["trade"] is None and priced["trade"] == 584100
+    refused, other, counted = run(monkeypatch, scenario)
+    assert refused == 429 and asked == ["2027-01"] and other["trade"] == 584100 and counted == 1
+
+
+def test_an_unclear_miss_is_paid_for_once_in_ten_minutes(monkeypatch):
+    """The last step of loading a car asks each time it is opened (#1592 review): an answer without a price, a code or a
+    reason is reused as long as a loaded car's is (TU_REUSE_S), then asked again."""
+    from datetime import timedelta
+
+    from services import tu_supplier
+    guides(monkeypatch, {"2026-12"})
+    paid = []
+
+    async def unclear(**kw):
+        paid.append(kw["guide"])
+        return {}, {"trade": None, "retail": None, "estimated": False, "list_price": None, "adjusted": None,
+                    "mm_code": None, "result_code": "MSG001", "result_description": None}
+
+    monkeypatch.setattr(tu_supplier, "ask", unclear)
+
+    async def scenario(api, tokens, db):
+        async def quote():
+            return (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={
+                "vin": VIN, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020})).json()
+        first, again, calls = await quote(), await quote(), len(paid)
+        await db.tu_lookup_log.update_one({"id": first["quote_id"]}, {
+            "$set": {"timestamp": datetime.now(timezone.utc) - timedelta(minutes=11)}})
+        return first, again, calls, await quote()
+
+    first, again, calls, later = run(monkeypatch, scenario)
+    assert calls == 2 and again["quote_id"] == first["quote_id"]  # the next guide, then this month's
+    assert len(paid) == 3 and later["quote_id"] != first["quote_id"]
 
 
 def test_an_answer_from_an_older_guide_is_asked_again_and_not_accepted(monkeypatch):

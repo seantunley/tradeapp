@@ -7,15 +7,14 @@
  * - A value is shown ("ok") only with a recorded quote id: a value the submission couldn't carry is never offered.
  * - The lookup is made for the dealership the car is for (X-Dealership-Id, as the submit sends it), pinned to the
  *   session it started in (apiFetch `generation`), and its answer must name that dealership.
- * - TransUnion is paid: answers are kept per car, sign-in and dealership (at most MAX_KEPT, forgotten at any change
- *   of session and after a refused submit), a request already in flight is shared, and an answer older than the
- *   quote's life (24 h on the server) is asked again. The server also reuses identical lookups, serialises them and
- *   caps them per hour (services/tu_valuation).
+ * - No answer is kept here: each time the last step is opened the server is asked, and Submit waits for it. The server
+ *   reuses the lookups already paid for, but not one from an older TransUnion guide (#1592 review), serialises them and
+ *   caps them per hour (services/tu_valuation). A request already in flight is shared.
  */
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
-import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration } from "@/src/context/authGeneration";
 import { isVin, typedVin } from "@/src/utils/vin";
 
 /** `other`: the variant TransUnion matched the VIN to, when it isn't the one picked (#1591). */
@@ -29,9 +28,6 @@ export type QuoteInputs = {
   vin?: string | null; plate?: string | null; mileage?: string | number | null; year?: number | null; mm?: string | null;
 };
 
-const FRESH_MS = 23 * 3600 * 1000; // under the server's 24 h quote life
-const MAX_KEPT = 50;
-const answers = new Map<string, { quote: TuQuote; at: number }>();
 const inFlight = new Map<string, Promise<TuQuote>>();
 const ERROR: TuQuote = { state: "error", trade: null, id: null };
 
@@ -48,26 +44,10 @@ export function quoteKey({ vin, plate, mileage, year, mm }: QuoteInputs): string
   return [v, p, km, year ?? "", ...(code ? [code] : [])].join("|");
 }
 
-/** Forget every kept answer: a change of session, or a submit refused because its quote no longer fits. */
-export function forgetQuotes() {
-  answers.clear();
-  inFlight.clear();
-}
-
-subscribeAuthGeneration(forgetQuotes);
-
-function keep(full: string, quote: TuQuote) {
-  answers.delete(full);
-  answers.set(full, { quote, at: Date.now() });
-  while (answers.size > MAX_KEPT) answers.delete(answers.keys().next().value as string);
-}
-
-/** One lookup per car, session and dealership, shared by everyone asking for it meanwhile. */
+/** One lookup at a time per car, session and dealership, shared by everyone asking for it meanwhile. */
 export function lookUp(key: string, dealership: string | null): Promise<TuQuote> {
   const generation = authGeneration();
   const full = `${generation}|${dealership ?? ""}#${key}`;
-  const kept = answers.get(full);
-  if (kept && Date.now() - kept.at < FRESH_MS) return Promise.resolve(kept.quote);
   const going = inFlight.get(full);
   if (going) return going;
   const [vin, reg, mileage, year, mm] = key.split("|");
@@ -84,13 +64,11 @@ export function lookUp(key: string, dealership: string | null): Promise<TuQuote>
       const trade = typeof r?.trade === "number" && Number.isFinite(r.trade) && r.trade > 0 ? r.trade : null;
       const retail = typeof r?.retail === "number" && Number.isFinite(r.retail) && r.retail > 0 ? r.retail : null;
       const other = r?.vin_vehicle ? { other: String(r.vin_vehicle.name || "another variant") } : {};
-      const quote: TuQuote = !trade ? { state: "none", trade: null, id: null, ...other }
+      return !trade ? { state: "none", trade: null, id: null, ...other }
         : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, retail, id: r.quote_id, ...other }
           : ERROR; // a value without a recorded quote can't be accepted: not offered
-      if (quote.state !== "error") keep(full, quote);
-      return quote;
     })
-    .catch((): TuQuote => ERROR) // not kept: asked again next time
+    .catch((): TuQuote => ERROR)
     .finally(() => inFlight.delete(full));
   inFlight.set(full, p);
   return p;
@@ -107,7 +85,8 @@ export function useTuQuote(inputs: QuoteInputs, on: boolean, dealership: string 
     if (!key) return;
     let live = true;
     void lookUp(key, dealership).then((quote) => { if (live) setHeld({ key, scope, quote }); });
-    return () => { live = false; };
+    // Forgotten when the step is left: coming back is "loading", so Submit waits, until the server has answered again.
+    return () => { live = false; setHeld(null); };
   }, [key, scope]); // eslint-disable-line react-hooks/exhaustive-deps -- dealership is part of scope
   if (!key) return MISSING;
   return held?.key === key && held.scope === scope ? held.quote : { state: "loading", trade: null, id: null };

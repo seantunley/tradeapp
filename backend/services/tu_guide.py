@@ -8,8 +8,8 @@ month, a paid lookup asks for the next month's guide first when nobody did in th
 out, and every lookup uses it from then on. No price means that lookup is asked again for this month's guide.
 
 The cost: at most one extra paid lookup each CHECK_EVERY for the whole platform, only while cars are being looked up,
-and none once the new guide is found. A car TransUnion has no price for in either guide says nothing about the new one,
-so it gives the check back (unsure) and the next lookup makes it.
+and none once the new guide is found. It counts once it is paid for, also when its car has no price in either guide and so
+says nothing about the new one: the next check is CHECK_EVERY later (#1592 review).
 
 Which guide is used shows in the admin panel only, never to dealers (owner, 28 December 2026).
 
@@ -81,8 +81,3 @@ async def plan() -> tuple[str, Optional[str]]:
 async def found(month: str) -> None:
     """A lookup got a price from this month's guide: it is out."""
     await db.operations_settings.update_one({"id": ROW}, {"$set": {"month": month, "found_at": now_utc()}})
-
-
-async def unsure() -> None:
-    """The car that tried the next guide has no price in this month's either: the next lookup tries it."""
-    await db.operations_settings.update_one({"id": ROW}, {"$set": {"checked_at": None}})
