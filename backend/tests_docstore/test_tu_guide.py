@@ -132,7 +132,7 @@ def test_an_answer_from_an_older_guide_is_asked_again_and_not_accepted(monkeypat
 def test_a_loaded_car_keeps_its_price_and_only_admins_get_the_adjusted_one(monkeypatch):
     """#1595, owner 28 December 2026: dealers see the guide price, admins also the price adjusted for mileage and
     condition; and a new guide never changes a loaded car on its own."""
-    from services import tu_valuation
+    from services import submission_builder, tu_valuation
     out = {"2026-12"}
     asked, day = guides(monkeypatch, out)
 
@@ -148,6 +148,14 @@ def test_a_loaded_car_keeps_its_price_and_only_admins_get_the_adjusted_one(monke
         dealer = [quote, (await lookup(api, tokens, "g1")(auto=True)).json()]
         dealer += [await read("a", path) for path in ("/api/submissions/g1", "/api/submissions/g1?light=1", "/api/submissions/my")]
         admin = (await read("admin", "/api/submissions/g1"))["submission"]
+        # The two replies that send the car's record back without opening it: a scanned disc and a repeated Submit.
+        priced = {k: v for k, v in (await db.submissions.find_one({"id": "g1"})).items() if k.startswith("tu_values")}
+        await car(db, "g4", vin="TBC", make_name="", dealer_id="ua", idempotency_key="k9", **priced)
+        dealer.append(await submission_builder.repeated("k9", None, {"id": "ua"}))
+        disc = await api.patch("/api/submissions/g4/license-disk", headers=auth(tokens["a"]),
+                               json={"license_disk_data": f"%{VIN}%CA123456%"})
+        assert disc.status_code == 200, disc.text
+        dealer.append(disc.json())
         again = (await api.post("/api/kredo/tu-values", headers=auth(tokens["admin"]), json={"submission_id": "g2"})).json()
 
         out.add("2027-01")
@@ -168,7 +176,7 @@ def test_a_loaded_car_keeps_its_price_and_only_admins_get_the_adjusted_one(monke
     valued, dealer, admin, again, opened, kept, older, other = run(monkeypatch, scenario)
     both = {"trade": 589900 + 46728, "retail": 589900 + 46728}
     assert valued["tu_values_adjusted"] == admin["tu_values_adjusted"] == again["adjusted"] == older == both and other is None
-    assert "589900" in str(dealer[2]) and "589900" in str(dealer[4])
+    assert all("589900" in str(dealer[i]) for i in (2, 4, 5, 6))
     for reply in dealer:
         assert "636628" not in str(reply) and "adjusted" not in str(reply).lower()
     assert opened["reused"] and opened["trade"] == kept["tu_values_trade"] == 589900 and kept["tu_values_guide"] == "2026-12"

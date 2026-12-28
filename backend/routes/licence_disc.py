@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from core.auth import get_current_user
 from core.car_fields import car_fields
 from core.config import logger
+from core.cover_view import ADMIN_ONLY
 from core.db import db
 from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
@@ -710,5 +711,6 @@ async def attach_license_disk(
         await db.submissions.update_one({"id": sub_id}, {"$set": update, **(
             {"$unset": {"license_disk_photo": ""}} if media["set"] and photo_store.off_record() else {})})
         await photo_store.put(sub_id, media)
-    fresh = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0, "license_disk_photo": 0})
+    fresh = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0, "license_disk_photo": 0,
+                                                           **dict.fromkeys(ADMIN_ONLY, 0)})
     return {"ok": True, "submission": fresh, "vin": new_vin}

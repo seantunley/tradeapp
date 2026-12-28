@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from models.submission import Inspection, VehicleSubmission
 
 from core.config import COVER_FEED_DAYS, logger
+from core.cover_view import ADMIN_ONLY
 from core.db import db
 from core.dealerships import _get_user_dealership_id, live_names
 from core.photo_store import UPLOAD_PREFIX
@@ -64,7 +65,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
     def car(**which):
         return db.submissions.find_one({**which, "dealer_id": current["id"]}, {
-            "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+            "_id": 0, "photos": 0, **dict.fromkeys((*ADMIN_ONLY, *report_carry.FIELDS), 0)})  # the reports an edit carries: as the first answer
     # As it is kept now, or as it was sent: kept so until save_runs.submit_key.
     keys = list(dict.fromkeys((save_runs.submit_key(current["id"], key), key)))
     prior = await car(idempotency_key={"$in": keys})
