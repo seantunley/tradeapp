@@ -34,10 +34,6 @@ export const ACCIDENT_DAMAGE_OPTIONS = [
 
 export type AccidentDamageType = typeof ACCIDENT_DAMAGE_OPTIONS[number];
 
-/** Submit's Extras fitted (#631, the server's models/submission.py EXTRAS, in its order). */
-export const EXTRAS = ["Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
-  "Aftermarket sound", "Non-factory leather", "Sunroof"] as const;
-export const EXTRAS_OTHER_MAX = 60;
 export const WHEEL_POSITIONS = ["left_front", "right_front", "left_rear", "right_rear", "spare"];
 export const MECHANICAL: Record<string, readonly string[]> = {
   suspension: ["Knocking", "Leaking shock", "Worn bushes", "Uneven ride height"],
@@ -171,11 +167,6 @@ export function photosOfMarkedPanels(photos: Record<string, string>, marks: Mark
 }
 
 function panelName(id: string) { return PANELS.find(([k]) => k === id)?.[1] ?? id; }
-/** "Canopy, Tow bar, Spotlights"; "None" when the car was submitted with none; "" for a car from before #631. */
-export function extrasText(sub: { extras_fitted?: string[] | null; extras_other?: string | null } | null | undefined): string {
-  if (!sub || !Array.isArray(sub.extras_fitted)) return "";
-  return [...sub.extras_fitted, sub.extras_other].filter(Boolean).join(", ") || "None";
-}
 /** A marked panel as the design's review writes it: "Bonnet (scratches)", "Left front door (180 microns)". */
 export function panelText(p: Partial<MarkedPanel>) {
   if (isOtherPart(p.panel) && p.other) return panelName(p.panel ?? "") + " – " + p.other;

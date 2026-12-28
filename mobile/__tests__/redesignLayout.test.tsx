@@ -18,6 +18,7 @@ const mockSetParams = jest.fn();
 const mockChoose = jest.fn();
 const mockLogout = jest.fn(async () => {});
 const mockReplace = jest.fn();
+jest.mock("@/src/pwa/pwa", () => ({ isIos: () => false, isStandalone: () => false })); // it listens to a real browser as it loads
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {

@@ -1,10 +1,11 @@
 /** Five dealer tabs above the safe area on every phone. */
 import React, { useEffect, useState } from "react";
-import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Link, usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { body } from "./fonts";
+import { isIos, isStandalone } from "@/src/pwa/pwa";
 import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { TABS, activeTab, hidesTabBar, warmDealerRoute } from "./nav";
 import { tabPress } from "./phoneMotion";
@@ -13,15 +14,25 @@ import { MoreMenu } from "./MoreApp";
 import { phone } from "./Phone";
 import { C, LAYOUT } from "./tokens";
 
+/** The room the bar leaves for the iPhone's home bar. An installed app whose icon was added while the page ran behind the
+ *  clock opens short of the screen by the clock's height (WebKit 313800, #1338). That strip already clears the home bar. */
+function useBarRoom() {
+  const { top, bottom } = useSafeAreaInsets();
+  useWindowDimensions(); // measured again when the phone turns
+  const short = Platform.OS === "web" && top > 0 && isIos() && isStandalone()
+    && window.innerHeight > window.innerWidth && window.screen.height - window.innerHeight >= top - 2;
+  return { short, bottom: short ? 0 : bottom };
+}
+
 export function TabBar() {
-  const insets = useSafeAreaInsets();
+  const { short, bottom } = useBarRoom();
   const path = usePathname() || "/";
   const active = activeTab(path);
   if (hidesTabBar(path)) return null;
   // Count the home indicator towards the bar's normal spacing, keeping a 56pt tap row.
-  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
+  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + bottom) : LAYOUT.tab + bottom;
   return (
-    <View nativeID="dealer-phone-tabs" style={[s.bar, { height, paddingBottom: insets.bottom }]} role={Platform.OS === "web" ? "navigation" : undefined} accessibilityLabel="Dealer navigation">
+    <View nativeID="dealer-phone-tabs" {...({ dataSet: short ? { short: "" } : undefined } as object)} style={[s.bar, { height, paddingBottom: bottom }]} role={Platform.OS === "web" ? "navigation" : undefined} accessibilityLabel="Dealer navigation">
       {TABS.map((i) => {
         const on = i.key === active;
         const color = on ? C.white : C.dusk;
@@ -56,7 +67,7 @@ export function ActionBar({ actions, canLeave, children, dismissMore }: {
   dismissMore?: React.RefObject<(() => boolean) | null>;
 }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const { bottom } = useBarRoom();
   const [more, setMore] = useState(false);
   const vehicle = React.useRef<HTMLElement | null>(null);
   const vehicleRef = React.useCallback((node: View | null) => {
@@ -93,7 +104,7 @@ export function ActionBar({ actions, canLeave, children, dismissMore }: {
     beginNavigation(to, {});
     router.push(to as never);
   };
-  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
+  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + bottom) : LAYOUT.tab + bottom;
   return (
     <>
       <View style={s.content}>
@@ -108,7 +119,7 @@ export function ActionBar({ actions, canLeave, children, dismissMore }: {
           </ScrollView>
         ) : null}
       </View>
-      <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="toolbar">
+      <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: bottom }]} accessibilityRole="toolbar">
         {actions.map(a => (
           <Pressable key={a.key} onPress={e => {
             tabPress(e?.currentTarget);

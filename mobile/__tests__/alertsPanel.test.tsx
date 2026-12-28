@@ -99,6 +99,19 @@ describe("alert centre (#449)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test("on a computer the close button and a click anywhere outside the panel close it (#1587)", async () => {
+    mockPages["/api/alerts"] = { items: [], unread: 0, next: null };
+    const onClose = jest.fn();
+    await render(<AlertsPanel desk left={200} onClose={onClose} onProfile={() => undefined} />);
+    await act(async () => {});
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-close")); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Over the menu too: it lies under the layer, so a click there did nothing.
+    expect(StyleSheet.flatten(screen.getByTestId("alerts-veil", { includeHiddenElements: true }).props.style)).toMatchObject({ left: 0, right: 0 });
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-veil", { includeHiddenElements: true })); });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   test("the phone panel clears the status bar and home bar; desktop is unchanged (#1336)", async () => {
     const safeArea = require("react-native-safe-area-context");
     const impl = safeArea.useSafeAreaInsets.getMockImplementation();  // the jest mock is itself a mock: put it back after

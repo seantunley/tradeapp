@@ -15,6 +15,13 @@ import docstore
 from core import live_changes, read_budget, scale_store, shared_limits
 
 
+def _long_ago(unshared):
+    """Makes the blocks waiting to be handed over a minute older. A block's age is worked out before the call that hands
+    it over, so one released right after it was made counts as newer when that call is slow, as on a busy CI runner (#1588)."""
+    for key in unshared:
+        unshared[key] -= 60
+
+
 def _dealer(uid, office="branch"):
     return {"id": uid, "role": "dealer", "dealership_id": office}
 
@@ -227,7 +234,7 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         for key in ("ip:41.0.0.7", "ip:41.0.0.8", "ip:41.0.0.9"):
             with self.assertRaises(HTTPException):
                 await on(first, threat.refuse, key, 3600, time.time(), down=True)
-        await asyncio.sleep(0.02)
+        _long_ago(first["_unshared"])
         await on(second, threat.refuse, "ip:41.0.0.7", 3600, time.time())  # tried again, on the other server
         await on(second, threat.release, "ip:41.0.0.7")  # and released there
         await on(second, threat.release, "ip:41.0.0.9")
@@ -236,7 +243,7 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((first["_unshared"], list(first["_blocked"])), ({}, ["ip:41.0.0.8"]))
         self.assertAlmostEqual((await shared_limits.blocks_left(["ip:41.0.0.8"]))["ip:41.0.0.8"], 3600, delta=2)
         # Blocked again after its release, and missed by the list again: newer than the release, so it counts.
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(0.02)  # a slower hand-over only makes it newer
         with self.assertRaises(HTTPException):
             await on(first, threat.refuse, "ip:41.0.0.7", 60, time.time(), down=True)
         with patch.object(shared_limits, "take_over", AsyncMock(side_effect=HTTPException(503))):
@@ -256,7 +263,7 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
                         with contextlib.suppress(HTTPException):
                             await threat.refuse(who, 3600, time.time())
                 self.assertEqual(len(threat._unshared), total)
-                await asyncio.sleep(0.02)
+                _long_ago(threat._unshared)
                 await shared_limits.unblock(freed)  # by another server
                 with patch.object(shared_limits, "take_over", AsyncMock(wraps=shared_limits.take_over)) as calls:
                     self.assertEqual(await threat.refused(time.time(), freed, blocked), [False, True])
@@ -266,6 +273,26 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await threat.refused(time.time(), "somebody else"), [False])
                 left = await shared_limits.blocks_left(people)
                 self.assertEqual([who for who in people if not left[who]], [freed])  # the rest all arrived
+
+    async def test_a_slow_hand_over_keeps_an_earlier_block_released(self):
+        from core import threat
+        ask = shared_limits._eval
+
+        async def slow(*args):
+            await asyncio.sleep(0.6)
+            return await ask(*args)
+
+        with patch.multiple(threat, _blocked={}, _unshared={}):
+            with patch.object(shared_limits, "_eval", AsyncMock(side_effect=HTTPException(503))):
+                for who in ("blocked", "freed"):
+                    with contextlib.suppress(HTTPException):
+                        await threat.refuse(who, 3600, time.time())
+            _long_ago(threat._unshared)
+            await shared_limits.unblock("freed")
+            with patch.object(shared_limits, "_eval", slow):
+                left = await threat._hand_over(time.time())
+            self.assertGreater(left["blocked"], 0)
+            self.assertEqual(left["freed"], 0)
 
     async def test_a_block_handed_over_while_another_request_asks_still_counts_there(self):
         from core import threat
@@ -281,7 +308,7 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
                 for who in ("blocked", "freed"):
                     with contextlib.suppress(HTTPException):
                         await threat.refuse(who, 3600, time.time())
-            await asyncio.sleep(0.02)
+            _long_ago(threat._unshared)
             await shared_limits.unblock("freed")
             with patch.object(shared_limits, "blocks_left", overtaken):
                 self.assertEqual(await threat.refused(time.time(), "blocked", "freed"), [True, False])

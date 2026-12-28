@@ -13,7 +13,7 @@ let mockDesk = false;
 let mockLoading = false;
 const mockCards = [
   card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
-    derivative_name: "Ranger 2.0 Auto", mileage: 0, created_at: "2026-12-12T07:14:00Z", feed_until: "2026-12-12T09:48:00Z",
+    derivative_name: "Ranger 2.0 Auto", mileage: 0, dealer_offer_zar: 231500, created_at: "2026-12-12T07:14:00Z", feed_until: "2026-12-12T09:48:00Z",
     can_place_cover: true, cover_count: 1, top_cover_zar: 250000, value_estimate: { trade: 244000 } }),
   card({ id: "busy", reference: "TA-2", top_cover_zar: 220000, can_place_cover: true,
     created_at: "2026-12-11T07:14:00Z", cover_count: 2, feed_until: "2026-12-12T10:00:00Z" }),
@@ -163,16 +163,19 @@ describe("Dealer vehicle lists", () => {
     mockDesk = false;
     await render(<SubmissionsRedesign />);
     const open = within(screen.getByTestId("subs-row-open"));
-    expect(open.getByText("Estimate · 1 cover")).toBeTruthy();
-    expect(open.getByText("Highest cover")).toBeTruthy();
-    expect(open.getByLabelText("Highest cover R 250 000")).toBeTruthy();
+    // The owner's layout (#1590): My offer at the top, Highest cover below it, and no word for where the value came from.
+    expect(open.getByLabelText("My offer R 231 500")).toBeTruthy();
+    expect(open.getByText("Highest cover R 250 000 · 1 cover")).toBeTruthy();
+    expect(open.queryByText(/Estimate|TransUnion/)).toBeNull();
     expect(open.getByLabelText("Open for covers, 1h 48m left")).toBeTruthy();
-    expect(card({ deal: { done: true }, highest_cover_zar: 225000 }).amountLabel).toBe("Highest cover");
+    expect(card({ deal: { dealer_offer_zar: 180000 } }).amount).toBe("R 180 000");
+    expect(card({ deal: { done: true, sale_price_zar: 225000 } })).toMatchObject({ amountLabel: "Sold for", amount: "R 225 000" });
     expect(card({ status: "priced", open_cover_count: 0, cover_count: 3 }).covers).toBe(0);
     expect(card({ status: "priced", open_cover_count: 1, cover_count: 3 }).covers).toBe(1);
     expect(card({ deal: { done: false }, open_cover_count: 0, cover_count: 3 }).covers).toBe(3);
     const busy = within(screen.getByTestId("subs-row-busy"));
     expect(busy.getByText("TA-2")).toBeTruthy();
+    expect(busy.getByLabelText("My offer —")).toBeTruthy();
     await fireEvent.press(busy.getByText("Open"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/busy");
   });

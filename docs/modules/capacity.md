@@ -213,7 +213,7 @@ The market queue permits 200 outstanding distinct source searches across the dep
 
 ## Repeatable verification
 
-Use isolated loopback services with synthetic accounts only. From `backend` install the development lock. Set `APP_ENV=test`, a disposable `DATABASE_URL` and `TEST_SCALE_REDIS_URL`, then run the focused checks below. The test runner creates a temporary database schema and unique expiring Redis namespaces. All provider responses are local test doubles.
+Use isolated loopback services with synthetic accounts only. From `backend` install the development lock. Set `APP_ENV=test`, a disposable `DATABASE_URL` and `TEST_SCALE_REDIS_URL`, then run the focused checks below. The test runner creates a temporary database schema and unique expiring Redis namespaces. All provider responses are local test doubles. A hand-over call slower than the time between a block and its release makes the block look newer than the release, so the shared-limits tests make the waiting blocks a minute old instead of sleeping (#1588). One of them delays the call by 0.6 seconds.
 
 ```sh
 python -m pytest -q -s tests_docstore/test_scale_capacity.py tests_docstore/test_market_queue.py tests_docstore/test_distributed_limits.py
