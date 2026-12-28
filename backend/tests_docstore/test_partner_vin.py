@@ -18,7 +18,7 @@ def with_partner(monkeypatch, answers, scenario):
     """`answers`: what the supplier says, one per call (an exception is raised). Returns (scenario's result, calls)."""
     calls = []
 
-    async def supplier(vin):
+    async def supplier(vin, *, hold):
         calls.append(vin)
         await asyncio.sleep(0.3)  # long enough for every simultaneous request to arrive
         answer = answers[min(len(calls), len(answers)) - 1]
@@ -90,6 +90,38 @@ def test_an_outage_is_a_plain_502_and_is_not_remembered(monkeypatch):
     assert "outvin" not in str(errors).lower() and "https" not in str(errors)
 
 
+def test_a_partners_call_is_always_a_real_one_and_counted_once_each(monkeypatch):
+    """Review of #1574: a dealer's failed order is held for five minutes, and the hold answered partners too. Each such
+    answer was recorded as a supplier call that never happened, and an outage was kept for them."""
+    from services import outvin_client
+    monkeypatch.setattr(outvin_client, "OUTVIN_USERNAME", "u")
+    monkeypatch.setattr(outvin_client, "OUTVIN_PASSWORD", "p")
+    outvin_client._held.clear()
+    asked = []
+
+    async def raw(vin):
+        asked.append(vin)
+        if len(asked) == 4:
+            return {"data": {"vehicle": {"vin": vin}}}
+        return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
+    monkeypatch.setattr(outvin_client, "_fetch_raw", raw)
+    real = outvin_client.fetch_outvin_spec
+
+    async def scenario(look, db):
+        from routes import partner_api
+        monkeypatch.setattr(partner_api, "fetch_outvin_spec", real)
+        dealer = [await real(VIN), await real(VIN)]  # the second is the held answer
+        partner = [(await look()).status_code for _ in range(3)]
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).to_list(None)
+        return dealer, partner, rows
+
+    (dealer, partner, rows), _ = with_partner(monkeypatch, [SPEC], scenario)
+    assert dealer[0] == dealer[1] and dealer[0]["transient"] is True
+    assert partner == [502, 502, 200] and asked == [VIN] * 4  # one for the dealer's two orders, one per partner call
+    assert sum(r["outvin_hit"] for r in rows) == 3 and sorted(r["cost_billed_zar"] for r in rows) == [0, 0, 10]
+    outvin_client._held.clear()
+
+
 def test_a_request_waiting_on_one_that_stopped_takes_over_when_its_claim_runs_out(monkeypatch):
 
     async def scenario(look, db):
@@ -113,7 +145,7 @@ def _held_supplier(monkeypatch):
     calls, answer, waiting, asked = [], asyncio.Event(), asyncio.Event(), []
     real = partner_api._stored_or_claimed
 
-    async def supplier(vin):
+    async def supplier(vin, *, hold):
         calls.append(vin)
         if len(calls) == 1:
             await answer.wait()

@@ -535,7 +535,7 @@ The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facet
 
 A change to a car tells covering dealers only when a field they can see changed (#1444). My Offer, private notes and bookkeeping tell the car's own dealership and nobody else. News about the caller's own dealership or covers goes out at once. News that concerns everyone online waits a random time, up to 0.1 seconds for each open stream and 20 seconds at most, so hundreds of screens don't reload in the same second. Changes that follow meanwhile are told once. A stream is never silent for more than 30 seconds, and the app gives up on one after 35.
 
-GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs (asking again any still running after 5 s, #1539), closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
+GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s (on the development stage in economy mode a good result is reused for six hours, #1577; never when `APP_STAGE` is production); timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs (asking again any still running after 5 s, #1539), closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
 
 ### Dealer request measurements (#990)
 
@@ -578,7 +578,7 @@ Railway service one replica, configured readiness path /api/operations/ready, ti
 | 403 before route | Check Worker screening, Railway origin gate, CSRF/CORS, account and tenant; edge response versus app request ID |
 | 401 after switch | Check captured generation, current session epoch, factor requirement; stale request must not sign out new session |
 | 429 | Identify Worker category or app security/partner limit, respect Retry-After; NAT can share visitor IP budget |
-| 503 busy | Distinguish edge missing limiter/secret, admission and pool/lock/statement timeout; check readiness, metrics and DB pool |
+| 503 busy | Distinguish edge missing limiter/secret, admission and pool/lock/statement timeout; check readiness, metrics and DB pool. A failed readiness check logs which part failed, under `readiness` (#1576) |
 | Slow home/list | Check endpoint template timing, payload size, media projections, DB warm state, client reload behaviour; do not cache private API globally |
 | Duplicate submission after network loss | Reconcile prior dealer/key before retry; confirm unique index; preserve original key |
 | Missing callback | Check signed timestamp, origin delivery route, ledger lease, vendor retry and certificate fetch; do not disable authentication |
@@ -1281,7 +1281,7 @@ Recon, marks and inspection photos can be saved by `PATCH` while a car is still 
 
 Photos are sent as upload references; when an upload is refused they come in the body, so the route is on the list of [larger request sizes](../../backend/core/body_limit.py).
 
-## The services in the service book (#1569, in review)
+## The services in the service book (#1569)
 
 `POST /api/submissions`, a re-submission and `POST /api/submissions/{sub_id}/condition` take an optional `service_record`: `{interval_km, first_km, done}`. `interval_km` is 5 000 to 50 000. `first_km`, in the same range, is where the services start when that isn't the interval itself: 10 000, then 25 000 and 40 000 km. `done` lists the services that are in the service book: up to 200, each on that schedule and none beyond 1 000 000 km. Anything else is refused (422). It is saved as null when it is left out, when the car is unseen and when the service history is "No Service History". Changing a submitted car to "No Service History" with `PATCH /api/submissions/{sub_id}/condition` clears it in the same save, with the old value in the audit entry. The answer never says how many services are due: each screen works that out from the car's mileage, so an edited mileage can't leave an old count behind.
 

@@ -319,7 +319,7 @@ A press on the first version took 1.8 s on a phone, on 25 December 2026, althoug
 
 The number of requests doesn't change: one AutoTrader search and one WeBuyCars search, which now carries every name the site uses for the car. A car whose own year gives an exact match needs no second search, and against the saved adverts 635 more versions on AutoTrader and 133 on WeBuyCars now get one. Reading and matching a full list of 72 saved adverts took about 10 ms on the development computer, against 8 ms before, and a kept advert is about 27 bytes larger (seats and power). Each kept result is read again once after the release. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
 
-## What the first look-up of a car costs in the market lists (#1565, in review)
+## What the first look-up of a car costs in the market lists (#1565)
 
 On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:
 
@@ -336,7 +336,7 @@ The rest was our own waiting. The server queued the search and said "not yet" at
 
 **Cost.** No more requests to the sites. Waiting takes up to ten small Redis reads a second for each search, and saves the app's second request. A waiting request also keeps a place on the server, so at most half of the places for market requests (25 of 50 by default) may wait. In a rush the others hear "not yet" at once, as all of them did before.
 
-## What the report order fixes cost (#1499, in review)
+## What the report order fixes cost (#1499)
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
 - **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.

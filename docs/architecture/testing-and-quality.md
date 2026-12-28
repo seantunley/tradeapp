@@ -537,7 +537,7 @@ CI is the full check, but a push that fails a cheap check costs a whole CI run a
 
 - ESLint errors on changed app `.ts` and `.tsx` files (the CI lint ratchet counts errors);
 - the changed app test files, plus the rule tests that scan the whole app: no AI wording, no data-source names, silent catches, dependency boundary;
-- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused). Only what the branch adds counts (#1565, in review): `server.py` and `notification_worker.py` import 91 names for tests and scripts to use, and those stopped every push that touched either file;
+- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused). Only what the branch adds counts (#1565): `server.py` and `notification_worker.py` import 91 names for tests and scripts to use, and those stopped every push that touched either file;
 - changed server test files, only when `PREPUSH_DATABASE_URL` names a disposable test database;
 - the documentation validator.
 
@@ -655,7 +655,7 @@ Help desk notifications (#1562): `test_helpdesk.py` follows a ticket from openin
 
 The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover the refusals before the deal, for another dealership, for unknown or missing fields and for a repeat; that a failed audit entry saves nothing; that the price, deal and covers do not move and no valuation runs; what a covering dealer sees before and after; who is told, once; that recon, marks and photos saved while unseen are kept, whether the request repeats them or leaves them out, and a further photo can still be added; that an older line with only a name and a photo stays, beside a new line with its own photo; and that covers reopened with the deal stand at their old price and can be accepted. The [app tests](../../mobile/__tests__/completeVehicle.test.tsx) cover the offer and Skip, the three steps and their checks, the exact request, opening with saved details, saved lines that lack an amount or a category, a save held open on a computer and a phone, a photo still being added, leaving with and without answers, and the later button. In a browser, check 1440 x 900 and 390 x 844: Deal done on an unseen car, Skip, the button in Condition & recon, the three steps with a photo of a damaged part, and the completed panel.
 
-## The services due by a car's mileage (#1569, in review)
+## The services due by a car's mileage (#1569)
 
 [test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_submission_condition](../../backend/tests_docstore/test_submission_condition.py) covers the ticks going when the history is changed to "No Service History", and not coming back. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the list, with names as the catalogue has them, the blocks, Change, a car that isn't in the list, Skip, a saved draft, and the wording on the screens that show the result.
 

@@ -166,7 +166,7 @@ All below under /api/operations. Admin reads require current app session, except
 | Route | Contract |
 | --- | --- |
 | GET /live | {status:alive}; process only, no DB |
-| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend) |
+| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend; economy mode on the development stage reuses a good answer for six hours, #1577, but the Operations diagnostics never reuse a finished answer, only a check already running) |
 | GET /status | OPS_STATUS_TOKEN >=24 chars, constant-time comparison; missing/short404, bad401, separate ops store only; 503 unavailable; no topology/settings |
 | GET /snapshot | Local snapshot plus shared status/controls |
 | GET /history?hours= | 1–168h, minute points |
@@ -229,7 +229,7 @@ Use [configuration register](configuration-register.md) for complete names and d
 
 | Symptom | Verify and safe next step |
 | --- | --- |
-| Snapshot unavailable | Check external live/ready, API host, business DB auth; use dedicated status path if configured |
+| Snapshot unavailable | Check external live/ready, the `readiness` lines in the system log (they name the failed check, #1576), API host, business DB auth; use dedicated status path if configured |
 | Shared schema_outdated | Inspect schema/grants and independence read-only; apply reviewed migration to correct DB, never primary. The notice on Incidents gives the server's own reason (#1499); it used to say that `OPS_DATABASE_URL` was off |
 | Unknown or stale | Check sample age and source; lack of traffic not recovery; obtain fresh safe observation |
 | DB pool/latency | Distinguish cold start, pool wait, query time, locks, max connections; no raw credential/SQL values in logs |

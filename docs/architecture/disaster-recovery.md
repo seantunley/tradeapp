@@ -84,7 +84,7 @@ flowchart TD
  V -->|Fail| H[Keep isolated and investigate]
 ```
 - For a frontend failure, compare the Cloudflare release with the last known good export. Roll back the static Worker or test the [AWS copy](../modules/web-recovery.md) in isolation. Confirm API compatibility, service worker updates and cache behaviour.
-- API failure: compare actual deploy SHA, logs and readiness; rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
+- API failure: compare actual deploy SHA, logs and readiness (a `readiness` log line names the check that failed, #1576); rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
 - Database loss/corruption: suspend writes, establish last known-good time and suspected bad transactions, restore branch separately, preserve damaged branch for evidence. Reconcile objects and outbox before enabling writes; avoid duplicate external charges.
 - R2 loss: restore object inventory or retained DB copies only after manifest reconciliation. Missing objects cannot be repaired by PostgreSQL PITR alone.
 - Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
@@ -138,7 +138,7 @@ histograms and empty recent connection and acquisition failure lists. The operat
 collector never persists them, so a database restore cannot recover them. Record the
 observation and process start times privately before a planned restart. During an
 outage the operator endpoint may itself lose authentication. Use external probes and
-the readiness checks in the recovery drill to establish the time service returned.
+the readiness checks in the recovery drill to establish the time service returned. In economy mode (development) a good readiness answer is reused for six hours (#1577), so restart the API or open the Operations diagnostics for a fresh one.
 
 ### Market checks after a restart (#982)
 

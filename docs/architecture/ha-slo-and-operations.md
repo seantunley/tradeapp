@@ -56,7 +56,8 @@ instance. A spike confined to `readiness` or a scheduled scanner warrants a sepa
 check of the `api` workload before attributing an outage to user requests. A cancelled
 connection under a checkout timeout is one incident with two observations. Stale
 events and an empty window provide no availability evidence. Keep these counters out
-of the external availability calculation.
+of the external availability calculation. A failed readiness check logs which part failed
+and the type of a database error (#1576).
 
 ### Sign-in latency (#962)
 
@@ -134,7 +135,7 @@ The Worker panel uses its own 15 completed minutes. A missing or delayed provide
 
 The Security NOC can show 15 minutes of Worker traffic alongside the previous 15 minutes. A rise to at least twice a baseline of 20 or more requests prompts investigation. It does not change availability, page the operator, or trigger failover. Compare the same minute with sign-ins and origin failures before classifying it. A screening refusal, a limiter failure and a Worker execution error measure different outcomes.
 
-The two Worker sources share a 60-second cache per API process. A provider interruption cannot veto application readiness. Missing intervals remain gaps. [Production activation](deployment-and-release.md) requires separate hostname verification.
+The two Worker sources share a 60-second cache per API process. A provider interruption cannot veto application readiness. Economy mode reuses a good readiness answer for six hours, only where `APP_STAGE` is development (#1577); production asks the database as before, even if the economy flag is on. Missing intervals remain gaps. [Production activation](deployment-and-release.md) requires separate hostname verification.
 
 ## Interpreting security readings (#1053)
 
