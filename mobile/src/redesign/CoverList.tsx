@@ -115,7 +115,7 @@ export function EditAction({ onPress, label, testID }: { onPress: () => void; la
 }
 
 export function VehicleListCard({ status, feed, amount, footer, action, onPress, testID, ...vehicle }: VehicleProps & {
-  status: Status; feed?: React.ReactNode; amount?: { label: string; value: string }; footer?: string; action?: string; onPress: () => void; testID: string;
+  status: Status; feed?: React.ReactNode; amount?: { label: string; value: string }; footer?: React.ReactNode; action?: string; onPress: () => void; testID: string;
 }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="link" testID={testID} style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}>

@@ -220,7 +220,7 @@ function Phone({ board, f, setF }: BoardView) {
       renderRow={c => (
         <VehicleListCard target="submissions" car={c.raw} photo={c.photo} status={SUBMISSION_STATUS[c.status]}
           feed={<FeedStatus showFeedLabel car={c} now={now} />} amount={{ label: c.amountLabel, value: c.amount }}
-          footer={[c.source, `${c.covers} cover${c.covers === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+          footer={<>Highest cover <Text style={row.amount}>{c.top}</Text>{` · ${c.covers} cover${c.covers === 1 ? "" : "s"}`}</>}
           onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`subs-row-${c.id}`}>
           {c.needsCheck ? <SubmissionAttention /> : null}
         </VehicleListCard>

@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Gauge from "lucide-react-native/icons/gauge";
 import Wrench from "lucide-react-native/icons/wrench";
 import { DetailGroup, DetailRow, VehicleDetailTabs } from "../vehicle/VehicleDetailTabs";
-import { km, rand } from "../format";
+import { km, reconRand } from "../format";
 import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
@@ -130,7 +130,7 @@ export function AppDetail({
     if (!d.pending() && queue[i]) go(queue[i]);
   };
   const total = reconTotal(sub);
-  const condition = sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ");
+  const condition = sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? reconRand(total) : null].filter(Boolean).join(" · ");
   const left = d.opening ? timeLeft(d.opening, now) : timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
   const navigation = !d.loading && index >= 0 && queue.length > 1;
   const leave = () => {

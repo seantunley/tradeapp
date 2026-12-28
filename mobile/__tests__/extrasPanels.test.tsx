@@ -14,7 +14,8 @@ jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
 // eslint-disable-next-line import/first
 import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, OTHER_PARTS, panelCosts, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, OTHER_PARTS, panelCosts, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { conditionRows } from "@/src/redesign/give/DetailSections";
 // eslint-disable-next-line import/first
 import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
@@ -358,22 +359,20 @@ describe("Body panels", () => {
 });
 
 describe("car pages", () => {
-  it("say the extras and the marked panels, None when submitted with none, a dash for older cars", async () => {
+  it("say the marked panels, and never the retired extras an older car still has (#1586)", async () => {
     const sub = { extras_fitted: ["Canopy", "Tow bar"], extras_other: "Spotlights",
       marked_panels: [{ panel: "bonnet", state: "Scratches", microns: null }, { panel: "roof", state: null, microns: 210 }] };
-    expect(extrasText(sub)).toBe("Canopy, Tow bar, Spotlights");
     expect(panelsText(sub)).toBe("Bonnet (scratches), Roof (210 microns)");
-    expect(extrasText({ extras_fitted: [] })).toBe("None");
     expect(panelsText({ marked_panels: [] })).toBe("None marked");
-    expect(extrasText({})).toBe("");
-    await render(<ReconTab items={[]} condition="Good" extras={extrasText(sub)} />);
-    expect(screen.getByText("Canopy, Tow bar, Spotlights")).toBeTruthy();
+    expect(JSON.stringify(conditionRows(sub))).not.toMatch(/extras|Canopy|Spotlights/i);
+    await render(<ReconTab items={[]} condition="Good" />);
+    expect(screen.queryByText("Extras fitted")).toBeNull();
     expect(screen.getByTestId("recon-panels")).toBeTruthy();
     expect(screen.getAllByText("—").length).toBe(1);
   });
 
   it("opens the stored panel map and keeps the captured marks read-only", async () => {
-    await render(<ReconTab items={[]} condition="Good" extras=""
+    await render(<ReconTab items={[]} condition="Good"
       panels={[{ panel: "bonnet", state: "Scratches", microns: null }, { panel: "roof", state: null, microns: 210 }]} />);
 
     await fireEvent.press(screen.getByTestId("view-body-panels"));
@@ -395,7 +394,7 @@ describe("car pages", () => {
 
   it("shows saved services read-only without counting the derived cost as another valet", async () => {
     await render(<ReconTab items={[{ category: "Valet", body_panel: "detail_polish", area: "Detailing · Polish", amount_zar: 650 }]}
-      condition="Good" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
+      condition="Good" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 1 marked");
     expect(screen.getByTestId("panel-detail_polish").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
@@ -407,7 +406,7 @@ describe("car pages", () => {
     const fetchPhoto = jest.mocked(apiFetch);
     fetchPhoto.mockClear();
     fetchPhoto.mockResolvedValue({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
-    await render(<ReconTab items={[]} condition="Good" extras=""
+    await render(<ReconTab items={[]} condition="Good"
       photoIds={["bonnet"]} photoSubId="car-1" panels={[{ panel: "bonnet", state: "Dents", microns: null }]} />);
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     await fireEvent.press(screen.getByTestId("panel-roof"));

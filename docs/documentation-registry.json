@@ -39,6 +39,7 @@
         "mobile/src/features/admin-recon/**",
         "mobile/src/features/submit/useReconSuggestions.ts",
         "mobile/src/redesign/recon/**",
+        "mobile/src/redesign/ReconSections.tsx",
         "mobile/src/redesign/submit/ReconSuggestions.tsx",
         "mobile/src/redesign/submit/ReconPhotoHint.tsx",
         "mobile/__tests__/adminReconReview.test.tsx",

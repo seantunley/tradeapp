@@ -142,7 +142,12 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
 
   return (
     <Layer onRequestClose={onClose}>
-      {desk ? <Pressable accessibilityLabel="Close alerts" testID="alerts-veil" onPress={onClose} style={[s.veil, { left }]} /> : null}
+      {/* The layer lies over the menu too, so a click anywhere outside the panel closes it; only the page is dimmed (#1587). */}
+      {desk ? (
+        <Pressable testID="alerts-veil" {...{ tabIndex: -1 } as object} onPress={onClose} style={StyleSheet.absoluteFill}>
+          <View style={[s.veil, { left }]} />
+        </Pressable>
+      ) : null}
       <View role="dialog" aria-modal aria-label="Alerts" testID="alerts-panel"
         style={[s.panel, desk ? [s.panelDesk, { left, width: ALERTS_PANEL_WIDTH }]
           : [s.panelPhone, { paddingTop: insets.top, paddingBottom: insets.bottom }]]}>
@@ -154,11 +159,9 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
               <Text style={s.link}>Mark all read</Text>
             </Pressable>
           ) : null}
-          {!desk ? (
-            <Pressable role="button" accessibilityLabel="Close alerts" testID="alerts-close" onPress={onClose} style={s.close}>
-              <X size={20} color={C.white} aria-hidden />
-            </Pressable>
-          ) : null}
+          <Pressable role="button" accessibilityLabel="Close alerts" testID="alerts-close" onPress={onClose} style={[s.close, desk && s.closeDesk]}>
+            <X size={desk ? 16 : 20} color={C.white} aria-hidden />
+          </Pressable>
         </View>
         <ScrollView style={s.scroll}>
           {state === "loading" ? <Text style={s.note}>Loading alerts…</Text> : null}
@@ -207,6 +210,7 @@ const s = StyleSheet.create({
   h: { ...heading(600), textTransform: "none", flex: 1, lineHeight: 28, color: C.white, letterSpacing: 0.2 },
   link: { ...body(600), fontSize: 13, lineHeight: 18, color: C.sand, textDecorationLine: "underline" },
   close: { width: 44, height: 44, borderWidth: 1.5, borderColor: C.mist, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  closeDesk: { width: 32, height: 32 },
   scroll: { flex: 1 },
   day: { ...body(600), fontSize: 11, lineHeight: 14, letterSpacing: 0.9, textTransform: "uppercase", color: C.dusk,
     paddingTop: 14, paddingBottom: 8, paddingHorizontal: 16 },

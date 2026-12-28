@@ -10,6 +10,7 @@ const mockClearScan = jest.fn();
 const mockRequestPermission = jest.fn();
 let mockWidth = 1280;
 
+jest.mock("@/src/pwa/pwa", () => ({ isIos: () => false, isStandalone: () => false })); // it listens to a real browser as it loads
 jest.mock("@/src/features/scan/discScan", () => ({
   ...jest.requireActual<typeof import("@/src/features/scan/discScan")>("@/src/features/scan/discScan"),
   clearScan: () => mockClearScan(),

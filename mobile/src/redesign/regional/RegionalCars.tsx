@@ -8,7 +8,7 @@ import { BackHandler, Image, Pressable, StyleSheet, Text, useWindowDimensions, V
 
 import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
-import { dayMonth, dayMonthYear, km, rand } from "../format";
+import { dayMonth, dayMonthYear, km, rand, reconRand } from "../format";
 import { conditionRows } from "../give/DetailSections";
 import { fuelOf, transOf } from "../give/filters";
 import { carTitle, Gallery } from "../give/OpenCar";
@@ -16,6 +16,7 @@ import { reconTotal } from "../give/view";
 import { Hatch } from "../Hatch";
 import { ListPhoto, listPicture } from "../ListPhoto";
 import { PageHead } from "../Page";
+import { ReconSection, reconSections } from "../ReconSections";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { type Col, DTable } from "../Table";
@@ -108,8 +109,8 @@ function CarView({ id, title: known }: { id: string; title: string }) {
         <Rows rows={facts} />
       </Panel>
       <Panel title="Condition & service" sub={conditionLabel(car) ?? undefined}><Rows rows={[...conditionRows(car, true), ...scores]} /></Panel>
-      <Panel title="Reconditioning" sub={recon.length ? rand(reconTotal(car)) : undefined}>
-        {recon.length ? <Rows rows={recon.map((r) => [[r?.category, r?.area || (r?.label !== r?.category && r?.label)].filter(Boolean).join(" · ") || "Other", rand(Number(r?.amount_zar) || 0)])} />
+      <Panel title="Reconditioning" sub={recon.length ? reconRand(reconTotal(car)) : undefined}>
+        {recon.length ? reconSections(recon).map((section, i) => <View key={section.name} style={i > 0 && s.rule}><ReconSection section={section} compact /></View>)
           : <Text style={[s.note, { paddingVertical: 10 }]}>No items listed.</Text>}
       </Panel>
     </View>
