@@ -100,9 +100,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       if (prev.recordingIds?.length) await prev.writer.settled();
       const answers = inspectionAnswers(prev);
       const recon = unseen ? [] : answers.reconditioning_items;
-      const loadedLocation = resubmitFromId ? null : await prev.carLocation(); // an edited car keeps its own (#1563)
       const payload = {
-          ...(loadedLocation ? { loaded_location: loadedLocation } : {}),
           ...(prev.recordingIds?.length ? {
             inspection_recording_ids: prev.recordingIds,
             inspection_recording_draft_id: prev.writer.snapshot()?.id ?? loadedDraftId ?? undefined,
@@ -186,10 +184,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const all: Record<string, string> = { ...photos, ...inspectionPhotos(inspected, recon) };
       const again = firstTry.current?.key === key;
       if (!again) firstTry.current = { key, all };
-      const post = (idempotency: string) => sendWithUploads(all, generation, sent => apiFetch(endpoint, {
+      const post = (idempotency: string) => sendWithUploads(all, generation, async sent => apiFetch(endpoint, {
         method: "POST", headers: { ...forDealership, "Idempotency-Key": idempotency },
         body: JSON.stringify({
           ...payload,
+          // Taken last, so the device has had the checks and uploads to answer in; an edited car keeps its own (#1563).
+          loaded_location: (!resubmitFromId && await prev.carLocation()) || undefined,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
           ...sentInspectionPhotos(inspected, recon, sent),
         }),

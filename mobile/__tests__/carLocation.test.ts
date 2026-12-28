@@ -1,4 +1,4 @@
-/** #1563: the device is asked for its position once per car, and Submit never waits long for it. */
+/** #1563: the device is asked for its position once per car, and Submit doesn't noticeably wait for it. */
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 
@@ -40,9 +40,9 @@ it("counts the wait from when the device was asked, and uses an answer that came
   const early = car.current.carLocation();
   let settled = false;
   void early.then(() => { settled = true; });
-  await jest.advanceTimersByTimeAsync(2_900);
+  await jest.advanceTimersByTimeAsync(90);
   expect(settled).toBe(false);
-  await jest.advanceTimersByTimeAsync(100);
+  await jest.advanceTimersByTimeAsync(10);
   expect(await early).toEqual({ status: "timeout" });
   // A second try, and one a minute later: no timer runs, so these would hang if they waited.
   expect(await car.current.carLocation()).toEqual({ status: "timeout" });

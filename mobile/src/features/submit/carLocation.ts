@@ -8,8 +8,9 @@ export type DeviceLocation =
   | { status: "ok"; lat: number; lng: number; accuracy_m: number | null; read_at: string }
   | { status: "denied" | "unavailable" | "timeout" };
 
-/** How long after the device was asked a submit may still wait for it. */
-const WAIT_MS = 3_000;
+/** How long after the device was asked a submit may still wait for it: enough for an answer the device already has (a
+ *  refusal, a recent position), too short to notice. */
+const WAIT_MS = 100;
 type Reading = { asked: number; answer: DeviceLocation | null; done: Promise<unknown> };
 
 function read(): Reading {

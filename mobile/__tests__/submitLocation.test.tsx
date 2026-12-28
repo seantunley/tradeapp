@@ -93,6 +93,20 @@ test("a draft opened midway is read when the dealer continues, and not again aft
   expect(mockRead).toHaveBeenCalledTimes(1);
 });
 
+test("a draft opened on the last step is sent at once when the device stays silent", async () => {
+  mockRead.mockReturnValue(new Promise(() => {}));
+  await draft(5);
+  // Any timer of a second or more never fires, so a submit that waited for the device would never post.
+  const real = global.setTimeout;
+  const held = jest.spyOn(global, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+    ((ms ?? 0) >= 1_000 ? 0 : real(run, ms))) as typeof setTimeout);
+  try {
+    await press("submit");
+    await wait(300);
+    expect(posts().map((b) => b.loaded_location)).toEqual([{ status: "timeout" }]);
+  } finally { held.mockRestore(); }
+});
+
 test("a device that throws still sends the car, once", async () => {
   mockRead.mockImplementation(() => { throw new Error("blocked"); });
   await draft(5);
