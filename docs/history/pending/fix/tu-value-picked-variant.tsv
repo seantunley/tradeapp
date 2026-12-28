@@ -10,3 +10,4 @@ docs/architecture/database-architecture.md	| 2026-12-28 | {version} | The guide 
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The guide month beside TransUnion's figures, and the guide in use on the admin Overview (#1593). Only those paragraphs were checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A quote from an older TransUnion guide is refused (#1593). Only that sentence was checked. |
 docs/architecture/configuration-register.md	| 2026-12-28 | {version} | `TU_NEXT_GUIDE_FROM_DAY` (#1593). Only that row was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | Releasing the TransUnion guide month (#1593). Only that section was checked. |
