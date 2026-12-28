@@ -31,7 +31,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
     const [error, setError] = useState<string | null>(null);
     const form: any = { error, setError, feedDays: mockDays, unseen: true, bodyType: "SUV", photos: {}, loadedDraftId: null,
       validateStep: () => null, handleSubmit: mockSend, ...mockResume };
-    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
+    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^(set|ask|draftLocation)/.test(k) ? () => {} : undefined) });
   },
 }));
 // eslint-disable-next-line import/first
@@ -60,7 +60,7 @@ it("restores a later wizard step without saving until the next deliberate step c
     expect(save).not.toHaveBeenCalled();
     await press("continue");
     await act(async () => { await jest.advanceTimersByTimeAsync(1); });
-    expect(save).toHaveBeenCalledWith({ mileage: "22000", wizard_step: 3 });
+    expect(save).toHaveBeenCalledWith({ mileage: "22000", wizard_step: 3 }, undefined);
   } finally {
     mockResume = null;
     jest.useRealTimers();

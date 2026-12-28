@@ -273,6 +273,10 @@ No collection, field or index was added or changed. Startup labels the first adm
 
 `submissions` gains one optional field, `service_record` (`interval_km`, `done` and sometimes `first_km`), and `submission_drafts` keeps the same answer while a car is being loaded. No collection, index, retention rule or owner job. How often a car is usually serviced isn't stored: it is a list in the app.
 
+## Where a car was loaded (#1563, in review)
+
+In `submissions`, `loaded_location` holds where the device was when the car was loaded, or the reason there is no position (about 120 bytes). It is null on a car sent by an older app, and missing on cars from before this change. In `submission_drafts`, the field of the same name holds a position only, beside `data`, with the VIN, registration, make and model of the car it was read for (`car`, about 100 bytes, never copied to `submissions`); it is missing on drafts saved before this change or without a position, and is dropped when the draft goes to the trash. No table or index changed.
+
 ## Revision history
 
 | Date | Version | Change |

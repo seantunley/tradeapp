@@ -36,7 +36,7 @@ const VIN = "WVWZZZAUZEW000001";
 async function hookFor(over: Record<string, unknown>, linked: string | null = null) {
   const form = { feedDays: "14", photos: {}, mileage: "1000", vin: "TBC", params: {}, options: {}, markedPanels: [], reconItems: [],
     extrasOther: "", writer: draftWriter(), ...over };
-  const vm = new Proxy(form as any, { get: (o, k: string) => (k in o ? o[k] : /^(set|reset)/.test(k) ? () => {} : undefined) });
+  const vm = new Proxy(form as any, { get: (o, k: string) => (k in o ? o[k] : /^(set|reset|carLocation)/.test(k) ? () => {} : undefined) });
   return renderHook(() => useSubmitAction(vm, false, linked));
 }
 async function send(over: Record<string, unknown>, linked: string | null = null, result: VinCheck | null = null) {

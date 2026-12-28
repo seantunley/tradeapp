@@ -38,7 +38,7 @@ from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
 from services.submission_builder import (
-    _build_submission_doc, details_mark, next_version_reference, outgoing_left, repeated)
+    _build_submission_doc, details_mark, named, next_version_reference, other_vehicle, outgoing_left, repeated)
 
 router = APIRouter()
 router.include_router(inspection_recordings.router)
@@ -94,6 +94,17 @@ async def create_submission(
     if idempotency_key:
         doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
                    idempotency_details=details_mark(payload))
+        # Where its draft was first saved, before where the device is now (owner, 28 December 2026, #1563): only from a
+        # draft this dealer could open here, and only while the position is this car's. A form left open on a draft
+        # that another one gave to another car, or the next car sent after a lost answer, has its own.
+        if not (payload.loaded_location and payload.loaded_location.another_car):
+            draft_id = doc["idempotency_key"].removeprefix("draft-").partition(".")[0]
+            draft = await db.submission_drafts.find_one({"id": draft_id, **inspection_recordings.draft_scope(current)},
+                                                        {"_id": 0, "loaded_location": 1})
+            if place := (draft or {}).get("loaded_location"):
+                car = place.pop("car", {})
+                if not other_vehicle(car, named(payload)):
+                    doc["loaded_location"] = place
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
@@ -145,7 +156,7 @@ async def create_submission(
                 (committed - timings.get("locked", committed)) * 1000, timings.get("storage", 0) * 1000)
     doc.pop("_id", None)
     notify_outbox.kick()
-    return {"submission": {k: v for k, v in doc.items() if k not in ("photos", *ADMIN_ONLY)}, "id": sub_id}
+    return {"submission": {k: v for k, v in doc.items() if k != "photos" and k not in ADMIN_ONLY}, "id": sub_id}
 
 
 async def _media(doc: dict, current: dict, panel_photos: dict, take_on: bool) -> tuple[dict, dict]:
@@ -420,6 +431,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
         doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
                    idempotency_details=details_mark(payload, days))
     doc["feed_days"] = payload.feed_days or days  # not sent: as the original was loaded (#1063)
+    doc["loaded_location"] = original.get("loaded_location")  # where the car was loaded, not where it was edited (#1563)
     if "province" not in payload.model_fields_set:  # an app from before #1558: the car keeps the one it has
         doc["province"] = original.get("province")
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
@@ -518,7 +530,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
         raise
     doc.pop("_id", None)
     return {
-        "submission": {k: v for k, v in doc.items() if k not in ("photos", *ADMIN_ONLY, *report_carry.FIELDS)},
+        "submission": {k: v for k, v in doc.items() if k != "photos" and k not in report_carry.FIELDS
+                       and k not in ADMIN_ONLY},
         "id": new_id,
         "reference": new_ref,
         "retracted_ref": original["reference"],

@@ -533,6 +533,10 @@ The sources are the maker's own South African pages and booklets first, then dea
 
 Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan say the normal services still fall at 15 000, 30 000 and 45 000 km after it, so it isn't listed.
 
+## Where a car was loaded (#1563, in review)
+
+No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
+
 ## Revision history
 
 | Date | Version | Change |

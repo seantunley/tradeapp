@@ -591,6 +591,10 @@ The app's display name, the register's descriptions and the default labels spell
 
 How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
 
+## Where a car was loaded (#1563, in review)
+
+No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
+
 ## Revision history
 
 | Date | Version | Change |

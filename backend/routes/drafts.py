@@ -13,8 +13,9 @@ from core import draft_photos, photo_store, save_runs
 from core.auth import get_current_user
 from core.db import db
 from core.util import now_utc
-from models.submission import clean_extras, clean_extras_other, clean_panel_photos, clean_panels, recording_ids
+from models.submission import SentLocation, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, recording_ids
 from routes import inspection_recordings
+from services.submission_builder import other_vehicle
 
 router = APIRouter()
 
@@ -24,6 +25,11 @@ class SubmissionDraft(BaseModel):
     id: Optional[str] = None
     label: Optional[str] = None
     data: dict  # arbitrary partial form-state; validated when finalised
+    # Where the device was (#1563). Kept beside `data`, so no answer to the dealer holds it. The first
+    # position stays (owner, 28 December 2026): one marked `another_car`, or saved with what is clearly another car,
+    # replaces it, and null, or one that can't be read, takes it off. No value, or a reason there is none, leaves it as
+    # it is. The car it was read for is kept with it, so no other car is given it at submit.
+    loaded_location: SentLocation = None
 
     @field_validator("data")
     @classmethod
@@ -87,7 +93,7 @@ async def get_draft(draft_id: str, current: dict = Depends(get_current_user)):
     """One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted
     it only. Every app reads it as before."""
     d = await db.submission_drafts.find_one(
-        {"id": draft_id, **inspection_recordings.draft_scope(current)}, {"_id": 0}
+        {"id": draft_id, **inspection_recordings.draft_scope(current)}, {"_id": 0, "loaded_location": 0}
     )
     if not d:
         raise HTTPException(404, "Draft not found")
@@ -126,9 +132,9 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
     checkpoint = isinstance(payload, Checkpoint)
     conflict = HTTPException(409, "This draft changed. Reopen it from Saved drafts.")
     if payload.id:
-        projection = draft_photos.LIST_PROJECTION
+        projection = {k: v for k, v in draft_photos.LIST_PROJECTION.items() if k != "loaded_location"}
         if checkpoint:
-            projection = {"updated_at": 1, "label": 1, "generated_label": 1, "save_mark": 1}
+            projection = {"updated_at": 1, "label": 1, "generated_label": 1, "save_mark": 1, "loaded_location": 1}
             # Read only media groups with requested same-slot reuse, never unrelated form fields.
             reuse = draft_photos.spots(payload.data, reuse=True)
             if reuse:
@@ -170,7 +176,7 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             await docstore.lock(f"draft:{draft_id}")
             existing = await db.submission_drafts.find_one(
                 {"id": draft_id}, {"dealer_id": 1, "created_at": 1, "updated_at": 1, "label": 1, "generated_label": 1,
-                                   "save_mark": 1})
+                                   "save_mark": 1, "loaded_location": 1})
             if existing and (existing.get("dealer_id") != current["id"] or not existing.get("created_at")
                              or existing.get("updated_at") != existing["created_at"]
                              and not save_runs.continues(existing.get("save_mark"), save)):
@@ -186,6 +192,14 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
             "updated_at": now,
             "save_mark": save_runs.mark(save),
         }
+        place = payload.loaded_location
+        if place is None and "loaded_location" in payload.model_fields_set:
+            fields["loaded_location"] = None
+        elif place and place.status == "ok":
+            car = {k: str(data.get(k) or "")[:100] for k in ("vin", "license_number", "make_name", "model_name")}
+            held = (existing or {}).get("loaded_location")
+            if place.another_car or not held or other_vehicle(held.get("car") or {}, car):
+                fields["loaded_location"] = {**place.model_dump(mode="json"), "car": car}
         if audio_ids:
             media["media"].extend(await inspection_recordings.keep_draft(audio_ids, draft_id, current))
         refs = {"media": media["media"], "media_at": now} if on or audio_ids else {}
@@ -211,7 +225,8 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
         await photo_store.store_blobs(media["blobs"], media.get("hold"))
     if checkpoint:
         return {"draft": {"id": draft_id, "updated_at": now}}
-    doc.pop("save_mark", None)
+    for kept_back in ("save_mark", "loaded_location"):
+        doc.pop(kept_back, None)
     return {"draft": {**doc, "data": draft_photos.without_photos(data)}}
 
 
@@ -231,7 +246,8 @@ async def delete_draft(draft_id: str, current: dict = Depends(get_current_user),
     if revision or created:
         match["updated_at"] = draft.get("updated_at") if save_runs.continues(draft.get("save_mark"), save) else revision or ""
     moved = await trash.move_to_trash(db, "submission_drafts", match,
-                                      label=f"Draft {draft_id}", reason="Discarded by the dealer")
+                                      label=f"Draft {draft_id}", reason="Discarded by the dealer",
+                                      drop=("loaded_location",))  # it goes with the draft: the trash is kept for good
     if not moved:
         raise HTTPException(409, "This draft changed. Refresh Saved drafts.")
     return {"status": "deleted"}

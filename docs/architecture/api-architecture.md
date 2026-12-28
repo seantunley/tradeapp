@@ -1300,6 +1300,16 @@ Photos are sent as upload references; when an upload is refused they come in the
 
 Everyone who sees a car's service history gets `service_record` with it: the owning dealership, dealers pricing the car, a shared link, regional managers and admins. While `can_complete` is true, `GET /api/submissions/{sub_id}/condition` also returns the car's make, model, version, year of production, fuel and mileage, which the page needs to find the interval.
 
+## Where a car was loaded (#1563, in review)
+
+`POST /api/submissions` accepts an optional [`loaded_location`](../../backend/models/submission.py): `status` (`ok`, `denied`, `unavailable` or `timeout`) and, for `ok`, `lat`, `lng`, `accuracy_m` and `read_at` (by the device's clock). A value that can't be read is dropped and the car is still saved, so it never causes a 422. It takes no part in the Idempotency-Key comparison: a retry that reads another position is the same car.
+
+`POST /api/drafts/checkpoint` and `POST /api/drafts` accept the same field beside `data`. The first position stays (owner, 28 December 2026): a later one is ignored, null (or a value that can't be read) takes it off, and a missing field or a reason leaves it as it is. No draft answer returns it. A draft keeps with its position which car it was read for (VIN, registration, make and model); a position saved with what is clearly another car replaces the one held. `POST /api/submissions` uses the draft's position before the one sent. It knows the draft from the Idempotency-Key and reads that one field by id, only from a draft the caller could open for the selected dealership, and only when the car sent isn't clearly another one ([other_vehicle](../../backend/services/submission_builder.py), the same rule as for a repeated key). `another_car: true` in the value says that the form went on with another car: a draft save then replaces the position, and a submit doesn't look at the draft. It is never stored.
+
+`POST /api/submissions/{id}/resubmit` ignores the field and carries over the one of the version it replaces.
+
+`GET /api/submissions/{id}` returns it to admins only. No answer to a dealer holds it, not even to the one who loaded the car: [`ADMIN_ONLY`](../../backend/core/cover_view.py) is removed from the owner's view, and the covering dealer's view is an allowlist without it.
+
 ## Revision history
 
 | Date | Version | Change |

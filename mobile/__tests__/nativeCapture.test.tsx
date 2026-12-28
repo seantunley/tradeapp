@@ -37,7 +37,7 @@ beforeEach(() => {
     photos: {},
     overallCondition: "Good",
     validateStep: jest.fn(() => null),
-    saveAsDraft: jest.fn(async () => true),
+    saveAsDraft: jest.fn(async () => true), askLocation: jest.fn(),
     setError: jest.fn(),
     handleSubmit: jest.fn(),
   };

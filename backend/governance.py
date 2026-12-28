@@ -120,7 +120,9 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
 AUDIT_OMIT_FIELDS = {"outside_contacts": {"contact_enc", "fingerprint"},
                      "outside_sales": {"buyer_enc", "access", "binding", "request_id", "history", "grant_hash", "application_id"},
                      "stored_documents": {"stored"}, "cover_preferences": {"picks", "learning"},
-                     "users": {"cover_picks", "cover_learning"}}
+                     "users": {"cover_picks", "cover_learning"},
+                     # A position stays on the car, or on its draft, never in the permanent trail (#1563).
+                     "submissions": {"loaded_location"}, "submission_drafts": {"loaded_location"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.

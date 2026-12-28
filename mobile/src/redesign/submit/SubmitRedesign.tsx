@@ -67,6 +67,7 @@ export function SubmitRedesign() {
 }
 
 function DealerWizard() {
+  const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
   // The dealership a scan link was sent for: this car goes there whatever the switcher says (#239); the next car
   // doesn't (useScanLink ends the binding).
   const [linked, setLinked] = useState<string | null>(null);
@@ -151,6 +152,9 @@ function DealerWizard() {
     if (i !== 1) setStep(3);
     return i === 1;
   };
+  // Only for a new car, and only from a press with the notice on screen (#1563). An edited car keeps where it was loaded.
+  const locates = !vm.resubmitFromId && !vm.resubmitLoading;
+  const askLocation = () => { if (locates) vm.askLocation(); };
   const next = async () => {
     if (checking) return;
     const e = stepError(step);
@@ -166,6 +170,7 @@ function DealerWizard() {
         if (await vinCheck() === "back") return;
       } finally { setChecking(false); }
     }
+    askLocation();
     go(reviewing && !desk ? last : (step + 1) as Step);
   };
   const submit = async () => {
@@ -176,6 +181,7 @@ function DealerWizard() {
     }
     if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
     if (!(await withoutNotes("The vehicle goes out without them.", "Submit without them"))) return;
+    askLocation(); // a draft opened on this step hasn't asked yet
     let vin: Awaited<ReturnType<typeof checkVin>>;
     setChecking(true);
     try {
@@ -206,7 +212,6 @@ function DealerWizard() {
   const busy = vm.submitting || checking || vm.savingDraft || !!vm.inspectionAudio?.blocked;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
   const editing = !!vm.resubmitFromId;
-  const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
   const confirmCovers = <ConfirmEditCovers count={vm.coverConfirm?.count ?? null} busy={vm.submitting}
     onCancel={() => vm.setCoverConfirm(null)} onConfirm={vm.confirmCoverCancellation} />;
   const focused = useIsFocused();
@@ -285,6 +290,11 @@ function DealerWizard() {
         </>
       ) : null}
       {step === 6 ? <Review vm={vm} province={vm.province ?? provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
+      {locates && (step === 1 || !vm.locationAsked) ? (
+        <Text testID="location-note" style={[TYPE.textSm, { color: C.sand, marginTop: 14 }]}>
+          Your device’s location is saved with this car. Only TradeApp staff can see it.
+        </Text>
+      ) : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>
   );
