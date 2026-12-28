@@ -166,7 +166,7 @@ All below under /api/operations. Admin reads require current app session, except
 | Route | Contract |
 | --- | --- |
 | GET /live | {status:alive}; process only, no DB |
-| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend) |
+| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend; economy mode on the development stage reuses a good answer for six hours, #1577, but the Operations diagnostics never reuse a finished answer, only a check already running) |
 | GET /status | OPS_STATUS_TOKEN >=24 chars, constant-time comparison; missing/short404, bad401, separate ops store only; 503 unavailable; no topology/settings |
 | GET /snapshot | Local snapshot plus shared status/controls |
 | GET /history?hours= | 1–168h, minute points |
