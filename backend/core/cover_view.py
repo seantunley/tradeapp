@@ -383,7 +383,6 @@ _SUBMISSION_SPEC = dict(
                        adjusted_retail_zar=_ZAR, input_mileage=_KM, input_condition=_label(20),
                        unresolvable=_bool),
     tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
-    tu_values_guide=_code(7),  # the guide month the values are from, "2027-01" (#1593)
     tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
     tu_values_last_attempt_at=_date,  # when TransUnion last answered, priced or not (#553)
     # estimated trade and retail when TransUnion has none, shown as an estimate (#704, core.value_estimate)

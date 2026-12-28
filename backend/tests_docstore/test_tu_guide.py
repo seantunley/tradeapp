@@ -116,7 +116,7 @@ def test_an_answer_from_an_older_guide_is_asked_again_and_not_accepted(monkeypat
         day["now"] = datetime(2026, 12, 28, 14, tzinfo=SAST)
         await car(db, "g2")
         await lookup(api, tokens, "g2")(auto=True)  # another car's lookup finds January's guide
-        with pytest.raises(tu_valuation.QuoteRefused, match="a newer TransUnion guide is out"):
+        with pytest.raises(tu_valuation.QuoteRefused, match="TransUnion has newer values"):
             await tu_valuation.value(doc, december["quote_id"], "ua")
         january = await quote()
         return accepted, january, await tu_valuation.value(doc, january["quote_id"], "ua")

@@ -706,7 +706,7 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 
 `POST /api/kredo/tu-values` returns `guide`, the month of the TransUnion guide the figures are from, as `"2027-01"`. It is
 null on a reused answer from before the month was kept. A request that names `guide_year` and `guide_month` is asked for
-that guide as it is. A car carries `tu_values_guide`, which covering dealers receive with the figures.
+that guide as it is. A car carries `tu_values_guide`; covering dealers don't receive it. Only admin screens show either.
 `GET /api/admin/submissions/counts` returns `tu_guide`: `month`, `found_at` (null when it is simply the calendar month's)
 and `checked_at`. Submitting with a quote from an older guide than the one in use answers 409, like any other stale quote.
 

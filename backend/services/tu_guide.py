@@ -11,6 +11,8 @@ The cost: at most one extra paid lookup each CHECK_EVERY for the whole platform,
 and none once the new guide is found. A car TransUnion has no price for in either guide says nothing about the new one,
 so it gives the check back (unsure) and the next lookup makes it.
 
+Which guide is used shows in the admin panel only, never to dealers (owner, 28 December 2026).
+
 Kept in one `operations_settings` row: `month` (the newest guide found, "2027-01"), `found_at` and `checked_at` (when a
 lookup last asked for the next one). Months compare as text.
 """

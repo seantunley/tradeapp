@@ -141,8 +141,8 @@ See [supplier call regression tests](../../backend/tests_docstore/test_paid_look
 
 TransUnion prices a car from a monthly guide, and brings the next month's out before the month ends, on no published
 day. Until #1593 TradeAPP asked for the calendar month's guide, so late in a month its figures were a month behind other
-systems. The owner decided on 28 December 2026 that TradeAPP uses the newest guide that is out and shows its month beside
-the value. Paid lookups that day for one car (a 2019 Range Rover Sport 3.0D HSE, 190 kW) gave:
+systems. The owner decided on 28 December 2026 that TradeAPP uses the newest guide that is out, and that only the admin panel
+shows which one that is. Paid lookups that day for one car (a 2019 Range Rover Sport 3.0D HSE, 190 kW) gave:
 
 | Guide asked for | Trade | Retail |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ in either says nothing about the new guide, so the next lookup tries it.
   `guide` is on each answer, logged lookup and quote; `tu_values_guide` is on the car, beside its figures.
 - **Never an older price for a new car.** Once a newer guide is out, a logged answer from the older one is not reused,
   and a car can't be submitted with it: the dealer gets the new price first.
-- **Cars already loaded** keep the figures of the guide they were looked up in, with its month shown, until a refresh.
+- **Cars already loaded** keep the figures of the guide they were looked up in until a refresh. The admin car page shows its month.
 - **Cost.** At most one extra paid lookup every 4 hours for the whole platform, only from the 20th, only while cars are
   being looked up, and none once the new guide is found. It counts against that person's hourly limit. Each fresh or
   reused lookup also reads the one small settings row.

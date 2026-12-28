@@ -368,12 +368,12 @@ Opening the car in the installed app from a link needs the app's associated doma
 ## TransUnion guide month release (#1593)
 
 No owner job, new table or new credential. `TU_NEXT_GUIDE_FROM_DAY` can stay unset: it defaults to 20. The server and the
-app may be released in either order: an app without the change ignores the new fields, and an app with it shows no guide
-month until the server sends one.
+app may be released in either order: an app without the change ignores the new fields, and an admin's app with it shows no
+guide in use until the server sends one.
 
 After the release, open the admin Overview: it names the TransUnion guide in use. Between the 20th and the end of a month
 the first paid lookup after the release tries the next month's guide, so the line may move on after that lookup. Cars
-already loaded keep their figures and show the month they were looked up in; nothing is looked up again by the release.
+already loaded keep their figures; nothing is looked up again by the release.
 To go back to the calendar month's guide without a new release, set `TU_NEXT_GUIDE_FROM_DAY` to 32. A guide already found
 stays in use until its own month has passed.
 

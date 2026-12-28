@@ -1,6 +1,7 @@
-/** #1593: the month of the TransUnion guide a value is from, beside the value; and, for admins, the guide in use. */
+/** #1593: for admins only, the month of the TransUnion guide a value is from, and the guide in use. */
 import { expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react-native";
+import fs from "fs";
 import React from "react";
 
 import { Overview } from "@/src/features/admin-overview/Overview";
@@ -21,6 +22,14 @@ it("says nothing for an estimate, or for a car without a value", () => {
   expect(tuGuide({ value_estimate: { trade: 600000 }, tu_values_guide: "2027-01" })).toBeNull();
   expect(tuGuide({ tu_values_fetched_at: "2026-12-28T09:00:00+00:00" })).toBeNull();
   expect(tuGuide(null)).toBeNull();
+});
+
+it("is never on a dealer's screen (owner, 28 December 2026)", () => {
+  const dealer = ["src/redesign", "src/features/submit"].flatMap(function files(at: string): string[] {
+    return fs.readdirSync(at, { withFileTypes: true }).flatMap((f) => f.isDirectory() ? files(`${at}/${f.name}`) : /\.tsx?$/.test(f.name) ? [`${at}/${f.name}`] : []);
+  });
+  expect(dealer.length).toBeGreaterThan(50);
+  expect(dealer.filter((f) => /tuGuide\(|guideMonth\(|tu_values_guide/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
 });
 
 const cockpit = (guideInUse: unknown): any => ({

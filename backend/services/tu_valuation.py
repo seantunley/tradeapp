@@ -162,7 +162,7 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
         q = await db.tu_lookup_log.find_one({"id": str(quote_id)[:64]}, {"_id": 0})
         problem = quote_problem(q, doc, user_id)
         if not problem and tu_guide.older(q, (await tu_guide.in_use())["month"]):
-            problem = "a newer TransUnion guide is out"
+            problem = "TransUnion has newer values"  # the guide month is for admins only (#1593)
         if problem:
             raise QuoteRefused(f"The TransUnion value you accepted can't be used for this car: {problem}. "
                                "Go back to the last step to look it up again.")

@@ -30,7 +30,7 @@ import type { VehicleScreen } from "./useVehicleScreen";
 export { CoverItem } from "./ReceivedApp";
 
 function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
-  const { trade, retail, estimate, answered, note, previous, guide } = tu;
+  const { trade, retail, estimate, answered, note, previous } = tu;
   return (
     <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
       {estimate ? <EstimateTag answered={answered} wrap /> : null}
@@ -42,7 +42,6 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
           [estimate ? "Estimated retail" : "TransUnion retail", rand(retail)],
         ]} tips={estimate ? undefined /* the estimate tag above explains the figures */ : { "TransUnion trade": valueTip("trade"), "TransUnion retail": valueTip("retail") }} />
       )}
-      {guide ? <Text style={p.meta} testID="covers-tu-guide">{`TransUnion's ${guide}`}</Text> : null}
       {!estimate && note ? <Text style={p.small} testID="covers-tu-latest">{note}</Text> : null}
       {previous ? <Text style={p.meta}>{previous}</Text> : null}
     </View>
