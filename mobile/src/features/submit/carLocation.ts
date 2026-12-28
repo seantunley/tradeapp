@@ -29,9 +29,18 @@ export function useCarLocation() {
     reading.current ??= read();
     setLocationAsked(true);
   }, []);
-  const forgetLocation = useCallback(() => {
+  const swapped = useRef(false);
+  /** `anotherCar`: the form goes on with another car, so what its draft holds is the last one's. */
+  const forgetLocation = useCallback((anotherCar = false) => {
     reading.current = null;
+    swapped.current = anotherCar;
     setLocationAsked(false);
+  }, []);
+  /** What a save of the draft carries: the position, once the device has given one. Undefined leaves the draft's as it
+   *  is, null takes it off. Never waits. */
+  const draftLocation = useCallback((): DeviceLocation | null | undefined => {
+    const answer = reading.current?.answer;
+    return answer?.status === "ok" ? answer : swapped.current ? null : undefined;
   }, []);
   /** What to send with the car, or null when the device wasn't asked. The wait counts from when it was asked, so a try
    *  long after, or a second one, doesn't wait; an answer that came late is still used. */
@@ -39,12 +48,8 @@ export function useCarLocation() {
     const now = reading.current;
     if (!now) return null;
     const left = now.asked + WAIT_MS - Date.now();
-    if (!now.answer && left > 0) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([now.done, new Promise((resolve) => { timer = setTimeout(resolve, left); })]);
-      clearTimeout(timer);
-    }
+    if (!now.answer && left > 0) await Promise.race([now.done, new Promise((resolve) => { setTimeout(resolve, left); })]);
     return now.answer ?? { status: "timeout" };
   }, []);
-  return { locationAsked, askLocation, forgetLocation, carLocation };
+  return { locationAsked, askLocation, forgetLocation, carLocation, draftLocation };
 }

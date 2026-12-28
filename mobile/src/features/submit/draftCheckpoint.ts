@@ -1,6 +1,7 @@
 import { apiFetch } from "@/src/api";
 import { authGeneration, personGeneration } from "@/src/context/authGeneration";
 import { answerLost, newKey, saveRun } from "@/src/utils/saveRun";
+import type { DeviceLocation } from "./carLocation";
 
 type Values = {
   license_disk_photo: string | null; license_disk_data: string | null;
@@ -66,13 +67,14 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && person === personGeneration();
-  const save = (data: Values) => {
+  /** `location`: see draftLocation in ./carLocation. It is no part of what the form holds, so it never causes a save. */
+  const save = (data: Values, location?: DeviceLocation | null) => {
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
       sending = data;
       const result = await apiFetch("/api/drafts/checkpoint", {
         method: "POST", generation: authGeneration(), headers: run.next(), body: JSON.stringify({
-          id: saved?.id, revision: saved?.updated_at, create_key: createKey,
+          id: saved?.id, revision: saved?.updated_at, create_key: createKey, loaded_location: location,
           data: saved ? checkpointValues(data, saved.data, ...lost) : data, // no draft known yet: every photo goes
         }),
       }).catch((e: unknown) => {

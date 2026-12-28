@@ -10,7 +10,7 @@ const savedAt = (revision?: string) => revision ? `Saved at ${dayMonthTime(revis
 
 /** Dealer wizard only. No customer data goes into browser/device storage. */
 export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
-  const { writer, collectDraftPayload, blank, params, loadedDraftId } = vm;
+  const { writer, collectDraftPayload, blank, params, loadedDraftId, draftLocation } = vm;
   const current = useMemo(() => {
     if (!writer) return null;
     const data = collectDraftPayload();
@@ -33,8 +33,8 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   });
   useEffect(() => () => {
     const left = open.current;
-    if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data);
-  }, [writer, opening]);
+    if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data, draftLocation());
+  }, [writer, opening, draftLocation]);
   useEffect(() => {
     const changedStep = last.current !== step;
     last.current = step;
@@ -48,7 +48,7 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
       started = true;
       setMessage("Saving…");
       try {
-        await writer.save({ ...current.data, wizard_step: step });
+        await writer.save({ ...current.data, wizard_step: step }, draftLocation());
         if (active && writer.live()) setMessage(savedAt(writer.snapshot()?.updated_at));
       } catch (error: any) {
         if (!active || !writer.live()) return;
@@ -68,7 +68,7 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
       sub.remove();
       web?.removeEventListener("online", save);
     };
-  }, [writer, step, paused, current, pristine]);
+  }, [writer, step, paused, current, pristine, draftLocation]);
   if (blocked || !current) return "";
   if (!writer.live()) return "Unsaved · Your sign-in changed";
   if (pristine) return savedAt(writer.snapshot()?.updated_at);

@@ -275,7 +275,7 @@ No collection, field or index was added or changed. Startup labels the first adm
 
 ## Where a car was loaded (#1563, in review)
 
-In `submissions`, `loaded_location` holds where the device was when the car was loaded, or the reason there is no position (about 120 bytes). It is null on a car sent by an older app, and missing on cars from before this change. No table or index changed.
+In `submissions`, `loaded_location` holds where the device was when the car was loaded, or the reason there is no position (about 120 bytes). It is null on a car sent by an older app, and missing on cars from before this change. In `submission_drafts`, the field of the same name holds a position only, beside `data`; it is missing on drafts saved before this change or without a position, and is dropped when the draft goes to the trash. No table or index changed.
 
 ## Revision history
 

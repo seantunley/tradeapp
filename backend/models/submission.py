@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, WrapValidator, field_validator, model_validator
 
 from core.config import MAX_FEED_DAYS
 from models.registration import PROVINCES
@@ -454,18 +454,20 @@ class LoadedLocation(BaseModel):
         return self
 
 
+def _never_refuses(value, handler):
+    """A position that can't be read is left out: it must never stop a car being loaded, or its draft being saved."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return None
+
+
+SentLocation = Annotated[Optional[LoadedLocation], WrapValidator(_never_refuses)]
+
+
 class VehicleSubmission(Inspection):
     # Kept with a new car only; an edited car keeps where it was first loaded (#1563).
-    loaded_location: Optional[LoadedLocation] = None
-
-    @field_validator("loaded_location", mode="wrap")
-    @classmethod
-    def _location_never_refuses(cls, value, handler):
-        """A position that can't be read is left out: it must never stop a car being loaded."""
-        try:
-            return handler(value)
-        except ValidationError:
-            return None
+    loaded_location: SentLocation = None
 
     # One-use private media references. The submission builder never copies them to the public vehicle record.
     inspection_recording_ids: list[str] = Field(default_factory=list, max_length=12)

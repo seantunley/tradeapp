@@ -65,7 +65,73 @@ def test_no_position_or_a_broken_one_still_loads_the_car(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_car_sent_from_its_draft_keeps_the_drafts_position(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _ready(db)
+        ann = await db.users.find_one({"id": "ua"}, {"_id": 0, "dealer_info": 1, "company_info": 1})
+        await db.users.update_one({"id": "ub"}, {"$set": ann})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        answers = []
+
+        async def save(key, place, draft=None, who=a, **more):
+            body = {"create_key": key, "data": {"mileage": str(len(answers))}, **more}
+            if place != "none sent":
+                body["loaded_location"] = place
+            if draft:
+                body.update(id=draft["id"], revision=draft["updated_at"])
+            answers.append(got := await api.post("/api/drafts/checkpoint", headers=who, json=body))
+            assert got.status_code == 200, got.text
+            return got.json()["draft"]
+
+        async def sent(key, place, who=a):
+            answers.append(got := await api.post("/api/submissions", headers={**who, "Idempotency-Key": key},
+                                                 json={**CAR, "loaded_location": place}))
+            assert got.status_code == 200, got.text
+            row = await db.submissions.find_one({"id": got.json()["id"]}, {"_id": 0, "loaded_location": 1})
+            return row["loaded_location"]
+
+        silent, moved = {"status": "timeout"}, {**HERE, "lat": -33.9}
+        # Saves without a position, or with only the reason there is none, leave the draft's alone.
+        draft = await save("form-one", HERE)
+        for nothing in ("none sent", silent, {"status": "denied"}):
+            draft = await save("form-one", nothing, draft)
+        # No draft answer holds it: opening one, the list, or the older way to save.
+        row = f"/api/drafts/{draft['id']}"
+        for path in (row, "/api/drafts"):
+            answers.append(got := await api.get(path, headers=a))
+            assert got.status_code == 200
+        for body in ({"id": draft["id"], "data": {}}, {"data": {}, "loaded_location": HERE}):
+            answers.append(got := await api.post("/api/drafts", headers=a, json=body))
+            assert got.status_code == 200
+        for answer in answers:
+            assert "loaded_location" not in answer.text and "26.1075" not in answer.text, answer.url
+
+        # Opened again on its last step: the device hasn't answered, so the car has the draft's.
+        assert (await sent(f"draft-{draft['id']}", silent))["lat"] == HERE["lat"]
+        # Another dealer who names this draft doesn't get it, and a position the device has now is the one used.
+        assert (await sent(f"draft-{draft['id']}", silent, who=b))["status"] == "timeout"
+        other = await save("form-two", HERE)
+        assert (await sent("form-two", moved))["lat"] == moved["lat"]
+        # The form took another car: the last one's position is off the draft.
+        third = await save("form-three", HERE)
+        await save("form-three", None, third)
+        assert (await sent("form-three", silent))["status"] == "timeout"
+        # Sent straight from the form that saved it, before the draft's id is known to it.
+        await save("form-four", HERE)
+        assert (await sent("form-four", None))["lat"] == HERE["lat"]
+
+        # The trash keeps the draft for good, but not where the dealer was.
+        assert (await api.delete(f"/api/drafts/{other['id']}", headers=a)).status_code == 200
+        entry = await db.trash.find_one({"entity_id": other["id"]}, {"_id": 0})
+        assert entry["bundle"][0]["documents"][0]["id"] == other["id"] and "loaded_location" not in str(entry)
+        for got in answers:
+            assert "loaded_location" not in got.text and "26.1075" not in got.text, got.url
+
+    run(monkeypatch, scenario)
+
+
 def test_the_permanent_trail_leaves_the_position_out():
     import governance
-    entries = governance.change_entries("submissions", "insert", [(None, {"id": "s1", "make_name": "VW", "loaded_location": HERE})])
-    assert entries and "loaded_location" not in str(entries) and "26.1075" not in str(entries)
+    for kept_in in ("submissions", "submission_drafts"):
+        entries = governance.change_entries(kept_in, "insert", [(None, {"id": "s1", "make_name": "VW", "loaded_location": HERE})])
+        assert entries and "loaded_location" not in str(entries) and "26.1075" not in str(entries)

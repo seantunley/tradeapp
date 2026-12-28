@@ -710,7 +710,7 @@ Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey 
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `geolocation=(self)`; frames and other origins stay refused, and the browser still asks the dealer. The separate recovery site keeps `geolocation=()`, so cars loaded there have the reason "denied".
 
-A car's position is shown to TradeAPP admins only. [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) reads the dealer answers of the loading and a covering dealership and fails if one holds it. The position is what the device reports: it can be wrong or faked, and is no proof of where a car stood.
+A car's position is shown to TradeAPP admins only. [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) reads the dealer answers of the loading and a covering dealership, the draft answers included, and fails if one holds it. The server takes a draft's position only from a draft of the dealer who sends the car. The position is what the device reports: it can be wrong or faked, and is no proof of where a car stood.
 
 ## Help desk sign-in at its own address (#1554)
 

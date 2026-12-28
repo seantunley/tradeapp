@@ -107,6 +107,22 @@ test("a draft opened on the last step is sent at once when the device stays sile
   } finally { held.mockRestore(); }
 });
 
+test("the position is saved with the draft once it is known, and never causes a save of its own", async () => {
+  let answer: (place: unknown) => void = () => {};
+  mockRead.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const saves = () => posts("/api/drafts/checkpoint");
+  await draft(2);
+  await press("continue"); // asks the device, and saves the new step at once
+  expect(saves()).toHaveLength(1);
+  expect(saves()[0]).not.toHaveProperty("loaded_location"); // the save doesn't wait for it, and leaves the draft's alone
+  await act(async () => { answer(HERE); });
+  await wait(1_700);
+  expect(saves()).toHaveLength(1);
+  await press("continue");
+  expect(saves().slice(1).map((b) => b.loaded_location)).toEqual([HERE]);
+  expect(saves()[1].data).not.toHaveProperty("loaded_location");
+});
+
 test("a device that throws still sends the car, once", async () => {
   mockRead.mockImplementation(() => { throw new Error("blocked"); });
   await draft(5);

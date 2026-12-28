@@ -76,6 +76,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     collectDraftPayload,
     bumpForm,
     forgetLocation,
+    draftLocation,
     setLicenseDiskInfo,
     setManualLicenseNumber,
     setPendingScannedMake,
@@ -321,9 +322,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       const data = { ...collectDraftPayload(), wizard_step: wizardStep };
       if (loadedDraftId && !writer.snapshot()?.updated_at) {
         // Legacy drafts without a revision always send the complete form.
-        await apiFetch("/api/drafts", { method: "POST", body: JSON.stringify({ id: loadedDraftId, data }), generation: authGeneration() });
+        await apiFetch("/api/drafts", { method: "POST", body: JSON.stringify({ id: loadedDraftId, data, loaded_location: draftLocation() }), generation: authGeneration() });
       } else {
-        await writer.save(data);
+        await writer.save(data, draftLocation());
       }
       if (!writer.live() || latest.current !== collectDraftPayload) return false;
       resetAll();
@@ -335,7 +336,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } finally {
       setSavingDraft(false);
     }
-  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll]);
+  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll, draftLocation]);
 
   return {
     blank,

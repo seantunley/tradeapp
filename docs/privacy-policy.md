@@ -33,7 +33,7 @@ This policy describes how we collect, use, store, and share your personal inform
 - Licence disc contents: VIN, Register Number, Licence Number, Make, Model, Engine Number, Year, Expiry Date
 - Vehicle photos uploaded by the dealer
 - Odometer / mileage, condition notes, pricing requests
-- Where your device was when you loaded a vehicle (its exact location, how accurate that is, and the time), if you allow it. We read it only while you load a new vehicle, never in the background. Only TradeAPP staff can see it; other dealers can't. If staff open it on a map, the location is sent to Google Maps. If you don't allow it, you can still load the vehicle
+- Where your device was when you loaded a vehicle (its exact location, how accurate that is, and the time), if you allow it. We read it only while you load a new vehicle, never in the background. If you save the vehicle as a draft, its location is kept with the draft until the draft is sent or deleted. Only TradeAPP staff can see it; other dealers can't. If staff open it on a map, the location is sent to Google Maps. If you don't allow it, you can still load the vehicle
 - Associated owner details only where the dealer explicitly captures them for roadworthy or ownership reports (plate number, mileage, owner ID for ownership reports)
 
 ### 3.3 Billing and transaction data

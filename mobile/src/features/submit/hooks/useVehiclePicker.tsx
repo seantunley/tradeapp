@@ -157,7 +157,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setLicenseDisk(text || null);
     setLicenseDiskInfo(parsed);
     if (anotherCar(before, before, parsed ?? {})) {
-      forgetLocation();
+      forgetLocation(true);
       // Nothing that names the last car stays: a mix of the two would go out as one car (#1499).
       setManualLicenseNumber((parsed?.licenseNumber || "").toUpperCase());
       setVin("TBC"); setEngineNo("TBC"); setColour(null); setMake(null); setPendingScannedMake(null);

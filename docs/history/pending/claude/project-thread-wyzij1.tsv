@@ -10,3 +10,11 @@ docs/architecture/integrations-architecture.md	| 2026-12-25 | {version} | Where 
 docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-25 | {version} | Attaching a disc doesn't return the car's position (#1563). Only the changed section was checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-25 | {version} | Tests for the car's location (#1563). Only the changed section was checked. |
 docs/architecture/workflow-architecture.md	| 2026-12-25 | {version} | When a car's location is read and sent (#1563). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Draft saves carry the car's position (#1563). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A car sent without a position gets its draft's (#1563). Only the changed section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-28 | {version} | Tests for the position kept with a draft (#1563). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | `loaded_location` on draft saves, and how a submit uses it (#1563). Only the changed section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-28 | {version} | Added loaded_location to submission_drafts (#1563). Only the changed section was checked. |
+docs/architecture/data-governance.md	| 2026-12-28 | {version} | How long a draft keeps a position (#1563). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-28 | {version} | Who can get a draft's position (#1563). Only the changed section was checked. |
+docs/architecture/media-architecture.md	| 2026-12-28 | {version} | What a draft row holds beside its photos (#1563). Only the changed section was checked. |

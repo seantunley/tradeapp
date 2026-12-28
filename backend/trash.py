@@ -65,8 +65,9 @@ class RestoreConflict(Exception):
 
 async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason: str,
                         related: Optional[list[tuple[str, dict]]] = None,
-                        dealership_id: Optional[str] = None) -> Optional[dict]:
+                        dealership_id: Optional[str] = None, drop: tuple[str, ...] = ()) -> Optional[dict]:
     """Move the documents matching `filter` (plus each `related` (collection, filter)) into one trash entry.
+    `drop`: fields of those documents that are deleted for good instead of kept in the trash.
     Returns the entry (without the documents), or None when nothing matched."""
     async with docstore.transaction(db):
         docs = await db[collection].find_locked(filter)  # locked: a concurrent edit waits, then finds it gone
@@ -80,7 +81,7 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
             related = [*(related or []), (media, {"id": {"$in": ids}})]
         if collection == "users":
             related = [*(related or []), ("cover_preferences", {"_id": {"$in": ids}})]
-        bundle = [{"collection": collection, "documents": docs}]
+        bundle = [{"collection": collection, "documents": [{k: v for k, v in d.items() if k not in drop} for d in docs]}]
         for coll, flt in related or []:
             rel = await db[coll].find_locked(flt)
             if rel:

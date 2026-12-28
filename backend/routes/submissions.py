@@ -94,6 +94,11 @@ async def create_submission(
     if idempotency_key:
         doc.update(idempotency_key=save_runs.submit_key(current["id"], idempotency_key),
                    idempotency_details=details_mark(payload))
+        if (doc["loaded_location"] or {}).get("status") != "ok":  # the device has none now: the one its draft kept (#1563)
+            draft_id = doc["idempotency_key"].removeprefix("draft-").partition(".")[0]
+            draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]},
+                                                        {"_id": 0, "loaded_location": 1})
+            doc["loaded_location"] = (draft or {}).get("loaded_location") or doc["loaded_location"]
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))

@@ -54,6 +54,20 @@ it("counts the wait from when the device was asked, and uses an answer that came
   expect(mockRead).toHaveBeenCalledTimes(1);
 });
 
+it("gives a draft only a position it has, and takes the last car's off when the form takes another", async () => {
+  const car = await form();
+  expect(car.current.draftLocation()).toBeUndefined();
+  await act(async () => { car.current.askLocation(); });
+  expect(car.current.draftLocation()).toEqual(HERE);
+  await act(async () => { car.current.forgetLocation(); }); // a draft opened, or the form cleared
+  expect(car.current.draftLocation()).toBeUndefined();
+  await act(async () => { car.current.forgetLocation(true); }); // another car's disc in the same form
+  expect(car.current.draftLocation()).toBeNull();
+  mockRead.mockResolvedValue({ status: "denied" });
+  await act(async () => { car.current.askLocation(); });
+  expect(car.current.draftLocation()).toBeNull();
+});
+
 it("takes a device call that fails as no position", async () => {
   mockRead.mockImplementation(() => { throw new Error("blocked"); });
   const car = await form();
