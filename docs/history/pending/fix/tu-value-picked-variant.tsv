@@ -15,3 +15,4 @@ docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Both Trans
 docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | The guide price and the adjusted price (#1595). Only that section was checked. |
 docs/architecture/api-architecture.md	| 2026-12-28 | {version} | `adjusted` and `raw` for admins only (#1595). Only that paragraph was checked. |
 docs/architecture/database-architecture.md	| 2026-12-28 | {version} | `adjusted` and `tu_values_adjusted` (#1595). Only that sentence was checked. |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-28 | {version} | What the attach reply leaves out (#1595). Only that row was checked. |

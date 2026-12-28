@@ -70,7 +70,7 @@ Server prepares working RGB image, bounded worker thread; tries barcode first in
 | Endpoint (under /api) | Contract |
 | --- | --- |
 | POST /vehicles/license-disk/decode | Signed-in; LicenseDiskDecodeRequest raw or image_base64; parser result or refusal |
-| PATCH /submissions/{sub_id}/license-disk | Attach parsed disc to existing authorized submission; consult route's checks rather than reusing decode permission |
+| PATCH /submissions/{sub_id}/license-disk | Attach parsed disc to existing authorized submission; consult route's checks rather than reusing decode permission. The reply is the car without its photos and without the fields only admins see (`core/cover_view.ADMIN_ONLY`, #1595) |
 | POST /public/license-disk/decode | Separate anonymous quota20/IP/day; see [public valuation](public-valuation-architecture.md) |
 | POST /scan-links | Dealer, specific acting dealership, link and delivery result |
 | GET /scan-links/{id} | Owner and acting dealership, status/expiry only |
