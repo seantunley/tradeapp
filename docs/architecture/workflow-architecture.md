@@ -746,7 +746,7 @@ In the cockpit, adding a person, accepting an application, changing permissions 
 
 ## Partners, adverts and the catalogue in the cockpit (#1499)
 
-- **Partner month.** A [partner's usage](../../backend/routes/partner_api.py) is counted over the calendar month in South African time, for the partner and in the cockpit. A limit of 0 is no limit. Switching a revoked partner on again gives it a new key in the same step, so the revoked key never works again. That asks for a passkey or authenticator code like the steps above.
+- **Partner month.** A [partner's usage](../../backend/routes/partner_api.py) is counted over the calendar month in South African time, for the partner and in the cockpit. A vehicle lookup is counted only when the supplier was really asked: the five-minute hold on a repeat after a failed answer is for dealers' orders, and a partner's call never uses it (#1579). A limit of 0 is no limit. Switching a revoked partner on again gives it a new key in the same step, so the revoked key never works again. That asks for a passkey or authenticator code like the steps above.
 - **Adverts.** A booked slot is not shown to dealers yet. A cleared advert goes back only into an empty slot.
 - **Make catalogue.** A tick changes that make or model only, on top of what is stored. **Hide these** and **Offer these** ask first.
 - **Voucher requests.** The alert to administrators opens the requests on a phone too.

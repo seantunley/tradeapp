@@ -52,14 +52,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # The commit's newest CI run decides: an older green one never stands in for one that failed or is still going.
           for _ in $(seq 60); do  # at most 20 minutes; a commit the API was released for has finished CI already
-            state=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 1 --json status --jq '.[0].status // empty')
+            latest=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 1 --json databaseId,status,conclusion \
+              --jq '.[0] // empty | "\(.databaseId) \(.status) \(.conclusion)"')
+            read -r run state ended <<< "$latest"
             if [ "$state" = completed ]; then break; fi
             sleep 20
           done
-          run=$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then
-            echo "::error::CI has no green run for $GITHUB_SHA. Once it has, run this workflow by hand on main."
+          if [ "$state" != completed ] || [ "$ended" != success ]; then
+            echo "::error::The newest CI run for $GITHUB_SHA is not green (${run:-none}: ${state:-none} $ended). Once it is, run this workflow by hand on main."
             exit 1
           fi
           kept=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=tradeapp-web-$GITHUB_SHA" --jq '[.artifacts[] | select(.expired | not)] | length')

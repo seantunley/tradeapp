@@ -59,6 +59,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 import time
 from typing import Any, Optional
 
@@ -135,6 +136,16 @@ def is_outvin_supported_make(make: str | None) -> bool:
     return _normalise_make_for_compare(make) in _SUPPORTED_KEYS
 
 
+def _refusal(r: httpx.Response) -> str:
+    """Why a 429, in fixed words: the vendor's own text could hold anything and reaches the log and the alert."""
+    said = r.text.lower() if r.text else ""
+    why = ("quota or credits used up" if re.search(r"quota|credit|subscription|(daily|monthly) limit", said)
+           else "too many requests in a short time" if re.search(r"too many|rate.?limit|throttl|slow down", said)
+           else "no known reason given")
+    wait = (r.headers.get("retry-after") or "").strip()
+    return f"outvin: refused with 429, {why}; retry after {f'{int(wait)} s' if re.fullmatch('[0-9]{1,6}', wait) else 'not given'}"
+
+
 async def _fetch_raw(vin: str) -> dict[str, Any]:
     """GET the raw Outvin payload. Never leaks the password into logs.
 
@@ -155,20 +166,18 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
     headers = {"Authorization": auth_hdr, "Accept": "application/json"}
 
     last_status: int | None = None
-    last_body: str = ""
     import asyncio as _asyncio
     for attempt in range(2):
         try:
             async with httpx.AsyncClient(timeout=25.0) as h:
                 r = await h.get(url, headers=headers)
             last_status = r.status_code
-            last_body = r.text[:400] if r.text else ""
 
             if r.status_code == 200:
                 try:
                     return r.json()
-                except Exception as e:
-                    raise RuntimeError(f"outvin returned non-JSON body: {e} — {r.text[:200]!r}")
+                except Exception:  # never the body: this text reaches the log and the alert
+                    raise RuntimeError("outvin: answered 200 with a body that isn't JSON") from None
 
             if r.status_code in (401, 403):
                 raise RuntimeError(
@@ -187,19 +196,15 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
                     "(or contact support@outvin.com) before ordering more decodes."
                 )
             if r.status_code == 429:
-                # Too many requests in a short time, or a used-up quota: only the vendor's own words tell which (#1575).
-                raise RuntimeError(
-                    f"outvin: too many requests or quota used up (429, retry after {r.headers.get('retry-after') or 'not given'}): "
-                    f"{r.text[:200]!r}"
-                )
+                raise RuntimeError(_refusal(r))
             if 500 <= r.status_code < 600:
                 # Transient origin/gateway error. Retry once, then give up
                 # gracefully with a "not_found"-like signal so the caller
                 # renders "no data available for this VIN" instead of a
                 # red error.
                 logger.warning(
-                    "outvin: transient upstream %s on attempt %d (body head=%r)",
-                    r.status_code, attempt + 1, last_body[:120],
+                    "outvin: transient upstream %s on attempt %d",
+                    r.status_code, attempt + 1,
                 )
                 if attempt == 0:
                     await _asyncio.sleep(1.5)
@@ -210,12 +215,9 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
                     "__upstream_status__": r.status_code,
                 }
             # Any other non-2xx we haven't classified.
-            raise RuntimeError(
-                f"outvin unexpected status {r.status_code}: {r.text[:200]!r}"
-            )
+            raise RuntimeError(f"outvin: unexpected status {r.status_code}")
         except (httpx.TimeoutException, httpx.NetworkError) as e:
             last_status = -1
-            last_body = f"{type(e).__name__}: {e}"
             logger.warning("outvin: %s on attempt %d", type(e).__name__, attempt + 1)
             if attempt == 0:
                 await _asyncio.sleep(1.5)
@@ -373,8 +375,10 @@ def _normalise_datacard(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
-    """Public entry — fetch + normalise Outvin's datacard for ``vin``.
+async def fetch_outvin_spec(vin: str, *, hold: bool = True) -> dict[str, Any]:
+    """Public entry — fetch + normalise Outvin's datacard for ``vin``. ``hold``: a dealer's order, which gets the last
+    failed answer again for HOLD_S. A partner's call is always a real one: it is counted as one, and an outage is never
+    kept for partners (#1459).
 
     Returns a dict with ``status`` ∈ {"ok","not_found","error"}. Never
     raises for expected failures.
@@ -387,6 +391,8 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
     if not configured():  # expected on a server without the account: a plain answer, not a logged failure
         return {"status": "error", "not_set_up": True, "error": NOT_SET_UP}
 
+    if not hold:
+        return await _ask(vin)
     now = time.monotonic()
     for old in [v for v, (until, _) in _held.items() if until <= now]:
         del _held[old]

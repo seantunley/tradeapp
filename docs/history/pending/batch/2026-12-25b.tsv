@@ -18,3 +18,4 @@ docs/architecture/data-governance.md	| 2026-12-26 | {version} | Error signatures
 docs/architecture/disaster-recovery.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
 docs/architecture/ha-slo-and-operations.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
 docs/architecture/operations-control-centre.md	| 2026-12-26 | {version} | A failed readiness check logs which part failed (#1576). Only that point was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A partner's vehicle lookups are never held back, so each counted one is real (#1579). Only the changed text was checked. |
