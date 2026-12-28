@@ -14,7 +14,8 @@ import { loadedAt } from "@/src/features/admin-dashboard/sections/car/model";
 const HERE = { status: "ok", lat: -26.1, lng: 28.05, accuracy_m: 12, read_at: "2026-12-25T10:00:00.000Z" };
 beforeEach(() => { mockRead.mockReset(); mockRead.mockResolvedValue(HERE); });
 afterEach(() => { jest.useRealTimers(); });
-const form = async () => (await renderHook(() => useCarLocation())).result;
+const VIN_A = "AHTFR22G106012345", VIN_B = "WVWZZZ1KZAW123456";
+const form = async () => (await renderHook(() => useCarLocation(VIN_A, "AAA111GP"))).result;
 
 it("asks when told to, once per car, and again for the next one", async () => {
   const car = await form();
@@ -75,6 +76,33 @@ it("gives a draft only a position it has, and takes the last car's off when the 
   expect(car.current.draftLocation()).toEqual({ ...HERE, another_car: true });
   await act(async () => { car.current.forgetLocation(); });
   expect(car.current.tookAnotherCar()).toBe(false);
+});
+
+it("notices another car typed over this one, and keeps the position of one that is only corrected (#1564)", async () => {
+  const { result: car, rerender } = await renderHook(({ vin, plate }: { vin: string; plate: string }) => useCarLocation(vin, plate),
+    { initialProps: { vin: "TBC", plate: "AAA111GP" } });
+  const press = () => act(async () => { car.current.askLocation(); });
+  await press();
+  // The VIN added, corrected on the same registration, then the registration on the same VIN: one car.
+  for (const typed of [{ vin: VIN_A, plate: "AAA111GP" }, { vin: "AHTFR22G106012346", plate: "aaa 111 gp" },
+    { vin: "AHTFR22G106012346", plate: "AAA112GP" }, { vin: "AHTFR22G106012346", plate: "" }]) {
+    await rerender(typed);
+    expect(car.current.draftLocation()).toEqual(HERE);
+    await press();
+  }
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  expect(car.current.tookAnotherCar()).toBe(false);
+  // Another car typed in: its form shows the notice again, and no save before the next press carries or clears a position.
+  await rerender({ vin: VIN_B, plate: "BBB222GP" });
+  expect(car.current.locationAsked).toBe(false);
+  expect(car.current.draftLocation()).toBeUndefined();
+  const there = { ...HERE, lat: -33.9 };
+  mockRead.mockResolvedValue(there);
+  await press();
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  expect(car.current.locationAsked).toBe(true);
+  expect(await car.current.carLocation()).toEqual({ ...there, another_car: true });
+  expect(car.current.draftLocation()).toEqual({ ...there, another_car: true });
 });
 
 it("takes a device call that fails as no position", async () => {

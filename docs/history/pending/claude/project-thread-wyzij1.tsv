@@ -18,3 +18,9 @@ docs/architecture/database-collection-register.md	| 2026-12-28 | {version} | Add
 docs/architecture/data-governance.md	| 2026-12-28 | {version} | How long a draft keeps a position (#1563). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-28 | {version} | Who can get a draft's position (#1563). Only the changed section was checked. |
 docs/architecture/media-architecture.md	| 2026-12-28 | {version} | What a draft row holds beside its photos (#1563). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | Which draft and car a kept position is used for (#1563). Only the changed section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-28 | {version} | A draft's position names its car (#1563). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-28 | {version} | A draft's position follows the draft's dealership and car (#1563). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | Another car typed by hand, and a late position (#1563). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Another car typed by hand, and a late position (#1563). Only the changed section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-28 | {version} | Tests for a position kept to its own car (#1563). Only the changed section was checked. |

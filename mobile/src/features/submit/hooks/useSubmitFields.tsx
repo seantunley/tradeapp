@@ -18,8 +18,6 @@ export function useSubmitFields() {
   const [inspectionNotes] = useState(notesHolder);
   // A disc scan or manual catalogue change invalidates lookups, not the inspection.
   const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
-  const location = useCarLocation();
-  const { forgetLocation } = location;
   // Progressive-filter picks
   const [make, setMake] = useState<string | null>(null);
   const [fuelType, setFuelType] = useState<string | null>(null);
@@ -46,6 +44,8 @@ export function useSubmitFields() {
   const [colour, setColour] = useState<string | null>(null);
   const [vin, setVin] = useState<string>("TBC");
   const [engineNo, setEngineNo] = useState<string>("TBC");
+  const location = useCarLocation(vin, manualLicenseNumber);
+  const { forgetLocation } = location;
   // "Vehicle Unseen, Subject to View & Less to Spend" toggle. When ON,
   // every physical-inspection section (condition rating, recon, service
   // history, damage) hides from the form and becomes non-required at

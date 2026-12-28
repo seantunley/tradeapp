@@ -20,20 +20,22 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   const [result, setResult] = useState<{ token: symbol; message: string } | null>(null);
   const [initial, setInitial] = useState({ writer, token: current?.token });
   if (initial.writer !== writer) setInitial({ writer, token: current?.token });
-  const pristine = writer?.opened && !writer.interrupted && initial.token === current?.token;
+  const pristine = !!writer?.opened && !writer.interrupted && initial.token === current?.token;
   const last = useRef(step);
   const opening = params?.draft && params.draft !== loadedDraftId ? params.draft : null; // a saved draft being fetched
   const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen || opening);
   const paused = blocked || vm.savingDraft || vm.submitting;
   // What this car's form holds now, for when it closes or takes another car: a new one started, a draft opened (#1499).
   // A draft is asked for first and fills this same form later: the car here is saved as soon as it is asked for.
-  const open = useRef<{ writer: DraftWriter; data: Parameters<DraftWriter["save"]>[0] } | null>(null);
+  const open = useRef<{ writer: DraftWriter; pristine: boolean; data: Parameters<DraftWriter["save"]>[0] } | null>(null);
   useEffect(() => {
-    open.current = !current || blocked || pristine ? null : { writer, data: { ...current.data, wizard_step: step } };
+    open.current = !current || blocked ? null : { writer, pristine, data: { ...current.data, wizard_step: step } };
   });
   useEffect(() => () => {
     const left = open.current;
-    if (left?.writer.leaves(left.data)) finishDraft(left.writer, left.data, draftLocation());
+    if (!left) return;
+    const place = draftLocation();
+    if (left.writer.leaves(left.pristine ? null : left.data, place)) finishDraft(left.writer, left.data, place);
   }, [writer, opening, draftLocation]);
   useEffect(() => {
     const changedStep = last.current !== step;
@@ -43,7 +45,8 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
     let active = true;
     let started = false;
     const save = async () => {
-      if (!active || started || !writer.live()) return;
+      // Once saved, only for a position that came since: the app may be closed from the background.
+      if (!active || !writer.live() || (started && !writer.leaves(null, draftLocation()))) return;
       if (offline()) { setMessage("Offline · Unsaved"); return; }
       started = true;
       setMessage("Saving…");

@@ -142,6 +142,66 @@ def test_a_car_sent_from_its_draft_keeps_the_drafts_position(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_drafts_position_goes_only_to_its_own_car(monkeypatch):
+    """Review of #1564: a draft the dealer can't open here gives none, nor does one whose position is another car's."""
+    first = {"vin": "AHTFR22G106012345", "license_number": "AAA111GP", "make_name": "Toyota", "model_name": "Hilux"}
+    second = {"vin": "WVWZZZ1KZAW123456", "license_number": "BBB222GP", "make_name": "Volkswagen", "model_name": "Golf"}
+    far, silent = {**HERE, "lat": -33.9}, {"status": "timeout"}
+
+    async def scenario(api, tokens, db):
+        await _ready(db)
+        a = auth(tokens["a"])
+        answers = []
+
+        async def save(key, place, car, draft=None):
+            body = {"create_key": key, "data": car, "loaded_location": place}
+            if draft:
+                body.update(id=draft["id"], revision=draft["updated_at"])
+            answers.append(got := await api.post("/api/drafts/checkpoint", headers=a, json=body))
+            assert got.status_code == 200, got.text
+            return got.json()["draft"]
+
+        async def sent(key, place, car, **more):
+            body = {**CAR, "vin": car["vin"], "license_number": car["license_number"], "make": car["make_name"],
+                    "model": car["model_name"], "loaded_location": place, **more}
+            answers.append(got := await api.post("/api/submissions", headers={**a, "Idempotency-Key": key}, json=body))
+            assert got.status_code == 200, got.text
+            row = await db.submissions.find_one({"id": got.json()["id"]}, {"_id": 0, "loaded_location": 1})
+            assert "car" not in row["loaded_location"]
+            return row["loaded_location"]
+
+        # Recorded for another dealership: opening it answers 404 here, so its position isn't given either.
+        away = await save("form-away", HERE, first)
+        await db.submission_drafts.update_one({"id": away["id"]}, {"$set": {"recording_dealership_id": "elsewhere"}})
+        assert (await api.get(f"/api/drafts/{away['id']}", headers=a)).status_code == 404
+        assert (await sent(f"draft-{away['id']}", silent, first))["status"] == "timeout"
+
+        # Two forms on one draft: one gave it to the second car, the other still sends the first.
+        shared = await save("form-shared", HERE, first)
+        await save("form-shared", {**far, "another_car": True}, second, shared)
+        assert (await sent(f"draft-{shared['id']}", silent, first))["status"] == "timeout"
+
+        # The first car's answer was lost: the next one goes out under the numbered key of the same draft.
+        await save("form-lost", HERE, first)
+        assert (await sent("form-lost", silent, first))["lat"] == HERE["lat"]
+        assert (await sent("form-lost.2", far, second))["lat"] == far["lat"]
+
+        # Saved with what is clearly another car, though unmarked: the new position replaces the last car's.
+        typed = await save("form-typed", HERE, first)
+        await save("form-typed", far, second, typed)
+        assert (await sent("form-typed", silent, second))["lat"] == far["lat"]
+
+        # A VIN corrected on the same registration is the same car: the first position stays.
+        fixed = {**first, "vin": "AHTFR22G106012346"}
+        slip = await save("form-slip", HERE, first)
+        await save("form-slip", far, fixed, slip)
+        assert (await sent("form-slip", far, fixed))["lat"] == HERE["lat"]
+        for got in answers:
+            assert "loaded_location" not in got.text and "26.1075" not in got.text, got.url
+
+    run(monkeypatch, scenario)
+
+
 def test_the_permanent_trail_leaves_the_position_out():
     import governance
     for kept_in in ("submissions", "submission_drafts"):

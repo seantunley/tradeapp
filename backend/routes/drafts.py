@@ -15,6 +15,7 @@ from core.db import db
 from core.util import now_utc
 from models.submission import SentLocation, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, recording_ids
 from routes import inspection_recordings
+from services.submission_builder import other_vehicle
 
 router = APIRouter()
 
@@ -25,8 +26,9 @@ class SubmissionDraft(BaseModel):
     label: Optional[str] = None
     data: dict  # arbitrary partial form-state; validated when finalised
     # Where the device was (#1563). Kept beside `data`, so no answer to the dealer holds it. The first
-    # position stays (owner, 28 December 2026): one marked `another_car` replaces it, and null, or one that can't be
-    # read, takes it off. No value, or a reason there is none, leaves it as it is.
+    # position stays (owner, 28 December 2026): one marked `another_car`, or saved with what is clearly another car,
+    # replaces it, and null, or one that can't be read, takes it off. No value, or a reason there is none, leaves it as
+    # it is. The car it was read for is kept with it, so no other car is given it at submit.
     loaded_location: SentLocation = None
 
     @field_validator("data")
@@ -193,8 +195,11 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
         place = payload.loaded_location
         if place is None and "loaded_location" in payload.model_fields_set:
             fields["loaded_location"] = None
-        elif place and place.status == "ok" and (place.another_car or not (existing or {}).get("loaded_location")):
-            fields["loaded_location"] = place.model_dump(mode="json")
+        elif place and place.status == "ok":
+            car = {k: str(data.get(k) or "")[:100] for k in ("vin", "license_number", "make_name", "model_name")}
+            held = (existing or {}).get("loaded_location")
+            if place.another_car or not held or other_vehicle(held.get("car") or {}, car):
+                fields["loaded_location"] = {**place.model_dump(mode="json"), "car": car}
         if audio_ids:
             media["media"].extend(await inspection_recordings.keep_draft(audio_ids, draft_id, current))
         refs = {"media": media["media"], "media_at": now} if on or audio_ids else {}

@@ -13,7 +13,8 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: unknown) => mockA
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer", role: "dealer" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ dealershipForNewRecord: () => ({}),
   SubmitDealershipPicker: () => null, submitDealershipId: () => "D1", useActingDealership: () => null }));
-jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
+let mockForm: any;
+jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: ({ vm }: any) => { mockForm = vm; return null; } }));
 jest.mock("@/src/redesign/submit/StepPhotos", () => ({ StepPhotos: () => null }));
 jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
 jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
@@ -121,6 +122,62 @@ test("the position is saved with the draft once it is known, and never causes a 
   await press("continue");
   expect(saves().slice(1).map((b) => b.loaded_location)).toEqual([HERE]);
   expect(saves()[1].data).not.toHaveProperty("loaded_location");
+});
+
+test("a position that comes after the last save goes out once as the form is left (#1564)", async () => {
+  let answer: (place: unknown) => void = () => {};
+  mockRead.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const saves = () => posts("/api/drafts/checkpoint");
+  const page = await draft(2);
+  await press("continue");
+  expect(saves()).toHaveLength(1);
+  await act(async () => { answer(HERE); });
+  await page.unmount();
+  await wait();
+  expect(saves().slice(1).map((b) => b.loaded_location)).toEqual([HERE]);
+
+  // Saved with it already: leaving saves nothing more.
+  mockApi.mockClear();
+  mockRead.mockResolvedValue(HERE);
+  const again = await draft(2);
+  await press("continue");
+  await press("continue");
+  const before = saves().length;
+  expect(saves()[before - 1].loaded_location).toEqual(HERE);
+  await again.unmount();
+  await wait();
+  expect(saves()).toHaveLength(before);
+});
+
+test("a draft left after a failed Submit, with nothing changed, still gets the position (#1564)", async () => {
+  const page = await draft(5);
+  const answers = mockApi.getMockImplementation()!;
+  mockApi.mockImplementation(async (url, init) => {
+    if (url === "/api/submissions") throw Object.assign(new Error("no"), { status: 400 });
+    return answers(url, init);
+  });
+  await press("submit");
+  await wait(50);
+  expect(posts("/api/drafts/checkpoint")).toEqual([]);
+  await page.unmount();
+  await wait();
+  expect(posts("/api/drafts/checkpoint").map((b) => b.loaded_location)).toEqual([HERE]);
+});
+
+test("another car typed over the first is read again and marked, in its draft and at Submit (#1564)", async () => {
+  await draft(1);
+  await press("continue");
+  await press("back");
+  const there = { ...HERE, lat: -33.9, read_at: "2026-12-25T12:00:00.000Z" };
+  mockRead.mockResolvedValue(there);
+  await act(async () => { mockForm.setVin("WVWZZZ1KZAW123456"); mockForm.setManualLicenseNumber("BBB222GP"); });
+  while (screen.queryByTestId("continue")) await press("continue");
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  await press("submit");
+  await wait(50);
+  const marked = { ...there, another_car: true };
+  expect(posts("/api/drafts/checkpoint").at(-1).loaded_location).toEqual(marked);
+  expect(posts().map((b) => [b.vin, b.loaded_location])).toEqual([["WVWZZZ1KZAW123456", marked]]);
 });
 
 test("a device that throws still sends the car, once", async () => {

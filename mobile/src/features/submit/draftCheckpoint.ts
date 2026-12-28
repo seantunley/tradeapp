@@ -67,7 +67,9 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && person === personGeneration();
-  /** `location`: see draftLocation in ./carLocation. It is no part of what the form holds, so it never causes a save. */
+  let placed: string | null | undefined; // when the position was read that the draft was last saved with
+  /** `location`: see draftLocation in ./carLocation. It is no part of what the form holds, so its arrival never causes a
+   *  save. One that came after the last save goes out as the form is left. */
   const save = (data: Values, location?: DeviceLocation | null) => {
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
@@ -83,6 +85,7 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
       }).finally(() => { sending = null; });
       if (!result?.draft?.id || !result.draft.updated_at) throw new Error("Couldn’t confirm the draft.");
       saved = { id: result.draft.id, updated_at: result.draft.updated_at, data };
+      if (location !== undefined) placed = location?.status === "ok" ? location.read_at : null;
       lost = [];
       run.answered();
     });
@@ -99,7 +102,10 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   }
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };
-  return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
+  /** Whether the draft lacks something of this form. `data` null: only a position can be new. */
+  const leaves = (data: Values | null, location?: DeviceLocation | null) => live() && !dropped
+    && ((location?.status === "ok" && location.read_at !== placed) || (!!data && !sameDraft(data, saved?.data)));
+  return { save, remove, live, drop, leaves,
     submitKey: firstKey, nextSubmitKey: nextKey,
     /** For the form this one becomes after a sign-out. A save still on its way counts as one whose answer was lost. */
     keep: (): KeptWriter => ({ saved, createKey, submitKey, run: run.at(), lost: sending ? [...lost, sending] : [...lost] }),
