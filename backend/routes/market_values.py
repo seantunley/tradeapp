@@ -281,7 +281,8 @@ def _for_its_code(got: dict, code: str, ref: Optional[str]) -> tuple[dict, bool]
         return got, True
     if got["mm_code"] or any(got[k] is not None for k in ("trade", "retail", "list_price")):
         log_supplier_failure("tu_values_other_code", 0, ref)  # bounded: no figures, no codes
-    return {**got, "trade": None, "retail": None, "estimated": False, "list_price": None, "mm_code": None}, False
+    return {**got, "trade": None, "retail": None, "estimated": False, "list_price": None, "adjusted": None,
+            "mm_code": None}, False
 
 
 async def _named(mm_code: Optional[str], year: Optional[int]) -> dict:
@@ -578,7 +579,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "fetched_at": now_utc(),
                 "timestamp": datetime.now(timezone.utc),
                 **{k: answer[k] for k in ("result_code", "result_description", "mm_code", "trade", "retail",
-                                          "list_price", "estimated", "guide")},
+                                          "list_price", "estimated", "guide", "adjusted")},
                 **names,
                 "mm_used": used,
                 **({"vin_vehicle": vin_vehicle} if vin_vehicle else {}),
@@ -638,6 +639,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "tu_values_estimated": estimated,  # with the figures it describes: an answer without a price keeps both
                 "tu_values_list_price": list_price,
                 "tu_values_guide": got["guide"],  # the guide month these figures are from (#1593)
+                "tu_values_adjusted": got["adjusted"],  # for admins only (#1595: cover_view.ADMIN_ONLY)
                 "tu_values_mm_code": mm_code,
                 "tu_values_found_by": tu_valuation.found_by(mm_used),  # the admin card's "Found by" (#1120)
                 "tu_values_raw": data,
@@ -674,7 +676,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         "vin_vehicle": vin_vehicle,  # the other variant TransUnion matched the VIN to, or None (#1591)
         "guide": got["guide"],  # the guide month asked for, "2027-01" (#1593)
         **names,
-        "raw": data,
+        # For admins only (#1595): the prices adjusted for mileage and condition, and the whole answer that holds them.
+        **({"adjusted": got["adjusted"], "raw": data} if current.get("role") == "admin" else {"raw": None}),
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
         "last_attempt_at": fetched_at,

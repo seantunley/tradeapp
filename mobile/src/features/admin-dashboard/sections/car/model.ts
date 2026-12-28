@@ -38,6 +38,9 @@ export type TuCard = {
   trade: number | null;
   retail: number | null;
   listPrice: number | null;
+  /** The same trade and retail adjusted by TransUnion for the car's mileage and condition: for admins only (#1595).
+   *  null: not kept with this lookup. */
+  adjusted: { trade: number | null; retail: number | null } | null;
   mmCode: string | null;
   foundBy: "M&M code" | "VIN" | null;
   /** When the figures shown were looked up; for none and estimate, when TransUnion was last asked. */
@@ -77,6 +80,7 @@ export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
     trade: shown.trade,
     retail: shown.retail,
     listPrice: state === "found" ? num(s.tu_values_list_price) : null,
+    adjusted: state === "found" && s.tu_values_adjusted ? { trade: num(s.tu_values_adjusted.trade), retail: num(s.tu_values_adjusted.retail) } : null,
     mmCode: latest ? code(latest.mmCode) ?? code(s.mm_code) : code(s.tu_values_mm_code) ?? code(s.mm_code),
     foundBy: state !== "found" ? null : s.tu_values_found_by === "mm_code" ? "M&M code" : s.tu_values_found_by === "vin" ? "VIN" : null,
     fetchedAt: state === "found" ? text(s.tu_values_fetched_at) : text(attempt?.at) ?? text(s.tu_values_last_attempt_at),
@@ -103,6 +107,8 @@ export function tuLookupPatch(r: Car): Car {
     ...(trade != null || retail != null || listPrice != null
       ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at,
         tu_values_guide: text(r?.guide),
+        // An answer reused from the last 10 minutes leaves them out: the car already has them.
+        ...(r?.reused ? {} : { tu_values_adjusted: r?.adjusted ?? null }),
         // How TransUnion found the car, as the server stores it with the valuation (services/tu_valuation.py found_by).
         // A reply that doesn't say (an older server) leaves it unknown.
         // A reply that doesn't say (an answer from before it was recorded, or an older server) leaves it unknown.

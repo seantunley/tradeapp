@@ -11,6 +11,8 @@ What those rules rely on, so a new supplier's `ask` must keep it:
 - a VIN TransUnion has no car for answers `result_code` "MSG039" with no figures;
 - a guide that isn't out yet answers with no figures (None), never an error and never another month's;
 - a price that isn't there is None, never 0;
+- `trade` and `retail` are the guide's own; `adjusted` is the same pair adjusted for the car's mileage and condition
+  (or None). Only admins ever see the second (#1595);
 - anything else that goes wrong raises SupplierFailed, already logged without the supplier's own words (#511).
 """
 from __future__ import annotations
@@ -74,6 +76,22 @@ def _prices(vv: dict) -> tuple[Optional[float], Optional[float], bool]:
     return trade, retail, trade is not None or retail is not None
 
 
+def _adjusted(vv: dict, estimated: bool) -> Optional[dict]:
+    """The same pair as TransUnion adjusts it for the car's mileage and condition, or None."""
+    kind = "AdjustedEstimated" if estimated else "Adjusted"
+    trade, retail = _price(vv.get(f"{kind}TradePrice")), _price(vv.get(f"{kind}RetailPrice"))
+    return {"trade": trade, "retail": retail} if trade is not None or retail is not None else None
+
+
+def kept_adjusted(car: dict) -> Optional[dict]:
+    """The adjusted prices of a car looked up before they were kept on their own, read from the whole answer kept on it,
+    and only when that is the answer its trade and retail are from."""
+    raw = car.get("tu_values_raw")
+    got = _read(raw) if isinstance(raw, dict) else None
+    same = got and (got["trade"], got["retail"]) == (car.get("tu_values_trade"), car.get("tu_values_retail"))
+    return got["adjusted"] if same else None
+
+
 def _vehicle_code(vv: dict) -> Optional[str]:
     """The M&M code TransUnion valued, or None when it found no car (MSG039). Empty sentinels (None, "", [], 0, "0")
     are no code: `str([])` was once stored as "[]"."""
@@ -102,6 +120,7 @@ def _read(data: dict) -> dict:
     if list_price is None:
         list_price = _price(vv.get("ListPrice"))
     return {"trade": trade, "retail": retail, "estimated": estimated, "list_price": list_price,
+            "adjusted": _adjusted(vv, estimated),
             "mm_code": _vehicle_code(vv),
             "result_code": text(vv, "ResultCode") or text(vcd, "ResultCode"),
             "result_description": text(vv, "ResultCodeDescription") or text(vcd, "ResultCodeDescription")}

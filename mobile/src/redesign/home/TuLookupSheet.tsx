@@ -98,7 +98,7 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
         <Field testID="tu-guide-year-input" keyboardType="number-pad" placeholder="e.g. 2019"
           value={year} onChangeText={v => setYear(yearText(v))} />
       </Labelled>
-      <Labelled label="Mileage (km)" hint="The values are adjusted for the car's kilometres">
+      <Labelled label="Mileage (km)">
         <Field testID="tu-guide-km-input" keyboardType="number-pad" placeholder="e.g. 85000"
           value={km} onChangeText={v => setKm(kmText(v))} />
       </Labelled>

@@ -25,8 +25,10 @@ def guides(monkeypatch, out):
             month = f"{kw['guide_year']}-{kw['guide_month']:02d}"
             asked.append(month)
             price = PRICES[month] if month in out and kw["reg_number"] != "NOPRICE" else "0"  # as the real reply for a guide that isn't out yet
+            adjusted = str(int(price) + 46728) if price != "0" else "0"  # for the car's mileage and condition (#1595)
             return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
-                "TradePrice": price, "RetailPrice": price, "NewListPrice": "900000",  # a list price alone shows nothing
+                "TradePrice": price, "RetailPrice": price, "AdjustedTradePrice": adjusted, "AdjustedRetailPrice": adjusted,
+                "NewListPrice": "900000",  # a list price alone shows nothing
                 "VehicleCode": "35081360"}}}}
 
     monkeypatch.setattr(tu_supplier, "get_kredo_client", Supplier)
@@ -127,6 +129,51 @@ def test_an_answer_from_an_older_guide_is_asked_again_and_not_accepted(monkeypat
     assert asked == ["2027-01", "2026-12", "2027-01", "2027-01"]
 
 
+def test_a_loaded_car_keeps_its_price_and_only_admins_get_the_adjusted_one(monkeypatch):
+    """#1595, owner 28 December 2026: dealers see the guide price, admins also the price adjusted for mileage and
+    condition; and a new guide never changes a loaded car on its own."""
+    from services import tu_valuation
+    out = {"2026-12"}
+    asked, day = guides(monkeypatch, out)
+
+    async def scenario(api, tokens, db):
+        async def read(who, path):
+            return (await api.get(path, headers=auth(tokens[who]))).json()
+        for name in ("g1", "g2"):
+            await car(db, name, submitted_by_user_id="ua")
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={
+            "vin": VIN, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020})).json()
+        valued = await tu_valuation.value({"dealership_id": "DA", "vin": VIN, "license_number": "CA123456", "mileage": 1000,
+                                           "year_of_production": 2020}, quote["quote_id"], "ua")
+        dealer = [quote, (await lookup(api, tokens, "g1")(auto=True)).json()]
+        dealer += [await read("a", path) for path in ("/api/submissions/g1", "/api/submissions/g1?light=1", "/api/submissions/my")]
+        admin = (await read("admin", "/api/submissions/g1"))["submission"]
+        again = (await api.post("/api/kredo/tu-values", headers=auth(tokens["admin"]), json={"submission_id": "g2"})).json()
+
+        out.add("2027-01")
+        day["now"] = datetime(2026, 12, 28, 14, tzinfo=SAST)
+        await car(db, "g3")
+        await lookup(api, tokens, "g3")(auto=True)  # finds January's guide
+        paid = len(asked)
+        opened = (await lookup(api, tokens, "g1")(auto=True)).json()
+        kept = await db.submissions.find_one({"id": "g1"})
+        assert len(asked) == paid
+
+        await db.submissions.update_one({"id": "g1"}, {"$unset": {"tu_values_adjusted": ""}})  # looked up before #1595
+        older = (await read("admin", "/api/submissions/g1"))["submission"]["tu_values_adjusted"]
+        await db.submissions.update_one({"id": "g1"}, {"$set": {"tu_values_trade": 1}})  # the kept answer is another one's
+        other = (await read("admin", "/api/submissions/g1"))["submission"]["tu_values_adjusted"]
+        return valued, dealer, admin, again, opened, kept, older, other
+
+    valued, dealer, admin, again, opened, kept, older, other = run(monkeypatch, scenario)
+    both = {"trade": 589900 + 46728, "retail": 589900 + 46728}
+    assert valued["tu_values_adjusted"] == admin["tu_values_adjusted"] == again["adjusted"] == older == both and other is None
+    assert "589900" in str(dealer[2]) and "589900" in str(dealer[4])
+    for reply in dealer:
+        assert "636628" not in str(reply) and "adjusted" not in str(reply).lower()
+    assert opened["reused"] and opened["trade"] == kept["tu_values_trade"] == 589900 and kept["tu_values_guide"] == "2026-12"
+
+
 def test_the_rules_hold_whoever_answers_for_transunion(monkeypatch):
     """TradeAPP moves from Kredo to TransUnion itself in 2027: only `tu_supplier.ask` changes. The newest guide, the
     variant picked and one payment per answer are kept by code that never sees the supplier."""
@@ -140,8 +187,8 @@ def test_the_rules_hold_whoever_answers_for_transunion(monkeypatch):
         asked.append((guide, mm_code))
         found = mm_code or "35081410"  # the VIN alone is matched to another variant (#1591)
         price = {"35081410": 648800.0, "35081360": 584100.0}[found]
-        return {}, {"trade": price, "retail": price, "estimated": False, "list_price": None, "mm_code": found,
-                    "result_code": None, "result_description": None}
+        return {}, {"trade": price, "retail": price, "estimated": False, "list_price": None, "adjusted": None,
+                    "mm_code": found, "result_code": None, "result_description": None}
 
     monkeypatch.setattr(tu_supplier, "ask", direct)
 

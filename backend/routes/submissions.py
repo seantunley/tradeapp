@@ -23,7 +23,7 @@ from routes import inspection_recordings
 from core import business_events, live_changes, photo_store, save_runs, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
-from core.cover_view import without_vendor_report
+from core.cover_view import ADMIN_ONLY, without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, name_cars, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
@@ -145,7 +145,7 @@ async def create_submission(
                 (committed - timings.get("locked", committed)) * 1000, timings.get("storage", 0) * 1000)
     doc.pop("_id", None)
     notify_outbox.kick()
-    return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+    return {"submission": {k: v for k, v in doc.items() if k not in ("photos", *ADMIN_ONLY)}, "id": sub_id}
 
 
 async def _media(doc: dict, current: dict, panel_photos: dict, take_on: bool) -> tuple[dict, dict]:
@@ -518,7 +518,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
         raise
     doc.pop("_id", None)
     return {
-        "submission": {k: v for k, v in doc.items() if k != "photos" and k not in report_carry.FIELDS},
+        "submission": {k: v for k, v in doc.items() if k not in ("photos", *ADMIN_ONLY, *report_carry.FIELDS)},
         "id": new_id,
         "reference": new_ref,
         "retracted_ref": original["reference"],
@@ -1294,7 +1294,10 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         await _enrich_submissions_with_covers([sub], found=covers)
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
-        elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
+        elif not sub.get("tu_values_adjusted"):  # a car looked up before they were kept (#1595)
+            from services import tu_supplier
+            sub["tu_values_adjusted"] = tu_supplier.kept_adjusted(sub)
+        if current.get("role") == "admin" and isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
             # The admin cockpit offers Kredo's original only when one is stored (#469 review).
             # On the record or in the store (#588).
             from services import cartrust_files

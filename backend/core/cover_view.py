@@ -574,9 +574,16 @@ def vin_order_view(row: Any) -> Any:
     return out
 
 
+# TransUnion's whole answer, and its prices adjusted for the car's mileage and condition: dealers see the guide price
+# only, admins both (owner, 28 December 2026, #1595).
+ADMIN_ONLY = ("tu_values_adjusted", "tu_values_raw")
+
+
 def without_vendor_report(sub: dict) -> dict:
     """A submission for its own dealership: the same record, with the ownership report through
-    ownership_report_view."""
+    ownership_report_view and without ADMIN_ONLY."""
+    for k in ADMIN_ONLY:
+        sub.pop(k, None)
     reports = sub.get("reports")
     if isinstance(reports, dict) and "kredo_cartrust" in reports:
         sub["reports"] = {**reports, "kredo_cartrust": ownership_report_view(reports["kredo_cartrust"])}

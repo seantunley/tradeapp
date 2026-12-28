@@ -11,3 +11,7 @@ docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The guide 
 docs/architecture/workflow-architecture.md	| 2026-12-28 | {version} | A quote from an older TransUnion guide is refused (#1593). Only that sentence was checked. |
 docs/architecture/configuration-register.md	| 2026-12-28 | {version} | `TU_NEXT_GUIDE_FROM_DAY` (#1593). Only that row was checked. |
 docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | Releasing the TransUnion guide month (#1593). Only that section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Both TransUnion prices on the admin's car page, and the Home lookup's untrue line removed (#1595). Only those paragraphs were checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | The guide price and the adjusted price (#1595). Only that section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | `adjusted` and `raw` for admins only (#1595). Only that paragraph was checked. |
+docs/architecture/database-architecture.md	| 2026-12-28 | {version} | `adjusted` and `tu_values_adjusted` (#1595). Only that sentence was checked. |

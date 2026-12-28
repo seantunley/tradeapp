@@ -86,12 +86,21 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
   };
   return (
     <View testID="admin-price-panel" style={{ gap: 16 }}>
-      <Card title="TransUnion" description="What dealers see as TransUnion's value" testID="admin-tu-card">
+      <Card title="TransUnion" description="The guide price dealers see, and the price adjusted for this car" testID="admin-tu-card">
         {tu.state === "found" ? (
           <>
+            <Muted>Guide price, shown to dealers</Muted>
             <Figure label="Trade" value={formatRand(tu.trade)} big />
             <Figure label="Retail" value={formatRand(tu.retail)} big />
             <Figure label="New list price" value={formatRand(tu.listPrice)} />
+            <Sep />
+            <Muted>Adjusted for mileage and condition, not shown to dealers</Muted>
+            {tu.adjusted ? (
+              <View testID="admin-tu-adjusted">
+                <Figure label="Adjusted trade" value={formatRand(tu.adjusted.trade)} big />
+                <Figure label="Adjusted retail" value={formatRand(tu.adjusted.retail)} big />
+              </View>
+            ) : <Muted testID="admin-tu-adjusted-none">Not kept with this lookup. Look up again to see it.</Muted>}
           </>
         ) : (
           <View style={{ gap: 4 }}>

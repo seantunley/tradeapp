@@ -161,12 +161,22 @@ in either says nothing about the new guide, so the next lookup tries it.
   `guide` is on each answer, logged lookup and quote; `tu_values_guide` is on the car, beside its figures.
 - **Never an older price for a new car.** Once a newer guide is out, a logged answer from the older one is not reused,
   and a car can't be submitted with it: the dealer gets the new price first.
-- **Cars already loaded** keep the figures of the guide they were looked up in until a refresh. The admin car page shows its month.
+- **Cars already loaded** keep the figures of the guide they were looked up in until a person presses Refresh or Look up
+  again: a new guide never changes them on its own (owner, 28 December 2026). The admin car page shows its month.
 - **Cost.** At most one extra paid lookup every 4 hours for the whole platform, only from the 20th, only while cars are
   being looked up, and none once the new guide is found. It counts against that person's hourly limit. Each fresh or
   reused lookup also reads the one small settings row.
 
 See [the guide tests](../../backend/tests_docstore/test_tu_guide.py).
+
+## The guide price and the adjusted price (#1595)
+
+TransUnion's reply holds the guide's trade and retail, and the same pair adjusted for the car's mileage and condition. The
+guide price is the car's value everywhere: dealers see it, covers are compared with it and the valuation is set from it.
+The adjusted pair is for admins only (owner, 28 December 2026). It is read by `tu_supplier`, kept as `adjusted` on the
+logged lookup and `tu_values_adjusted` on the car, and removed from every reply to a dealer together with TransUnion's
+whole answer (`ADMIN_ONLY` in [cover_view.py](../../backend/core/cover_view.py)). For a car looked up before it was kept,
+the admin's read takes it from the whole answer on the car, when that is the answer its prices are from.
 
 ## Who answers for TransUnion
 

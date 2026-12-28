@@ -24,12 +24,12 @@ it("says nothing for an estimate, or for a car without a value", () => {
   expect(tuGuide(null)).toBeNull();
 });
 
-it("is never on a dealer's screen (owner, 28 December 2026)", () => {
+it("is never on a dealer's screen, nor is the adjusted price (owner, 28 December 2026, #1595)", () => {
   const dealer = ["src/redesign", "src/features/submit"].flatMap(function files(at: string): string[] {
     return fs.readdirSync(at, { withFileTypes: true }).flatMap((f) => f.isDirectory() ? files(`${at}/${f.name}`) : /\.tsx?$/.test(f.name) ? [`${at}/${f.name}`] : []);
   });
   expect(dealer.length).toBeGreaterThan(50);
-  expect(dealer.filter((f) => /tuGuide\(|guideMonth\(|tu_values_guide/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
+  expect(dealer.filter((f) => /tuGuide\(|guideMonth\(|tu_values_guide|tu_values_adjusted/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
 });
 
 const cockpit = (guideInUse: unknown): any => ({
