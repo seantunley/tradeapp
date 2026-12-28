@@ -15,17 +15,19 @@ export type DeviceLocation = Answer & { another_car?: true };
 /** How long after the device was asked a submit may still wait for it: enough for an answer the device already has (a
  *  refusal, a recent position), too short to notice. */
 const WAIT_MS = 100;
-type Car = { vin: string; plate: string };
+type Car = { vin: string; plate: string; make: string | null; model: string | null };
 type Reading = { car: Car; asked: number; answer: DeviceLocation | null; done: Promise<unknown> };
 
 const bare = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, "");
 /** Whether the form was typed over with another car. A VIN corrected on the same registration is a typing slip, and one
- *  that isn't whole yet says nothing. The server decides the same way (other_vehicle in submission_builder.py). */
+ *  that isn't whole yet says nothing. With neither to compare, the make and model tell. The server decides the same way
+ *  (other_vehicle in submission_builder.py). */
 function otherCar(was: Car, now: Car) {
   const before = bare(was.plate), after = bare(now.plate);
   if (before && before === after) return false;
   if (isVin(was.vin) && isVin(now.vin)) return typedVin(was.vin) !== typedVin(now.vin);
-  return !!before && !!after;
+  return (!!before && !!after)
+    || (!!was.make && !!was.model && !!now.make && !!now.model && (was.make !== now.make || was.model !== now.model));
 }
 
 function read(car: Car): Reading {
@@ -38,11 +40,11 @@ function read(car: Car): Reading {
 
 /** The position of the car in the form. `forgetLocation` belongs to every way the form is given to another car at once;
  *  one typed over by hand is noticed here, at the next press. */
-export function useCarLocation(vin: string, plate: string) {
+export function useCarLocation(car: Car) {
   const reading = useRef<Reading | null>(null);
   const [asked, setAsked] = useState<Car | null>(null);
-  const now = useRef<Car>({ vin, plate });
-  useEffect(() => { now.current = { vin, plate }; }, [vin, plate]);
+  const now = useRef(car);
+  useEffect(() => { now.current = car; });
   const swapped = useRef(false);
   /** `anotherCar`: the form goes on with another car, so what its draft holds is the last one's. */
   const forgetLocation = useCallback((anotherCar = false) => {
@@ -54,7 +56,8 @@ export function useCarLocation(vin: string, plate: string) {
     if (reading.current && otherCar(reading.current.car, now.current)) forgetLocation(true);
     const held = (reading.current ??= read(now.current));
     // The same car, with what was corrected or added since.
-    held.car = { vin: isVin(now.current.vin) ? now.current.vin : held.car.vin, plate: now.current.plate || held.car.plate };
+    const { vin, plate, make, model } = now.current, was = held.car;
+    held.car = { vin: isVin(vin) ? vin : was.vin, plate: plate || was.plate, ...(make && model ? { make, model } : { make: was.make, model: was.model }) };
     setAsked(held.car);
   }, [forgetLocation]);
   const tookAnotherCar = useCallback(() => swapped.current, []);
@@ -75,6 +78,6 @@ export function useCarLocation(vin: string, plate: string) {
     if (!held.answer && left > 0) await Promise.race([held.done, new Promise((resolve) => { setTimeout(resolve, left); })]);
     return marked(held.answer ?? { status: "timeout" });
   }, [marked]);
-  const locationAsked = !!asked && !otherCar(asked, { vin, plate });
+  const locationAsked = !!asked && !otherCar(asked, car);
   return { locationAsked, askLocation, forgetLocation, carLocation, draftLocation, tookAnotherCar };
 }

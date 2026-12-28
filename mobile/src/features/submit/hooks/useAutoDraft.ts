@@ -40,15 +40,15 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
   useEffect(() => {
     const changedStep = last.current !== step;
     last.current = step;
-    if (!current || paused || pristine || !writer.live()) return;
+    if (!current || paused || !writer.live()) return;
     const setMessage = (message: string) => setResult({ token: current.token, message });
     let active = true;
-    let started = false;
+    let started = pristine, sending = false; // a draft opened and left as it was is saved already
     const save = async () => {
       // Once saved, only for a position that came since: the app may be closed from the background.
-      if (!active || !writer.live() || (started && !writer.leaves(null, draftLocation()))) return;
+      if (!active || sending || !writer.live() || (started && !writer.leaves(null, draftLocation()))) return;
       if (offline()) { setMessage("Offline · Unsaved"); return; }
-      started = true;
+      started = sending = true;
       setMessage("Saving…");
       try {
         await writer.save({ ...current.data, wizard_step: step }, draftLocation());
@@ -59,9 +59,9 @@ export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
         started = stale;
         setMessage(stale ? "Unsaved · Check Saved drafts for changes"
           : offline() ? "Offline · Unsaved" : "Unsaved · Tap Save draft to retry");
-      }
+      } finally { sending = false; }
     };
-    const timer = setTimeout(save, changedStep ? 0 : 1500);
+    const timer = pristine ? undefined : setTimeout(save, changedStep ? 0 : 1500);
     const sub = AppState.addEventListener("change", () => { void save(); });
     const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
     web?.addEventListener("online", save);

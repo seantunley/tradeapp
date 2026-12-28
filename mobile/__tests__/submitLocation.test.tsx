@@ -2,6 +2,7 @@
  *  screen, and never for an edit. A device that fails or stays silent doesn't stop the car. */
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { AppState } from "react-native";
 
 const mockApi = jest.fn<(url: string, init?: any) => Promise<any>>();
 const mockRead = jest.fn<() => Promise<any>>();
@@ -162,6 +163,57 @@ test("a draft left after a failed Submit, with nothing changed, still gets the p
   await page.unmount();
   await wait();
   expect(posts("/api/drafts/checkpoint").map((b) => b.loaded_location)).toEqual([HERE]);
+});
+
+test("an unchanged draft in the background after a failed Submit is saved once, for its position only (#1564)", async () => {
+  const heard = new Set<(state: string) => void>();
+  const own = AppState.addEventListener;
+  AppState.addEventListener = ((_: string, fn: (state: string) => void) => {
+    heard.add(fn);
+    return { remove: () => heard.delete(fn) };
+  }) as never;
+  const background = async () => { await act(async () => { heard.forEach((fn) => fn("background")); }); await wait(); };
+  const saves = () => posts("/api/drafts/checkpoint").map((b) => b.loaded_location);
+  try {
+    let answer: (place: unknown) => void = () => {};
+    mockRead.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const page = await draft(5);
+    const answers = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (url, init) => {
+      if (url === "/api/submissions") throw Object.assign(new Error("no"), { status: 400 });
+      return answers(url, init);
+    });
+    await background(); // opened only: nothing to save
+    await press("submit");
+    await wait(200);
+    await background(); // no position yet
+    expect(saves()).toEqual([]);
+    await act(async () => { answer(HERE); });
+    await background();
+    await background();
+    await page.unmount();
+    await wait();
+    expect(saves()).toEqual([HERE]);
+  } finally { AppState.addEventListener = own; }
+});
+
+test("a car with no VIN or registration typed over with another is read again (#1564)", async () => {
+  await draft(1);
+  await act(async () => { mockForm.setVin("TBC"); mockForm.setManualLicenseNumber(""); });
+  await press("continue");
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  await press("back");
+  const there = { ...HERE, lat: -33.9, read_at: "2026-12-25T12:00:00.000Z" };
+  mockRead.mockResolvedValue(there);
+  await act(async () => {
+    mockForm.setMake("Volkswagen"); mockForm.setModel("Golf");
+    mockForm.setVin("WVWZZZ1KZAW123456"); mockForm.setManualLicenseNumber("BBB222GP");
+  });
+  while (screen.queryByTestId("continue")) await press("continue");
+  await press("submit");
+  await wait(50);
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  expect(posts().map((b) => [b.model, b.loaded_location])).toEqual([["Golf", { ...there, another_car: true }]]);
 });
 
 test("another car typed over the first is read again and marked, in its draft and at Submit (#1564)", async () => {

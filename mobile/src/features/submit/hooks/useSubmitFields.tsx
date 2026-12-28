@@ -44,7 +44,7 @@ export function useSubmitFields() {
   const [colour, setColour] = useState<string | null>(null);
   const [vin, setVin] = useState<string>("TBC");
   const [engineNo, setEngineNo] = useState<string>("TBC");
-  const location = useCarLocation(vin, manualLicenseNumber);
+  const location = useCarLocation({ vin, plate: manualLicenseNumber, make, model });
   const { forgetLocation } = location;
   // "Vehicle Unseen, Subject to View & Less to Spend" toggle. When ON,
   // every physical-inspection section (condition rating, recon, service

@@ -15,7 +15,7 @@ const HERE = { status: "ok", lat: -26.1, lng: 28.05, accuracy_m: 12, read_at: "2
 beforeEach(() => { mockRead.mockReset(); mockRead.mockResolvedValue(HERE); });
 afterEach(() => { jest.useRealTimers(); });
 const VIN_A = "AHTFR22G106012345", VIN_B = "WVWZZZ1KZAW123456";
-const form = async () => (await renderHook(() => useCarLocation(VIN_A, "AAA111GP"))).result;
+const form = async () => (await renderHook(() => useCarLocation({ vin: VIN_A, plate: "AAA111GP", make: "Toyota", model: "Hilux" }))).result;
 
 it("asks when told to, once per car, and again for the next one", async () => {
   const car = await form();
@@ -79,7 +79,7 @@ it("gives a draft only a position it has, and takes the last car's off when the 
 });
 
 it("notices another car typed over this one, and keeps the position of one that is only corrected (#1564)", async () => {
-  const { result: car, rerender } = await renderHook(({ vin, plate }: { vin: string; plate: string }) => useCarLocation(vin, plate),
+  const { result: car, rerender } = await renderHook(({ vin, plate }: { vin: string; plate: string }) => useCarLocation({ vin, plate, make: "Toyota", model: "Hilux" }),
     { initialProps: { vin: "TBC", plate: "AAA111GP" } });
   const press = () => act(async () => { car.current.askLocation(); });
   await press();
@@ -103,6 +103,28 @@ it("notices another car typed over this one, and keeps the position of one that 
   expect(car.current.locationAsked).toBe(true);
   expect(await car.current.carLocation()).toEqual({ ...there, another_car: true });
   expect(car.current.draftLocation()).toEqual({ ...there, another_car: true });
+});
+
+it("tells a car that had no VIN or registration by its make and model (#1564)", async () => {
+  const hilux = { vin: "TBC", plate: "", make: "Toyota" as string | null, model: "Hilux" as string | null };
+  const { result: car, rerender } = await renderHook((now: typeof hilux) => useCarLocation(now), { initialProps: hilux });
+  const press = () => act(async () => { car.current.askLocation(); });
+  await press();
+  // Its VIN and registration filled in, or its model picked again: the same car.
+  for (const typed of [{ ...hilux, model: null }, { ...hilux, plate: "AAA111GP" }, { ...hilux, vin: VIN_A, plate: "AAA111GP" }]) {
+    await rerender(typed);
+    await press();
+    expect(car.current.draftLocation()).toEqual(HERE);
+  }
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  await act(async () => { car.current.forgetLocation(); });
+  await rerender(hilux);
+  await press();
+  await rerender({ vin: VIN_B, plate: "BBB222GP", make: "Volkswagen", model: "Golf" });
+  expect(car.current.locationAsked).toBe(false);
+  await press();
+  expect(mockRead).toHaveBeenCalledTimes(3);
+  expect(car.current.draftLocation()).toEqual({ ...HERE, another_car: true });
 });
 
 it("takes a device call that fails as no position", async () => {
