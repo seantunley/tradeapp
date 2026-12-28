@@ -126,22 +126,18 @@ def test_cars_co_za_is_never_read():
     assert "carscoza" not in ll.ESTIMATE_SOURCES and "carscoza" in ll.LINK_ONLY
 
 
-def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
+def test_a_recent_search_from_the_app_is_reused(sites):
     import asyncio
     reads, _ = sites
     # The app's search reads the car's own year first (#1483), so that is the one the estimate finds.
     kept = [{**x, "verified": ll.criteria_verified(x, OWN)} for x in _adverts("autotrader") if x["year"] == 2020]
     ll._cache[("autotrader", "volkswagen", "polo", OWN)] = (time.monotonic(),
                                                             {"listings": kept, "fetched_at": READ_AT, "total_on_site": 5})
-    assert ll.site_names(SUB, "autotrader", OWN) == ("volkswagen", "polo")
-    assert ll.site_names(SUB, "webuycars", CRITERIA) == ("Volkswagen", "Polo")  # none cached: our own names
-    # ... without the catalogue's production years (the #371 development check: "Ranger 2007 - 2022" found nothing).
-    ranger = {**SUB, "make_name": "FORD", "model_name": "RANGER 2007 - 2022"}
-    assert ll.site_names(ranger, "webuycars", CRITERIA) == ("Ford", "Ranger")
-    # ... and a model naming two is the one the derivative names (#867), as the app reads it.
-    cruiser = {**SUB, "make_name": "Toyota", "model_name": "LAND CRUISER / LEXUS",
-               "derivative_name": "LAND CRUISER 200 V8 4.5D VX-R A/T"}
-    assert ll.site_names(cruiser, "webuycars", CRITERIA) == ("Toyota", "Land Cruiser")
+    # The catalogue's production years are no part of a name (the #371 development check: "Ranger 2007 - 2022" found
+    # nothing), and a model naming two is the one the derivative names (#867). test_site_names.py has the rest.
+    assert ll.site_names("webuycars", "FORD", "RANGER 2007 - 2022", "2.2 TDCi XL") == ("Ford", "Ranger")
+    assert ll.site_names("webuycars", "Toyota", "LAND CRUISER / LEXUS", "LAND CRUISER 200 V8 4.5D VX-R A/T") == (
+        "Toyota", "Land Cruiser")
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
     assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
     assert "Live listings read from AutoTrader at 2025-12-05 14:00 SAST" in _context(live)
@@ -432,7 +428,7 @@ class _Logged(dict):
         return super().__getitem__(k)
 
 
-def test_the_estimate_reads_only_its_listed_fields_and_stays_current_when_others_change():
+def test_the_estimate_reads_only_its_listed_fields_and_stays_current_when_others_change(monkeypatch):
     """Owner, 8 December 2026 (fast, efficient, cost-effective): the market estimate reads only the fields it needs.
     Its dossier, adverts and evidence read nothing outside _PROMPT_INPUTS["market_analysis"] (the report orders are
     attached by the endpoint), the endpoint's read is projected to them, and an unrelated change (a deal outcome,
@@ -451,8 +447,16 @@ def test_the_estimate_reads_only_its_listed_fields_and_stays_current_when_others
             "seller_name": "Thandi", "seller_id_number": "8001015009087", "deal_outcome": "sold"}
     logged = _Logged(full)
     _market_analysis_context(logged, [_live()])
-    ll.criteria_for(logged)
-    ll.site_names(logged, "autotrader", CRITERIA)
+    import asyncio
+    asked = []
+
+    async def comparables(*args, **kw):
+        asked.append(args[:3])
+        return {"status": "disabled"}
+
+    monkeypatch.setattr(ll, "comparables", comparables)
+    asyncio.run(ll.estimate_comparables(logged))
+    assert len(asked) == 2  # both sites, so every field a search needs was read
     market_evidence(logged, [])
     assert logged.read - {"report_orders_snapshot"} <= fields, logged.read - fields
     projected = {k: v for k, v in full.items() if k in _MARKET_READ}

@@ -787,6 +787,7 @@
         "backend/services/cartrust_files.py",
         "backend/services/cartrust_ownership.py",
         "backend/services/cartrust_store.py",
+        "backend/services/engine_words.py",
         "backend/services/ferrari_vin.py",
         "backend/services/kredo_client.py",
         "backend/services/kredo_support.py",
@@ -801,8 +802,11 @@
         "backend/services/porsche_vin.py",
         "backend/services/referral.py",
         "backend/services/sa_id.py",
+        "backend/services/site_models.json",
+        "backend/services/site_names.py",
         "backend/services/submission_builder.py",
-        "backend/services/tu_valuation.py"
+        "backend/services/tu_valuation.py",
+        "backend/services/webuycars_models.py"
       ]
     },
     {

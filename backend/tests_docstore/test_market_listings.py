@@ -320,9 +320,11 @@ def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypa
         before = await db.market_listings.find_one({"listing_id": "A1"}, {"_id": 0})
         adverts.extend(_wbc("B2", price=210000))
         ll._cache.clear()  # past the 30-minute cache: the next pass reads the site again
+        await asyncio.sleep(0.03)  # a later clock tick: a pass takes only what was checked before it started
         second = await ml.recheck_pass()
         after_fresh = {s["id"]: s for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)}
         rows = await _all(db)
+        await asyncio.sleep(0.03)
         third = await ml.recheck_pass()                     # within the 30 minutes: answered from the cache
         searches = {s["id"]: s for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)}
         return first, second, third, before, rows, after_fresh, searches
@@ -336,7 +338,9 @@ def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypa
     assert set(searches) == {"sub-a:webuycars", "sub-a:autotrader"}                       # the closed car's search dropped
     fresh, cached = after_fresh["sub-a:webuycars"], searches["sub-a:webuycars"]
     # observed_at is when the site was read (the fetch), the same time the adverts were stored as seen.
-    assert fresh["last_result"] == "fresh" and fresh["observed_at"] == old["last_seen_at"] < fresh["checked_at"]
+    assert fresh["last_result"] == "fresh" and fresh["observed_at"] == old["last_seen_at"]
+    # To the millisecond: the read and the check can land on one clock tick, and rounding then puts them out of order.
+    assert fresh["observed_at"][:23] <= fresh["checked_at"][:23]
     # A cached answer is an attempt, not a new observation: observed_at keeps the fetch time.
     assert cached["last_result"] == "cached" and cached["observed_at"] == fresh["observed_at"]
     assert cached["checked_at"] > fresh["checked_at"]
