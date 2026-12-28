@@ -501,6 +501,7 @@ The API goes first and the web app follows, so a new screen never asks for an en
 The publishing can't start before the mark and wait for it. Railway holds the API until every workflow run on the commit has finished, so each would wait for the other. After the mark Railway has decided, so waiting for CI is safe.
 
 - **The API release fails or never finishes:** there is no `success` mark, so the web app stays on the version that matches the running API. The failed mark shows on the commit. Fix the release, or run the workflow by hand to publish anyway.
+- **Railway shows the release as skipped:** a workflow run on that commit failed, even one that has nothing to do with the code, such as a scheduled one (#1598, 28 December 2026). When the code's own checks passed, release the same commit with `railway redeploy --service tradeapp-api --environment development --commit <sha>`; the web app follows.
 - **A newer commit reached `main`:** the older commit's mark is ignored and the newer one brings its own.
 - **The API restarts later for a changed setting:** Railway marks the commit again. The same web app is not published twice, and after a day, when the artifact is gone, the run says there is nothing to publish.
 - **The Railway project or service is renamed:** the mark's name changes with it. Update the condition in the workflow, or the web app is no longer published.

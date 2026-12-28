@@ -16,7 +16,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Report unavailable observations until private collectors are authorized
-        run: python scripts/documentation/check_drift.py --previous docs/provider-snapshots/reviewed.json --output "$RUNNER_TEMP/drift.json"
+        # Exit 2 (unavailable) is a warning: a failed run on main makes Railway skip that commit's release (#1598).
+        run: |
+          code=0
+          python scripts/documentation/check_drift.py --previous docs/provider-snapshots/reviewed.json --output "$RUNNER_TEMP/drift.json" || code=$?
+          if [ "$code" = 2 ]; then echo "::warning::Provider visibility is unavailable or has drifted; see the summary."; exit 0; fi
+          exit "$code"
       - name: Safe visibility summary
         if: always()
         run: echo 'Live provider collectors are not configured. See docs/documentation-runbook.md; a failed visibility audit is not evidence of deleted resources.' >> "$GITHUB_STEP_SUMMARY"

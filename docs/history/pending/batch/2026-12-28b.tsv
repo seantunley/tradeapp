@@ -1,1 +1,2 @@
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The admin car page names the variant TransUnion matched the VIN to (#1596). Only that paragraph was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | What to do when Railway skips a release (#1598). Only that list was checked. |
