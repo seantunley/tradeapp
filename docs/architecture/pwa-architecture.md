@@ -40,7 +40,7 @@ Get cover loads drafts and in-progress valuations on demand. The [disc photo cho
 
 ### Installation
 
-The manifest uses standalone display, root scope and home-screen shortcuts for submit, scan and history. Production web registers /sw.js on HTTPS (localhost exception); dev unregisters workers; native builds do not use this browser service worker. iOS installation uses browser-specific guidance rather than assuming an install event.
+The manifest uses standalone display, root scope and home-screen shortcuts for submit, scan and history. Production web registers /sw.js on HTTPS (localhost exception); dev unregisters workers; native builds do not use this browser service worker. iOS installation uses browser-specific guidance rather than assuming an install event. The page asks for the `black` status bar, so an installed iPhone app starts below the clock (#1338). An iPhone keeps the choice made when the icon was added: an older icon changes only when it is removed and added again.
 
 ## 2. Cache and offline contract
 
