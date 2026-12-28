@@ -334,7 +334,7 @@ Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim 
 
 ## Each site's own names and wording (#1582, in review)
 
-A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that, and neither files the Sport there. The same fault touched most makes.
+A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that. AutoTrader files no Sports there and WeBuyCars only some. The same fault touched most makes.
 
 **The name searched.** [siteModel](../../mobile/src/features/vehicle/siteModel.ts) picks the model from the site's own list ([AutoTrader](../../mobile/src/data/autotraderCatalogue.ts), [WeBuyCars](../../mobile/src/data/webuycarsCatalogue.ts), both read from the sites on 28 December 2026). The derivative leads, a short table covers the cars whose own words don't say where a site files them, and nothing is guessed: a car the site doesn't list keeps our name and finds nothing. AMG, Maybach and Omoda are makes of their own on AutoTrader.
 
