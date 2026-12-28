@@ -41,9 +41,9 @@ export function card(s: Row) {
     covers: ((open ? s.open_cover_count : null) ?? s.cover_count ?? 0) as number,
     topValue: top as number | null | undefined,
     top: top ? rand(top) : "—",
-    /** The phone row's figure: what it sold for, else the top cover. */
-    amountLabel: sold ? "Sold for" : "Highest cover",
-    amount: sold ? rand(sold) : top ? rand(top) : "—",
+    /** The phone row's figure: what it sold for, else My offer; the highest cover is below it (#1590). */
+    amountLabel: sold ? "Sold for" : "My offer",
+    amount: rand(sold || (s.deal?.dealer_offer_zar ?? s.dealer_offer_zar)),
     photo: listPicture(s),
   };
 }
