@@ -212,9 +212,9 @@ test("a short cross-chunk range stops reading before the end", async ()=>{
   assert.ok(cancelled);
 });
 
-test("development inspection allows only first-party microphone permission and preserves other restrictions (#1352)", async () => {
+test("development inspection allows only first-party microphone and location permission and preserves other restrictions (#1352, #1563)", async () => {
   const value = policy.headers["Permissions-Policy"];
-  assert.equal(value, "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  assert.equal(value, "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), interest-cohort=()");
   assert.equal(policy.headers["X-Frame-Options"], "DENY");
   assert.ok(assets._headers.includes("Permissions-Policy: " + value));
   const response = await origin.fetch(new Request("https://test.invalid/submit"), {

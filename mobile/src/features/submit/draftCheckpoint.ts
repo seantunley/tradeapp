@@ -1,6 +1,7 @@
 import { apiFetch } from "@/src/api";
 import { authGeneration, personGeneration } from "@/src/context/authGeneration";
 import { answerLost, newKey, saveRun } from "@/src/utils/saveRun";
+import type { DeviceLocation } from "./carLocation";
 
 type Values = {
   license_disk_photo: string | null; license_disk_data: string | null;
@@ -66,13 +67,16 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && person === personGeneration();
-  const save = (data: Values) => {
+  let placed: string | null | undefined; // when the position was read that the draft was last saved with
+  /** `location`: see draftLocation in ./carLocation. It is no part of what the form holds, so its arrival never causes a
+   *  save. One that came after the last save goes out as the form is left. */
+  const save = (data: Values, location?: DeviceLocation | null) => {
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
       sending = data;
       const result = await apiFetch("/api/drafts/checkpoint", {
         method: "POST", generation: authGeneration(), headers: run.next(), body: JSON.stringify({
-          id: saved?.id, revision: saved?.updated_at, create_key: createKey,
+          id: saved?.id, revision: saved?.updated_at, create_key: createKey, loaded_location: location,
           data: saved ? checkpointValues(data, saved.data, ...lost) : data, // no draft known yet: every photo goes
         }),
       }).catch((e: unknown) => {
@@ -81,6 +85,7 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
       }).finally(() => { sending = null; });
       if (!result?.draft?.id || !result.draft.updated_at) throw new Error("Couldn’t confirm the draft.");
       saved = { id: result.draft.id, updated_at: result.draft.updated_at, data };
+      if (location !== undefined) placed = location?.status === "ok" ? location.read_at : null;
       lost = [];
       run.answered();
     });
@@ -97,7 +102,10 @@ export function draftWriter(draft?: Snapshot, kept?: KeptWriter) {
   }
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };
-  return { save, remove, live, drop, leaves: (data: Values) => live() && !dropped && !sameDraft(data, saved?.data),
+  /** Whether the draft lacks something of this form. `data` null: only a position can be new. */
+  const leaves = (data: Values | null, location?: DeviceLocation | null) => live() && !dropped
+    && ((location?.status === "ok" && location.read_at !== placed) || (!!data && !sameDraft(data, saved?.data)));
+  return { save, remove, live, drop, leaves,
     submitKey: firstKey, nextSubmitKey: nextKey,
     /** For the form this one becomes after a sign-out. A save still on its way counts as one whose answer was lost. */
     keep: (): KeptWriter => ({ saved, createKey, submitKey, run: run.at(), lost: sending ? [...lost, sending] : [...lost] }),

@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 # Site make/model names only: letters, digits and the punctuation real model names use ("C-HR", "Mercedes-Benz",
 # "3 Series", "Polo Vivo", "X-Trail"). Everything else is rejected, so nothing odd reaches the sites' URLs.
-_NAME = r"^[A-Za-z0-9][A-Za-z0-9 .+&'/-]{0,39}$"
+_NAME = r"^[A-Za-z0-9][A-Za-z0-9 .+&'/!-]{0,39}$"
 
 
 @router.get("/live-listings")

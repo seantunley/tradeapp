@@ -80,6 +80,15 @@
           "enableBackgroundPlayback": false
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "TradeApp records where a car was when you load it",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
+        }
+      ],
       "expo-video",
       "expo-sharing"
     ],

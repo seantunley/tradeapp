@@ -22,8 +22,8 @@ import {
   WEBUYCARS_MAKES,
   WEBUYCARS_CATALOGUE,
   resolveWbcMake,
-  guessWbcModel,
 } from "@/src/data/webuycarsCatalogue";
+import { siteNames } from "@/src/features/vehicle/liveListingsNames";
 import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 // Brand logo image bundled with the app. Kept in assets/images/logos
@@ -328,11 +328,11 @@ export default function WeBuyCarsListingsCard(props: Props) {
     () => (wbcMakeResolved ? WEBUYCARS_CATALOGUE[wbcMakeResolved] : null),
     [wbcMakeResolved],
   );
+  // The same name the live listings search with, so the two never disagree.
   const initialGuess = useMemo(() => {
-    if (!wbcMakeResolved) return "";
-    const kw = deriveModelKeyword(props.model, props.derivative);
-    return guessWbcModel(wbcMakeResolved, kw) ?? "";
-  }, [wbcMakeResolved, props.model, props.derivative]);
+    const name = siteNames("webuycars", props.make, props.model, props.derivative)?.model;
+    return name && catalogueModels?.includes(name) ? name : "";
+  }, [catalogueModels, props.make, props.model, props.derivative]);
 
   // Selected WBC model (either the auto-guess or a dealer pick).
   const [selectedModel, setSelectedModel] = useState<string>(initialGuess);

@@ -1,7 +1,7 @@
 # Privacy Policy — TradeAPP
 
 **Effective date:** 8 October 2026
-**Last updated:** 16 December 2026
+**Last updated:** 28 December 2026
 
 ## 1. Who we are
 
@@ -33,6 +33,7 @@ This policy describes how we collect, use, store, and share your personal inform
 - Licence disc contents: VIN, Register Number, Licence Number, Make, Model, Engine Number, Year, Expiry Date
 - Vehicle photos uploaded by the dealer
 - Odometer / mileage, condition notes, pricing requests
+- Where your device was when you loaded a vehicle (its exact location, how accurate that is, and the time), if you allow it. We read it only while you load a new vehicle, never in the background. If you save the vehicle as a draft, its location is kept with the draft until the draft is sent or deleted. Only TradeAPP staff can see it; other dealers can't. If staff open it on a map, the location is sent to Google Maps. If you don't allow it, you can still load the vehicle
 - Associated owner details only where the dealer explicitly captures them for roadworthy or ownership reports (plate number, mileage, owner ID for ownership reports)
 
 ### 3.3 Billing and transaction data
@@ -54,6 +55,7 @@ When you order a VIN report (factory options, ownership, accident history or ser
 ## 4. How we use this information
 
 - **Service delivery** — valuations, submissions, VIN reports, deal tracking, stock management
+- **Vehicle location** — checking that the province given for a vehicle is correct
 - **Invoice details** — printing your dealership's invoice details on documents
 - **Account management** — authentication, role-based access, security
 - **Platform improvement** — understanding usage patterns to improve features
@@ -143,6 +145,7 @@ We do **not** use advertising cookies, cross-site tracking, or third-party analy
 | Permission | Why we ask |
 |---|---|
 | Camera | Scanning licence disc barcodes and taking vehicle photos |
+| Location (while using the app) | Saving where a vehicle was loaded, only while you load it |
 | Photo library | Uploading existing vehicle photos |
 | Notifications | Pricing updates, deal status changes, account alerts |
 

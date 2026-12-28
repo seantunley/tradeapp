@@ -7,7 +7,8 @@ import type { DraftWriter } from "./draftCheckpoint";
 /** The form closed or took another car before its last changes were saved (#1499): they still go to its own draft. Tried
  * at once, then whenever the app is back online or in front, and ever more slowly, until they are saved, the draft
  * turns out changed elsewhere, or the session ends. In this app's memory only, like the form itself. */
-export function finishDraft(writer: DraftWriter, data: Parameters<DraftWriter["save"]>[0], waitMs = 10_000) {
+export function finishDraft(writer: DraftWriter, data: Parameters<DraftWriter["save"]>[0],
+  location?: Parameters<DraftWriter["save"]>[1], waitMs = 10_000) {
   let busy = false, over = false, told = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
@@ -20,7 +21,7 @@ export function finishDraft(writer: DraftWriter, data: Parameters<DraftWriter["s
     clearTimeout(timer);
     try {
       if (offline()) throw new Error("offline");
-      await writer.save(data);
+      await writer.save(data, location);
       stop();
       if (told) toast.success("Draft saved", "The vehicle you left unfinished is in Saved drafts.");
     } catch (error: any) {

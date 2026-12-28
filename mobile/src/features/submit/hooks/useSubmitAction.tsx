@@ -184,10 +184,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const all: Record<string, string> = { ...photos, ...inspectionPhotos(inspected, recon) };
       const again = firstTry.current?.key === key;
       if (!again) firstTry.current = { key, all };
-      const post = (idempotency: string) => sendWithUploads(all, generation, sent => apiFetch(endpoint, {
+      const post = (idempotency: string) => sendWithUploads(all, generation, async sent => apiFetch(endpoint, {
         method: "POST", headers: { ...forDealership, "Idempotency-Key": idempotency },
         body: JSON.stringify({
           ...payload,
+          // Taken last, so the device has had the checks and uploads to answer in; an edited car keeps its own (#1563).
+          loaded_location: (!resubmitFromId && await prev.carLocation()) || undefined,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
           ...sentInspectionPhotos(inspected, recon, sent),
         }),

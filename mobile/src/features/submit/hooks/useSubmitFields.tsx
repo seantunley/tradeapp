@@ -1,3 +1,4 @@
+import { useCarLocation } from "@/src/features/submit/carLocation";
 import type { ServiceRecord, WarrantyStatus } from "@/src/features/submit/submitTypes";
 import { useCallback, useRef, useState } from "react";
 import { useNavigation, useLocalSearchParams } from "expo-router";
@@ -43,6 +44,8 @@ export function useSubmitFields() {
   const [colour, setColour] = useState<string | null>(null);
   const [vin, setVin] = useState<string>("TBC");
   const [engineNo, setEngineNo] = useState<string>("TBC");
+  const location = useCarLocation({ vin, plate: manualLicenseNumber, make, model });
+  const { forgetLocation } = location;
   // "Vehicle Unseen, Subject to View & Less to Spend" toggle. When ON,
   // every physical-inspection section (condition rating, recon, service
   // history, damage) hides from the form and becomes non-required at
@@ -151,6 +154,7 @@ export function useSubmitFields() {
    */
   const resetAll = useCallback(() => {
     bumpForm();
+    forgetLocation();
     inspectionNotes.set(null);
     setRecordingIds([]);
     setMake(null);
@@ -196,7 +200,7 @@ export function useSubmitFields() {
     setError(null);
     setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     clearDraft();
-  }, [clearDraft, bumpForm, inspectionNotes, setDerivative]);
+  }, [clearDraft, bumpForm, forgetLocation, inspectionNotes, setDerivative]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -246,6 +250,7 @@ export function useSubmitFields() {
 
   return {
     formEpoch,
+    ...location,
     inspectionNotes,
     recordingIds,
     setRecordingIds,

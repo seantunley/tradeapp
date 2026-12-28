@@ -552,6 +552,10 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
+## Each site's own names (#1582, in review)
+
+No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
+
 ## Advert details (#1529)
 
 No new setting. `LIVE_LISTINGS_ENABLED`, `MARKET_QUEUE_ENABLED` and the live listings kill switch decide whether and where adverts are read. The limits are constants:
@@ -585,6 +589,10 @@ The app's display name, the register's descriptions and the default labels spell
 ## Service intervals have no setting (#1569)
 
 How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
+
+## Where a car was loaded (#1563, in review)
+
+No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
 
 ## Revision history
 

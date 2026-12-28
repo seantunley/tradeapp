@@ -1,8 +1,10 @@
 // The make and model as each listings site names them, from our (Kredo) names, e.g. Kredo "COROLLA (E210)" ->
 // AutoTrader "Corolla". Uses the curated site catalogues; Cars.co.za uses the same display names as WeBuyCars.
-import { guessAtModel, resolveAtMake } from "@/src/data/autotraderCatalogue";
-import { guessWbcModel, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
+import { AUTOTRADER_CATALOGUE, resolveAtMake } from "@/src/data/autotraderCatalogue";
+import { WEBUYCARS_CATALOGUE, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
 import { modelLabel } from "@/src/utils/carName";
+
+import { filedMake, siteModel } from "./siteModel";
 
 export type ListingsSite = "autotrader" | "webuycars" | "carscoza";
 export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carscoza"];
@@ -10,41 +12,23 @@ export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carsco
 const clean = (s?: string | null) => (s || "").replace(/\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
 
-const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, " ").trim();
-
-function guessModel(guess: (make: string, kw: string) => string | null, make: string, model: string, derivative: string) {
-  // The model first, then the derivative; each also by its first 3, 2 and 1 words ("3 SERIES 320i" -> "3 SERIES").
-  let hit: string | null = null;
-  for (const g of [model, derivative].filter(Boolean)) {
-    const words = g.split(/\s+/);
-    for (let n = words.length; n >= 1 && !hit; n--) hit = guess(make, words.slice(0, n).join(" "));
-    if (hit) break;
-  }
-  if (!hit) return null;
-  // WeBuyCars files open-top cars under a model of their own ("E Class Cabriolet", "Cooper Convertible"), and its
-  // plain "E Class" holds none (#1397, checked 20 Dec 2026). Only open tops: its "C Class Coupe" and "C Class Sedan"
-  // hold older cars while current coupes and sedans sit under plain "C Class", so those words keep the plain model.
-  // Only an exact catalogue name counts, never a prefix guess.
-  if (/\b(cabrio(let)?|convertible)\b/i.test(derivative)) {
-    for (const body of ["Cabriolet", "Convertible"]) {
-      const named = `${hit} ${body}`;
-      const got = guess(make, named);
-      if (got && norm(got) === norm(named)) return got;
-    }
-  }
-  return hit;
-}
-
+// The server names cars the same way for the market estimate (backend/services/site_names.py), from a copy of these
+// tables: siteNamesShared.test.ts checks both.
 export function siteNames(
   site: ListingsSite, rawMake?: string | null, rawModel?: string | null, rawDerivative?: string | null,
 ): { make: string; model: string } | null {
   const make0 = clean(rawMake);
   const model0 = modelLabel(clean(rawModel), clean(rawDerivative), make0); // titles' rules (#662): one source
   if (!make0 || !model0) return null;
-  const at = site === "autotrader";
-  const make = (at ? resolveAtMake(make0) : resolveWbcMake(make0)) || titleCase(make0);
-  const model = guessModel(at ? guessAtModel : guessWbcModel, make, model0, clean(rawDerivative)) || titleCase(model0);
-  return { make, model };
+  const derivative = clean(rawDerivative);
+  const [resolve, catalogue] = site === "autotrader"
+    ? [resolveAtMake, AUTOTRADER_CATALOGUE] : [resolveWbcMake, WEBUYCARS_CATALOGUE];
+  const ours = resolve(make0) || titleCase(make0);
+  const pick = (make: string) => ({ make, model: siteModel(catalogue[make] ?? [], make, model0, rawDerivative ?? "") });
+  const { make, model } = [filedMake(site, ours, derivative), ours].map(pick)
+    .find((n) => n.model) ?? { make: ours, model: null };
+  // A model the site doesn't list today keeps our name. One listing several cars is named by its derivative.
+  return { make, model: model ?? (model0.includes("/") && derivative ? derivative.replace(/^(AMG|MAYBACH) /i, "").split(" ")[0] : titleCase(model0)) };
 }
 
 // Hosts each site's adverts and photos live on. The server already drops anything else; the app checks again

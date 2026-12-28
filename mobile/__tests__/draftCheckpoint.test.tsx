@@ -211,10 +211,12 @@ test.each([["known", 1], ["never answered", 0]])("signed out while saves got no 
   at.lose = 2;
   await type(first, () => first.result.current.setLicenseDiskPhoto(PHOTO("b")));
   await type(first, () => first.result.current.setMileage("12"));
+  await act(async () => { first.result.current.forgetLocation(true); }); // another car's disc; its draft still holds the last one's place
   expect(holdUnfinished()).toBe(true);
   bumpAuthGeneration();
   await act(async () => { await first.unmount(); });
   const again = await renderHook(() => useWizard(1));
+  expect(again.result.current.draftLocation()).toBeNull(); // the next save still takes that off (#1563)
   // Changed back to the photo of the last answer: the draft holds another one by now, so it is sent whole.
   await type(again, () => { again.result.current.setLicenseDiskPhoto(PHOTO("a")); again.result.current.setMileage("120"); });
   expect(again.result.current.status).toContain("Saved at");
