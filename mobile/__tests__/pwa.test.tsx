@@ -175,6 +175,8 @@ describe("installable", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
     expect(html).toContain('rel="apple-touch-icon"');
+    // An iPhone icon added with black-translucent opens short of the screen, over an empty strip (#1338).
+    expect(html).toContain('name="apple-mobile-web-app-status-bar-style" content="black" />');
     expect(html).toContain('<div id="root">');
     expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
   });

@@ -98,7 +98,7 @@ const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
 @supports (-webkit-touch-callout:none) and (height:100dvh) {
   @media (max-width:959px) and (pointer:coarse) {
     #root:has(#dealer-phone-tabs) { height:100dvh; }
-    #dealer-phone-tabs {
+    #dealer-phone-tabs:not([data-short]) {
       padding-bottom:env(safe-area-inset-bottom,0px)!important;
       height:max(72px,calc(56px + env(safe-area-inset-bottom,0px)))!important;
     }
