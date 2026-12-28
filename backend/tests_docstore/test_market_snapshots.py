@@ -60,7 +60,7 @@ def test_a_saved_advert_that_gains_a_field_needs_a_new_version():
     data = observation(time.time())
     data["listings"][0].update(photo="https://img.autotrader.co.za/1/Fit420x315", condition={"grade": 3})
     saved = queue._public(data, SITE)["listings"][0]
-    assert (index.FEATURE_VERSION, sorted(saved)) == (2, [
+    assert (index.FEATURE_VERSION, sorted(saved)) == (3, [
         "body", "colour", "condition", "fuel", "location", "mileage_km", "photo", "price", "transmission", "url",
         "variant", "verified", "year"]), "A field was added or removed: raise market_queue.FEATURE_VERSION, then update this list."
 

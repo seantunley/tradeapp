@@ -315,6 +315,10 @@ The balance is on purpose. Every card shows its details without a press, but an 
 
 A press on the first version took 1.8 s on a phone, on 25 December 2026, although the advert's page takes 0.1 to 0.4 s. The server always answered "not yet" and the app then waited a fixed 1.25 s. Now the server answers when the first advert is in, and the app asks at once for the others. The price is more, smaller requests: up to one per advert instead of one per ten, about 1 KB each.
 
+## What searching under the right name costs (#1582, in review)
+
+The number of requests doesn't change: one AutoTrader search and one WeBuyCars search, which now carries every name the site uses for the car. A car whose own year gives an exact match needs no second search, and against the saved adverts 635 more versions on AutoTrader and 132 on WeBuyCars now get one. Reading and matching a full list of 72 saved adverts took about 10 ms on the development computer, against 8 ms before, and a kept advert is about 27 bytes larger (seats and power). Each kept result is read again once after the release. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
+
 ## What the first look-up of a car costs in the market lists (#1565, in review)
 
 On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:

@@ -77,7 +77,8 @@ def test_trim_and_attributes_are_read_from_the_advert():
     assert ll.generation("Raider X", "2.0 V", "1.5 GLX", "/car-for-sale/suzuki/jimny/1.5-glx/1") is None  # trim letters
     assert ll.trim("1.3 JX Gen 3")[1] == "1.3 jx"                                     # the generation is not a trim word
     a = ll.attributes("2.8 GD-6 Raider 4x4 D/C 4-door")
-    assert a == {"generation": None, "drive": "4x4", "body_type": "Double cab", "load": None, "doors": "4dr"}
+    assert a == {"generation": None, "drive": "4x4", "body_type": "Double cab", "load": None, "doors": "4dr",
+                 "seats": None, "kw": None}
     assert ll.attributes("1.0 TSI Comfortline 5dr Hatch", "Polo")["body_type"] == "Hatch"
     assert ll.attributes("2.4 GD-6 SR 4x2 S/C")["drive"] == "4x2"
     assert ll.trim("2.8 GD-6 Raider 4x4 D/C")[1] == ll.trim("2.8 GD-6 Raider 4x2 S/C")[1]  # read apart, not as trim
@@ -291,7 +292,8 @@ def test_exact_needs_the_trim_fuel_and_gearbox_and_nothing_stated_that_differs(m
     # The generation is in the car's model name only ("Hilux Mk 8"), not in its derivative.
     out = asyncio.run(ll.search("autotrader", "Toyota", "Hilux", DM, "2.8 GD-6 Raider 4x4 D/C", car_model="Hilux Mk 8"))
     assert out["car"] == {"trim": "2.8 GD6 Raider", "trim_key": "2.8 gd6 raider", "generation": "Gen 8",
-                          "drive": "4x4", "body_type": "Double cab", "load": None, "doors": None}
+                          "drive": "4x4", "body_type": "Double cab", "load": None, "doors": None, "seats": None,
+                          "kw": None}
     by_price = {x["price"]: x for x in out["listings"]}
     # Unstated generation (630000) or drive (640000) no longer stops a match; it is named as unconfirmed.
     assert {p for p, x in by_price.items() if x["match"] == "exact"} == {600000, 630000, 640000, 650000}

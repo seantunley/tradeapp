@@ -1,0 +1,6 @@
+docs/architecture/integrations-architecture.md	| 2026-12-28 | {version} | Market listings are searched under each site's own model name, and engine codes are matched to power (#1582). Only that section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | Open-top cars: the model name now comes from the site's own list (#1582). Only that paragraph was checked. |
+docs/architecture/api-architecture.md	| 2026-12-28 | {version} | Live listings take each site's own names (#1582). Only that paragraph was checked. |
+docs/architecture/configuration-register.md	| 2026-12-28 | {version} | Site names are lists in the code; no new setting (#1582). Only that section was checked. |
+docs/architecture/performance-architecture.md	| 2026-12-28 | {version} | What searching under the right name costs (#1582). Only that section was checked. |
+docs/modules/capacity.md	| 2026-12-28 | {version} | Kept results use the site's own name for the car (#1582). Only that sentence was checked. |

@@ -34,9 +34,9 @@ import {
   AUTOTRADER_MAKES,
   AUTOTRADER_CATALOGUE,
   resolveAtMake,
-  guessAtModel,
   atSlug,
 } from "@/src/data/autotraderCatalogue";
+import { siteNames } from "@/src/features/vehicle/liveListingsNames";
 import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 // Brand logo image bundled with the app. Kept in assets/images/logos
@@ -249,34 +249,14 @@ export default function ComparableListingsCard(props: Props) {
   // dealer pin the model via a dropdown. AT's catalogue naming can differ
   // from Kredo (e.g. Kredo `A-CLASS` vs AT `A-Class`), and the dropdown
   // ensures we send the exact string the AT URL router expects.
-  const atMakeResolved = useMemo(
-    () => resolveAtMake(props.make),
-    [props.make],
+  // The same names the live listings search with, so the two never disagree.
+  const names = useMemo(
+    () => siteNames("autotrader", props.make, props.model, props.derivative),
+    [props.make, props.model, props.derivative],
   );
-  const catalogueModels = useMemo(
-    () => (atMakeResolved ? AUTOTRADER_CATALOGUE[atMakeResolved] : null),
-    [atMakeResolved],
-  );
-  const initialGuess = useMemo(() => {
-    if (!atMakeResolved) return "";
-    // Try both the raw model AND the first-derivative token as guess
-    // sources. Whichever yields a catalogue match wins.
-    const modelClean = cleanText(props.model);
-    const der = cleanText(props.derivative);
-    const guesses = [modelClean, der].filter(Boolean);
-    for (const g of guesses) {
-      const hit = guessAtModel(atMakeResolved, g);
-      if (hit) return hit;
-      // Try just the first 1-2 tokens (e.g. "3 SERIES 320i" -> "3 SERIES")
-      const tokens = g.split(/\s+/);
-      for (let n = Math.min(3, tokens.length); n >= 1; n--) {
-        const slice = tokens.slice(0, n).join(" ");
-        const hit2 = guessAtModel(atMakeResolved, slice);
-        if (hit2) return hit2;
-      }
-    }
-    return "";
-  }, [atMakeResolved, props.model, props.derivative]);
+  const atMakeResolved = names && names.make in AUTOTRADER_CATALOGUE ? names.make : null;
+  const catalogueModels = atMakeResolved ? AUTOTRADER_CATALOGUE[atMakeResolved] : null;
+  const initialGuess = names && catalogueModels?.includes(names.model) ? names.model : "";
 
   const [selectedModel, setSelectedModel] = useState<string>(initialGuess);
   const [pickerOpen, setPickerOpen] = useState(false);
