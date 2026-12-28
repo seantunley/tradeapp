@@ -2,3 +2,5 @@ docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | The repos
 docs/modules/web-recovery.md	| 2026-12-28 | {version} | The repository is public again (#1584). Only that sentence was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | No car screen shows the retired extras (#1586). Only that section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-28 | {version} | How the desktop Alerts panel closes (#1587). Only that sentence was checked. |
+docs/modules/inspection-assistance.md	| 2026-12-28 | {version} | The Extras fitted choices are gone (#1586). Only that sentence was checked. |
