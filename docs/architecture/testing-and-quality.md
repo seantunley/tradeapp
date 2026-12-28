@@ -659,6 +659,10 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 [test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_submission_condition](../../backend/tests_docstore/test_submission_condition.py) covers the ticks going when the history is changed to "No Service History", and not coming back. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the list, with names as the catalogue has them, the blocks, Change, a car that isn't in the list, Skip, a saved draft, and the wording on the screens that show the result.
 
+## Where a car was loaded (#1563, in review)
+
+[test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) covers an admin's read, every dealer answer of the loading and a covering dealership, a repeated submit, an edit, broken values and the audit trail. It also sends cars from drafts: the first position stays when the car is finished somewhere else, only the dealer who owns the draft gets it, and another car in the same form doesn't, also when the save that says so failed; a draft of another dealership, a second form left open on a draft that took another car, and the next car sent after a lost answer get none of it; no draft answer and no trash entry holds it. [carLocation.test](../../mobile/__tests__/carLocation.test.ts) covers one read per car, the 100 ms limit and later tries, a device call that fails, the browser's answers and the admin wording. [submitLocation.test](../../mobile/__tests__/submitLocation.test.tsx) runs the real Submit form: a draft opened on the last step and midway, one read across a sent draft, none for an edit, a silent device that must not delay the send, a failing device, and a draft save that carries the position once it is known without a save of its own. The web header test expects `geolocation=(self)`. How accurate a real phone is can only be checked by hand.
+
 ## Revision history
 
 | Date | Version | Change |

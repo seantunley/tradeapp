@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
-from typing import Literal, Optional
+from datetime import datetime
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, WrapValidator, field_validator, model_validator
 
 from core.config import MAX_FEED_DAYS
 from models.registration import PROVINCES
@@ -436,7 +437,40 @@ class Inspection(BaseModel):
     service_plan_status: Optional[Literal["active", "expired"]] = None
 
 
+class LoadedLocation(BaseModel):
+    """Where the device was when the car was loaded (#1563), or why that isn't known. Admins only."""
+    status: Literal["ok", "denied", "unavailable", "timeout"]
+    lat: Optional[float] = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: Optional[int] = Field(default=None, ge=0)
+    read_at: Optional[datetime] = None  # by the device's clock
+    # The form went on with another car, so what its draft holds is the last one's. Said by the app, never stored.
+    another_car: bool = Field(default=False, exclude=True)
+
+    @model_validator(mode="after")
+    def _whole(self):
+        if self.status == "ok" and (self.lat is None or self.lng is None):
+            raise ValueError("a position needs both its numbers")
+        if self.status != "ok":
+            self.lat = self.lng = self.accuracy_m = self.read_at = None
+        return self
+
+
+def _never_refuses(value, handler):
+    """A position that can't be read is left out: it must never stop a car being loaded, or its draft being saved."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return None
+
+
+SentLocation = Annotated[Optional[LoadedLocation], WrapValidator(_never_refuses)]
+
+
 class VehicleSubmission(Inspection):
+    # Kept with a new car only; an edited car keeps where it was first loaded (#1563).
+    loaded_location: SentLocation = None
+
     # One-use private media references. The submission builder never copies them to the public vehicle record.
     inspection_recording_ids: list[str] = Field(default_factory=list, max_length=12)
     inspection_recording_draft_id: Optional[str] = Field(default=None, max_length=100)

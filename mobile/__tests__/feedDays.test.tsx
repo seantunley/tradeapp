@@ -35,7 +35,7 @@ describe("the days in the live feed", () => {
   it("a server that doesn't keep a car's days: no choice, the text says 14 and nothing is sent, whatever a draft holds", async () => {
     const send = async () => {
       const form = { feedDays: "21", photos: {}, mileage: "1000", vin: "TBC", params: {}, options: {}, markedPanels: [], reconItems: [], extrasOther: "", writer: draftWriter() };
-      const vm = new Proxy(form as any, { get: (o, k: string) => (k in o ? o[k] : /^(set|reset)/.test(k) ? () => {} : undefined) });
+      const vm = new Proxy(form as any, { get: (o, k: string) => (k in o ? o[k] : /^(set|reset|carLocation)/.test(k) ? () => {} : undefined) });
       const hook = await renderHook(() => useSubmitAction(vm));
       await act(async () => { await hook.result.current.performSubmit(); });
       return mockSent.pop();

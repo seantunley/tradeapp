@@ -27,7 +27,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
   useSubmitVehicle: () => {
     const form: any = { feedDays: "14", unseen: false, photos: {}, loadedDraftId: null, vin: "TBC", extrasFitted: [], extrasOther: "",
       reconItems: [], markedPanels: [], saveAsDraft: async () => true, validateStep: () => null, ...mockForm };
-    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
+    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^(set|ask)/.test(k) ? () => {} : undefined) });
   },
 }));
 // eslint-disable-next-line import/first

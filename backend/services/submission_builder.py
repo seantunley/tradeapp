@@ -21,14 +21,14 @@ from core.media_execution import images as image_pool
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
 from core import report_carry, request_admission, save_runs
-from core.vin import vin_unknown
+from core.vin import typed_vin, vin_unknown
 
 
 # What one try to send a car may change without it being another car or an edit: its photos and recordings (sent by
-# reference or as they are), the lookup the value came from, and how the last VIN check ended.
+# reference or as they are), the lookup the value came from, how the last VIN check ended and where the device was.
 _NOT_DETAILS = {"photos", "panel_photos", "license_disk_photo", "license_disk_data", "inspection_recording_ids",
                 "inspection_recording_draft_id", "tu_quote_id", "vin_warning_skipped", "vin_check_unavailable",
-                "variant_manufacture_range", "registered_after_discontinued"}
+                "variant_manufacture_range", "registered_after_discontinued", "loaded_location"}
 
 
 def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str:
@@ -45,17 +45,23 @@ def details_mark(payload: VehicleSubmission, days: int = COVER_FEED_DAYS) -> str
     return f"{days}:{hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest()}"
 
 
-def _other_vehicle(prior: dict, payload: VehicleSubmission) -> bool:
-    """Whether the car sent is certainly not the one saved with its key. A VIN corrected on the same registration is
-    the same car."""
-    def plate(value) -> str:
-        return "".join(c for c in str(value or "").upper() if c.isalnum())
-    held, sent = plate(prior.get("license_number")), plate(payload.license_number)
+def named(payload: VehicleSubmission) -> dict:
+    """What tells the car sent from another one, as a saved car and a draft's form name it."""
+    return {"vin": payload.vin, "license_number": payload.license_number, "make_name": payload.make, "model_name": payload.model}
+
+
+def other_vehicle(one: dict, two: dict) -> bool:
+    """Whether these are certainly two cars. A VIN corrected on the same registration is the same car, and so is one of
+    which too little is known to tell."""
+    def plate(car) -> str:
+        return "".join(c for c in str(car.get("license_number") or "").upper() if c.isalnum())
+    held, sent = plate(one), plate(two)
     if held and held == sent:
         return False
-    if not vin_unknown(prior.get("vin")) and not vin_unknown(payload.vin):
-        return prior["vin"] != payload.vin
-    return bool(held and sent) or (prior.get("make_name"), prior.get("model_name")) != (payload.make, payload.model)
+    if not vin_unknown(one.get("vin")) and not vin_unknown(two.get("vin")):
+        return typed_vin(one["vin"]) != typed_vin(two["vin"])
+    models = [(car.get("make_name"), car.get("model_name")) for car in (one, two)]
+    return bool(held and sent) or (all(map(all, models)) and models[0] != models[1])
 
 
 async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces_id: Optional[str] = None) -> Optional[dict]:
@@ -64,7 +70,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     (409, #1499): answering it with the first car told the dealer that a car nobody saved was in."""
     def car(**which):
         return db.submissions.find_one({**which, "dealer_id": current["id"]}, {
-            "_id": 0, "photos": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
+            "_id": 0, "photos": 0, "loaded_location": 0, **dict.fromkeys(report_carry.FIELDS, 0)})  # the reports an edit carries: as the first answer
     # As it is kept now, or as it was sent: kept so until save_runs.submit_key.
     keys = list(dict.fromkeys((save_runs.submit_key(current["id"], key), key)))
     prior = await car(idempotency_key={"$in": keys})
@@ -76,7 +82,7 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
     if mark and (mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id
                  or prior.get("dealership_id") != await _get_user_dealership_id(current)):
-        other, ref = _other_vehicle(prior, payload), prior.get("reference") or ""
+        other, ref = other_vehicle(prior, named(payload)), prior.get("reference") or ""
         raise HTTPException(409, {
             "code": "already_submitted", "id": prior["id"], "reference": ref, "other_vehicle": other,
             # The app sends another vehicle again on its own; an older one shows this.
@@ -456,6 +462,8 @@ async def _build_submission_doc(
         # Reconditioning
         "reconditioning_items": recon_items_uploaded,
         "reconditioning_total_zar": round(float(total_recon), 2),
+        # Where the device was (#1563): admins only. Every answer to a dealer leaves it out (cover_view.ADMIN_ONLY).
+        "loaded_location": payload.loaded_location.model_dump(mode="json") if payload.loaded_location else None,
         # Photos & mileage
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211

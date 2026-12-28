@@ -38,7 +38,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
       vin: "WVWZZZAUZEW000001", make: "VW", model: "Golf", yearOfProduction: 2014, manualEntry: false,
       resubmitFromId: mockEdit.from, resubmitDealershipId: mockEdit.dealership, extrasFitted: [], extrasOther: "", reconItems: [],
       validateStep: () => null, handleSubmit: mockSend };
-    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
+    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^(set|ask)/.test(k) ? () => {} : undefined) });
   },
 }));
 // eslint-disable-next-line import/first

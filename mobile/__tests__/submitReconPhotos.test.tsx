@@ -38,7 +38,7 @@ const photo = (name: string) => `data:image/jpeg;base64,${name}`;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 /** Whatever of the form a hook reads that this test doesn't set: nothing, or a setter that does nothing. */
 const form = (over: Record<string, unknown>) => new Proxy({ inspectionNotes: { get: () => null, set: () => {} }, ...over } as Record<string, unknown>, {
-  get: (o, k: string) => (k in o ? o[k] : /^(set|reset|bump|collect)/.test(k) ? () => {} : undefined),
+  get: (o, k: string) => (k in o ? o[k] : /^(set|reset|bump|collect|carLocation|forget)/.test(k) ? () => {} : undefined),
 }) as any;
 
 beforeEach(() => {

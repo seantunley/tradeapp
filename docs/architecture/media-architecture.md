@@ -17,6 +17,8 @@ The [photo store](../../backend/core/photo_store.py) accepts the selected vehicl
 
 The checkpoint endpoint accepts a `keep_photo` marker only for reuse at the same position in the dealer's previous revision. [Draft media](../../backend/core/draft_photos.py) carries forward that slot's server-owned reference or its original inline value. Only groups with a reuse marker are projected from the saved data. Unmigrated rows can still transfer and rewrite inline photos for those groups. New and replaced photos take the normal store path. Removing a photo sends an empty slot or omits it. After a save whose answer was lost, the draft may hold that save or the one before it, so the app uses the marker only for a photo that both have at that position and sends the others again (#1499). A missing source slot fails the write. Panel photo markers still require a matching marked part. The list excludes the disc, parsed disc details, recon lines, photo bytes and media references. Only the owning dealer can request the complete saved form.
 
+A draft row can also hold where the car was loaded (`loaded_location`, #1563), beside its photos and data. `LIST_PROJECTION` in the same module leaves it out of the lists and the save answers, and opening a draft leaves it out too.
+
 ## Object flow
 
 ```mermaid

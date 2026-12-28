@@ -756,6 +756,10 @@ No table, index or new field. The save ([condition route](../../backend/routes/s
 
 The first admin account that startup creates in an empty database is labelled "TradeApp". Tables, indexes and existing rows are unchanged, so no owner job is needed.
 
+## Where a car was loaded (#1563, in review)
+
+No table or index changes and nothing is backfilled. A new car's row gains one small value, `loaded_location` (about 120 bytes), written in the insert that saves the car, so there is no extra statement. An edited car copies it from the version it replaces.
+
 ## Revision history
 
 | Date | Version | Change |

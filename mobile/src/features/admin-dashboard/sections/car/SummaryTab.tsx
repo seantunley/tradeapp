@@ -1,10 +1,11 @@
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { fonts } from "@/src/theme";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 import { Badge, Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Callout, Cols, Fact, Facts, Kv, Link, Muted, Plain, Rows, type Column } from "./parts";
 import {
-  archivesOn, coverFacts, fullTime, feedFacts, mmBadge, outcomeOf, reportRows, shortTime, tuCard,
+  archivesOn, coverFacts, fullTime, feedFacts, loadedAt, mmBadge, outcomeOf, reportRows, shortTime, tuCard,
   type Car, type CoverBook, type ReportRow,
 } from "./model";
 
@@ -22,6 +23,7 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
   const feed = feedFacts(car, now);
   const cf = coverFacts(covers.rows, covers.counts);
   const reports = reportRows(car);
+  const place = loadedAt(car);
   const delivered = reports.filter((r) => r.delivered).length;
   const badge = mmBadge(car);
   const outcome = outcomeOf(car.deal, covers.rows);
@@ -88,6 +90,13 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
           <Kv
             rows={[
               ["Loaded", fullTime(car.submitted_at ?? car.created_at)],
+              ["Loaded from", place.map ? (
+                <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  {identifier(place.text)}
+                  <Link label="Open map" testID="admin-loaded-map"
+                    onPress={() => { Linking.openURL(place.map!).catch(reportCaughtWithoutDetail("open the map")); }} />
+                </View>
+              ) : place.text],
               ["Days open for covers", typeof car.feed_days === "number" ? `${car.feed_days} (dealer's choice)` : `${feed.chosen} (the usual)`],
               ["Open for covers until", feed.until ? fullTime(feed.until).split(",")[0] : "—"],
               ["Re-submitted", car.cover_relisted_at ? fullTime(car.cover_relisted_at) : "Never"],
