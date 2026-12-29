@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import OrderedDict
 from datetime import datetime
 from typing import Optional
@@ -152,15 +153,43 @@ def warnings(note: Optional[str]) -> list[str]:
 
 
 # ---- Reading the page ----
-def _note(value) -> Optional[str]:
+def note_text(value) -> Optional[str]:
     if not isinstance(value, str):
         return None
     text = re.sub(r"(?i)<br\s*/?>|</p>", "\n", value)
     text = html.unescape(re.sub(r"<[^<>]{1,200}>", "", text)).replace("\r\n", "\n")
     text = re.sub(r"[^\S\n]+", " ", re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text))
     text = re.sub(r" ?\n ?", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return (text if len(text) <= NOTE_MAX else text[:NOTE_MAX].rstrip() + "…") or None
+    return re.sub(r"\n{3,}", "\n\n", text).strip() or None
+
+
+# What may be a contact detail in a note, on the wide side: a kept copy may lose a figure, never keep a number.
+# Nine or more digits with anything but letters or a listing comma between them, however they are typed; what is left of a
+# number that the display cut ended; anything around an "@"; a link, or any word.word that could be one.
+_CONTACT = re.compile(
+    r"\+?\(?\d(?:(?:,(?!\s)|[^\w,]|_){0,4}\d){8,}"
+    r"|\+?\d(?:[\W_]{0,4}\d)*[\W_]{0,4}…$"
+    r"|[^\s@]{0,80}\s?(?:@|[\[(]\s?at\s?[\])])\s?\S{1,120}"
+    r"|https?://\S{1,300}|(?<![\w-])[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,5}\.[a-z]{2,24}\b(?:[/?#:]\S{0,300})?", re.I)
+# Still there after that: a number spread over a list, or an address written out ("cars . co . za", "cars dot com").
+_DOUBT = re.compile(r"(?<!\d)(?:0|27)(?:[\W_]{0,8}\d){8,}|\bdot\s+(?:com?|net|org|africa|za)\b|\s\.\s?(?:com?|net|org|africa|za)\b", re.I)
+
+
+def without_contacts(note: Optional[str]) -> Optional[str]:
+    """A seller's note as it may be kept (#1607), or None when a contact detail may be left in it. The advert itself still
+    has them. A person's name or a social media name can't be told from other words."""
+    if not note:
+        return None
+    text = "".join(ch for ch in unicodedata.normalize("NFKC", note.replace("…", "\0")) if unicodedata.category(ch) != "Cf")
+    text = _CONTACT.sub("[see the advert]", text.replace("\0", "…"))
+    return None if _DOUBT.search(text) else text
+
+
+def seller_note(value, limit: int = NOTE_MAX) -> tuple[Optional[str], list[str]]:
+    """The note as shown, cut to `limit`, and what the whole of it says happened to the car: a cut can end a sentence
+    early ("Rebuilt" without its "engine") or lose one."""
+    text = note_text(value)
+    return text[:limit].rstrip() + "…" if text and len(text) > limit else text, warnings(text)
 
 
 def _service(text: str) -> Optional[str]:
@@ -194,10 +223,10 @@ def parse(page: str, wanted: str) -> dict:
                 if isinstance(r, dict) and isinstance(r.get("label"), str) and isinstance(r.get("text"), str)}
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise net.SiteUnavailable("the advert's data has an unexpected shape") from e
-    owners, note = info.get("previous owners", ""), _note(data.get("description"))
+    owners, (note, said) = info.get("previous owners", ""), seller_note(data.get("description"))
     return {"owners": int(owners) if re.fullmatch(r"[0-9]{1,2}", owners) else None,
             "service": _service(info.get("service history", "")), "updated": _date(info.get("last updated", "")),
-            "note": note, "warnings": warnings(note)}
+            "note": note, "warnings": said}
 
 
 async def read(path: str) -> dict:

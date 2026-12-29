@@ -473,7 +473,7 @@ Other integration routes (Kredo, TU, live listings, report suppliers, AI) are li
 
 ### Market request processing (#982)
 
-Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled or link-only result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
+Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
 
 ### Vehicle dropdown lists (#1019)
 
@@ -996,7 +996,7 @@ GET /api/admin/findings/summary?badge=1 uses the same administrator dependency a
 
 ## Market card response (#1203)
 
-The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled, failed and link-only results retain their status.
+The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled and failed results retain their status.
 
 ## Staged security wall reads (#1204)
 

@@ -298,6 +298,16 @@ Home and Get cover on a phone were the same as before within a few per cent. Sin
 
 What is sent for the first four no longer grows with the number of cars. Counting and sorting still pass over the light copy of the dealership's cars in the list's scope, so that part grows with one dealership's cars and not with the platform. A search with a sort takes 90 to 200 ms here. Home's worklist still grows with the cars open at one time, up to its limit of 1,000.
 
+## Cars.co.za in the market listings (#1607, in review)
+
+A third site is read for each new car, beside the other two and never after them, so the tiles and lists of AutoTrader and WeBuyCars don't wait for it.
+
+- **Per new search:** one to three pages. A page is about 51 KB compressed (777 KB unpacked) and took 0.3 s on 29 December 2026.
+- **Kept answers** save reads as they do for the other two sites. The re-check limits stay the same and are now shared by three sites, so each saved search is re-checked less often.
+- **No advert pages.** Condition, roadworthy and the note come with the list, so a card costs no second read. A list of 75 adverts carries about 23 KB more, compressed, for its notes.
+- **Photos** are asked for at 420 px: 17.6 KB instead of 70 KB. The browser reads them from the site.
+- **Allowances:** 30 new searches per person and 90 per dealership in ten minutes (20 and 60 before), because each car now uses three. The limit of 600 page reads an hour stays and is now shared by three sites.
+
 ## Advert details in the market listings (#1529, #1540)
 
 The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:

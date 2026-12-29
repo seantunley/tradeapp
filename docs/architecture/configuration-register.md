@@ -208,7 +208,7 @@ input is separate from runtime Worker bindings and contains no secret material.
 
 ### Market diagnostics and retrieval settings (#982)
 
-The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
+The existing `LIVE_LISTINGS_ENABLED` gate still decides whether retrieval can run, for all three sites alike (#1607). No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
 
 ## Frontend and edge
 
@@ -555,7 +555,7 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 
 ## Own year first in live listings (#1483)
 
-No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
+No new setting. `LIVE_LISTINGS_ENABLED` still decides whether the sites are read. `MARKET_LISTINGS_STORE` and `MARKET_LOCAL_READS` cover Cars.co.za like the other two sites (owner, 29 December 2026, #1607). The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
 
 ## Each site's own names (#1582)
 

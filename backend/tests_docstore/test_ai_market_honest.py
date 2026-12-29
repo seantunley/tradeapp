@@ -122,8 +122,8 @@ def test_an_own_year_without_an_exact_advert_reads_the_three_years_either_side_o
         ("AutoTrader", 1, 170000), ("WeBuyCars", 1, 170000)]
 
 
-def test_cars_co_za_is_never_read():
-    assert "carscoza" not in ll.ESTIMATE_SOURCES and "carscoza" in ll.LINK_ONLY
+def test_cars_co_za_is_never_in_the_estimate():
+    assert "carscoza" in ll.SOURCES and "carscoza" not in ll.ESTIMATE_SOURCES
 
 
 def test_a_recent_search_from_the_app_is_reused(sites):

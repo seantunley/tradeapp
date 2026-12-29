@@ -841,7 +841,7 @@ flowchart TD
 
 ## Market cards and explicit site links (#1203)
 
-[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
+[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from all three sites, Cars.co.za included ([#1607](integrations-architecture.md#carscoza-listings-1607-in-review)). Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
 
 ## Moving between vehicles on phones (#1230)
 

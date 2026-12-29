@@ -614,6 +614,7 @@
         "mobile/src/constants/coverOfferTerms.ts",
         "mobile/src/data/autotraderCatalogue.ts",
         "mobile/src/data/makeLogos.ts",
+        "mobile/src/data/carscozaCatalogue.ts",
         "mobile/src/data/webuycarsCatalogue.ts",
         "mobile/src/features/admin-ai/**",
         "mobile/src/features/admin-dashboard/**",

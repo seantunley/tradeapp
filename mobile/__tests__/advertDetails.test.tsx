@@ -71,6 +71,24 @@ test("every card shows its details without a press, similar trims too, and only 
   expect(detailCalls()).toHaveLength(1);
 });
 
+test("a Cars.co.za card shows its condition and roadworthy from the list itself, and the note behind a tap", async () => {
+  const cars = (n: number, advert: object) => ({ ...row(n), url: `https://www.cars.co.za/for-sale/used/2023-Ford-Ranger/${n}/`, advert });
+  serve([cars(1, { condition: "Excellent", roadworthy: true, note: "Stolen and recovered, drives well", warnings: ["Stolen and recovered"] }),
+    cars(2, { condition: null, roadworthy: false, note: null, warnings: [] })]);
+  await render(<LiveListingsResults site="carscoza" {...props} />);
+  const [first, second] = await screen.findAllByTestId("live-listings-row");
+  for (const text of ["Condition", "Excellent", "Roadworthy", "Yes"]) expect(within(first).getByText(text)).toBeTruthy();
+  expect(within(first).getByTestId("advert-warning")).toHaveTextContent("Stolen and recovered");
+  expect(within(second).getByText("Not stated")).toBeTruthy();
+  expect(within(second).getByText("No")).toBeTruthy();
+  expect(within(second).queryByTestId("advert-note-open")).toBeNull();
+  await fireEvent.press(within(first).getByTestId("advert-note-open"));
+  const popup = await screen.findByTestId("advert-sheet");
+  expect(within(popup).getByText("Stolen and recovered, drives well")).toBeTruthy();
+  expect(within(popup).getByText(/Written by the seller on Cars.co.za/)).toBeTruthy();
+  expect(detailCalls()).toHaveLength(0); // the list already carries it
+});
+
 test("an advert shows as soon as it is in, and only the others are asked for again", async () => {
   let release!: (v: unknown) => void;
   answer = (p) => (p.endsWith("&poll=1") ? new Promise((r) => { release = r; })

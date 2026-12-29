@@ -291,17 +291,6 @@ describe("view on site (#341)", () => {
     WebBrowser.openBrowserAsync.mockClear();
   });
 
-  test("Cars.co.za is link-only: no results or retry, its own search opens in the in-app browser", async () => {
-    const url = "https://www.cars.co.za/usedcars/?make_model=Suzuki%5BJimny%5D&year=2018-2026";
-    mockApiFetch.mockResolvedValue({ status: "link", site: "Cars.co.za", search_url: url });
-    await render(<LiveListingsResults site="carscoza" {...props} />);
-    await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
-    expect(screen.getByTestId("live-listings-link-only")).toBeTruthy();
-    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
-    expect(screen.queryByTestId("live-listings-results")).toBeNull();
-  });
-
   test("a site that is read keeps its results and adds View on site", async () => {
     const url = "https://www.autotrader.co.za/cars-for-sale/toyota/corolla";
     mockApiFetch.mockResolvedValue({ ...OK, site: "AutoTrader", search_url: url });
@@ -621,7 +610,7 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(mockApiFetch.mock.calls[0][0]).toContain("card_year=2021");
     const second = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(second.result.current[0].count).toBe(2));
-    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
   });
 
   test("overlapping tiles share status reads and a pending tile is never reported as zero", async () => {
@@ -636,14 +625,14 @@ describe("market tab figures (useMarket, #377)", () => {
       expect(first.result.current[0]).toMatchObject({ loading: true, count: null, price: null });
       await first.unmount();
       await act(async () => { jest.advanceTimersByTime(1100); });
-      expect(mockApiFetch).toHaveBeenCalledTimes(2);
+      expect(mockApiFetch).toHaveBeenCalledTimes(3);
       await act(async () => { jest.advanceTimersByTime(400); });
       expect(second.result.current[0]).toMatchObject({ ...figures, loading: false });
       expect(second.result.current.find((row: { site: string }) => row.site === "webuycars"))
         .toMatchObject({ count: null, price: null, loading: false });
       await act(async () => { jest.advanceTimersByTime(50000); });
-      const [a, b, ...more] = mockApiFetch.mock.calls.map(([path]) => path);
-      expect(more.sort()).toEqual([a + "&poll=1", b + "&poll=1"].sort());
+      const [a, b, c, ...more] = mockApiFetch.mock.calls.map(([path]) => path);
+      expect(more.sort()).toEqual([a, b, c].map(path => path + "&poll=1").sort());
     } finally { jest.useRealTimers(); }
   });
 
@@ -651,13 +640,13 @@ describe("market tab figures (useMarket, #377)", () => {
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     const first = await renderHook(() => useMarket(SUB, true));
     const second = await renderHook(() => useMarket(SUB, true));
-    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
     await first.unmount();
     expect(mockApiFetch.mock.calls.every(([, opts]) => !opts!.signal.aborted)).toBe(true);
     await second.unmount();
     expect(mockApiFetch.mock.calls.every(([, opts]) => opts!.signal.aborted)).toBe(true);
     await renderHook(() => useMarket(SUB, true));
-    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
   });
 
   test("a correction on the same vehicle cancels previous searches, unrelated renders do not", async () => {
@@ -665,19 +654,19 @@ describe("market tab figures (useMarket, #377)", () => {
     const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });
     await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
     const first = mockApiFetch.mock.calls.map(([, options]) => options!.signal);
-    expect(first).toHaveLength(2);
-    expect(mockApiFetch.mock.calls.every(([url]) => url.includes("card=1") && !url.includes("source=carscoza"))).toBe(true);
+    expect(first).toHaveLength(3);
+    expect(mockApiFetch.mock.calls.every(([url]) => url.includes("card=1"))).toBe(true);
     expect(hook.result.current).toMatchObject([
       { site: "autotrader", count: 1 },
       { site: "webuycars", count: 1 },
-      { site: "carscoza", loading: false, count: null },
+      { site: "carscoza", count: 1 },
     ]);
     await hook.rerender({ sub: { ...SUB } });
-    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     await hook.rerender({ sub: { ...SUB, year_of_production: 2022 } });
     expect(first.every(signal => signal.aborted)).toBe(true);
-    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
     expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
     await hook.unmount();
     expect(mockApiFetch.mock.calls.every(([, options]) => options!.signal.aborted)).toBe(true);
@@ -689,7 +678,7 @@ describe("market tab figures (useMarket, #377)", () => {
     await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     await hook.rerender({ sub: { ...SUB, mm_code: "B" } });
-    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
     expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
   });
 

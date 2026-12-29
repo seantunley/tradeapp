@@ -11,8 +11,10 @@ export type AdvertDetails = {
   /** What the note says happened to the car: "Stolen and recovered", "Rebuilt", "Accident damaged". */
   warnings: string[];
 };
+/** What a Cars.co.za advert says, part of its search answer (#1607). */
+export type ListingAdvert = { condition: string | null; roadworthy: boolean | null; note: string | null; warnings: string[] };
 /** undefined: not here yet. null: couldn't be read, or the advert is gone. */
-export type HeldDetails = AdvertDetails | null | undefined;
+export type HeldDetails = AdvertDetails | ListingAdvert | null | undefined;
 type Answers = Record<string, AdvertDetails | null>;
 
 const BATCH = 10; // as many as the server reads in one request (advert_details.MAX_ADVERTS)

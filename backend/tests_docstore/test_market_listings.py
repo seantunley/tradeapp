@@ -1,8 +1,8 @@
 """#345: the vehicle market database. One record per advert however often (and however concurrently) it is read, with
 price and mileage history only on change; an older observation never overwrites a newer one and a failure leaves no
 half-written advert; the same car on two sites is two records linked by a fingerprint; "gone" only when a complete
-read no longer shows the advert; the re-check adds only new adverts, a bounded page at a time, never on a link-only
-site; nothing is stored unless both switches are on; only the car's own dealership saves its search; no seller details,
+read no longer shows the advert; the re-check adds only new adverts, a bounded page at a time;
+nothing is stored unless both switches are on; only the car's own dealership saves its search; no seller details,
 bounded histories, retention; stores are cancelled and joined at shutdown. Never calls the sites."""
 import asyncio
 from collections import Counter, OrderedDict, deque
@@ -256,6 +256,7 @@ def test_only_an_authoritative_full_read_counts_as_complete(monkeypatch):
         "parser dropped a row": (_wbc("A1", "B2"), 3, True),        # 3 results, 2 parsed
         "more than read": (_wbc("A1", "B2"), 200, True),
         "another vehicle": ([*_wbc("A1"), other], 2, True),
+        "pages overlap": (_wbc("A1", "B2", "B2"), 3, True),       # 3 rows, but only 2 of the 3 adverts
     }
 
     async def go():
@@ -272,7 +273,7 @@ def test_only_an_authoritative_full_read_counts_as_complete(monkeypatch):
     out = asyncio.run(go())
     assert out == {"full": (True, True, False), "fallback total": (False, True, False),
                    "parser dropped a row": (False, True, False), "more than read": (False, True, False),
-                   "another vehicle": (False, True, False)}
+                   "another vehicle": (False, True, False), "pages overlap": (False, True, False)}
 
 
 def test_the_site_total_is_authoritative_only_when_the_site_gave_one(monkeypatch):
@@ -378,37 +379,6 @@ def test_the_recheck_is_bounded_and_takes_the_least_recently_checked_first(monke
     assert len(set(passes[0] + passes[1])) == 6 and passes[2][0] not in passes[0] + passes[1]  # unchecked first
 
 
-def test_a_link_only_site_is_never_fetched_or_stored(monkeypatch):
-    from services import live_listings as ll
-    from services import market_listings as ml
-    monkeypatch.setattr(ll, "LINK_ONLY", {"carscoza"}, raising=False)
-    monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
-    fetched = []
-
-    async def fetch(make, model, c):
-        fetched.append(1)
-        return [_row("carscoza", CZ.format(1))], 1
-    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
-
-    async def scenario(api, tokens, db):
-        await db.market_searches.insert_one({"id": "sub-b:carscoza", "submission_id": "sub-b", "source": "carscoza",
-                                             "make": "Toyota", "model": "Corolla", "checked_at": "",
-                                             "criteria": _criteria()._asdict(), "derivative": ""})
-        passed = await ml.recheck_pass()
-        assert fetched == []                                                             # the job never reads the site
-        ml.store_soon("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))])
-        pending = len(ml._pending)
-        r = await api.get("/api/live-listings", headers=auth(tokens["b"]),
-                          params={**Q, "source": "carscoza", "submission_id": "sub-b"})
-        await ml.drain()
-        return passed, pending, r.status_code, await db.market_searches.count_documents({}), await _all(db)
-
-    passed, pending, code, searches, rows = run(monkeypatch, scenario)
-    assert passed == {"searched": 0, "dropped": 1}
-    assert pending == 0 and code == 200 and searches == 0 and rows == []
-    # Without LINK_ONLY (before #367) the route's own search may still read the site; with it, the job never does.
-
-
 @pytest.mark.parametrize("live, keep", [("false", "true"), ("true", "false"), ("true", "")])
 def test_nothing_is_stored_unless_both_switches_are_on(monkeypatch, live, keep):
     from services import live_listings as ll
@@ -478,3 +448,24 @@ def test_shutdown_cancels_and_joins_the_stores_under_way(monkeypatch):
         return running, len(ml._pending), dict(ml.stats)
 
     assert asyncio.run(go()) == (2, 0, {"skipped": 1, "cancelled": 2})
+
+
+def test_cars_co_za_is_followed_like_the_other_sites_without_its_sellers(monkeypatch):
+    """Owner, 29 Dec 2026 (#1607): the same history, saved searches and re-checks. The history holds no note or seller."""
+    from services import live_listings as ll
+    from services import market_listings as ml
+    monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
+    advert = {"condition": "Good", "roadworthy": True, "note": "Mail jane@example.com", "warnings": []}
+
+    async def cars(make, model, c):
+        return [{**_row("carscoza", CZ.format(1)), "advert": advert}], 1, True
+    monkeypatch.setitem(ll._FETCH, "carscoza", cars)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "sub-a", "dealership_id": "DA", "status": "pending"})
+        await ml.remember_search("sub-a", "carscoza", "Toyota", "Corolla", _criteria())
+        return await ml.recheck_pass(), await _all(db)
+
+    done, rows = run(monkeypatch, scenario)
+    assert done == {"searched": 1, "dropped": 0} and [r["source"] for r in rows] == ["carscoza"]
+    assert "jane@example.com" not in str(rows) and "Jane Private" not in str(rows)

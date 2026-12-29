@@ -2113,6 +2113,7 @@
    "\\| GRAN TURISMO",
    [
     "5 Series Gran Turismo",
+    "5 Series GT",
     "5 Series"
    ]
   ],
@@ -2178,6 +2179,20 @@
    ]
   ],
   [
+   "DFSK",
+   "\\bP\\/U\\b",
+   [
+    "Pick-Up"
+   ]
+  ],
+  [
+   "DFSK",
+   "\\bP\\/V\\b",
+   [
+    "Panel Van"
+   ]
+  ],
+  [
    "GWM",
    "\\| 2\\.\\d .*HOVER",
    [
@@ -2212,7 +2227,15 @@
    "\\| BAKKIE",
    [
     "H-100",
-    "H100"
+    "H100",
+    "H100 Bakkie"
+   ]
+  ],
+  [
+   "Hyundai",
+   "\\| H100",
+   [
+    "H100 Bakkie"
    ]
   ],
   [
@@ -2241,7 +2264,8 @@
    "\\| FX",
    [
     "FX",
-    "FX/QX70"
+    "FX/QX70",
+    "QX70"
    ]
   ],
   [
@@ -2258,6 +2282,21 @@
    [
     "Grand Sedona",
     "Sedona"
+   ]
+  ],
+  [
+   "KIA",
+   "\\| K ?2[57]00",
+   [
+    "K-Series Pick-Up"
+   ]
+  ],
+  [
+   "Land Rover",
+   "\\| DEFENDER PUMA (90|110|130)",
+   [
+    "Defender",
+    "Defender $1"
    ]
   ],
   [
@@ -2382,6 +2421,13 @@
    [
     "Convertible",
     "Cooper Convertible"
+   ]
+  ],
+  [
+   "Mini",
+   "\\bCOUPE\\b",
+   [
+    "Coupe"
    ]
   ],
   [
@@ -2548,6 +2594,13 @@
    [
     "Citi Golf",
     "Citi"
+   ]
+  ],
+  [
+   "Volkswagen",
+   "\\| CADDY.*P\\/U",
+   [
+    "Caddy Pick-Up"
    ]
   ],
   [

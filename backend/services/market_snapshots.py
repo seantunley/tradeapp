@@ -14,7 +14,7 @@ import docstore
 from core import economy, scale_store
 from core.db import db
 from core.util import SAST
-from services import live_listings as ll, live_listings_net as net, market_listings as history, market_queue as queue
+from services import advert_details, live_listings as ll, live_listings_net as net, market_listings as history, market_queue as queue
 from services.market_queue import FEATURE_VERSION
 
 logger = logging.getLogger(__name__)
@@ -139,6 +139,9 @@ async def save(site, make, model, criteria, data):
     if not 0 <= time.time() - observed < MAX_AGE:
         return
     features = [ll.advert_features(row, make, model) for row in public["listings"]]
+    for row in public["listings"]:
+        if row.get("advert"):
+            row["advert"] = {**row["advert"], "note": advert_details.without_contacts(row["advert"]["note"])}
     payload = queue.encode_result({**public, "features": features})
     if len(payload) > queue.MAX_RESULT:
         return

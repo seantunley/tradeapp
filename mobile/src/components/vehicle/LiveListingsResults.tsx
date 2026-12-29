@@ -16,7 +16,7 @@ import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, ty
 import { sastLocaleString } from "@/src/utils/sast";
 import { InfoTip } from "@/src/redesign/InfoTip";
 import { MATCH_TIP } from "@/src/redesign/keyTerms";
-import { useAdvertDetails, type HeldDetails } from "@/src/features/vehicle/advertDetails";
+import { useAdvertDetails, type HeldDetails, type ListingAdvert } from "@/src/features/vehicle/advertDetails";
 import { placeOf } from "@/src/features/vehicle/carPlace";
 import { AdvertFacts, AdvertMore, AdvertSheet, advertRow, warningPill, type ListingCondition } from "@/src/redesign/vehicle/AdvertDetails";
 import { PlaceNote, PlaceRow, type PlacedCar } from "@/src/redesign/vehicle/CarPlace";
@@ -35,6 +35,8 @@ export type Listing = {
   similar?: boolean;
   /** WeBuyCars' own inspection of the car (#1529). */
   condition?: ListingCondition | null;
+  /** What a Cars.co.za advert says: its condition, roadworthy and note (#1607). */
+  advert?: ListingAdvert | null;
 };
 export type Summary = {
   count: number;
@@ -43,8 +45,7 @@ export type Summary = {
   colours: { colour: string; count: number }[];
 };
 type Result = {
-  // "link": a site TradeAPP doesn't read (Cars.co.za, #341); its own search opens in the in-app browser.
-  status: "ok" | "unavailable" | "disabled" | "link"; site: string; search_url: string; message?: string;
+  status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
@@ -282,7 +283,7 @@ export function LiveListingsResults({
   const nameOf = (l: Listing) => `${l.year ?? ""} ${names?.make} ${names?.model} ${l.variant}`.trim();
   const card = (l: Listing, testID?: string) => (
     <ListingCard key={l.url} l={l} title={nameOf(l)} site={site} styles={styles} colors={colors} wide={!!wide} testID={testID}
-      details={details.of(l.url)} load={details.load} onRetry={details.retry} onRead={() => setReading({ open: true, l })} />
+      details={l.advert ?? details.of(l.url)} load={details.load} onRetry={details.retry} onRead={() => setReading({ open: true, l })} />
   );
 
   const header = (sub: string) => (
@@ -312,17 +313,6 @@ export function LiveListingsResults({
           </Text>
         </View>
         {current?.pending ? <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} /> : null}
-      </View>
-    );
-  }
-  if (r?.status === "link") {
-    return (
-      <View style={styles.block} testID="live-listings-link-only">
-        {header(meta.label)}
-        <Text style={styles.note}>
-          {`${meta.label}'s results open on their own site, for this car's search. TradeApp doesn't read or keep them.`}
-        </Text>
-        <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />
       </View>
     );
   }
@@ -466,7 +456,7 @@ export function LiveListingsResults({
       </Text>
       {reading ? (
         <AdvertSheet open={reading.open} onClose={() => setReading({ ...reading, open: false })} onOpenAdvert={() => openSafe(reading.l.url, site)}
-          site={site} title={nameOf(reading.l)} details={details.of(reading.l.url)} condition={reading.l.condition}
+          site={site} title={nameOf(reading.l)} details={reading.l.advert ?? details.of(reading.l.url)} condition={reading.l.condition}
           line={[formatZAR(reading.l.price), km(reading.l.mileage_km), [reading.l.seller, reading.l.location].filter(Boolean).join(", ")].filter(Boolean).join(" · ")} />
       ) : null}
     </View>
