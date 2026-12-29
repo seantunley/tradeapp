@@ -1,5 +1,6 @@
 """Real PostgreSQL snapshot reads and shared dispatch, using synthetic observations only."""
 import asyncio
+import json
 import os
 import time
 import uuid
@@ -265,18 +266,24 @@ def test_200_independent_indexed_market_reads(monkeypatch):
 
 
 def test_a_cars_co_za_note_is_kept_without_the_sellers_contact_details(monkeypatch):
-    """Kept like the other two sites (owner, 29 Dec 2026, #1607), but never a phone number, email address or link."""
+    """Kept like the other two sites (owner, 29 Dec 2026, #1607), but never a phone number, email address or link: from
+    the site's own page to the saved row."""
+    private = "Tel.0821234567 or 082\u2013123\u20134567, 083 123 4567, jane@example.com, example.co.za/stock or www.janescars.co.za."
+    adverts = [{"attributes": {"make": "Toyota", "model": "Corolla", "year": 2020, "variant": "1.8 Prestige", "price": 219900, "mileage": 85000,
+                               "website_url": f"https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla-1.8/{n}/", "seller_type": "private",
+                               "agent_name": "Jane Private", "condition": "Good", "roadworthy": "1", "description": note}}
+               for n, note in enumerate(("Full history. " + private, "Call 082, 123, 4567 for a viewing"), 1)]
+    page = {"props": {"initialState": {"searchCarReducer": {"searchResults": {"meta": {"total": 2}, "data": adverts}}}}}
+
     async def scenario(db):
-        now = time.time()
-        note = "Full history. Call Jane on 082 123 4567 or jane@example.com, www.janescars.co.za."
-        cars = observation(now)
-        cars["listings"][0].update(url="https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla/1/", advert={
-            "condition": "Good", "roadworthy": True, "note": note, "warnings": []})
-        await index.save("carscoza", "Toyota", "Corolla", CAR, cars)
+        rows, total = ll.parse_carscoza(f'<script id="__NEXT_DATA__">{json.dumps(page)}</script>', "Toyota", "Corolla")
+        answer = {**observation(time.time()), "listings": rows, "total_on_site": total, "read": 2}
+        await index.save("carscoza", "Toyota", "Corolla", CAR, answer)
         stored = str(await db.market_snapshots.find_one({}))
-        assert not any(word in stored for word in ("4567", "jane@", "janescars"))
-        shown = (await index.lookup("carscoza", "Toyota", "Corolla", CAR))["listings"][0]["advert"]
-        assert shown["condition"] == "Good" and shown["note"].startswith("Full history. Call Jane on [see the advert] or")
-        assert cars["listings"][0]["advert"]["note"] == note  # the live answer is not changed
+        assert not [word for word in ("4567", "0821", "example", "jane", "Jane", "co.za/stock", "viewing") if word in stored]
+        first, second = (await index.lookup("carscoza", "Toyota", "Corolla", CAR))["listings"]
+        assert first["advert"]["condition"] == "Good" and first["advert"]["note"].startswith("Full history. Tel.[see the advert] or [see")
+        assert (first["price"], first["mileage_km"], second["advert"]["note"]) == (219900, 85000, None)
+        assert rows[0]["advert"]["note"] == "Full history. " + private  # the live answer is not changed
 
     exercise(monkeypatch, scenario)

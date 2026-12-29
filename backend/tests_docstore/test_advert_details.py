@@ -383,12 +383,31 @@ def test_the_warnings_come_from_the_whole_note_not_the_part_shown():
     assert ll.carscoza_advert({"description": short + "x" * 40 + ". Accident damaged."})["warnings"] == ["Accident damaged"]
 
 
-@pytest.mark.parametrize("contact", ["0878134226", "082 123 4567", "+27 82 123 4567", "(011) 555-1234", "0027821234567", "a.b@cars.co.za",
-                                     "https://wa.me/27821234567", "www.cars.example/x?y=1"])
+@pytest.mark.parametrize("contact", [
+    "0878134226", "082 123 4567", "+27 82 123 4567", "(011) 555-1234", "0027821234567", "082\u2013123\u20134567", "082\u00a0123\u20114567", "082/123/4567",
+    "0 8 2 1 2 3 4 5 6 7", "082.123.4567", "082_123_4567", "82 123 4567", "\uff10\uff18\uff12 123 4567", "a.b@cars.co.za", "jane@localhost", "0*8*2* 1*2*3* 4*5*6*7",
+    "https://wa.me/27821234567", "www.cars.example/x?y=1", "example.co.za/stock", "janescars.africa", "ex\u200bample.com"])
 def test_contact_details_are_taken_out_of_a_note_that_is_kept(contact):
     assert ad.without_contacts(f"Call {contact} today") == "Call [see the advert] today"
 
 
-@pytest.mark.parametrize("note", [None, "R 429 900, 154 500 km, 0 to 100 km/h in 9.2 seconds", "2.0 110 kW 250 Nm, code 2, 2023/05/01", "Serviced 012 000 km"])
+@pytest.mark.parametrize("note", ["Tel.0821234567", "Tel:0821234567.", "jane (at) example.com", "jane @ example.com", "Find us @example"])
+def test_no_part_of_a_contact_detail_is_left_beside_other_text(note):
+    kept = ad.without_contacts(note)
+    assert not any(c.isdigit() for c in kept) and "example" not in kept and "[see the advert]" in kept
+
+
+def test_a_number_the_display_cut_short_is_taken_out_too():
+    note, _said = ad.seller_note("a" * 1988 + ". Call 082 123 4567", 2000)
+    assert note.endswith("Call 082 1…") and ad.without_contacts(note).endswith("Call [see the advert]")
+
+
+@pytest.mark.parametrize("note", [None, "", "Call 082, 123, 4567", "See janescars dot com", "See janescars . co . za"])
+def test_a_note_that_may_still_hold_a_contact_detail_is_not_kept(note):
+    assert ad.without_contacts(note) is None
+
+
+@pytest.mark.parametrize("note", ["R 429 900, 154 500 km, 0 to 100 km/h in 9.2 seconds", "2.0 110 kW 250 Nm, code 2, 2023/05/01",
+                                  "Serviced 012 000 km", "Models 2019, 2020, 2021. 1.4TSI, 5.5l/100km… 20% off"])
 def test_figures_in_a_kept_note_stay(note):
     assert ad.without_contacts(note) == note

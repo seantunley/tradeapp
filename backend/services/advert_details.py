@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import OrderedDict
 from datetime import datetime
 from typing import Optional
@@ -162,14 +163,26 @@ def note_text(value) -> Optional[str]:
     return re.sub(r"\n{3,}", "\n\n", text).strip() or None
 
 
-# A phone number (0 or +27, then nine digits, however they are spaced), an email address, or a link.
-_CONTACT = re.compile(r"(?<![\d.])\(?(?:\+|00)?(?:27|0)(?:[\s().-]{0,3}\d){9}(?!\d)|[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}"
-                      r"|\b(?:https?://|www\.|wa\.me/)\S+", re.I)
+# What may be a contact detail in a note, on the wide side: a kept copy may lose a figure, never keep a number.
+# Nine or more digits with anything but letters or a listing comma between them, however they are typed; what is left of a
+# number that the display cut ended; anything around an "@"; a link, or any word.word that could be one.
+_CONTACT = re.compile(
+    r"\+?\(?\d(?:(?:,(?!\s)|[^\w,]|_){0,4}\d){8,}"
+    r"|\+?\d(?:[\W_]{0,4}\d)*[\W_]{0,4}…$"
+    r"|[^\s@]{0,80}\s?(?:@|[\[(]\s?at\s?[\])])\s?\S{1,120}"
+    r"|https?://\S{1,300}|(?<![\w-])[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,5}\.[a-z]{2,24}\b(?:[/?#:]\S{0,300})?", re.I)
+# Still there after that: a number spread over a list, or an address written out ("cars . co . za", "cars dot com").
+_DOUBT = re.compile(r"(?<!\d)(?:0|27)(?:[\W_]{0,8}\d){8,}|\bdot\s+(?:com?|net|org|africa|za)\b|\s\.\s?(?:com?|net|org|africa|za)\b", re.I)
 
 
 def without_contacts(note: Optional[str]) -> Optional[str]:
-    """A seller's note as it may be kept (#1607): the advert itself still has the contact details."""
-    return note and _CONTACT.sub("[see the advert]", note)
+    """A seller's note as it may be kept (#1607), or None when a contact detail may be left in it. The advert itself still
+    has them. A person's name or a social media name can't be told from other words."""
+    if not note:
+        return None
+    text = "".join(ch for ch in unicodedata.normalize("NFKC", note.replace("…", "\0")) if unicodedata.category(ch) != "Cf")
+    text = _CONTACT.sub("[see the advert]", text.replace("\0", "…"))
+    return None if _DOUBT.search(text) else text
 
 
 def seller_note(value, limit: int = NOTE_MAX) -> tuple[Optional[str], list[str]]:
