@@ -71,14 +71,15 @@ def test_parse_carscoza_and_webuycars():
 
 def test_carscoza_reads_its_other_pages_up_to_the_cap(monkeypatch):
     """The first page's total says how many there are: three pages at most, and a total it doesn't state is never exact."""
-    asked, state = [], {"total": 138}
+    asked, state = [], {"total": 138, "moved": 0}
 
     async def fetch(_site, _method, url, **_kw):
         asked.append(url)
         rows = [{"attributes": {"make": "Volkswagen", "model": "T-Cross", "year": 2023,
                                 "website_url": f"https://www.cars.co.za/for-sale/used/2023-Volkswagen-T-Cross-1.0-TSI/{len(asked)}{n:02}/"}}
                 for n in range(20)]
-        meta = {"searchResults": {"meta": {"total": state["total"]}, "data": rows}}
+        total = state["total"] and state["total"] + (state["moved"] if len(asked) > 1 else 0)
+        meta = {"searchResults": {"meta": {"total": total}, "data": rows}}
         return f'<script id="__NEXT_DATA__">{json.dumps({"props": {"initialState": {"searchCarReducer": meta}}})}</script>'.encode()
 
     monkeypatch.setattr(ll.net, "fetch", fetch)
@@ -89,6 +90,10 @@ def test_carscoza_reads_its_other_pages_up_to_the_cap(monkeypatch):
     asked.clear()
     state["total"] = None
     assert asyncio.run(ll._carscoza("Volkswagen", "T-Cross", c))[1:] == (20, False) and len(asked) == 1
+    asked.clear()
+    state.update(total=60, moved=1)  # an advert was added while the pages were read: shown, but not authoritative
+    got = asyncio.run(ll._carscoza("Volkswagen", "T-Cross", c))
+    assert len(got[0]) == 60 and got[2] is False
 
 
 def test_derivative_match_and_summary():
@@ -498,3 +503,17 @@ def test_carscoza_shows_a_grade_as_the_condition_and_nothing_else_sellers_type_t
     says = lambda word: ll.carscoza_advert({"condition": word})["condition"]  # noqa: E731
     assert [says(w) for w in ("Excellent", "As Expected", "Below Average")] == ["Excellent", "As expected", "Below average"]
     assert [says(w) for w in ("Cash only", "F/plan", "", None)] == [None] * 4
+
+
+def test_an_advert_repeated_on_the_next_page_is_shown_once_and_never_proves_another_gone(monkeypatch):
+    """#1608 review: 21 results, 20 on page one, and page two repeats the last of them instead of giving the 21st."""
+    async def fetch(_site, _method, url, **_kw):
+        ids = [20] if "P=2" in url else range(1, 21)
+        rows = [{"attributes": {"make": "Volkswagen", "model": "T-Cross", "year": 2023,
+                                "website_url": f"https://www.cars.co.za/for-sale/used/2023-Volkswagen-T-Cross-1.0-TSI/{n}/"}} for n in ids]
+        meta = {"searchResults": {"meta": {"total": 21}, "data": rows}}
+        return f'<script id="__NEXT_DATA__">{json.dumps({"props": {"initialState": {"searchCarReducer": meta}}})}</script>'.encode()
+
+    monkeypatch.setattr(ll.net, "fetch", fetch)
+    got = asyncio.run(ll._fetch("carscoza", "Volkswagen", "T-Cross", ll.Criteria(2023, 2023), archive=False))
+    assert len(got["listings"]) == 20 and got["left_out"]["duplicate"] == 1 and got["_complete"] is False

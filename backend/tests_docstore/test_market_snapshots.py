@@ -262,3 +262,18 @@ def test_200_independent_indexed_market_reads(monkeypatch):
         assert times[189] < 300
 
     exercise(monkeypatch, scenario)
+
+
+def test_cars_co_za_is_never_kept_beside_the_sites_that_are(monkeypatch):
+    """#1608 review: a seller's note can hold contact details, and nobody has allowed keeping this site's data."""
+    async def scenario(db):
+        now, advert = time.time(), {"condition": "Good", "roadworthy": True, "note": "Mail jane@example.com", "warnings": []}
+        await index.save(SITE, "Toyota", "Corolla", CAR, observation(now))
+        cars = observation(now)
+        cars["listings"][0].update(url="https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla/1/", advert=advert)
+        await index.save("carscoza", "Toyota", "Corolla", CAR, cars)
+        rows = await db.market_snapshots.find({}).to_list(None)
+        assert [r["source"] for r in rows] == [SITE] and "jane@example.com" not in str(rows)
+        assert await index.lookup("carscoza", "Toyota", "Corolla", CAR) is None
+
+    exercise(monkeypatch, scenario)

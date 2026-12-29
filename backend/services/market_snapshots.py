@@ -131,7 +131,7 @@ def _stamp(epoch):
 
 async def save(site, make, model, criteria, data):
     """Called only after the worker has successfully published with a current lease."""
-    if not enabled() or not queue._valid(site, make, model, criteria):
+    if not enabled() or not history.keeps(site) or not queue._valid(site, make, model, criteria):
         return
     digest = queue._digest(site, make, model, criteria)
     public = queue._public(data, site)
@@ -155,7 +155,7 @@ async def save(site, make, model, criteria, data):
 
 
 async def lookup(site, make, model, criteria):
-    if not enabled() or not queue._valid(site, make, model, criteria):
+    if not enabled() or not history.keeps(site) or not queue._valid(site, make, model, criteria):
         return None
     try:
         digest = queue._digest(site, make, model, criteria)

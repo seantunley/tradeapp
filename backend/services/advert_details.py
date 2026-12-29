@@ -152,15 +152,21 @@ def warnings(note: Optional[str]) -> list[str]:
 
 
 # ---- Reading the page ----
-def note_text(value, limit: int = NOTE_MAX) -> Optional[str]:
+def note_text(value) -> Optional[str]:
     if not isinstance(value, str):
         return None
     text = re.sub(r"(?i)<br\s*/?>|</p>", "\n", value)
     text = html.unescape(re.sub(r"<[^<>]{1,200}>", "", text)).replace("\r\n", "\n")
     text = re.sub(r"[^\S\n]+", " ", re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text))
     text = re.sub(r" ?\n ?", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return (text if len(text) <= limit else text[:limit].rstrip() + "…") or None
+    return re.sub(r"\n{3,}", "\n\n", text).strip() or None
+
+
+def seller_note(value, limit: int = NOTE_MAX) -> tuple[Optional[str], list[str]]:
+    """The note as shown, cut to `limit`, and what the whole of it says happened to the car: a cut can end a sentence
+    early ("Rebuilt" without its "engine") or lose one."""
+    text = note_text(value)
+    return text[:limit].rstrip() + "…" if text and len(text) > limit else text, warnings(text)
 
 
 def _service(text: str) -> Optional[str]:
@@ -194,10 +200,10 @@ def parse(page: str, wanted: str) -> dict:
                 if isinstance(r, dict) and isinstance(r.get("label"), str) and isinstance(r.get("text"), str)}
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise net.SiteUnavailable("the advert's data has an unexpected shape") from e
-    owners, note = info.get("previous owners", ""), note_text(data.get("description"))
+    owners, (note, said) = info.get("previous owners", ""), seller_note(data.get("description"))
     return {"owners": int(owners) if re.fullmatch(r"[0-9]{1,2}", owners) else None,
             "service": _service(info.get("service history", "")), "updated": _date(info.get("last updated", "")),
-            "note": note, "warnings": warnings(note)}
+            "note": note, "warnings": said}
 
 
 async def read(path: str) -> dict:

@@ -256,6 +256,7 @@ def test_only_an_authoritative_full_read_counts_as_complete(monkeypatch):
         "parser dropped a row": (_wbc("A1", "B2"), 3, True),        # 3 results, 2 parsed
         "more than read": (_wbc("A1", "B2"), 200, True),
         "another vehicle": ([*_wbc("A1"), other], 2, True),
+        "pages overlap": (_wbc("A1", "B2", "B2"), 3, True),       # 3 rows, but only 2 of the 3 adverts
     }
 
     async def go():
@@ -272,7 +273,7 @@ def test_only_an_authoritative_full_read_counts_as_complete(monkeypatch):
     out = asyncio.run(go())
     assert out == {"full": (True, True, False), "fallback total": (False, True, False),
                    "parser dropped a row": (False, True, False), "more than read": (False, True, False),
-                   "another vehicle": (False, True, False)}
+                   "another vehicle": (False, True, False), "pages overlap": (False, True, False)}
 
 
 def test_the_site_total_is_authoritative_only_when_the_site_gave_one(monkeypatch):
@@ -447,3 +448,36 @@ def test_shutdown_cancels_and_joins_the_stores_under_way(monkeypatch):
         return running, len(ml._pending), dict(ml.stats)
 
     assert asyncio.run(go()) == (2, 0, {"skipped": 1, "cancelled": 2})
+
+
+def test_a_site_we_may_not_keep_is_live_only_while_the_others_are_kept(monkeypatch):
+    """#1608 review: Cars.co.za has no permission to be kept, so nothing of it reaches the history or the re-checks."""
+    from services import live_listings as ll
+    from services import market_listings as ml
+    monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
+    asked = []
+
+    def site(name, rows):
+        async def fetch(make, model, c):
+            asked.append(name)
+            return rows, len(rows), True
+        monkeypatch.setitem(ll._FETCH, name, fetch)
+    site("webuycars", _wbc("A1"))
+    site("carscoza", [_row("carscoza", CZ.format(1))])
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "sub-a", "dealership_id": "DA", "status": "pending"})
+        for source in ("webuycars", "carscoza"):
+            assert len((await ll.search(source, "Toyota", "Corolla", _criteria()))["listings"]) == 1  # both are shown
+            await ml.remember_search("sub-a", source, "Toyota", "Corolla", _criteria())
+        await ml.drain()
+        saved = [s["source"] for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)]
+        await db.market_searches.insert_one({"id": "sub-a:carscoza", "submission_id": "sub-a", "source": "carscoza", "make": "Toyota",
+                                             "model": "Corolla", "criteria": {"year_from": 2019, "year_to": 2019}, "checked_at": ""})
+        ll._cache.clear()
+        asked.clear()
+        done = await ml.recheck_pass()                      # one saved before the rule is dropped, never run
+        left = [s["source"] for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)]
+        return saved, {r["source"] for r in await _all(db)}, done, list(asked), left
+
+    assert run(monkeypatch, scenario) == (["webuycars"], {"webuycars"}, {"searched": 1, "dropped": 1}, ["webuycars"], ["webuycars"])

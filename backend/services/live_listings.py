@@ -306,6 +306,12 @@ def _count(v, default: Optional[int]) -> Optional[int]:
 
 # Each site fetcher returns (listings, total, exact): exact = the total is the site's own figure on every page read,
 # not a fallback count of what was parsed. Only then can a read be shown to cover all of the site's results.
+def _agreed(totals) -> bool:
+    """Every page gave a total, and the same one: the results didn't change while the pages were read."""
+    seen = set(totals)
+    return len(seen) == 1 and None not in seen
+
+
 async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
     async def read(page: int):
         html = (await net.fetch("autotrader", "GET", autotrader_url(make, model, c, page))).decode("utf-8", "replace")
@@ -317,7 +323,7 @@ async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], i
     got = [first, *await asyncio.gather(*(read(page) for page in range(2, min(first[2], MAX_PAGES) + 1)))]
     listings = [row for rows, _total, _pages in got for row in rows]
     total = got[-1][1]
-    return listings, len(listings) if total is None else total, all(t is not None for _rows, t, _pages in got)
+    return listings, len(listings) if total is None else total, _agreed(t for _rows, t, _pages in got)
 
 
 # ---- WeBuyCars: the JSON search service its own page calls ----
@@ -431,10 +437,10 @@ def carscoza_advert(a: dict) -> dict:
     """What the advert says beside the car itself, all of it in the search answer (#1607): the condition and roadworthy
     the seller chose, the seller's note, and what that note says happened to the car (as on AutoTrader, #1529)."""
     from services import advert_details  # it reads through this module
-    note = advert_details.note_text(a.get("description"), 2000)  # the longest seen is 1 705
+    note, warnings = advert_details.seller_note(a.get("description"), 2000)  # the longest seen is 1 705
     grade = _sentence(a.get("condition"), 40)
     return {"condition": grade if grade in CARSCOZA_GRADES else None, "roadworthy": {"1": True, "0": False}.get(str(a.get("roadworthy"))),
-            "note": note, "warnings": advert_details.warnings(note)}
+            "note": note, "warnings": warnings}
 
 
 def parse_carscoza(html: str, make: str, model: str) -> tuple[list[dict], Optional[int]]:
@@ -485,7 +491,7 @@ async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int
     got = [first, *await asyncio.gather(*(read(page) for page in range(2, pages + 1)))]
     listings = [row for rows, _total in got for row in rows]
     total = got[-1][1]
-    return listings, len(listings) if total is None else total, all(t is not None for _rows, t in got)
+    return listings, len(listings) if total is None else total, _agreed(t for _rows, t in got)
 
 
 _FETCH = {"autotrader": _autotrader, "webuycars": _webuycars, "carscoza": _carscoza}
@@ -842,7 +848,10 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
             left_out["fuel_or_gearbox"] += 1
         else:
             kept.append({**x, "verified": criteria_verified(x, c)})
-    complete = exact and len(read) == total and left_out["other_vehicle"] == 0
+    # Every site ends its advert link with the advert's id. Pages can overlap (an advert moved while they were read),
+    # so what counts is how many different adverts were read, not how many rows.
+    ids = {x["url"].partition("?")[0].rstrip("/").rpartition("/")[2] for x in unique}
+    complete = exact and len(ids) == total and left_out["other_vehicle"] == 0
     if archive and on_fresh_read is not None:
         try:  # storing is best effort: it never costs the dealer this answer
             # complete: authoritative proof that an advert missing from this read is missing from the site. The

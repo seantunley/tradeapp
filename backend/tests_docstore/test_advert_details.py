@@ -63,7 +63,7 @@ def test_missing_and_odd_values_are_left_empty():
                                                 "Last Updated": "yesterday"}), "1234567")
     assert out == {"owners": None, "service": None, "updated": None, "note": None, "warnings": []}
     assert ad._service("No Service History") == "None" and ad._service("Partial Service History") == "Partial"
-    assert ad.note_text(["x"]) is None and len(ad.note_text("a" * 9000)) == ad.NOTE_MAX + 1
+    assert ad.seller_note(["x"]) == (None, []) and len(ad.seller_note("a" * 9000)[0]) == ad.NOTE_MAX + 1
 
 
 def test_another_advert_is_never_shown_and_a_changed_page_is_a_fault():
@@ -369,3 +369,15 @@ def test_redis_adverts_wait_behind_searches_and_are_shared(monkeypatch):
     monkeypatch.setattr(queue, "_permitted", permitted)
     monkeypatch.setitem(ll._FETCH, ad.SITE, search)
     _redis(monkeypatch, scenario)
+
+
+def test_the_warnings_come_from_the_whole_note_not_the_part_shown():
+    """#1608 review: a cut between "Rebuilt" and "engine" labelled a sound car, and one before the words lost the label."""
+    lead = "a" * (ad.NOTE_MAX - 9) + ". "
+    note, said = ad.seller_note(lead + "Rebuilt engine")
+    assert note.endswith("Rebuilt…") and said == []
+    note, said = ad.seller_note(lead + "x" * 40 + ". Stolen and recovered.")
+    assert "Stolen" not in note and said == ["Stolen and recovered"]
+    short = "a" * 1991 + ". "
+    assert ll.carscoza_advert({"description": short + "Rebuilt engine"})["warnings"] == []
+    assert ll.carscoza_advert({"description": short + "x" * 40 + ". Accident damaged."})["warnings"] == ["Accident damaged"]

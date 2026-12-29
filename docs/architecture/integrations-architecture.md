@@ -398,13 +398,17 @@ Cars.co.za was a link only: on 5 December 2026 it refused the development server
 
 **What is read.** `_carscoza` in [live_listings](../../backend/services/live_listings.py) reads the search page its robots.txt allows, 20 adverts a page and at most three pages: the first, then the others together. The site ignores a fuel filter, so `fits` applies fuel and gearbox. An advert whose own make or model names another car is dropped.
 
-**What an advert says.** The list page already carries the condition grade, the roadworthy mark and the seller's note, so no advert page is opened. `carscoza_advert` keeps those three and the same warnings as AutoTrader: stolen and recovered, rebuilt, or accident damaged. Sellers sometimes type other things as the condition ("Cash only"); only a known grade is kept. A note is cut at 2 000 characters. The card shows Condition and Roadworthy ("Not stated" when the seller left it out), and the note opens with a tap. The site has no field for previous owners or service history.
+**What an advert says.** The list page already carries the condition grade, the roadworthy mark and the seller's note, so no advert page is opened. `carscoza_advert` keeps those three and the same warnings as AutoTrader: stolen and recovered, rebuilt, or accident damaged. Sellers sometimes type other things as the condition ("Cash only"); only a known grade is kept. The warnings are read from the whole note, which is then cut at 2 000 characters for display (AutoTrader's at 4 000). The card shows Condition and Roadworthy ("Not stated" when the seller left it out), and the note opens with a tap. The site has no field for previous owners or service history.
 
-**The name searched.** The site needs its own spelling, so it has a list of its own, [carscozaCatalogue](../../mobile/src/data/carscozaCatalogue.ts): 75 makes and 624 models, read on 29 December 2026. The server's copy is written by `siteNamesShared.test.ts` like the others. 1 353 of the catalogue's 11 990 cars have no name there, because the site has none of them.
+**The name searched.** The site needs its own spelling, so it has a list of its own, [carscozaCatalogue](../../mobile/src/data/carscozaCatalogue.ts): 75 makes and 624 models, read on 29 December 2026. Only the app needs it: it sends the site's name with each search, and the re-check and the estimate, which choose or keep names on the server, leave this site out. 1 353 of the catalogue's 11 990 cars have no name there, because the site has none of them.
 
 **The market estimate does not use it** (owner, 29 December 2026). Many dealers put one car on both AutoTrader and Cars.co.za, and counting both would count that car twice.
 
-**Kept results.** `FEATURE_VERSION` is 4, so each kept result is read again once.
+**Live only.** Nothing of this site is kept in the database: no advert history, no saved search or re-check, and no row in `market_snapshots` (`KEPT_SOURCES` in [market_listings](../../backend/services/market_listings.py)). Keeping it needs its own permission, and a seller's note can hold contact details. An answer lives only in the shared cache, for 30 minutes.
+
+**When a missing advert counts as gone.** For every site, a read proves an advert gone only when all its pages gave the same total and that many different adverts were read. Pages can overlap when an advert moves between them.
+
+**Kept results of the other sites.** `FEATURE_VERSION` is 4, so each is read again once.
 
 ## A model number alone names the trim (#1399)
 
