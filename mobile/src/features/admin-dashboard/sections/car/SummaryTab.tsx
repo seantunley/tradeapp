@@ -37,7 +37,11 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
   return (
     <View style={{ gap: 16 }}>
       {tu.state === "found" && tu.foundBy === "M&M code" ? (
-        <Callout tone="info" title="TransUnion found this car by its M&M code">The VIN is not on TransUnion&apos;s file, so the first lookup by VIN returned nothing.</Callout>
+        <Callout tone="info" title="TransUnion found this car by its M&M code">
+          {tu.vinVariant ? `TransUnion matched the VIN to ${tu.vinVariant}, so the car was looked up by the M&M code of the variant picked.`
+            : tu.vinMissed ? "The VIN is not on TransUnion's file, so the first lookup by VIN returned nothing."
+            : "The car was looked up by the M&M code of the variant picked. What TransUnion said for the VIN was not kept with this lookup."}
+        </Callout>
       ) : null}
       {tu.state !== "found" ? (
         <Callout tone="warn" title="No current TransUnion value">
