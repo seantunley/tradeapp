@@ -17,3 +17,5 @@ docs/architecture/testing-and-quality.md	| 2026-12-29 | {version} | Work merged 
 docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | Work merged on 28 December no longer reads as in review. Only those notes were checked. |
 docs/modules/capacity.md	| 2026-12-29 | {version} | Work merged on 28 December no longer reads as in review. Only those notes were checked. |
 docs/modules/recon-estimates.md	| 2026-12-29 | {version} | Work merged on 28 December no longer reads as in review. Only those notes were checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | The status dropdown on My Valuations (#1606). Only the changed passages were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | Recent finished cars in My Valuations (#1606). Only that passage was checked. |
