@@ -74,7 +74,7 @@ async def get_live_listings(
                 raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the
         # app, so nobody else (a cover agent from another dealership) can change what is re-checked for the car.
-        remember = (not poll and market_listings.keeps(source) and deal_open(sub)
+        remember = (not poll and market_listings.storing() and deal_open(sub)
                     and await owns(current, sub, write=True))
 
     async def save():

@@ -162,6 +162,16 @@ def note_text(value) -> Optional[str]:
     return re.sub(r"\n{3,}", "\n\n", text).strip() or None
 
 
+# A phone number (0 or +27, then nine digits, however they are spaced), an email address, or a link.
+_CONTACT = re.compile(r"(?<![\d.])\(?(?:\+|00)?(?:27|0)(?:[\s().-]{0,3}\d){9}(?!\d)|[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}"
+                      r"|\b(?:https?://|www\.|wa\.me/)\S+", re.I)
+
+
+def without_contacts(note: Optional[str]) -> Optional[str]:
+    """A seller's note as it may be kept (#1607): the advert itself still has the contact details."""
+    return note and _CONTACT.sub("[see the advert]", note)
+
+
 def seller_note(value, limit: int = NOTE_MAX) -> tuple[Optional[str], list[str]]:
     """The note as shown, cut to `limit`, and what the whole of it says happened to the car: a cut can end a sentence
     early ("Rebuilt" without its "engine") or lose one."""

@@ -450,34 +450,22 @@ def test_shutdown_cancels_and_joins_the_stores_under_way(monkeypatch):
     assert asyncio.run(go()) == (2, 0, {"skipped": 1, "cancelled": 2})
 
 
-def test_a_site_we_may_not_keep_is_live_only_while_the_others_are_kept(monkeypatch):
-    """#1608 review: Cars.co.za has no permission to be kept, so nothing of it reaches the history or the re-checks."""
+def test_cars_co_za_is_followed_like_the_other_sites_without_its_sellers(monkeypatch):
+    """Owner, 29 Dec 2026 (#1607): the same history, saved searches and re-checks. The history holds no note or seller."""
     from services import live_listings as ll
     from services import market_listings as ml
     monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
-    asked = []
+    advert = {"condition": "Good", "roadworthy": True, "note": "Mail jane@example.com", "warnings": []}
 
-    def site(name, rows):
-        async def fetch(make, model, c):
-            asked.append(name)
-            return rows, len(rows), True
-        monkeypatch.setitem(ll._FETCH, name, fetch)
-    site("webuycars", _wbc("A1"))
-    site("carscoza", [_row("carscoza", CZ.format(1))])
+    async def cars(make, model, c):
+        return [{**_row("carscoza", CZ.format(1)), "advert": advert}], 1, True
+    monkeypatch.setitem(ll._FETCH, "carscoza", cars)
 
     async def scenario(api, tokens, db):
         await db.submissions.insert_one({"id": "sub-a", "dealership_id": "DA", "status": "pending"})
-        for source in ("webuycars", "carscoza"):
-            assert len((await ll.search(source, "Toyota", "Corolla", _criteria()))["listings"]) == 1  # both are shown
-            await ml.remember_search("sub-a", source, "Toyota", "Corolla", _criteria())
-        await ml.drain()
-        saved = [s["source"] for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)]
-        await db.market_searches.insert_one({"id": "sub-a:carscoza", "submission_id": "sub-a", "source": "carscoza", "make": "Toyota",
-                                             "model": "Corolla", "criteria": {"year_from": 2019, "year_to": 2019}, "checked_at": ""})
-        ll._cache.clear()
-        asked.clear()
-        done = await ml.recheck_pass()                      # one saved before the rule is dropped, never run
-        left = [s["source"] for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)]
-        return saved, {r["source"] for r in await _all(db)}, done, list(asked), left
+        await ml.remember_search("sub-a", "carscoza", "Toyota", "Corolla", _criteria())
+        return await ml.recheck_pass(), await _all(db)
 
-    assert run(monkeypatch, scenario) == (["webuycars"], {"webuycars"}, {"searched": 1, "dropped": 1}, ["webuycars"], ["webuycars"])
+    done, rows = run(monkeypatch, scenario)
+    assert done == {"searched": 1, "dropped": 0} and [r["source"] for r in rows] == ["carscoza"]
+    assert "jane@example.com" not in str(rows) and "Jane Private" not in str(rows)

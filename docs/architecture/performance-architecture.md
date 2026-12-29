@@ -303,7 +303,7 @@ What is sent for the first four no longer grows with the number of cars. Countin
 A third site is read for each new car, beside the other two and never after them, so the tiles and lists of AutoTrader and WeBuyCars don't wait for it.
 
 - **Per new search:** one to three pages. A page is about 51 KB compressed (777 KB unpacked) and took 0.3 s on 29 December 2026.
-- **Not kept.** An answer is shared for 30 minutes and then read again, where the other two sites may be answered from the database for longer.
+- **Kept answers** save reads as they do for the other two sites. The re-check limits stay the same and are now shared by three sites, so each saved search is re-checked less often.
 - **No advert pages.** Condition, roadworthy and the note come with the list, so a card costs no second read. A list of 75 adverts carries about 23 KB more, compressed, for its notes.
 - **Photos** are asked for at 420 px: 17.6 KB instead of 70 KB. The browser reads them from the site.
 - **Allowances:** 30 new searches per person and 90 per dealership in ten minutes (20 and 60 before), because each car now uses three. The limit of 600 page reads an hour stays and is now shared by three sites.

@@ -18,7 +18,7 @@ can be followed per make, model and year.
 - Retention: records unseen for RETAIN_DAYS are deleted by the job, in batches, whatever the storage switch says.
 
 Stored on fresh site reads only (live_listings hands them over through `on_fresh_read`; cache hits
-and sites outside KEPT_SOURCES store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
+store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
 car's own dealership opening live listings for a car open for cover saves its search in `market_searches`; the
 re-check job re-runs those searches while the car stays open, a bounded page at a time.
 """
@@ -47,9 +47,6 @@ COLL = "market_listings"
 SEARCHES = "market_searches"
 JOB = "market_listings_recheck"
 JOB_USER = "market-recheck"     # the job's own live-listings search budget (live_listings_net.USER_SEARCHES)
-# The sites whose data may be kept: their history, saved searches, re-checks and market_snapshots. Cars.co.za is live
-# only (#1607): keeping its data needs its own permission, and its sellers' notes (contact details) must never be kept.
-KEPT_SOURCES = frozenset({"autotrader", "webuycars"})
 GONE_AFTER_DAYS = 14
 RETAIN_DAYS = 730               # records not seen for this long are deleted (owner to confirm, #345)
 RECHECK_EVERY_S = 24 * 3600     # daily; in economy mode still daily, on a shared wake-up (core.economy.interval)
@@ -77,10 +74,6 @@ def storing() -> bool:
     """Keep listings only when both switches are on: reading the sites (live_listings.enabled) and keeping them."""
     flag = os.environ.get("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")
     return flag and ll.enabled()
-
-
-def keeps(source: str) -> bool:
-    return source in KEPT_SOURCES and storing()
 
 
 def _ts(when: Optional[datetime] = None) -> str:
@@ -193,7 +186,7 @@ def store_soon(source: str, make: str, model: str, c: "ll.Criteria", listings: l
     """Store a fresh read in the background (live_listings.on_fresh_read). `observed_at`: when the site answered (epoch
     seconds), recorded as the observation's time however late the store runs. Never raises; when MAX_PENDING stores
     are already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
-    if not keeps(source) or c.rating != ll.DEFAULT_RATING:
+    if not storing() or c.rating != ll.DEFAULT_RATING:
         return  # a read at someone's own rating (#1604) isn't the market as we follow it
     if len(_pending) >= MAX_PENDING:
         stats["skipped"] += 1
@@ -226,8 +219,6 @@ async def remember_search(submission_id: str, source: str, make: str, model: str
                           derivative: str = "") -> None:
     """The search the car's own dealership ran for it while it is open for cover, so the re-check job can run it
     again (with the site's own make and model names, as the app chose them)."""
-    if source not in KEPT_SOURCES:
-        return
     await db[SEARCHES].update_one(
         {"id": f"{submission_id}:{source}"},
         {"$set": {"submission_id": submission_id, "source": source, "make": make, "model": model,
@@ -263,8 +254,8 @@ async def expire_old(now: Optional[datetime] = None) -> int:
 
 
 async def recheck_pass(now: Optional[datetime] = None) -> dict:
-    """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search (or one
-    on a site we don't keep) is dropped; an open car's is run through live_listings.search, with its cache, failed-search
+    """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search
+    is dropped; an open car's is run through live_listings.search, with its cache, failed-search
     pause, budgets and per-site limits. `checked_at` records each attempt; `observed_at` the time the site was actually
     read for the last successful answer (a cached answer's own fetch time, never moved back); `last_result` whether
     this attempt read the site ("fresh"), was answered from the cache ("cached"), or neither (its status). Then the
@@ -292,7 +283,7 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
                 break
             examined += 1
             sub = await db.submissions.find_one({"id": r.get("submission_id")}, _SUB_FIELDS)
-            if r.get("source") not in KEPT_SOURCES or not deal_open(sub):
+            if not deal_open(sub):
                 await db[SEARCHES].delete_one({"id": r["id"]})
                 dropped += 1
                 continue

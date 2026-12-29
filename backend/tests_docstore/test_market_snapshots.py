@@ -264,16 +264,19 @@ def test_200_independent_indexed_market_reads(monkeypatch):
     exercise(monkeypatch, scenario)
 
 
-def test_cars_co_za_is_never_kept_beside_the_sites_that_are(monkeypatch):
-    """#1608 review: a seller's note can hold contact details, and nobody has allowed keeping this site's data."""
+def test_a_cars_co_za_note_is_kept_without_the_sellers_contact_details(monkeypatch):
+    """Kept like the other two sites (owner, 29 Dec 2026, #1607), but never a phone number, email address or link."""
     async def scenario(db):
-        now, advert = time.time(), {"condition": "Good", "roadworthy": True, "note": "Mail jane@example.com", "warnings": []}
-        await index.save(SITE, "Toyota", "Corolla", CAR, observation(now))
+        now = time.time()
+        note = "Full history. Call Jane on 082 123 4567 or jane@example.com, www.janescars.co.za."
         cars = observation(now)
-        cars["listings"][0].update(url="https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla/1/", advert=advert)
+        cars["listings"][0].update(url="https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla/1/", advert={
+            "condition": "Good", "roadworthy": True, "note": note, "warnings": []})
         await index.save("carscoza", "Toyota", "Corolla", CAR, cars)
-        rows = await db.market_snapshots.find({}).to_list(None)
-        assert [r["source"] for r in rows] == [SITE] and "jane@example.com" not in str(rows)
-        assert await index.lookup("carscoza", "Toyota", "Corolla", CAR) is None
+        stored = str(await db.market_snapshots.find_one({}))
+        assert not any(word in stored for word in ("4567", "jane@", "janescars"))
+        shown = (await index.lookup("carscoza", "Toyota", "Corolla", CAR))["listings"][0]["advert"]
+        assert shown["condition"] == "Good" and shown["note"].startswith("Full history. Call Jane on [see the advert] or")
+        assert cars["listings"][0]["advert"]["note"] == note  # the live answer is not changed
 
     exercise(monkeypatch, scenario)

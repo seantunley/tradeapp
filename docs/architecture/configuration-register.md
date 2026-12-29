@@ -553,7 +553,7 @@ The Porsche VIN decode takes the model year from the years its model was built. 
 
 ## Own year first in live listings (#1483)
 
-No new setting. `LIVE_LISTINGS_ENABLED` still decides whether the sites are read. `MARKET_LISTINGS_STORE` and `MARKET_LOCAL_READS` keep AutoTrader and WeBuyCars only: `KEPT_SOURCES` in [market_listings](../../backend/services/market_listings.py) leaves Cars.co.za out until keeping its data is allowed. The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
+No new setting. `LIVE_LISTINGS_ENABLED` still decides whether the sites are read. `MARKET_LISTINGS_STORE` and `MARKET_LOCAL_READS` cover Cars.co.za like the other two sites (owner, 29 December 2026, #1607). The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
 
 ## Each site's own names (#1582, in review)
 
