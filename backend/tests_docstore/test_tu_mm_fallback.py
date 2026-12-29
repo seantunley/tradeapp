@@ -4,6 +4,8 @@ paid call is made."""
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 
+import pytest
+
 from test_api_core import auth, pytestmark, run  # noqa: F401  # pyflakes: ignore (pytestmark: skip without a database)
 from test_paid_lookups import MSG039, PRICED, VIN, car, lookup
 
@@ -517,6 +519,53 @@ def test_a_vin_matched_to_another_variant_is_valued_as_the_one_picked(monkeypatc
     assert doc["tu_values_trade"] == 658200 and doc["tu_values_mm_code"] == MM and doc["tu_values_found_by"] == "mm_code"
     assert petrol["reused"] and petrol["trade"] == 648800 and petrol["vin_vehicle"] is None and petrol["derivative"] == other["name"]
     assert asked == [None, MM, None, MM]  # the VIN and the code once each per form; every repeat reused
+
+
+@pytest.mark.parametrize("vin_reply, why", [
+    (PETROL_PRICED, {"vin_vehicle": {"mm_code": PETROL, "name": "SPORT 3.0 HSE (250KW)"}}), (MSG039, {"vin_missed": True})])
+def test_a_submitted_car_keeps_why_its_code_was_used(monkeypatch, vin_reply, why):
+    """#1596 review: the admin page says why before any refresh, from the accepted quote and with no further supplier
+    call; the car's dealer isn't sent it. A quote that doesn't say leaves it empty: not known, never "no car"."""
+    from test_lifecycle import CAR
+    from services import tu_valuation
+    asked = supplier(monkeypatch, vin_reply)
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        await _specs(db)
+        await db.vehicle_specs.insert_one({"make": CAR["make"], "model": CAR["model"], "derivative": CAR["derivative"],
+                                           "year_of_production": 2020, "mm_code": MM})
+        body = {"vin": VIN, "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020}
+        ask = lambda code: api.post("/api/kredo/tu-values", headers=a, json={**body, "mm_code": code})  # noqa: E731
+        quote = (await ask(MM)).json()
+        await ask("33334444")  # another pick: straight to its code, still knowing what the VIN had said
+        rows = [r for r in await db.tu_lookup_log.find({}, {"_id": 0}).to_list(9) if r.get("mm_used")]
+        paid = len(asked)
+        sent = await api.post("/api/submissions", headers=a, json={
+            **CAR, "manual_entry": False, "vin": VIN, "license_number": "CA 123456", "tu_quote_id": quote["quote_id"]})
+        assert sent.status_code == 200, sent.text
+        path = f"/api/submissions/{sent.json()['id']}"
+        dealer = [sent.json(), (await api.get(path, headers=a)).json(), (await api.get("/api/submissions/my", headers=a)).json()]
+        submitted = (await api.get(path, headers=admin)).json()["submission"]
+        assert len(asked) == paid
+        await api.post("/api/kredo/tu-values", headers=admin, json={"submission_id": sent.json()["id"]})
+        refreshed = (await api.get(path, headers=admin)).json()["submission"]
+        row = next(r for r in rows if r["id"] == quote["quote_id"])
+        old = {k: v for k, v in row.items() if k not in ("vin_vehicle", "vin_missed")}
+        await db.tu_lookup_log.insert_one({**old, "id": "old-quote"})
+        unsaid = await tu_valuation.value({"dealership_id": "DA", "vin": VIN, "license_number": "CA123456", "mileage": 50000,
+                                           "year_of_production": 2020, "mm_code": MM}, "old-quote", "ua")
+        return rows, dealer, submitted, refreshed, unsaid
+
+    rows, dealer, submitted, refreshed, unsaid = run(monkeypatch, scenario)
+    assert len(rows) == 2 and all(row.get(k) == v for row in rows for k, v in why.items())
+    assert "tu_values_attempt" not in submitted and submitted["tu_values_vin_match"] == why
+    assert refreshed["tu_values_vin_match"] == why and refreshed["tu_values_found_by"] == "mm_code"
+    assert "tu_values_vin_match" not in str(dealer) and "658200" in str(dealer)
+    assert unsaid["tu_values_found_by"] == "mm_code" and unsaid["tu_values_vin_match"] == {}
 
 
 def test_another_variants_price_is_never_shown_when_the_picked_one_has_none_or_fails(monkeypatch):

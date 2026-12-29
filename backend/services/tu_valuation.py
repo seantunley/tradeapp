@@ -183,6 +183,8 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
         if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
             fields["tu_values_found_by"] = found_by(q["mm_used"])
+            # Why it was asked by the code (market_values._vin_said); empty: by the VIN, or not kept with the quote (#1596).
+            fields["tu_values_vin_match"] = {k: q[k] for k in ("vin_vehicle", "vin_missed") if q.get(k)}
             if trade:
                 # The valuation set on the car (`price`) keeps how its own quote was found: a later refresh changes
                 # tu_values_found_by but never the set valuation (#1182).
@@ -232,7 +234,7 @@ async def recent_quotes(canonical: dict) -> list[dict]:
     fields = {"_id": 0, **dict.fromkeys((
         "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
         "list_price", "result_code", "result_description", "make", "model", "derivative", "year", "fetched_at",
-        "vin_vehicle", "guide",
+        "vin_vehicle", "vin_missed", "guide",
     ), 1)}
     rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
