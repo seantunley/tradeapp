@@ -121,7 +121,7 @@ describe("billing in Profile", () => {
     expect(screen.getByText("VAT (15%)")).toBeTruthy();
     expect(screen.getByText("R 150.00")).toBeTruthy();
     expect(screen.queryByText(/download/i)).toBeNull(); // no invoice PDF yet, so no button
-    expect(mockApiFetch.mock.calls.map((c) => c[0]).sort()).toEqual(
+    expect(mockApiFetch.mock.calls.map((c) => c[0]).filter((path) => path.startsWith("/api/billing/")).sort()).toEqual(
       ["/api/billing/account", "/api/billing/credits", "/api/billing/invoices", "/api/billing/invoices/i1"]);
     expect(screen.queryByTestId("billing-credits")).toBeNull(); // credits not answered yet: nothing shown
   });

@@ -18,7 +18,7 @@ def test_market_burst_shares_public_work_and_sheds_unique_misses(monkeypatch):
         peak = max(peak, active)
         await asyncio.sleep(0)
         active -= 1
-        return {"listings": [], "fetched_at": "fixture"}
+        return {"listings": [], "total_on_site": 0, "fetched_at": "fixture"}
 
     for field in ("_waiters", "_failed", "_inflight"):
         monkeypatch.setattr(market, field, {})
@@ -67,7 +67,7 @@ def test_market_queue_timeout_and_cancellation_do_not_spend_a_search(monkeypatch
         async def fetch(source, make, model, criteria, submission_id):
             started.set()
             await release.wait()
-            return {"listings": [], "fetched_at": "fixture"}
+            return {"listings": [], "total_on_site": 0, "fetched_at": "fixture"}
 
         for field in ("_waiters", "_failed", "_inflight"):
             monkeypatch.setattr(market, field, {})

@@ -937,9 +937,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         try:
             from services import market_queue
             with timed("market_dispatch"):
-                if defer and not poll and os.getenv("MARKET_LOCAL_READS") == "1":
+                if defer and os.getenv("MARKET_LOCAL_READS") == "1":
                     from services import market_snapshots
-                    state, fetched = await market_snapshots.read_or_enqueue(source, make, model, c, user_id, dealership_id)
+                    state, fetched = await market_snapshots.read_or_enqueue(source, make, model, c, user_id, dealership_id,
+                                                                            poll=poll)
                 else:
                     state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
                                                                 poll=poll, defer=defer)
@@ -1049,13 +1050,6 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
 
 
-def _own_year_exact(res: dict, year: int) -> bool:
-    """Whether a search() answer holds an exact advert of the car's own year (the compact tile counts them itself)."""
-    if "figures" in res:
-        return bool(res["figures"]["count"])
-    return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
-
-
 def _any_exact(res: dict) -> bool:
     if "figures" in res:
         return bool(res["figures"]["count"] or res["figures"].get("other"))
@@ -1072,13 +1066,17 @@ def nearby_years(c: Criteria, car_year: int) -> Criteria:
                       year_to=min(date.today().year + 1, car_year + YEARS_AFTER))
 
 
-def _own_first(own: dict, near: dict) -> dict:
-    """The nearby years' answer with the car's own year first and whole: a site's cap on one read (WeBuyCars gives 24
-    adverts) never drops an own-year advert already read."""
-    have = {x["url"] for x in own["listings"]}
-    rows = [*own["listings"], *(x for x in near["listings"] if x["url"] not in have)]
-    out = {**near, "listings": rows, "fetched_at": min(own["fetched_at"], near["fetched_at"])}
-    if own.get("older_observation"):
+def _own_first(have: dict, got: dict) -> dict:
+    """A wider read's answer with everything read before it kept and first: neither a site's cap on one read (WeBuyCars
+    gives 24 adverts) nor the next range of years drops an advert already read."""
+    urls = {x["url"] for x in have["listings"]}
+    rows = [*have["listings"], *(x for x in got["listings"] if x["url"] not in urls)]
+    first, last = have["criteria"], got["criteria"]
+    out = {**got, "listings": rows, "fetched_at": min(have["fetched_at"], got["fetched_at"]),
+           "total_on_site": max(got["total_on_site"] or 0, len(rows)),
+           "criteria": {**last, "year_from": min(first["year_from"], last["year_from"]),
+                        "year_to": max(first["year_to"], last["year_to"])}}
+    if have.get("older_observation"):
         out["older_observation"] = True
     return out
 
@@ -1110,36 +1108,34 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
     AutoTrader's 63 2023 Raptors were among the 75 read.
 
     Fewer than NEARBY_BELOW adverts for that year: 2 years before and 1 after are read too, listed after the car's own
-    year (#1603). While they are on their way, an own year with exact adverts is answered as "pending" with its rows, so
-    the pop-up shows it at once. A tile only counts the own year, so it reads no more once that year has an exact one.
-    No exact advert in any of those: the production years, for "exact in other years" (#718). A car year outside the
-    production years is searched as before."""
+    year (#1603) and marked `nearby`, so the pop-up never opens on another year's price. No exact advert in any of
+    those: the production years, for "exact in other years" (#718). What has been read is answered as "pending" with its
+    rows while the next years are on their way, and stands on its own if they can't be read. A tile only counts, so it
+    reads no more once a read has an exact one. A car year outside the production years is searched as before."""
     if not car_year or not c.year_from <= car_year <= c.year_to:
         return await search(source, make, model, c, **kw)
-    own = await search(source, make, model, own_year(c, car_year) or c, **kw)
-    if own.get("status") != "ok":
-        return own
-    exact = _own_year_exact(own, car_year)
-    if exact and kw.get("card"):
-        return own
-    # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
-    more = {**kw, "poll": False}
-    near, total = nearby_years(c, car_year), own.get("total_on_site")
-    if total is not None and total < NEARBY_BELOW:
-        got = await search(source, make, model, near, **more)
-        if exact and got.get("status") == "pending":
-            return {**own, "status": "pending", "retry_after_ms": got["retry_after_ms"]}
+    out = await search(source, make, model, own_year(c, car_year) or c, **kw)
+    if out.get("status") != "ok":
+        return out
+    card, total, near = kw.get("card"), out.get("total_on_site"), nearby_years(c, car_year)
+    few = total is not None and total < NEARBY_BELOW
+    steps = [near] if few else []
+    if own_year(c, car_year) and not (few and near.year_from <= c.year_from and c.year_to <= near.year_to):
+        steps.append(c)  # unless the years beside it hold every production year
+    for i, years in enumerate(steps):
+        production = i > 0 or not few
+        if _any_exact(out) and (card or production):
+            break
+        # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
+        got = await search(source, make, model, years, **{**kw, "poll": False})
         if got.get("status") != "ok":
-            return own if exact else got  # what was read of the car's own year stands on its own
-        if exact or _any_exact(got):
-            return got if kw.get("card") else _own_first(own, got)
-        if near.year_from <= c.year_from and c.year_to <= near.year_to:
-            return got if kw.get("card") else _own_first(own, got)  # the production years were all in it
-    elif exact:
-        return own
-    if not own_year(c, car_year):
-        return own  # one production year, read already
-    return await search(source, make, model, c, **more)
+            if card or not out["listings"]:
+                return got
+            return {**out, "status": "pending", "retry_after_ms": got["retry_after_ms"]} if got["status"] == "pending" else out
+        out = got if card else _own_first(out, got)
+        if not card and few and not (production and _any_exact(out)):
+            out["nearby"] = True
+    return out
 
 
 def _card_figures(listings: list[dict], year: int) -> dict:

@@ -17,9 +17,10 @@ def _fake(monkeypatch, own_exact: bool, status: str = "ok"):
         if c.year_from == c.year_to:
             if kw.get("card_year"):
                 return {"status": status, "figures": {"count": int(own_exact)}}
-            rows = [{"year": c.year_from, "match": "exact" if own_exact else "wider"}]
-            return {"status": status, "listings": rows}
-        return {"status": "ok", "listings": [{"year": 2025, "match": "exact"}], "range": True}
+            rows = [{"year": c.year_from, "match": "exact" if own_exact else "wider", "url": "own"}]
+            return {"status": status, "listings": rows, "criteria": c._asdict(), "fetched_at": 1}
+        return {"status": "ok", "listings": [{"year": 2025, "match": "exact", "url": "other"}], "range": True,
+                "criteria": c._asdict(), "fetched_at": 1, "total_on_site": 40}
 
     monkeypatch.setattr(ll, "search", search)
     return calls
@@ -29,7 +30,7 @@ def test_own_year_with_an_exact_advert_is_one_read_of_that_year(monkeypatch):
     calls = _fake(monkeypatch, own_exact=True)
     out = asyncio.run(ll.search_own_year_first("autotrader", "Ford", "Ranger", RANGE, 2023))
     assert calls == [(ll.Criteria(2023, 2023, "Petrol", "Automatic"), False)]
-    assert out["listings"] == [{"year": 2023, "match": "exact"}]
+    assert [(x["year"], x["match"]) for x in out["listings"]] == [(2023, "exact")]
 
 
 def test_no_exact_in_own_year_reads_the_production_years_once(monkeypatch):
@@ -37,7 +38,8 @@ def test_no_exact_in_own_year_reads_the_production_years_once(monkeypatch):
     out = asyncio.run(ll.search_own_year_first("autotrader", "Ford", "Ranger", RANGE, 2023, poll=True))
     # The poll repeats the first read; the second read is started or joined, never only polled.
     assert calls == [(ll.Criteria(2023, 2023, "Petrol", "Automatic"), True), (RANGE, False)]
-    assert out.get("range")
+    assert out.get("range") and not out.get("nearby")
+    assert [x["url"] for x in out["listings"]] == ["own", "other"]  # the own year's adverts are kept, and first
 
 
 def test_tile_counts_decide_for_the_compact_card(monkeypatch):

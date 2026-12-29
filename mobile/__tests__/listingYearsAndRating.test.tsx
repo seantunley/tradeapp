@@ -20,7 +20,7 @@ const row = (year: number, price: number, match: "exact" | null = "exact") => ({
 const answer = (from: number, to: number, listings: unknown[], total: number, rating = 3) => ({
   status: "ok", search_url: "https://www.autotrader.co.za/cars-for-sale/volkswagen/tiguan-allspace", total_on_site: total,
   criteria: { year_from: from, year_to: to, fuel: "Petrol", transmission: "Automatic", rating }, listings,
-  car: { trim: "Life", trim_key: "life", generation: null }, fetched_at: 1,
+  car: { trim: "Life", trim_key: "life", generation: null }, fetched_at: 1, nearby: to > from,
 });
 const own = [row(2023, 500000)];
 const props = { site: "autotrader", make: "VOLKSWAGEN", model: "TIGUAN / TAYRON", derivative: "TIGUAN ALLSPACE 1.4 TSI LIFE DSG",
@@ -58,13 +58,27 @@ test("the own year is on screen while the other years are still coming, then the
   } finally { jest.useRealTimers(); }
 });
 
-test("the own year stays on screen when the other years can't be read", async () => {
+test("with no exact advert of its own year, another year's price is never the headline", async () => {
+  mockApiFetch.mockImplementation(async (path) => path.startsWith("/api/live-listings?")
+    ? answer(2021, 2024, [row(2023, 450000, null), row(2022, 400000), row(2024, 600000)], 43) : { adverts: {} });
+  await render(<LiveListingsResults {...props} />);
+  expect(await screen.findByTestId("live-listings-none")).toBeTruthy();
+  expect(screen.queryByTestId("live-listings-summary")).toBeNull();
+  expect(screen.queryByTestId("live-listings-other-years-note")).toBeNull();
+  expect(within(screen.getByTestId("live-listings-similar")).getByText(/2023 Volkswagen/)).toBeTruthy();
+  expect(within(screen.getByTestId("live-listings-nearby")).getByText("2 from other years (2022–2024)")).toBeTruthy();
+});
+
+test.each([
+  ["fails", () => { throw new Error("offline"); }],
+  ["is refused", () => ({ status: "unavailable", message: "Live listings are unavailable right now." })],
+])("the own year stays on screen when the read of the other years %s", async (_name, last) => {
   jest.useFakeTimers();
   try {
     let calls = 0;
     mockApiFetch.mockImplementation(async (path) => {
       if (!path.startsWith("/api/live-listings?")) return { adverts: {} };
-      if (calls++) throw new Error("offline");
+      if (calls++) return last();
       return { ...answer(2023, 2023, own, 7), status: "pending", retry_after_ms: 1250 };
     });
     await render(<LiveListingsResults {...props} />);

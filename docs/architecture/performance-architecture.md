@@ -331,6 +331,8 @@ A site with fewer than 25 adverts for the car's own year is read again for 2 yea
 
 The sizes are the compressed answer to the app. The own year is on screen while the other years are read, so nobody waits longer for it. The figure on the car's page needs no second read when the own year has an exact advert.
 
+While the app waits for the other years, each repeat request that finds no shared result reads the saved one from the database: one row by its key. It never reads the site again.
+
 Two costs grow with use. A longer list means more advert pages read as a dealer scrolls, and those count towards the 300 an hour for everyone. People with a different AutoTrader rating need their own search: at most three kept results for a car instead of one. Dealers with the same rating still share one.
 
 ## What the first look-up of a car costs in the market lists (#1565)

@@ -51,6 +51,8 @@ type Result = {
   car?: { trim: string; trim_key: string; generation: string | null };
   fetched_at?: number;
   older_observation?: boolean;
+  /** The years beside the car's own were read too (#1603): they follow it in their own section. */
+  nearby?: boolean;
 };
 
 // ---- Filters (#377): match, year, trim and generation, each "all" or one value; every figure is worked out on the
@@ -239,11 +241,12 @@ export function LiveListingsResults({
     readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (part: Result) => {
       link = safeListingUrl(part.search_url, site) || SITE_SEARCH[site];
       // The car's own year may be here already, with the years beside it still to come.
-      if (isCurrent()) setLoaded(Array.isArray(part.listings) ? { key, result: { ...part, status: "ok" }, more: true, link } : { key, pending: true, link });
+      if (isCurrent()) setLoaded((was) => Array.isArray(part.listings) ? { key, result: { ...part, status: "ok" }, more: true, link }
+        : was?.key === key && was.more ? was : { key, pending: true, link });
     }).then(result => {
-      if (isCurrent()) setLoaded({ key, result, link });
+      // Adverts already on screen stay, whatever the last answer is: only the other years are missing.
+      if (isCurrent()) setLoaded((was) => result?.status !== "ok" && was?.key === key && was.more ? { ...was, more: false } : { key, result, link });
     }).catch((e: Error) => {
-      // Adverts already on screen stay: only the other years are missing.
       if (isCurrent()) setLoaded((was) => was?.key === key && was.more ? { ...was, more: false } : { key, link, error: e?.message || "Could not load listings" });
     });
     return () => { live = false; controller.abort(); };
@@ -255,13 +258,14 @@ export function LiveListingsResults({
   const r = current?.result;
   const all = r?.status === "ok" && Array.isArray(r.listings) ? r.listings : [];
   const picked = chosen.key === key; // the person has chosen a filter themselves
-  const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
+  // With the years beside it in their own section, the figures are the own year's or there are none (#1603).
+  const f: Filters = { ...(r?.nearby ? defaultFilters(carYear) : openingFilters(all, carYear)), ...(picked ? chosen.f : {}) };
   const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
   // Whatever the filters show, the car's own year comes first (#1603).
   const ownFirst = (found: Listing[]) => found.sort((a, b) => Number(yearOf(b) === Number(carYear)) - Number(yearOf(a) === Number(carYear)));
   const rows = ownFirst(applyFilters(all, f));
   const similar = picked && "match" in chosen.f ? [] : ownFirst(similarBelow(all, f));
-  const nearby = !picked && carYear && f.year === String(carYear) ? nearbyYears(all, carYear) : [];
+  const nearby = !picked && r?.nearby && f.year === String(carYear) ? nearbyYears(all, carYear) : [];
   // The car has a place only among the adverts it is placed by: the exact matches of its own year.
   const ownView = f.match === "exact" && !!carYear && f.year === String(carYear);
   const mileage = placed?.mileage ?? null;
@@ -397,7 +401,7 @@ export function LiveListingsResults({
         <Text style={styles.note} testID="live-listings-none">
           {!all.length ? "No listings found for this search right now."
             : f.match === "exact"
-              ? `No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure.${similar.length ? " Similar adverts are listed below." : ""}`
+              ? `No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure.${similar.length || nearby.length ? " Similar adverts are listed below." : ""}`
               : "No adverts match these filters."}
         </Text>
       ) : (

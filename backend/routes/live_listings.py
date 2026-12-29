@@ -6,10 +6,10 @@ import logging
 import re
 from datetime import date
 from functools import partial
-from typing import Literal, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt, field_validator
 
 from core.auth import get_current_user
 from core.car_fields import DEAL, car_fields
@@ -118,7 +118,14 @@ async def get_live_listings(
 
 
 class ListingPreferences(BaseModel):
-    autotrader_rating: Literal[0, 3, 4]  # live_listings.RATINGS: 3 or 4 stars or more, 0 for every seller
+    autotrader_rating: StrictInt  # one of live_listings.RATINGS: 3 or 4 stars or more, 0 for every seller
+
+    @field_validator("autotrader_rating")
+    @classmethod
+    def _offered(cls, v):  # a Literal would take JSON false for 0
+        if v not in live_listings.RATINGS:
+            raise ValueError("Choose one of the ratings offered.")
+        return v
 
 
 @router.get("/live-listings/preferences")

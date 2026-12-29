@@ -14,16 +14,16 @@ def ad(year, n=0, match="exact"):
     return {"year": year, "match": match, "url": f"https://x/{year}/{n}"}
 
 
-def _site(monkeypatch, own, near=None, wide=None, total=7, near_status="ok"):
+def _site(monkeypatch, own, near=None, wide=None, total=7, near_status="ok", wide_status="ok"):
     calls = []
 
     async def search(source, make, model, c, **kw):
         calls.append(c)
-        if c.year_from == c.year_to:
-            return {"status": "ok", "listings": own, "total_on_site": total, "fetched_at": 10}
-        if c == C:
-            return {"status": "ok", "listings": wide or [], "total_on_site": 40, "fetched_at": 30, "wide": True}
-        return {"status": near_status, "listings": near or [], "total_on_site": 30, "fetched_at": 20, "retry_after_ms": 1250}
+        status, rows, count, at = (("ok", own, total, 10) if c.year_from == c.year_to
+                                   else (wide_status, wide or [], 40, 30) if c == C else (near_status, near or [], 30, 20))
+        if status != "ok":
+            return {"status": status, "retry_after_ms": 1250}
+        return {"status": "ok", "listings": rows, "total_on_site": count, "fetched_at": at, "criteria": c._asdict()}
 
     monkeypatch.setattr(ll, "search", search)
     return calls
@@ -40,6 +40,7 @@ def test_fewer_than_25_reads_two_years_back_and_one_ahead_with_the_own_year_firs
     assert calls == [OWN, NEAR]
     assert out["listings"] == [*own, ad(2022), ad(2024)]  # the own year whole and first, nothing twice
     assert out["total_on_site"] == 30 and out["fetched_at"] == 10  # the older of the two reads is the one said
+    assert out["nearby"] and (out["criteria"]["year_from"], out["criteria"]["year_to"]) == (2021, 2024)
 
 
 def test_25_or_more_reads_the_own_year_alone(monkeypatch):
@@ -57,10 +58,58 @@ def test_the_own_year_shows_while_the_others_are_on_their_way_and_stands_if_they
 
 
 def test_no_exact_advert_nearby_reads_the_production_years(monkeypatch):
-    calls = _site(monkeypatch, [ad(2023, 0, None)], near=[ad(2022, 0, None)], wide=[ad(2025)])
-    assert _read().get("wide") and calls == [OWN, NEAR, C]
+    own, near = ad(2023, 0, None), ad(2021, 0, None)
+    calls = _site(monkeypatch, [own], near=[near], wide=[ad(2025)])
+    out = _read()
+    assert calls == [OWN, NEAR, C] and not out.get("nearby")  # exact in other years only: opens on them (#718)
+    assert out["listings"] == [own, near, ad(2025)]  # a capped read never drops what was read before it
+    assert (out["criteria"]["year_from"], out["criteria"]["year_to"]) == (2021, 2025)
+    _site(monkeypatch, [own], near=[near], wide=[ad(2025, 0, None)])
+    assert _read()["nearby"]  # nothing exact anywhere: the other years keep their own section
     calls = _site(monkeypatch, [], near=[ad(2022)])
-    assert _read()["listings"] == [ad(2022)] and calls == [OWN, NEAR]
+    out = _read()
+    assert out["listings"] == [ad(2022)] and calls == [OWN, NEAR]
+    assert out["nearby"]  # an exact advert of another year is never the car's own figure
+
+
+def test_an_own_year_without_an_exact_advert_stays_while_more_is_read_and_if_that_fails(monkeypatch):
+    own, near = ad(2023, 0, "wider"), ad(2022, 0, None)
+    for status, said in (("pending", "pending"), ("unavailable", "ok")):
+        _site(monkeypatch, [own], near_status=status)
+        out = _read()
+        assert out["status"] == said and out["listings"] == [own]
+        _site(monkeypatch, [own], near=[near], wide_status=status)
+        out = _read()
+        assert out["status"] == said and out["listings"] == [own, near]
+        _site(monkeypatch, [own], total=60, wide_status=status)  # a busy year: straight to the production years
+        out = _read()
+        assert out["status"] == said and out["listings"] == [own]
+        _site(monkeypatch, [], near_status=status)  # nothing to show yet
+        assert _read()["status"] == status
+
+
+def test_a_poll_is_given_the_saved_own_year_again_once_its_shared_result_has_expired(monkeypatch):
+    """The first answer came from the saved results, up to hours old; the shared ones are gone after 30 minutes."""
+    from services import market_snapshots
+    saved, asked = {"listings": [], "fetched_at": 1}, []
+
+    async def dispatch(*args, poll=False, defer=False):
+        asked.append(poll)
+        return state, None
+
+    async def lookup(*args):
+        if saved is None:
+            raise market_snapshots.ReadUnavailable
+        return saved
+
+    monkeypatch.setattr(market_queue, "dispatch", dispatch)
+    monkeypatch.setattr(market_snapshots, "lookup", lookup)
+    args = ("autotrader", "VW", "Tiguan", OWN, "u", "d")
+    for state in ("unavailable", "pending"):
+        assert asyncio.run(market_snapshots.read_or_enqueue(*args, poll=True)) == ("ok", saved)
+    saved = None
+    assert asyncio.run(market_snapshots.read_or_enqueue(*args, poll=True)) == ("pending", None)
+    assert asked == [True] * 3  # never a new read
 
 
 def test_a_tile_with_an_exact_advert_of_its_year_reads_nothing_more(monkeypatch):
@@ -129,7 +178,9 @@ def test_each_person_has_their_own_rating_and_the_recheck_keeps_the_default(monk
         url, q = "/api/live-listings/preferences", {"make": "Volkswagen", "model": "Tiguan", "year": 2023, "car_year": 2023}
         a, b = auth(tokens["a"]), auth(tokens["b"])
         assert (await api.get(url, headers=a)).json() == {"autotrader_rating": 3}
-        assert (await api.put(url, json={"autotrader_rating": 2}, headers=a)).status_code == 422
+        for bad in (2, False, "3", None):
+            assert (await api.put(url, json={"autotrader_rating": bad}, headers=a)).status_code == 422
+        assert (await api.get(url, headers=a)).json() == {"autotrader_rating": 3}
         assert (await api.put(url, json={"autotrader_rating": 0}, headers=b)).json() == {"autotrader_rating": 0}
         for who, source in ((a, "autotrader"), (b, "autotrader"), (b, "webuycars")):
             r = await api.get("/api/live-listings", params={**q, "source": source, "submission_id": "sub-b"} if who is b
