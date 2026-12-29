@@ -18,6 +18,7 @@ import { cards, fullName } from "./model";
 import { useDetails } from "./useDetails";
 import { PhoneProfile } from "./PhoneProfile";
 import { ReconPreference } from "../recon/preference";
+import { ListingRating } from "./ListingRating";
 
 /** `account`: null for anyone who isn't a manager, and while billing is off (#887). */
 export type ProfileView = ProfileVM & ReturnType<typeof useDetails> & { account: Account | null; invoices: Invoices };
@@ -94,7 +95,7 @@ function Desktop({ v, embedded, reporting }: { v: ProfileView; embedded: boolean
         </View>
       ) : null}
       {tab === "preferences" ? <View style={s.single}>
-        {v.user?.role === "dealer" ? <ReconPreference /> : null}
+        {v.user?.role === "dealer" ? <><ReconPreference /><ListingRating /></> : null}
         {notifications}
       </View> : null}
       {tab === "security" ? <View style={s.single}>{security}<Danger v={v} /></View> : null}

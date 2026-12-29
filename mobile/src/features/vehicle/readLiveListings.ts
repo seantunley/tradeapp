@@ -13,10 +13,11 @@ function hidden() {
   return AppState.currentState === "background" || AppState.currentState === "inactive";
 }
 
-/** A dialog owns its controller. For a shared tile the last reader to leave cancels it. `rest`: given an answer with
+/** A dialog owns its controller. For a shared tile the last reader to leave cancels it. `pending` is given each answer
+ *  that isn't the last; it may hold the first part of the results (#1603). `rest`: given an answer with
  *  part of what was asked for, the path of what is still to come, or null when nothing has arrived yet. */
 export function readLiveListings<T>(path: string, controller: AbortController, generation: number,
-  pending?: (searchUrl: unknown) => void, rest?: (part: T) => string | null): Promise<T> {
+  pending?: (part: any) => void, rest?: (part: T) => string | null): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const { signal } = controller;
     const deadline = Date.now() + DEADLINE_MS;
@@ -61,7 +62,7 @@ export function readLiveListings<T>(path: string, controller: AbortController, g
           resolve(result);
           return;
         }
-        if (!poll) pending?.(result.search_url);
+        pending?.(result);
         const left = rest?.(result);
         if (left) { path = left; polls = 0; }
         if (polls >= MAX_POLLS) return expire();

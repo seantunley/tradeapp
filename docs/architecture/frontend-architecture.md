@@ -1102,7 +1102,9 @@ Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, 
 
 ## Live listings send the car's year (#1483)
 
-[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
+[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. A year with 25 adverts or more is the only one offered. With fewer, the server adds 2 years before to 1 year after (#1603): the own year is shown first and at once, and the others follow under "from other years" when they arrive. They never count in the figures at the top or in the car's place among the adverts. When only the other years have an exact advert, the top says there is no figure for this car's year, never another year's price. If they can't be read, the own year stays on screen. The heading gives the years that were read (`criteria`), not the production years. With no exact advert in any of those years, the production years are shown, labelled as before.
+
+[ListingRating](../../mobile/src/redesign/profile/ListingRating.tsx) is the dealer's own AutoTrader rating (#1604), under Profile, Preferences on a computer and in the Account card on a phone. It is saved to the account, not the device. A car open behind the Profile dialog reads its figures again when it changes (`useListingRatingVersion`).
 
 ## Advert details on listing cards (#1529, #1540)
 

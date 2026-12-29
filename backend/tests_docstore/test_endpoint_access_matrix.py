@@ -171,6 +171,8 @@ ACCESS = {
         GET /api/history
         GET /api/live-listings
         GET /api/live-listings/details
+        GET /api/live-listings/preferences
+        PUT /api/live-listings/preferences
         POST /api/operations/client-performance
         GET /api/rewards/me
         POST /api/rewards/redeem
