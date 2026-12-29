@@ -443,20 +443,6 @@ async def main():
             await close()
 
 
-async def _check_carscoza():
-    """Temporary (#1607): does Cars.co.za answer this server? It refused Railway on 5 December 2026 (#341). One ordinary
-    request per start, printed as a status and a count. Nothing is kept or shown. Remove once the answer is known."""
-    try:
-        async with asyncio.timeout(20):
-            if not await _permitted():
-                return
-            answer = await net.client().get(ll.carscoza_url("Volkswagen", "Polo", ll.Criteria(2022, 2022)))
-        found = len(ll.parse_carscoza(answer.text)[0]) if answer.status_code == 200 else 0
-        print(f"Cars.co.za access check: status {answer.status_code}, {found} adverts", flush=True)  # the worker logs no INFO
-    except Exception as exc:
-        print(f"Cars.co.za access check: no answer ({type(exc).__name__})", flush=True)
-
-
 async def _run():
     import signal
     from core import scale_store
@@ -474,7 +460,6 @@ async def _run():
         work = [asyncio.create_task(_consume(site)) for site in ll.SOURCES if site not in ll.LINK_ONLY
                 for _ in range(net.PER_SITE_CONCURRENCY)]
         work.append(asyncio.create_task(scale_store.heartbeat("market")))
-        work.append(asyncio.create_task(_check_carscoza()))
         logger.info("Market worker listening")
         await stopping.wait()
     finally:

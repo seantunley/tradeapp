@@ -566,32 +566,3 @@ def test_autotraders_later_pages_are_read_together_and_kept_in_order(monkeypatch
     assert sorted(asked) == wanted and asked[0] == 1
     assert rows == [f"{page}-{n}" for page in wanted for n in range(25)]
     assert total == 25 * pages and exact and most[0] == min(2, max(1, len(wanted) - 1))
-
-
-def test_the_cars_co_za_check_is_one_request_that_never_stops_the_worker(monkeypatch, capsys):
-    """Temporary (#1607), with market_queue._check_carscoza."""
-    import httpx
-    asked, allowed = [], True
-
-    def site(request):
-        asked.append(str(request.url))
-        if status is None:
-            raise httpx.ConnectError("down")
-        return httpx.Response(status, text="<html>no results here</html>")
-
-    async def permitted():
-        return allowed
-
-    async def check():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(site)) as http:
-            monkeypatch.setattr(queue.net, "client", lambda: http)
-            await queue._check_carscoza()
-
-    monkeypatch.setattr(queue, "_permitted", permitted)
-    for status, said in ((403, "status 403, 0 adverts"), (200, "no answer (SiteUnavailable)"), (None, "no answer (ConnectError)")):
-        asyncio.run(check())
-        assert said in capsys.readouterr().out
-    assert len(asked) == 3 and all(u.startswith("https://www.cars.co.za/usedcars/?") for u in asked)
-    allowed = False  # live listings paused: nothing is sent
-    asyncio.run(check())
-    assert len(asked) == 3

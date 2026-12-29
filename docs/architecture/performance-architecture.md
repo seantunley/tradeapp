@@ -333,8 +333,6 @@ The sizes are the compressed answer to the app. The own year is on screen while 
 
 While the app waits for the other years, each repeat request that finds no shared result reads the saved one from the database: one row by its key. It never reads the site again.
 
-For a short test, each start of the market worker also reads one Cars.co.za page (51 KB compressed on 29 December 2026), to learn whether the site answers this server (#1607). It runs beside the searches and no request waits for it.
-
 Two costs grow with use. A longer list means more advert pages read as a dealer scrolls, and those count towards the 300 an hour for everyone. People with a different AutoTrader rating need their own search: at most three kept results for a car instead of one. Dealers with the same rating still share one.
 
 ## What the first look-up of a car costs in the market lists (#1565)
