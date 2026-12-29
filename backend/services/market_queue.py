@@ -41,7 +41,7 @@ def _hash(value) -> str:
 
 
 def _digest(source, make, model, criteria):
-    return _hash([source, make.lower(), model.lower(), criteria])
+    return _hash([source, make.lower(), model.lower(), criteria.wire()])
 
 
 def _advert_digest(path):
@@ -58,7 +58,9 @@ def _valid(source, make, model, criteria):
             and 1950 <= criteria.year_from <= criteria.year_to <= date.today().year + 1
             and criteria.year_to - criteria.year_from <= ll.MAX_YEARS
             and criteria.fuel in (None, "Petrol", "Diesel", "Hybrid", "Electric")
-            and criteria.transmission in (None, "Automatic", "Manual"))
+            and criteria.transmission in (None, "Automatic", "Manual")
+            and type(criteria.rating) is int
+            and criteria.rating in (ll.RATINGS if source == "autotrader" else (ll.DEFAULT_RATING,)))
 
 
 # One server clock for all rolling windows. A hit, a join or a rejected enqueue spends nothing.
@@ -161,7 +163,7 @@ async def dispatch(source, make, model, criteria, user_id, dealership_id, *, pol
         return _answer(await redis_client().get(_key(state_key)), source)
     owner = _hash(["user", user_id or "anonymous"])
     nonce = secrets.token_hex(16)
-    job = json.dumps([source, make, model, criteria, owner, nonce], separators=(",", ":"))
+    job = json.dumps([source, make, model, criteria.wire(), owner, nonce], separators=(",", ":"))
     names = [state_key, "pause:" + source, "pending", "owned:" + owner, "user:" + owner,
              "dealer:" + _hash(["dealer", dealership_id]), "ready:" + source, "wake:" + source]
     state = await _eval(_ADMIT, names, ll.MAX_SEARCHES_IN_FLIGHT + ll.MAX_SEARCHES_WAITING,

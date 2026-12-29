@@ -319,6 +319,20 @@ A press on the first version took 1.8 s on a phone, on 25 December 2026, althoug
 
 The number of requests doesn't change: one AutoTrader search and one WeBuyCars search, which now carries every name the site uses for the car. A car whose own year gives an exact match needs no second search, and against the saved adverts 635 more versions on AutoTrader and 133 on WeBuyCars now get one. Reading and matching a full list of 72 saved adverts took about 10 ms on the development computer, against 8 ms before, and a kept advert is about 27 bytes larger (seats and power). Each kept result is read again once after the release. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
 
+## What the years beside the car's own year cost (#1603, #1604)
+
+A site with fewer than 25 adverts for the car's own year is read again for 2 years before to 1 year after. Read from a computer in South Africa on 29 December 2026, with nothing kept from before:
+
+| Search | Own year only | With the years beside it |
+|---|---|---|
+| Volkswagen Tiguan Allspace 2023, AutoTrader | 7 adverts, 1 page, 0.4 s, 1.4 KB | 66 adverts, 4 pages, 0.7 s, 4.3 KB |
+| Toyota Fortuner 2019, WeBuyCars | 11 adverts, 1 page, 0.2 s, 2.0 KB | 31 adverts, 2 pages, 0.3 s, 3.2 KB |
+| Ford Ranger 2023, AutoTrader | 75 adverts, 3 pages, 0.5 s, 4.8 KB | The same: no second read |
+
+The sizes are the compressed answer to the app. The own year is on screen while the other years are read, so nobody waits longer for it. The figure on the car's page needs no second read when the own year has an exact advert.
+
+Two costs grow with use. A longer list means more advert pages read as a dealer scrolls, and those count towards the 300 an hour for everyone. People with a different AutoTrader rating need their own search: at most three kept results for a car instead of one. Dealers with the same rating still share one.
+
 ## What the first look-up of a car costs in the market lists (#1565)
 
 On 25 December 2026 a dealer waited 1.7 to 4.4 s for the AutoTrader list of a car nobody had looked up before. The sites themselves are fast. Read from a computer in South Africa the same evening:

@@ -156,7 +156,7 @@ describe("live listings results", () => {
 
   test("searches with the original buttons' criteria: production years, fuel and gearbox", async () => {
     mockApiFetch.mockReset();
-    mockApiFetch.mockResolvedValue({ ...OK, criteria: { fuel: "Petrol", transmission: "Automatic" } });
+    mockApiFetch.mockResolvedValue({ ...OK, criteria: { year_from: 2019, year_to: 2021, fuel: "Petrol", transmission: "Automatic" } });
     await render(<LiveListingsResults site="autotrader" {...props} yearTo={2021} fuel="PETROL" transmission="Automatic" />);
     expect(await screen.findByText(/2019–2021 Toyota Corolla/)).toBeTruthy();
     const q = Object.fromEntries(new URL("http://t" + mockApiFetch.mock.calls[0][0]).searchParams);
@@ -379,7 +379,7 @@ describe("exact model, filters and figures (#377)", () => {
     mockApiFetch.mockResolvedValue(JIMNY);
     await render(<LiveListingsResults site="autotrader" {...jprops} />);
     expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(1);
-    expect(screen.getByText("EXACT MATCH")).toBeTruthy();
+    expect(within(screen.getByTestId("live-listings-row")).getByText("EXACT MATCH")).toBeTruthy();
     expect(screen.getByTestId("live-listings-filter-match")).toBeTruthy();
     expect(screen.queryByTestId("live-listings-filter-trim")).toBeNull();        // the exact match fixes the trim
     expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();

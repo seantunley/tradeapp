@@ -27,6 +27,7 @@ import statistics
 import time
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
+from datetime import date
 from functools import partial
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
@@ -172,13 +173,30 @@ def _rows(items, build) -> list[dict]:
 
 
 # ---- AutoTrader: search page with the results embedded as the React view's JSON props ----
+# AutoTrader's dealer rating, each person's own choice in their Profile (owner, 29 Dec 2026, #1604): 3 or 4 stars or
+# more, or 0 for every seller. The market estimate, the kept adverts and the daily recheck always use the default.
+RATINGS = (0, 3, 4)
+DEFAULT_RATING = 3
+
+
+def rating_of(user: dict) -> int:
+    rating = user.get("autotrader_rating")
+    return rating if type(rating) is int and rating in RATINGS else DEFAULT_RATING
+
+
 class Criteria(NamedTuple):
     """What the original Check Live Listings buttons searched for: the derivative's production years, its fuel and
-    gearbox, and (AutoTrader) only dealers rated 3 stars or more."""
+    gearbox, and (AutoTrader) only dealers rated 3 stars or more, unless the person chose otherwise."""
     year_from: int
     year_to: int
     fuel: Optional[str] = None          # Petrol | Diesel | Hybrid | Electric
     transmission: Optional[str] = None  # Automatic | Manual
+    rating: int = DEFAULT_RATING        # AutoTrader only; the default for every other site, so they share one read
+
+    def wire(self) -> tuple:
+        """As a search is queued and kept: the rating only when it isn't the default, so searches kept or queued by a
+        build without it are still the same search."""
+        return tuple(self) if self.rating != DEFAULT_RATING else tuple(self[:4])
 
 
 def normalise_fuel(raw: Optional[str]) -> Optional[str]:
@@ -244,7 +262,8 @@ def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
         qs["transmission"] = c.transmission
     if c.fuel:
         qs["fueltype"] = c.fuel
-    qs["dealerrating"] = 3  # only dealers rated 3 stars or more, as the original button searched
+    if c.rating:  # 0: every seller, rated or not
+        qs["dealerrating"] = c.rating
     return f"https://www.autotrader.co.za/cars-for-sale/{_slug(make)}/{_slug(model)}?{urlencode(qs)}"
 
 
@@ -1010,10 +1029,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         # Narrow only this caller's response, keeping common observations intact.
         if card_year:
             return {"status": "ok", "cached": cached, "fetched_at": fetched["fetched_at"],
-                    **freshness, "figures": _card_figures(listings, card_year)}
+                    "total_on_site": fetched["total_on_site"], **freshness, "figures": _card_figures(listings, card_year)}
         fields = ("year", "price", "match", "similar", "unconfirmed")
         return {"status": "ok", "car": car, "cached": cached, "fetched_at": fetched["fetched_at"],
-                **freshness, "listings": [{field: row.get(field) for field in fields} for row in listings]}
+                "total_on_site": fetched["total_on_site"], **freshness, "listings": [{field: row.get(field) for field in fields} for row in listings]}
     rank = {"exact": 0, "wider": 1}
     # Exact is a subset of wider, which is a subset of all. Each preserves
     # source order, so equal lengths mean identical rows, even for tied prices.
@@ -1035,6 +1054,33 @@ def _own_year_exact(res: dict, year: int) -> bool:
     if "figures" in res:
         return bool(res["figures"]["count"])
     return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
+
+
+def _any_exact(res: dict) -> bool:
+    if "figures" in res:
+        return bool(res["figures"]["count"] or res["figures"].get("other"))
+    return any(x.get("match") == "exact" for x in res.get("listings") or [])
+
+
+# Fewer adverts than this for the car's own year: the years beside it are read too (owner, 29 Dec 2026, #1603).
+NEARBY_BELOW = 25
+YEARS_BEFORE, YEARS_AFTER = 2, 1
+
+
+def nearby_years(c: Criteria, car_year: int) -> Criteria:
+    return c._replace(year_from=max(1950, car_year - YEARS_BEFORE),
+                      year_to=min(date.today().year + 1, car_year + YEARS_AFTER))
+
+
+def _own_first(own: dict, near: dict) -> dict:
+    """The nearby years' answer with the car's own year first and whole: a site's cap on one read (WeBuyCars gives 24
+    adverts) never drops an own-year advert already read."""
+    have = {x["url"] for x in own["listings"]}
+    rows = [*own["listings"], *(x for x in near["listings"] if x["url"] not in have)]
+    out = {**near, "listings": rows, "fetched_at": min(own["fetched_at"], near["fetched_at"])}
+    if own.get("older_observation"):
+        out["older_observation"] = True
+    return out
 
 
 MAX_YEARS = 15  # the widest range of years one search covers
@@ -1059,19 +1105,41 @@ def own_year(c: Criteria, car_year: Optional[int]) -> Optional[Criteria]:
 
 async def search_own_year_first(source: str, make: str, model: str, c: Criteria, car_year: Optional[int],
                                 **kw) -> dict:
-    """search() for the car's own year first, then its production years only when that year has no exact advert (owner,
-    23 Dec 2026, #1483). One search over every production year of a busy model was cut at MAX_ROWS: a 2023 Ranger
-    Raptor's 2023-2026 search had 615 adverts, and only 7 of AutoTrader's 63 2023 Raptors were among the 75 read. The
-    second read keeps "exact in other years" (#718) for a car whose own year has none. A car year outside the range,
-    or a range of one year, is searched as before."""
-    first = own_year(c, car_year)
-    if not first:
+    """search() for the car's own year first (owner, 23 Dec 2026, #1483). One search over every production year of a
+    busy model was cut at MAX_ROWS: a 2023 Ranger Raptor's 2023-2026 search had 615 adverts, and only 7 of
+    AutoTrader's 63 2023 Raptors were among the 75 read.
+
+    Fewer than NEARBY_BELOW adverts for that year: 2 years before and 1 after are read too, listed after the car's own
+    year (#1603). While they are on their way, an own year with exact adverts is answered as "pending" with its rows, so
+    the pop-up shows it at once. A tile only counts the own year, so it reads no more once that year has an exact one.
+    No exact advert in any of those: the production years, for "exact in other years" (#718). A car year outside the
+    production years is searched as before."""
+    if not car_year or not c.year_from <= car_year <= c.year_to:
         return await search(source, make, model, c, **kw)
-    own = await search(source, make, model, first, **kw)
-    if own.get("status") != "ok" or _own_year_exact(own, car_year):
+    own = await search(source, make, model, own_year(c, car_year) or c, **kw)
+    if own.get("status") != "ok":
         return own
-    # A poll of the first read starts (or joins) the second: it was never requested before (market_queue.dispatch).
-    return await search(source, make, model, c, **{**kw, "poll": False})
+    exact = _own_year_exact(own, car_year)
+    if exact and kw.get("card"):
+        return own
+    # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
+    more = {**kw, "poll": False}
+    near, total = nearby_years(c, car_year), own.get("total_on_site")
+    if total is not None and total < NEARBY_BELOW:
+        got = await search(source, make, model, near, **more)
+        if exact and got.get("status") == "pending":
+            return {**own, "status": "pending", "retry_after_ms": got["retry_after_ms"]}
+        if got.get("status") != "ok":
+            return own if exact else got  # what was read of the car's own year stands on its own
+        if exact or _any_exact(got):
+            return got if kw.get("card") else _own_first(own, got)
+        if near.year_from <= c.year_from and c.year_to <= near.year_to:
+            return got if kw.get("card") else _own_first(own, got)  # the production years were all in it
+    elif exact:
+        return own
+    if not own_year(c, car_year):
+        return own  # one production year, read already
+    return await search(source, make, model, c, **more)
 
 
 def _card_figures(listings: list[dict], year: int) -> dict:

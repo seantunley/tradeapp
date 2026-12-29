@@ -6,9 +6,10 @@ import logging
 import re
 from datetime import date
 from functools import partial
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 
 from core.auth import get_current_user
 from core.car_fields import DEAL, car_fields
@@ -49,15 +50,17 @@ async def get_live_listings(
     `model_name`: the car's own model name as recorded (`model` is the site's), read only for its generation, drive
     and body. `submission_id`: the car being viewed (one the caller may see). While it is open for cover, its own dealership's
     search is kept, so the vehicle market database re-checks it (services.market_listings, #345). `car_year` (or the
-    tile's `card_year`): the car's own year, searched first; the production years only when it has no exact advert
-    (live_listings.search_own_year_first, #1483)."""
+    tile's `card_year`): the car's own year, searched first; with few adverts, the years beside it too; the production
+    years only when none of those has an exact advert (live_listings.search_own_year_first, #1483, #1603). AutoTrader is
+    read for the dealer rating the person chose in their Profile (#1604)."""
     # card_year opts into the compact tile response. Older app versions still read the per-advert card.
     year_to = year_to or year
     if not 1950 <= year <= year_to <= date.today().year + 1:
         raise HTTPException(422, "Year range out of bounds")
     year, year_to = live_listings.within_limit(year, year_to, car_year or card_year)
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
-                               live_listings.normalise_transmission(transmission))
+                               live_listings.normalise_transmission(transmission),
+                               live_listings.rating_of(current) if source == "autotrader" else live_listings.DEFAULT_RATING)
     sub = None
     remember = False
     if submission_id:
@@ -112,6 +115,22 @@ async def get_live_listings(
                 drive.exception()
         if saving:
             await saving
+
+
+class ListingPreferences(BaseModel):
+    autotrader_rating: Literal[0, 3, 4]  # live_listings.RATINGS: 3 or 4 stars or more, 0 for every seller
+
+
+@router.get("/live-listings/preferences")
+async def get_listing_preferences(current: dict = Depends(get_current_user)):
+    """The signed-in person's own choice for the listings (#1604)."""
+    return {"autotrader_rating": live_listings.rating_of(current)}
+
+
+@router.put("/live-listings/preferences")
+async def set_listing_preferences(body: ListingPreferences, current: dict = Depends(get_current_user)):
+    await db.users.update_one({"id": current["id"]}, {"$set": body.model_dump()})
+    return body
 
 
 @router.get("/live-listings/details")

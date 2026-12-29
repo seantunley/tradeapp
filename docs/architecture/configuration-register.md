@@ -546,12 +546,14 @@ No new setting, secret or switch. These limits are constants in the code:
 | `CALL_OVER` | 5 minutes for an ownership order: its call to the supplier has ended by then | the same file |
 | `CALL_OVER` | 10 minutes for a factory options or service history order, and for any VIN Reports order except ownership: the next request takes it over | [report_catalog.py](../../backend/core/report_catalog.py) |
 | `MAX_YEARS` | 15 production years in one live listings search | [live_listings.py](../../backend/services/live_listings.py) |
+| `NEARBY_BELOW`, `YEARS_BEFORE`, `YEARS_AFTER` | Fewer than 25 adverts for the car's own year: 2 years before to 1 after are read too | [live_listings.py](../../backend/services/live_listings.py) |
+| `RATINGS`, `DEFAULT_RATING` | AutoTrader dealer rating a person may choose: 0 (every seller), 3 or 4 stars or more; 3 until they choose | [live_listings.py](../../backend/services/live_listings.py) |
 
 The Porsche VIN decode takes the model year from the years its model was built. A 997 or 987 with year code B or C is a 2011 or 2012 car.
 
 ## Own year first in live listings (#1483)
 
-No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
+No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
 
 ## Each site's own names (#1582, in review)
 

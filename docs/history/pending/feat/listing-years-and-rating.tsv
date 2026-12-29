@@ -1,0 +1,6 @@
+docs/architecture/api-architecture.md	| 2026-12-29 | {version} | Years beside the car's own year in the listings request, and the rating preference (#1603, #1604). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-29 | {version} | The listing year and rating constants (#1603, #1604). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | Adverts from other years in the listings, and the rating in Profile (#1603, #1604). Only the changed section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-29 | {version} | Reading the years beside the car's own year, and AutoTrader's rating per person (#1603, #1604). Only the changed section was checked. |
+docs/architecture/performance-architecture.md	| 2026-12-29 | {version} | Measured cost of the years beside the car's own year (#1603, #1604). Only the changed section was checked. |
+docs/modules/capacity.md	| 2026-12-29 | {version} | How many reads one listings request makes (#1603, #1604). Only the changed section was checked. |
