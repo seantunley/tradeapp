@@ -16,11 +16,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Report unavailable observations until private collectors are authorized
-        # Exit 2 (unavailable) is a warning: a failed run on main makes Railway skip that commit's release (#1598).
+        # Exit 3, a finished audit with something to report, is a warning: a failed run on main makes Railway skip that
+        # commit's release (#1598). Anything else still fails, such as an audit that couldn't run (Python exits 2 for that).
         run: |
           code=0
           python scripts/documentation/check_drift.py --previous docs/provider-snapshots/reviewed.json --output "$RUNNER_TEMP/drift.json" || code=$?
-          if [ "$code" = 2 ]; then echo "::warning::Provider visibility is unavailable or has drifted; see the summary."; exit 0; fi
+          if [ "$code" = 3 ]; then echo "::warning::Provider visibility is unavailable or has drifted; see the summary."; exit 0; fi
           exit "$code"
       - name: Safe visibility summary
         if: always()

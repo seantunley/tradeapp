@@ -103,7 +103,7 @@ The [offline drift audit](../.github/workflows/documentation-drift.yml) reports 
 python scripts/documentation/check_drift.py --previous /private/reviewed.json --current /private/observed.json --output /private/findings.json
 ```
 
-Exit 0 fresh complete match; 2 drift or unavailable; 1 invalid input. The weekly run reports 2 as a warning, not a failure, because a failed run on `main` makes Railway skip that commit's release (#1598). Do not interpret a missing permission or wrong R2 jurisdiction as deletion or health.
+Exit 0 fresh complete match; 3 drift or unavailable; 1 invalid input; 2 the audit could not run (Python's own code for a missing script or refused arguments). The weekly run reports 3 as a warning, not a failure, because a failed run on `main` makes Railway skip that commit's release (#1598). Do not interpret a missing permission or wrong R2 jurisdiction as deletion or health.
 
 ## Deployment and recovery
 
