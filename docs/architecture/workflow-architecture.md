@@ -865,7 +865,7 @@ Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Tradi
 
 The step shows one block for each service the car should have had by its mileage. How often it is serviced comes from a list by make, model and engine. The dealer can change it, and is asked when the car isn't in the list. Ticking is optional: Skip, no tick, an unseen car or "No Service History" stores nothing. Changing a submitted car's history to "No Service History" clears what was ticked. The ticks don't change the ratings, the weighted condition or the valuation. A car loaded unseen gets the same blocks when its details are added after the deal.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 1. The vehicle step of a new car says that the device's location is saved with it. A saved draft says so on the step it opens at.
 2. The next Continue, or Submit on the last step, asks the device once. The dealer keeps working while it answers.
@@ -967,3 +967,7 @@ The certificate unlock follows a successful server-side cover placement, not a p
 ### Ordering a report never records its cost (#1500)
 
 The report catalogue (`core/report_catalog.py`) holds each report's name and the makes it supports. It has no prices: what a dealer is charged is set in Billing (`billing/items.py`), and what TradeAPP pays its supplier isn't written on the car's report order.
+
+### A make the supplier no longer covers (#1601)
+
+An order for a make that isn't in the report's list is refused before the supplier is called, and nothing is charged. Factory options left the list for Volkswagen, Audi, Skoda and Seat on 29 December 2026, and VIN Reports no longer offers them Spec Decode or Service History. A report the car already has stays on its page and in its Trust Report. To bring a make back, add it to the three lists: `services/outvin_client.py`, `core/report_catalog.py` and the app's `useVehicleIdentity.ts`.

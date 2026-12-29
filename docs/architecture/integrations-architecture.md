@@ -110,7 +110,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
 | CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs. `reseal` moves a report file to a new encryption key without asking the supplier again (#1499) |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
-| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459). A failed lookup's log line gives the reason in our own fixed words, or the error's type; for a 429 it says whether the vendor named a quota or too many requests, and the seconds to wait when it gives a plain number. The vendor's own text is never logged (#1575). After a failed or empty answer a dealer's order for the same VIN is not sent again for five minutes; it gets the same answer (#1579). Partners are never answered from that hold, so each of their recorded supplier calls is a real one. The hold is in the server's memory, so a restart ends it |
+| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459). A failed lookup's log line gives the reason in our own fixed words, or the error's type; for a 429 it says whether the vendor named a quota or too many requests, and the seconds to wait when it gives a plain number. The vendor's own text is never logged (#1575). After a failed or empty answer a dealer's order for the same VIN is not sent again for five minutes; it gets the same answer (#1579). Partners are never answered from that hold, so each of their recorded supplier calls is a real one. The hold is in the server's memory, so a restart ends it. The makes it covers are our copy of the supplier's list of active brands, read on 29 December 2026. Volkswagen, Audi, Skoda and Seat were still listed on 16 August 2026 and are gone from it, so no report from this supplier is offered for them (#1601). The supplier hasn't confirmed why |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |
 | Ferrari / Porsche | [ferrari_vin.py](../../backend/services/ferrari_vin.py), [porsche_vin.py](../../backend/services/porsche_vin.py) | Manufacturer VIN-specific data |
 | Mercedes | [mbtools_client.py](../../backend/services/mbtools_client.py) | Manufacturer data |
@@ -393,7 +393,7 @@ Compare mixed fuel and transmission results, conflicting body types and differen
 
 Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim words, such a derivative has an engine figure and nothing else, and `same_trim` refused every pair without a real trim word. So an E 220d Cabriolet advert never matched our E 220d CABRIOLET exactly: the app's default view (exact, the car's own year) showed nothing, and the adverts only appeared under All adverts. Now, when neither side has a trim word, a three-digit model number ("220", "320", "250C") that is the same on both sides is an exact trim; a different number ("E 200") or an extra trim word on the advert ("320i M Sport") is not. A bare engine size ("1.5") still never names a trim. Fuel, gearbox and body are still checked as before.
 
-## Each site's own names and wording (#1582, in review)
+## Each site's own names and wording (#1582)
 
 A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that. AutoTrader files no Sports there and WeBuyCars only some. The same fault touched most makes.
 
@@ -534,7 +534,7 @@ The sources are the maker's own South African pages and booklets first, then dea
 
 Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan say the normal services still fall at 15 000, 30 000 and 45 000 km after it, so it isn't listed.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
 

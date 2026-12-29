@@ -706,7 +706,7 @@ The [condition route](../../backend/routes/submission_condition.py) takes the sa
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `geolocation=(self)`; frames and other origins stay refused, and the browser still asks the dealer. The separate recovery site keeps `geolocation=()`, so cars loaded there have the reason "denied".
 

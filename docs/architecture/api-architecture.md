@@ -1227,7 +1227,7 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
 
-**The names it takes (#1582, in review).** `make` and `model` are the site's own names, picked by the app; "!" is now allowed ("Up!"). For WeBuyCars the server adds the site's other names for the same car and sends them in the one search. The answer's shape is unchanged. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
+**The names it takes (#1582).** `make` and `model` are the site's own names, picked by the app; "!" is now allowed ("Up!"). For WeBuyCars the server adds the site's other names for the same car and sends them in the one search. The answer's shape is unchanged. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582).
 
 ## Advert details (#1529, #1540)
 
@@ -1300,7 +1300,7 @@ Photos are sent as upload references; when an upload is refused they come in the
 
 Everyone who sees a car's service history gets `service_record` with it: the owning dealership, dealers pricing the car, a shared link, regional managers and admins. While `can_complete` is true, `GET /api/submissions/{sub_id}/condition` also returns the car's make, model, version, year of production, fuel and mileage, which the page needs to find the interval.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 `POST /api/submissions` accepts an optional [`loaded_location`](../../backend/models/submission.py): `status` (`ok`, `denied`, `unavailable` or `timeout`) and, for `ok`, `lat`, `lng`, `accuracy_m` and `read_at` (by the device's clock). A value that can't be read is dropped and the car is still saved, so it never causes a 422. It takes no part in the Idempotency-Key comparison: a retry that reads another position is the same car.
 

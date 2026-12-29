@@ -152,7 +152,7 @@ Licence-disc decoding shares the bounded image executor with other image transfo
 
 The texted scan link now reads "TradeApp: scan the licence disc here". The link, its 30 minutes and the sign-in check are unchanged.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 Attaching a disc to a saved car returns the car without its `loaded_location`, for every role. A disc scanned on a phone for a form open on a computer doesn't bring the phone's position: the car keeps the position of the device that has the form.
 

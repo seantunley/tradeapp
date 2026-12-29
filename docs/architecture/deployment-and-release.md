@@ -743,7 +743,7 @@ through this once.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
    that the 90 seconds and the change run again.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 Any order is safe: an older server ignores the field and an older app doesn't send it. The web headers and the web app must come from the same release, or the browser refuses every position without asking and cars are saved as "denied". A release is checked by loading a car and reading "Loaded from" on its admin page. iOS and Android need a new store build, because `expo-location` is native code; the store privacy forms must then declare precise location.
 

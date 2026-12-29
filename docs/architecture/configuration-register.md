@@ -547,15 +547,17 @@ No new setting, secret or switch. These limits are constants in the code:
 | `CALL_OVER` | 10 minutes for a factory options or service history order, and for any VIN Reports order except ownership: the next request takes it over | [report_catalog.py](../../backend/core/report_catalog.py) |
 | `MAX_YEARS` | 15 production years in one live listings search | [live_listings.py](../../backend/services/live_listings.py) |
 
+The makes that may order factory options are constants too, with no setting: `OUTVIN_SUPPORTED_MAKES` in [outvin_client.py](../../backend/services/outvin_client.py), `supported_makes` in the report catalogue and `OUTVIN_MAKES` in the app. Volkswagen, Audi, Skoda and Seat left them on 29 December 2026 (#1601).
+
 The Porsche VIN decode takes the model year from the years its model was built. A 997 or 987 with year code B or C is a 2011 or 2012 car.
 
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
-## Each site's own names (#1582, in review)
+## Each site's own names (#1582)
 
-No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
+No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
 
 ## Advert details (#1529)
 
@@ -591,7 +593,7 @@ The app's display name, the register's descriptions and the default labels spell
 
 How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
 
