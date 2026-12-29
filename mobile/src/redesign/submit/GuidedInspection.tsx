@@ -13,6 +13,7 @@ import { InspectionModeOptions, INSPECTION_MODE_LABELS } from "./InspectionModeO
 import { readAppConfig } from "@/src/utils/appConfig";
 import { apiFetch } from "@/src/api";
 import { connectInspectionVoice, voiceFailureMessage, type VoiceConnection, type VoiceStatus } from "@/src/features/submit/inspectionVoice";
+import { DECORATIVE } from "../InfoIcon";
 import { C, HOME, radius } from "../tokens";
 import { TYPE, body } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
@@ -36,7 +37,7 @@ const STATUS_TEXT: Record<Status,string> = {
  * No remote image, animation loop, camera stream or extra bundle dependency.
  */
 function ScanArt() {
-  return <Svg width={108} height={116} viewBox="0 0 108 116" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+  return <Svg width={108} height={116} viewBox="0 0 108 116" {...DECORATIVE}>
     <Defs>
       <ArtGradient id="inspect-metal" x1="0" y1="0" x2="1" y2="1">
         <Stop offset="0" stopColor="#C2EDE0" /><Stop offset="0.22" stopColor="#536E6B" /><Stop offset="0.55" stopColor="#142524" /><Stop offset="1" stopColor="#567B6F" />
