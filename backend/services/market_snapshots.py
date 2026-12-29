@@ -203,8 +203,21 @@ async def expire():
                                                "observed_at": {"$lt": cutoff}})
 
 
-async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id):
-    """Serve current data immediately. Older, nonempty observations may bridge one asynchronous refresh."""
+async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id, *, poll=False):
+    """Serve current data immediately. Older, nonempty observations may bridge one asynchronous refresh.
+
+    A poll never starts a read. The first answer may have come from here, long after its Redis result expired, so a poll
+    that finds none there is given the same saved result again (#1603)."""
+    if poll:
+        state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id, poll=True)
+        if result is None:
+            try:
+                local = await lookup(source, make, model, criteria)
+            except ReadUnavailable:
+                local = None
+            if local:
+                return "ok", local
+        return state, result
     try:
         local = await lookup(source, make, model, criteria)
     except ReadUnavailable:

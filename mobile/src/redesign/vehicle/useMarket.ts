@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 
 import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
+import { useListingRatingVersion } from "@/src/features/vehicle/listingRating";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
 import { LISTING_ORDER, SITE_META, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -83,7 +84,8 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
   // A valuation can be corrected in place. Only changes to the search or comparison year require new figures.
   const [found, setFound] = useState<{ key?: string; sites: Record<string, Found> }>({ sites: {} });
   const generation = authGeneration();
-  const key = sub?.id ? JSON.stringify([generation, sub.id, sub.make_name, sub.model_name, sub.derivative_name,
+  const rating = useListingRatingVersion();
+  const key = sub?.id ? JSON.stringify([generation, rating, sub.id, sub.make_name, sub.model_name, sub.derivative_name,
     sub.year_of_production ?? sub.year, sub.variant_manufacture_range?.min, sub.variant_manufacture_range?.max,
     sub.fuel_type, sub.transmission, sub.mm_code]) : undefined;
   useEffect(() => {

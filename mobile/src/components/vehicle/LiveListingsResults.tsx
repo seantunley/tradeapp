@@ -46,11 +46,13 @@ type Result = {
   // "link": a site TradeAPP doesn't read (Cars.co.za, #341); its own search opens in the in-app browser.
   status: "ok" | "unavailable" | "disabled" | "link"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
-  criteria?: { fuel?: string | null; transmission?: string | null };
+  criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
   car?: { trim: string; trim_key: string; generation: string | null };
   fetched_at?: number;
   older_observation?: boolean;
+  /** The years beside the car's own were read too (#1603): they follow it in their own section. */
+  nearby?: boolean;
 };
 
 // ---- Filters (#377): match, year, trim and generation, each "all" or one value; every figure is worked out on the
@@ -148,6 +150,12 @@ export function openingFilters(all: Listing[], carYear?: number | null): Filters
 export const similarBelow = (all: Listing[], f: Filters) =>
   f.match === "exact" ? applyFilters(all, { ...f, match: "similar" }).filter((l) => l.match !== "exact") : [];
 
+/** The other years' adverts the server read beside the car's own year (few adverts of its own, owner, 29 Dec 2026,
+ *  #1603): the exact ones first, then other trims with the same engine, fuel and gearbox. Never in the figures. */
+export const nearbyYears = (all: Listing[], carYear?: number | null) =>
+  applyFilters(all, { match: "similar", year: ALL, trim: ALL, gen: ALL }).filter((l) => yearOf(l) && yearOf(l) !== Number(carYear))
+    .sort((a, b) => Number(b.match === "exact") - Number(a.match === "exact"));
+
 /** "2022" or "2022–2024". */
 export const yearSpan = (o: { from: number; to: number }) => (o.from === o.to ? String(o.from) : `${o.from}–${o.to}`);
 
@@ -186,6 +194,10 @@ export type LiveListingsResultsProps = {
   skin?: { styles: (wide: boolean) => ListingsStyles };
 };
 
+const yearsOf = (found: Listing[]) => {
+  const all = found.map((l) => yearOf(l) as number);
+  return { from: Math.min(...all), to: Math.max(...all) };
+};
 const km = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("en-ZA")} km`);
 const openSafe = (url: unknown, site: ListingsSite) => {
   const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
@@ -206,7 +218,7 @@ export function LiveListingsResults({
   const key = names && year
     ? `${generation}|${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}|${model || ""}|${carYear ?? ""}|${submissionId ?? ""}`
     : null;
-  const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string; pending?: boolean; link?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string; pending?: boolean; more?: boolean; link?: string } | null>(null);
   const [attempt, setAttempt] = useState(0); // "Try again" re-runs the search
   // The filters chosen belong to one search; a new vehicle or site starts on the default view (this car, exact).
   // The pop-up unmounts this when closed, so each opening starts there too.
@@ -223,16 +235,19 @@ export function LiveListingsResults({
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
-    // The car's own year is searched first; its production years only when it has no exact advert (#1483).
+    // The car's own year is searched first (#1483), and with few adverts the years beside it too (#1603).
     if (Number.isInteger(Number(carYear)) && Number(carYear) > 0) qs.set("car_year", String(Number(carYear)));
     let link: string | undefined;
-    readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (url) => {
-      link = safeListingUrl(url, site) || SITE_SEARCH[site];
-      if (isCurrent()) setLoaded({ key, pending: true, link });
+    readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (part: Result) => {
+      link = safeListingUrl(part.search_url, site) || SITE_SEARCH[site];
+      // The car's own year may be here already, with the years beside it still to come.
+      if (isCurrent()) setLoaded((was) => Array.isArray(part.listings) ? { key, result: { ...part, status: "ok" }, more: true, link }
+        : was?.key === key && was.more ? was : { key, pending: true, link });
     }).then(result => {
-      if (isCurrent()) setLoaded({ key, result, link });
+      // Adverts already on screen stay, whatever the last answer is: only the other years are missing.
+      if (isCurrent()) setLoaded((was) => result?.status !== "ok" && was?.key === key && was.more ? { ...was, more: false } : { key, result, link });
     }).catch((e: Error) => {
-      if (isCurrent()) setLoaded({ key, link, error: e?.message || "Could not load listings" });
+      if (isCurrent()) setLoaded((was) => was?.key === key && was.more ? { ...was, more: false } : { key, link, error: e?.message || "Could not load listings" });
     });
     return () => { live = false; controller.abort(); };
     // names/derivative are folded into `key`
@@ -243,10 +258,14 @@ export function LiveListingsResults({
   const r = current?.result;
   const all = r?.status === "ok" && Array.isArray(r.listings) ? r.listings : [];
   const picked = chosen.key === key; // the person has chosen a filter themselves
-  const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
+  // With the years beside it in their own section, the figures are the own year's or there are none (#1603).
+  const f: Filters = { ...(r?.nearby ? defaultFilters(carYear) : openingFilters(all, carYear)), ...(picked ? chosen.f : {}) };
   const opened = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
-  const rows = applyFilters(all, f);
-  const similar = picked && "match" in chosen.f ? [] : similarBelow(all, f);
+  // Whatever the filters show, the car's own year comes first (#1603).
+  const ownFirst = (found: Listing[]) => found.sort((a, b) => Number(yearOf(b) === Number(carYear)) - Number(yearOf(a) === Number(carYear)));
+  const rows = ownFirst(applyFilters(all, f));
+  const similar = picked && "match" in chosen.f ? [] : ownFirst(similarBelow(all, f));
+  const nearby = !picked && r?.nearby && f.year === String(carYear) ? nearbyYears(all, carYear) : [];
   // The car has a place only among the adverts it is placed by: the exact matches of its own year.
   const ownView = f.match === "exact" && !!carYear && f.year === String(carYear);
   const mileage = placed?.mileage ?? null;
@@ -258,7 +277,7 @@ export function LiveListingsResults({
     el?.scrollIntoView({ block: "center" });
     el?.focus({ preventScroll: true });
   };
-  const details = useAdvertDetails(key, site === "autotrader" ? [...rows, ...similar].filter((l) => safeListingUrl(l.url, site)).map((l) => l.url) : []);
+  const details = useAdvertDetails(key, site === "autotrader" ? [...rows, ...similar, ...nearby].filter((l) => safeListingUrl(l.url, site)).map((l) => l.url) : []);
   const [reading, setReading] = useState<{ open: boolean; l: Listing } | null>(null);
   const nameOf = (l: Listing) => `${l.year ?? ""} ${names?.make} ${names?.model} ${l.variant}`.trim();
   const card = (l: Listing, testID?: string) => (
@@ -271,7 +290,7 @@ export function LiveListingsResults({
       <RNImage source={meta.logo} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
       <View style={{ flex: 1 }}>
         <Text style={styles.heading} numberOfLines={1}>
-          {years} {names?.make} {names?.model}
+          {r?.criteria ? yearSpan({ from: r.criteria.year_from, to: r.criteria.year_to }) : years} {names?.make} {names?.model}
         </Text>
         <Text style={styles.sub}>{sub}</Text>
       </View>
@@ -334,7 +353,7 @@ export function LiveListingsResults({
         Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
       </Text>}
       {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
-        site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
+        site === "autotrader" ? (r.criteria?.rating === 0 ? "all dealers" : `dealers rated ${r.criteria?.rating ?? 3}+`) : null, "asking prices"].filter(Boolean).join(" · "))}
       <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
       {DIMS.map((d) => {
         if ((d === "trim" || d === "gen") && f.match !== ALL) return null;  // the match already fixes them
@@ -382,7 +401,7 @@ export function LiveListingsResults({
         <Text style={styles.note} testID="live-listings-none">
           {!all.length ? "No listings found for this search right now."
             : f.match === "exact"
-              ? `No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure.${similar.length ? " Similar adverts are listed below." : ""}`
+              ? `No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure.${similar.length || nearby.length ? " Similar adverts are listed below." : ""}`
               : "No adverts match these filters."}
         </Text>
       ) : (
@@ -428,11 +447,21 @@ export function LiveListingsResults({
           {similar.map((l) => card(l, "live-listings-similar-row"))}
         </View>
       ) : null}
+      {nearby.length ? (
+        <View testID="live-listings-nearby">
+          <Text style={styles.sectionTitle}>
+            {`${nearby.length} from other years (${yearSpan(yearsOf(nearby))})`}
+          </Text>
+          <Text style={styles.note}>{`Few adverts are from ${carYear}, so these years are listed too. They are not in the figures above.`}</Text>
+          {nearby.map((l) => card(l, "live-listings-nearby-row"))}
+        </View>
+      ) : null}
+      {current.more ? <Text style={styles.note} accessibilityLiveRegion="polite" testID="live-listings-more">Looking for adverts from the years around {carYear}…</Text> : null}
       <Text style={styles.note}>
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} SAST` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown
-        {similar.length ? " above them, never the similar listings below." : "."}
+        {similar.length || nearby.length ? " above them, never the listings below." : "."}
         {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs. It may leave out its generation, drive or body, so check the advert itself."}
       </Text>
       {reading ? (

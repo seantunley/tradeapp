@@ -14,6 +14,7 @@ import { Btn } from "../ui";
 import { NotificationsCard, SecurityCard } from "./cards";
 import { InspectionAssistantSetting } from "./InspectionAssistantSetting";
 import { ReconPreference } from "../recon/preference";
+import { ListingRating } from "./ListingRating";
 import { cards, fullName, initials, NOT_SET, roleLine, type Row } from "./model";
 import type { ProfileView } from "./ProfileRedesign";
 
@@ -130,7 +131,7 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
           <NotificationsCard inline />
         </SectionRow>
         {user.role === "dealer" ? <InspectionAssistantSetting userId={user.id} /> : null}
-        {user.role === "dealer" ? <ReconPreference /> : null}
+        {user.role === "dealer" ? <><ReconPreference /><ListingRating /></> : null}
         <View style={[p.row, s.row]} testID="profile-referral">
           <View style={s.icon}><NavIcon name="share" color={C.paper} size={19} /></View>
           <View style={p.grow}>

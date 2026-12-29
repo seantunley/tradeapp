@@ -109,7 +109,13 @@ def fingerprint(make: str, model: str, x: dict) -> Optional[str]:
 
 
 def search_key(source: str, make: str, model: str, c: "ll.Criteria") -> str:
-    return "|".join(str(v).lower() for v in (source, make, model, *c))
+    return "|".join(str(v).lower() for v in (source, make, model, *c.wire()))
+
+
+def _fields(c: "ll.Criteria") -> dict:
+    """The criteria as kept: never the rating, which is one person's choice (#1604). Everything here is read at the
+    default."""
+    return {k: v for k, v in c._asdict().items() if k != "rating"}
 
 
 def _append(history, field: str, value, at: str) -> list:
@@ -123,9 +129,14 @@ def _merged(cur: Optional[dict], x: dict, make: str, model: str, c: "ll.Criteria
             submission_id: Optional[str]) -> dict:
     """The advert's record after this observation (cur: the record so far, or None)."""
     cur = cur or {}
+    search = {"make": make, "model": model, **_fields(c)}
+    was = cur.get("search") or {}
+    if (was and all(was.get(k) == search[k] for k in ("make", "model", "fuel", "transmission"))
+            and c.year_from <= was["year_from"] and was["year_to"] <= c.year_to):
+        search, key = was, cur["search_key"]  # a wider look at the years around (#1603): its own search still vouches for it
     subs = [s for s in cur.get("submission_ids") or [] if s != submission_id] + ([submission_id] if submission_id else [])
     return {**{k: x.get(k) for k in _KEEP}, "make": make, "model": model, "fingerprint": fingerprint(make, model, x),
-            "search": {"make": make, "model": model, **c._asdict()}, "search_key": key,
+            "search": search, "search_key": key,
             "id": cur.get("id") or str(uuid.uuid4()), "first_seen_at": cur.get("first_seen_at") or at,
             "last_seen_at": at, "status": "active", "submission_ids": subs[-SUBMISSIONS_MAX:],
             **{history: _append(cur.get(history), field, x.get(field), at) for field, history in _HISTORY}}
@@ -180,8 +191,8 @@ def store_soon(source: str, make: str, model: str, c: "ll.Criteria", listings: l
     """Store a fresh read in the background (live_listings.on_fresh_read). `observed_at`: when the site answered (epoch
     seconds), recorded as the observation's time however late the store runs. Never raises; when MAX_PENDING stores
     are already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
-    if not storing() or source in link_only():
-        return
+    if not storing() or source in link_only() or c.rating != ll.DEFAULT_RATING:
+        return  # a read at someone's own rating (#1604) isn't the market as we follow it
     if len(_pending) >= MAX_PENDING:
         stats["skipped"] += 1
         logger.warning("Market listings: storage is behind, a %s read was not stored", source)
@@ -216,7 +227,7 @@ async def remember_search(submission_id: str, source: str, make: str, model: str
     await db[SEARCHES].update_one(
         {"id": f"{submission_id}:{source}"},
         {"$set": {"submission_id": submission_id, "source": source, "make": make, "model": model,
-                  "criteria": c._asdict(), "derivative": derivative[:120], "opened_at": _ts()},
+                  "criteria": _fields(c), "derivative": derivative[:120], "opened_at": _ts()},
          "$setOnInsert": {"created_at": _ts(), "checked_at": ""}},  # "" sorts first: a new search is checked soonest
         upsert=True)
     if os.getenv("MARKET_LOCAL_READS") == "1":
