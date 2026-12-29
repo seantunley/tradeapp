@@ -20,3 +20,7 @@ docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | The status
 docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | Recent finished cars in My Valuations (#1606). Only that passage was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | Cars.co.za no longer shares WeBuyCars' model names (#1607). Only that sentence was checked. |
 docs/modules/inspection-assistance.md	| 2026-12-29 | {version} | The start screen's drawing is skipped by screen readers. Only that sentence was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | Valuation history and Deal outcomes show My offer (#1609). Only the changed sentences were checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | Deal outcomes shows My Offer (#1609). Only the changed sentences were checked. |
+docs/architecture/api-architecture.md	| 2026-12-29 | {version} | Sorting by My Offer (#1609). Only the changed sentences were checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-29 | {version} | The Deal outcomes figure (#1609). Only that sentence was checked. |

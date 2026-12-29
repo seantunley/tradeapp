@@ -510,8 +510,8 @@ Three more dealer lists use the body and paging of `POST /api/vehicle-page`. Eac
 | Read | Contract |
 | --- | --- |
 | `POST /api/vehicle-page` with `current: true` | Get cover's Current valuations: open cars still in the live feed. `sort: "activity"` puts the latest cover activity first. |
-| `POST /api/vehicle-page` with `history: true, finished: true` | Valuation History (#1536): the cars that left My Valuations, dated and sorted (`sort: "closed"`) by when their outcome was recorded. Without `finished` the answer is every car, as before, for older apps. |
-| `POST /api/stats/deal-outcomes/page` | One `bucket` of the Deal outcomes report with the report's figures and counts. `snapshot: true` skips closing long-expired open cars, which a visit does first, as the GET does. The access rules and the 90 days are those of the GET. |
+| `POST /api/vehicle-page` with `history: true, finished: true` | Valuation History (#1536): the cars that left My Valuations, dated and sorted (`sort: "closed"`) by when their outcome was recorded. Without `finished` the answer is every car, as before, for older apps. `sort: "val"` sorts by My Offer, and the export carries it (#1609, in review). |
+| `POST /api/stats/deal-outcomes/page` | One `bucket` of the Deal outcomes report with the report's figures and counts. `sort: "fig"` sorts by My Offer (`dealer_offer_zar`; #1609, in review). `snapshot: true` skips closing long-expired open cars, which a visit does first, as the GET does. The access rules and the 90 days are those of the GET. |
 | `POST /api/cover/deadlines` | Give cover's Cover deadlines, for cover agents: every cover the caller gave, those closing first at the top. `filter` is `all`, `standing` or `history`. The answer has each filter's count, the figures, the size of each group and `changes_at`, the next moment a car changes group. A cover counts only when its agent and car IDs are plain text and exactly one car has that ID, as in Cover History; the cards apply the same rule again. |
 | `POST /api/trading-desk/deadlines` | The same for covers given at the dealership in view, with the trading desk's access checks. |
 

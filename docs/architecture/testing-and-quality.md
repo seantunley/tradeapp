@@ -446,7 +446,7 @@ The wheel tests check independent tyre and rim photos, zero and fractional tread
 
 ## Deal outcome and profit removal checks (#833)
 
-`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows the recorded value and that no Profit column or signed figure appears.
+`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows My Offer and that no Profit column or signed figure appears.
 
 ## Dealer sign-in regression checks (#398)
 

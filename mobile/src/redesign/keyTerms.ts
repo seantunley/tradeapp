@@ -17,10 +17,6 @@ export const TRADE_TIP = tip("tip-trade", "About trade value",
 export const RETAIL_TIP = tip("tip-retail", "About retail value",
   "TransUnion's retail value: roughly what a dealer would ask a customer for this car. It is a reference beside the trade value.");
 
-export const VALUATION_TIP = tip("tip-valuation", "About the recorded value",
-  "The value recorded on this car: TransUnion's trade value, accepted when the car was submitted. TradeApp gives no valuation of its own. "
-  + "An older car may show an offer recorded before that.");
-
 export const MATCH_TIP = tip("tip-match", "About match",
   "Which live adverts count in the figures. Exact match: the same trim, with the fuel and gearbox stated and nothing that differs. "
   + "Same trim, not confirmed: adds adverts of this trim that don't state their fuel or gearbox. "

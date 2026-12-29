@@ -152,7 +152,7 @@ export const FAQ: readonly Faq[] = [
   ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose what to include and select Generate PDF. Covering dealers open it from the vehicle in Give cover."],
   ["Reports & values", "Which Trust Report do I give the customer?", "Use the Customer copy with or without Purchase Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],
   ["Reports & values", "How do I choose the reports in a Trust Report?", "Open your vehicle and select Trust Report. Under Reports in this Trust Report, tick the ones you want, or select Run all, then select Order and generate PDF. A report the vehicle already has is used again, not ordered again. You can come back later and add more."],
-  ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. It appears only when you switch on Purchase Offer."],
+  ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. Your dealership also sees it in My Valuations, Valuation History and Deal outcomes. In a report it appears only when you switch on Purchase Offer."],
   ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeApp marks it in amber. The estimate uses the M&M code, year and model."],
   ["Reports & values", "What does Check valuation mean?", "TradeApp has declined this valuation. Open the vehicle to check its details, or contact support."],
   ["Reports & values", "Where do I find Reports?", "On a computer, open Settings in the menu, then Reports. On a phone, open More, then Reports."],
