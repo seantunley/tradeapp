@@ -5,7 +5,7 @@ import { siteNames } from "@/src/features/vehicle/liveListingsNames";
 describe("open-top cars listed as their own model", () => {
   it("an E 220d Cabriolet is searched as WeBuyCars' E Class Cabriolet", () => {
     expect(siteNames("webuycars", "Mercedes-Benz", "E CLASS 2002 - ON / CLS", "E 220d CABRIOLET")?.model).toBe("E Class Cabriolet");
-    expect(siteNames("carscoza", "Mercedes-Benz", "E CLASS 2002 - ON / CLS", "E 220d CABRIOLET")?.model).toBe("E Class Cabriolet");
+    expect(siteNames("carscoza", "Mercedes-Benz", "E CLASS 2002 - ON / CLS", "E 220d CABRIOLET")?.model).toBe("E-Class"); // no model of its own there
   });
   it("a Cabrio or Convertible gets the site's own spelling", () => {
     expect(siteNames("webuycars", "Mini", "COOPER", "COOPER S CABRIO")?.model).toBe("Cooper Convertible");

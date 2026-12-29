@@ -20,10 +20,10 @@ function startOf(names: string[], text: string): string | null {
 }
 
 // Cars whose own name doesn't say which model a site files them under. [make, "MODEL | DERIVATIVE", names to try]:
-// the first name the site has wins, so one row serves both sites. Read from the sites' own lists on 28 Dec 2026.
+// the first name the site has wins, so one row serves every site. Read from the sites' own lists on 28 Dec 2026.
 export const FILED: [make: string, car: RegExp, names: string[]][] = [
   ["Abarth", /\| (?:ABARTH )?(500|595|695)\b/, ["$1", "500/695"]],
-  ["BMW", /\| GRAN TURISMO/, ["5 Series Gran Turismo", "5 Series"]],
+  ["BMW", /\| GRAN TURISMO/, ["5 Series Gran Turismo", "5 Series GT", "5 Series"]],
   ["BMW", /\| 6\d\d\w* GRAN TURISMO/, ["6 Series Gran Turismo", "6 Series"]],
   ["BMW", /\| 3\d\d\w* GT\b/, ["3 Series GT"]],
   ["BMW", /ACTIVE TOURER/, ["2 Series Active Tourer", "2 Series Active Tour"]],
@@ -32,17 +32,22 @@ export const FILED: [make: string, car: RegExp, names: string[]][] = [
   ["BYD", /\| SHARK/, ["Shark", "Shark 6"]],
   ["Chery", /TIGGO (4 )?CROSS/, ["Tiggo Cross"]],
   ["Chery", /\| TIGGO 4\b/, ["Tiggo 4", "Tiggo 4 Pro"]],
+  ["DFSK", /\bP\/U\b/, ["Pick-Up"]],
+  ["DFSK", /\bP\/V\b/, ["Panel Van"]],
   ["GWM", /\| 2\.\d .*HOVER/, ["Hover"]],
   ["GWM", /\| ORA [34]00/, ["Ora 03", "Ora"]],
   ["Geely", /\| RD6/, ["Riddara"]],
   ["Hyundai", /\| GRAND I10/, ["Grand i10", "i10"]],
-  ["Hyundai", /\| BAKKIE/, ["H-100", "H100"]],
+  ["Hyundai", /\| BAKKIE/, ["H-100", "H100", "H100 Bakkie"]],
+  ["Hyundai", /\| H100/, ["H100 Bakkie"]],
   ["iCaur", /\| O3T/, ["03T"]],
   ["Ineos", /./, ["Grenadier"]],
   ["Infiniti", /\| M\d.*Q70/, ["Q70"]],
-  ["Infiniti", /\| FX/, ["FX", "FX/QX70"]],
+  ["Infiniti", /\| FX/, ["FX", "FX/QX70", "QX70"]],
   ["Jaguar", /\| XKR/, ["XKR", "XK"]],
   ["KIA", /\| GRAND SEDONA/, ["Grand Sedona", "Sedona"]],
+  ["KIA", /\| K ?2[57]00/, ["K-Series Pick-Up"]],
+  ["Land Rover", /\| DEFENDER PUMA (90|110|130)/, ["Defender", "Defender $1"]],
   ["Land Rover", /EVOQUE/, ["Range Rover Evoque", "Evoque"]],
   ["Land Rover", /VELAR/, ["Range Rover Velar", "Velar"]],
   ["Land Rover", /\| FREELANDER (II|2)\b/, ["Freelander 2"]],
@@ -59,6 +64,7 @@ export const FILED: [make: string, car: RegExp, names: string[]][] = [
   ["Mini", /COUNTRYMAN/, ["Countryman", "Cooper Countryman"]],
   ["Mini", /PACEMAN/, ["Paceman", "Cooper Paceman"]],
   ["Mini", /CABRIO|CONVERT/, ["Convertible", "Cooper Convertible"]],
+  ["Mini", /\bCOUPE\b/, ["Coupe"]],
   // AutoTrader files the shape sold from 2024 under Cooper, and the hatches before it under Hatch.
   ["Mini", /\| COOPER (C|E|60|ESSENTIAL)\b|\(F6[56]\)/, ["Cooper"]],
   ["Mini", /\| (MINI )?(COOPER|ONE|JCW)\b/, ["Hatch"]],
@@ -82,6 +88,7 @@ export const FILED: [make: string, car: RegExp, names: string[]][] = [
   ["Volkswagen", /\| T([567])/, ["T$1", "Transporter"]],
   ["Volkswagen", /\| .*\bUP!/, ["Up"]],
   ["Volkswagen", /\| (VELOCITI|CHICO|TENACITI)/, ["Citi Golf", "Citi"]],
+  ["Volkswagen", /\| CADDY.*P\/U/, ["Caddy Pick-Up"]],
   ["Volkswagen", /VIVO/, ["Polo Vivo"]],
   ["Volkswagen", /\| POLO CROSS/, ["Cross Polo", "Polo"]],
   ["Volkswagen", /\| GOLF (VIII|8)\b/, ["Golf 8"]],
@@ -111,7 +118,7 @@ export function siteModel(names: string[], make: string, model: string, fullDeri
   const own = derivative.replace(new RegExp(`^${make.replace(/[^\w\s-]/g, "")}\\b\\s*`, "i"), "").trim();
   const car = `${model} | ${fullDerivative}`.toUpperCase();
   for (const [forMake, re, tries] of FILED) {
-    const m = forMake === make ? re.exec(car) : null;
+    const m = key(forMake) === key(make) ? re.exec(car) : null; // "KIA" is "Kia" on Cars.co.za
     const hit = m && tries.reduce<string | null>((got, t) => got ?? find(names, t.replace("$1", m[1] ?? "")), null);
     if (hit) return hit;
   }
@@ -133,11 +140,11 @@ export function siteModel(names: string[], make: string, model: string, fullDeri
   return hit;
 }
 
-/** The make a site files the car under when it isn't ours: Omoda is a make of its own, and on AutoTrader so are AMG and
- *  Maybach (an "AMG Line" is a plain Mercedes). */
+/** The make a site files the car under when it isn't ours: Omoda is a make of its own, and on AutoTrader and Cars.co.za so are AMG
+ *  and Maybach (an "AMG Line" is a plain Mercedes). */
 export function filedMake(site: string, make: string, derivative: string): string {
   if (make === "Chery" && /^OMODA\b/i.test(derivative)) return "Omoda";
-  if (site !== "autotrader" || make !== "Mercedes-Benz") return make;
+  if (site === "webuycars" || make !== "Mercedes-Benz") return make;
   if (/\bMAYBACH\b/i.test(derivative)) return "Mercedes-Maybach";
   return /^AMG |^[A-Z]{1,3} ?(35|43|45|53|55|63|65)\b/i.test(derivative) ? "Mercedes-AMG" : make;
 }

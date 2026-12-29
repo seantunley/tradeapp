@@ -28,7 +28,8 @@ MAX_RESULT = 384 * 1024
 # One version for every kept search result: here in Redis for 30 minutes and in market_snapshots for hours. Raise it
 # whenever advert_features or its trim/attribute rules change, or a kept advert gains a field: results kept from before
 # the release would go on without it. 2: WeBuyCars' condition (#1540). 3: power, seats and engine codes (#1582).
-FEATURE_VERSION = 3
+# 4: what a Cars.co.za advert says (#1607).
+FEATURE_VERSION = 4
 _FORMAT = f'D{{"v":{FEATURE_VERSION},'  # how a finished search of this version starts
 
 
@@ -53,7 +54,7 @@ def _valid(source, make, model, criteria):
         return (isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .+&'/!-]{0,39}", s)
                 and not re.search(r"(?i)\b[A-HJ-NPR-Z0-9]{17}\b|\d{9,}", s))
 
-    return (source in ll.SOURCES and source not in ll.LINK_ONLY and label(make) and label(model)
+    return (source in ll.SOURCES and label(make) and label(model)
             and type(criteria.year_from) is int and type(criteria.year_to) is int
             and 1950 <= criteria.year_from <= criteria.year_to <= date.today().year + 1
             and criteria.year_to - criteria.year_from <= ll.MAX_YEARS
@@ -290,6 +291,8 @@ def _public(data, source):
             item["photo"] = photo
         if row.get("condition"):  # WeBuyCars' own inspection, built field by field by webuycars_condition
             item["condition"] = row["condition"]
+        if row.get("advert"):  # Cars.co.za: carscoza_advert's fields, and a dealership's name (never a private seller's)
+            item.update(advert=row["advert"], seller=row.get("seller"))
         rows.append(item)
     answer = {k: data[k] for k in ("total_on_site", "read", "fetched_at")}
     answer["left_out"] = {k: data["left_out"][k] for k in ("duplicate", "other_vehicle", "year", "fuel_or_gearbox")}
@@ -457,7 +460,7 @@ async def _run():
                 loop.add_signal_handler(sig, stopping.set)
             except NotImplementedError:  # Windows uses asyncio.run's own interrupt handling
                 break
-        work = [asyncio.create_task(_consume(site)) for site in ll.SOURCES if site not in ll.LINK_ONLY
+        work = [asyncio.create_task(_consume(site)) for site in ll.SOURCES
                 for _ in range(net.PER_SITE_CONCURRENCY)]
         work.append(asyncio.create_task(scale_store.heartbeat("market")))
         logger.info("Market worker listening")

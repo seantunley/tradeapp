@@ -64,14 +64,11 @@ def timed(stage: str):
 
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
-# Sites TradeAPP never reads: Cars.co.za refuses requests from our servers (403 from Railway, 5 December 2026), and
-# getting round that would evade its access control. The app opens its search in the in-app browser instead (#341).
-LINK_ONLY = frozenset({"carscoza"})
 MAX_PAGES = 3          # up to ~75 listings per site; enough for a summary, light on the sites
 MAX_ROWS = 25 * MAX_PAGES  # per site, after the pages are put together
 MAX_SEARCHES_IN_FLIGHT = 12  # active public searches, with separate per-site limits in live_listings_net
 MAX_SEARCHES_WAITING = 188  # up to 200 distinct keys including active work, never 200 outbound requests
-MAX_PENDING_PER_USER = 4  # two interactive comparisons across two sites
+MAX_PENDING_PER_USER = 6  # two interactive comparisons across three sites
 QUEUE_WAIT_S = 2.0
 CARD_WAIT_S = 20.0  # nonblocking tiles can use more of the same 25-second total deadline
 SHARED_WAIT_S = 2.5  # how long one request waits for a search in the shared queue before it says "not yet" (#1565)
@@ -250,8 +247,9 @@ def names_vehicle(url: str, make: str, model: str, variant: str = "") -> bool:
         # Generation is a qualifier on the same model. A longer model such as Corolla Cross is a different car.
         wanted = _slug(model)
         return bool(wanted and re.fullmatch(re.escape(wanted) + r"(?:-gen(?:eration)?-?[0-9]{1,2})?", _slug(segs[2])))
-    path = "-" + re.sub(r"[^a-z0-9]+", "-", unquote(urlsplit(url).path).lower()) + "-"
-    return f"-{_slug(make)}-{_slug(model)}-" in path
+    # A Cars.co.za link runs the model and the variant together, so parse_carscoza has checked the model by its field.
+    dashed = lambda s: "-" + re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") + "-"  # noqa: E731
+    return dashed(f"{make} {model}") in dashed(unquote(parts.path))
 
 
 def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
@@ -425,7 +423,22 @@ def carscoza_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
     return "https://www.cars.co.za/usedcars/?" + urlencode(qs)
 
 
-def parse_carscoza(html: str) -> tuple[list[dict], int]:
+# Sellers can type anything in the condition ("Cash only", "F/plan"): only a grade is shown as one.
+CARSCOZA_GRADES = {"New", "Excellent", "Very good", "Good", "Fair", "Average", "As expected", "Below average", "Poor"}
+
+
+def carscoza_advert(a: dict) -> dict:
+    """What the advert says beside the car itself, all of it in the search answer (#1607): the condition and roadworthy
+    the seller chose, the seller's note, and what that note says happened to the car (as on AutoTrader, #1529)."""
+    from services import advert_details  # it reads through this module
+    note = advert_details.note_text(a.get("description"), 2000)  # the longest seen is 1 705
+    grade = _sentence(a.get("condition"), 40)
+    return {"condition": grade if grade in CARSCOZA_GRADES else None, "roadworthy": {"1": True, "0": False}.get(str(a.get("roadworthy"))),
+            "note": note, "warnings": advert_details.warnings(note)}
+
+
+def parse_carscoza(html: str, make: str, model: str) -> tuple[list[dict], Optional[int]]:
+    """(listings, the site's total or None). An advert its own fields name as another car is left out."""
     m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
     if not m:
         raise SiteUnavailable("Cars.co.za page has no result data (layout changed)")
@@ -435,39 +448,44 @@ def parse_carscoza(html: str) -> tuple[list[dict], int]:
     except (KeyError, TypeError, ValueError, AssertionError) as e:
         raise SiteUnavailable("Cars.co.za result data has an unexpected shape") from e
 
+    name = lambda *words: re.sub(r"[^a-z0-9]", "", "".join(str(w) for w in words).lower())  # noqa: E731
+
     def build(x):                                # meta.featured_listings are adverts (any year): skipped
         a = x.get("attributes") if isinstance(x.get("attributes"), dict) else {}
+        if name(a.get("make"), a.get("model")) != name(make, model):
+            return None
         img = a.get("image") if isinstance(a.get("image"), dict) else {}
-        photo = (f"https://img-ik.cars.co.za/{quote(str(img['path']))}/{quote(str(img['name']))}"
-                 f"{quote(str(img.get('extension', '.jpg')))}?v={quote(str(img.get('version', '')))}"
-                 "&tr=w-420,f-auto,q-70") if img.get("path") and img.get("name") else None
-        tags = ", ".join(t for tag in a.get("vehicle_tags") or [] for t in str(tag).split(",") if t.strip())
-        return _listing(year=a.get("year"), variant=a.get("variant"), price=a.get("price"),
+        # The size sits in the path: a kept link loses its query, and the full photo is four times as heavy.
+        photo = (f"https://img-ik.cars.co.za/tr:w-420,f-auto,q-70/{quote(str(img['path']))}/{quote(str(img['name']))}"
+                 f"{quote(str(img.get('extension', '.jpg')))}") if img.get("path") and img.get("name") else None
+        row = _listing(year=a.get("year"), variant=a.get("variant"), price=a.get("price"),
                         mileage=a.get("mileage"), colour=a.get("colour"), site="carscoza",
                         location=a.get("agent_locality") or a.get("province"), url=a.get("website_url"),
                         photo=photo, transmission=a.get("transmission"), fuel=a.get("fuel_type"),
                         body=a.get("body_type"),
-                        seller=a.get("agent_name") if a.get("seller_type") == "agent" else "Private seller",
-                        note=tags.capitalize() or None)
+                        seller=a.get("agent_name") if a.get("seller_type") == "agent" else "Private seller")
+        return row and {**row, "advert": carscoza_advert(a)}
 
     out = _rows(res.get("data"), build)
     meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
-    return out, _count(meta.get("total"), len(out))
+    return out, _count(meta.get("total"), None)
 
 
-async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
-    # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES). No `exact`: its
-    # total falls back to what was parsed, so a Cars.co.za read is never taken as covering every result.
-    listings: list[dict] = []
-    total, page = 1, 1
-    while len(listings) < min(total, MAX_ROWS) and page <= MAX_PAGES:
+CARSCOZA_PAGE = 20  # adverts on one of its pages
+
+
+async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+    async def read(page: int):
         html = (await net.fetch("carscoza", "GET", carscoza_url(make, model, c, page))).decode("utf-8", "replace")
-        got, total = parse_carscoza(html)
-        if not got:
-            break
-        listings += got
-        page += 1
-    return listings, total
+        return parse_carscoza(html, make, model)
+
+    # As _autotrader: the first page says how many there are, and the others are read together, two at a time.
+    first = await read(1)
+    pages = min(math.ceil((first[1] or 0) / CARSCOZA_PAGE), MAX_PAGES)
+    got = [first, *await asyncio.gather(*(read(page) for page in range(2, pages + 1)))]
+    listings = [row for rows, _total in got for row in rows]
+    total = got[-1][1]
+    return listings, len(listings) if total is None else total, all(t is not None for _rows, t in got)
 
 
 _FETCH = {"autotrader": _autotrader, "webuycars": _webuycars, "carscoza": _carscoza}
@@ -738,7 +756,8 @@ def criteria_for(sub: dict) -> Optional[Criteria]:
                     normalise_transmission(sub.get("transmission")))
 
 
-ESTIMATE_SOURCES = ("autotrader", "webuycars")  # the market estimate never reads Cars.co.za (link only, #341)
+# Never Cars.co.za: many dealers put one car on both sites, and it would count twice (owner, 29 Dec 2026, #1607).
+ESTIMATE_SOURCES = ("autotrader", "webuycars")
 
 
 def _alnum(s: str) -> str:
@@ -926,8 +945,6 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
-    if source in LINK_ONLY:  # never read: the dealer opens the site's own search (owner's decision, #341)
-        return {**down, "status": "link", "message": f"{SITE_NAMES[source]}'s results open on their own site."}
     if not enabled():
         return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
                 f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
@@ -1286,14 +1303,11 @@ async def comparables(source: str, make: str, model: str, derivative: str, year:
     - `wider_listings` / `wider_summary`: those plus the same advertised trim with an unconfirmed fuel, gearbox,
       generation, drive or body (match "wider", each with `unconfirmed`). Only for a view the dealer chooses to
       widen to, always labelled as wider; never a default figure or an estimate.
-    Reads through search(), so its cache, failed-search pause, budgets and per-site limits apply; a link-only site
-    (Cars.co.za) is never read. `make`/`model` are the site's own names, as for search(); `car_model` the car's own;
+    Reads through search(), so its cache, failed-search pause, budgets and per-site limits apply. `make`/`model` are the site's own names, as for search(); `car_model` the car's own;
     `drive_code` the catalogue's drive (describe)."""
     empty = {"source": source, "site": SITE_NAMES[source], "listings": [], "summary": summarise([]),
              "wider_listings": [], "wider_summary": summarise([]),
              "car": describe(derivative, make, model, car_model, drive_code)}
-    if source in LINK_ONLY:
-        return {**empty, "status": "link", "search_url": _SEARCH_URL[source](make, model, c)}
     res = await search(source, make, model, c, derivative, user_id=user_id, dealership_id=dealership_id,
                        car_model=car_model, drive_code=drive_code)
     if res.get("status") != "ok":

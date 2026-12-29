@@ -63,7 +63,7 @@ def test_missing_and_odd_values_are_left_empty():
                                                 "Last Updated": "yesterday"}), "1234567")
     assert out == {"owners": None, "service": None, "updated": None, "note": None, "warnings": []}
     assert ad._service("No Service History") == "None" and ad._service("Partial Service History") == "Partial"
-    assert ad._note(["x"]) is None and len(ad._note("a" * 9000)) == ad.NOTE_MAX + 1
+    assert ad.note_text(["x"]) is None and len(ad.note_text("a" * 9000)) == ad.NOTE_MAX + 1
 
 
 def test_another_advert_is_never_shown_and_a_changed_page_is_a_fault():

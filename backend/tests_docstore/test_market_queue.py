@@ -34,7 +34,6 @@ def test_missing_store_never_falls_back_to_local_work_or_cached_data(monkeypatch
     monkeypatch.setattr(ll, "_admitted", local)
     result = asyncio.run(ll.search(SITE, "Toyota", "Corolla", CAR, defer=True))
     assert result["status"] == "unavailable" and not calls
-    assert asyncio.run(ll.search("carscoza", "Toyota", "Corolla", CAR, defer=True))["status"] == "link"
 
 
 def test_queue_keeps_only_public_fields_and_canonical_criteria():
@@ -46,7 +45,10 @@ def test_queue_keeps_only_public_fields_and_canonical_criteria():
     assert "private" not in json.dumps(result)
     assert result["listings"][0]["url"].endswith("/1")
     assert not queue._valid(SITE, "Toyota", "WVWZZZ1KZAW000001", CAR)
-    assert not queue._valid("carscoza", "Toyota", "Corolla", CAR)
+    advert = {"condition": "Good", "roadworthy": True, "note": "One owner", "warnings": []}
+    cars = queue._public({**data, "listings": [{"url": "https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla/1/",
+                                                "seller": "A Motors", "note": "private", "advert": advert}]}, "carscoza")["listings"][0]
+    assert cars["advert"] == advert and cars["seller"] == "A Motors" and "note" not in cars
     assert queue._digest(SITE, "Toyota", "Corolla", CAR) == queue._digest(SITE, "TOYOTA", "COROLLA", CAR)
     assert queue._digest(SITE, "Toyota", "Corolla", CAR) != queue._digest(SITE, "Toyota", "Corolla", CAR._replace(fuel=None))
 
@@ -54,10 +56,11 @@ def test_queue_keeps_only_public_fields_and_canonical_criteria():
 @pytest.mark.parametrize("site,host,path", [
     ("autotrader", "img.autotrader.co.za", "/example/Fit420x315"),
     ("webuycars", "photos.webuycars.co.za", "/feed/example.jpg"),
+    ("carscoza", "img-ik.cars.co.za", "/tr:w-420,f-auto,q-70/carsimages/11.jpg"),
 ])
 def test_shared_photos_are_optional_and_source_scoped(site, host, path):
     photo = f"https://{host}{path}"
-    link = f"https://www.{site}.co.za/car-for-sale/1"
+    link = f"https://{next(iter(net.PAGES[site]))}/car-for-sale/1"
     other = "photos.webuycars.co.za" if site == SITE else "img.autotrader.co.za"
     rejected = [None, 123, link, f"https://{other}{path}", f"http://{host}{path}",
                 f"https://user@{host}{path}", f"https://{host}:444{path}",

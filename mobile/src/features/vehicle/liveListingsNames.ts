@@ -1,6 +1,7 @@
 // The make and model as each listings site names them, from our (Kredo) names, e.g. Kredo "COROLLA (E210)" ->
-// AutoTrader "Corolla". Uses the curated site catalogues; Cars.co.za uses the same display names as WeBuyCars.
+// AutoTrader "Corolla". Uses the curated site catalogues.
 import { AUTOTRADER_CATALOGUE, resolveAtMake } from "@/src/data/autotraderCatalogue";
+import { CARSCOZA_CATALOGUE, resolveCarsMake } from "@/src/data/carscozaCatalogue";
 import { WEBUYCARS_CATALOGUE, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
 import { modelLabel } from "@/src/utils/carName";
 
@@ -12,6 +13,12 @@ export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carsco
 const clean = (s?: string | null) => (s || "").replace(/\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
 
+const CATALOGUES: Record<ListingsSite, [(raw?: string | null) => string | null, Record<string, string[]>]> = {
+  autotrader: [resolveAtMake, AUTOTRADER_CATALOGUE],
+  webuycars: [resolveWbcMake, WEBUYCARS_CATALOGUE],
+  carscoza: [resolveCarsMake, CARSCOZA_CATALOGUE],
+};
+
 // The server names cars the same way for the market estimate (backend/services/site_names.py), from a copy of these
 // tables: siteNamesShared.test.ts checks both.
 export function siteNames(
@@ -21,8 +28,7 @@ export function siteNames(
   const model0 = modelLabel(clean(rawModel), clean(rawDerivative), make0); // titles' rules (#662): one source
   if (!make0 || !model0) return null;
   const derivative = clean(rawDerivative);
-  const [resolve, catalogue] = site === "autotrader"
-    ? [resolveAtMake, AUTOTRADER_CATALOGUE] : [resolveWbcMake, WEBUYCARS_CATALOGUE];
+  const [resolve, catalogue] = CATALOGUES[site];
   const ours = resolve(make0) || titleCase(make0);
   const pick = (make: string) => ({ make, model: siteModel(catalogue[make] ?? [], make, model0, rawDerivative ?? "") });
   const { make, model } = [filedMake(site, ours, derivative), ours].map(pick)

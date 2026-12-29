@@ -80,7 +80,7 @@ TU route pre-submit lookup user/dealer/vehicle-bound, quote24h, future skew120s,
 
 ## 5. Market listing outbound and retention contract
 
-[services/live_listings_net.py](../../backend/services/live_listings_net.py) approved HTTPS hosts by site and purpose (page, fetch, image); no arbitrary user URL, trust_env=False, max2 same-site approved redirects, every hop counted. Response body cap4MiB, semaphore2/site, total600 outbound hops/hour/process, per user fresh20/600s, dealership60/600s, tracked identities bounded pruning5000. 403/429/503 -> pause site, honor Retry-After seconds/date with cap24h/default600s, no further hop after refusal. These are local limits not provider quota or permission to scrape. Respect separate data-source contractual permissions, do not circumvent refusal. LIVE_LISTINGS_ENABLED and MARKET_LISTINGS_STORE both needed for persistent trend data; default store off, cache hits/link-only no persistence. External host/permission/limits are source-defined not live confirmation.
+[services/live_listings_net.py](../../backend/services/live_listings_net.py) approved HTTPS hosts by site and purpose (page, fetch, image); no arbitrary user URL, trust_env=False, max2 same-site approved redirects, every hop counted. Response body cap4MiB, semaphore2/site, total600 outbound hops/hour/process, per user fresh30/600s, dealership90/600s, tracked identities bounded pruning5000. 403/429/503 -> pause site, honor Retry-After seconds/date with cap24h/default600s, no further hop after refusal. These are local limits not provider quota or permission to scrape. Respect separate data-source contractual permissions, do not circumvent refusal. LIVE_LISTINGS_ENABLED and MARKET_LISTINGS_STORE both needed for persistent trend data; default store off, cache hits/link-only no persistence. External host/permission/limits are source-defined not live confirmation.
 
 ```mermaid
 flowchart LR
@@ -329,7 +329,7 @@ flowchart TD
   C --> F
 ```
 
-The link-only source stays out of automatic requests. An explicit click uses its existing link endpoint. A failed eligibility check never starts a search on a forbidden car.
+All three sites are read this way (#1607). A failed eligibility check never starts a search on a forbidden car.
 
 ## Ownership report without its ownership section: one automatic re-order (#1114)
 
@@ -378,9 +378,9 @@ The security operator can compare queue_wait and queue_full with source_read in 
 
 ## Shared provider limits (#1304)
 
-Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. A worker that is told to stop ends a read under way, and asks again every 5 seconds until its loops have ended (#1539). Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
+Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. A worker that is told to stop ends a read under way, and asks again every 5 seconds until its loops have ended (#1539). Shared results exclude seller details and free-form notes, except for Cars.co.za, whose list page already carries them ([#1607](#carscoza-listings-1607-in-review)). The optional trends archive omits photo links and, on queued reads, vehicle associations.
 
-For detailed adverts, [market_queue.py](../../backend/services/market_queue.py) checks each optional photo against the source's HTTPS image hosts on publication and again on read (#1331). AutoTrader uses `img.autotrader.co.za` and WeBuyCars uses `photos.webuycars.co.za`. The temporary result keeps a printable ASCII URL with a nonempty path, limited to 512 characters after removing the query and fragment. The client checks the host again before displaying the photo. Missing photos cause no extra marketplace search.
+For detailed adverts, [market_queue.py](../../backend/services/market_queue.py) checks each optional photo against the source's HTTPS image hosts on publication and again on read (#1331). AutoTrader uses `img.autotrader.co.za`, WeBuyCars `photos.webuycars.co.za` and Cars.co.za `img-ik.cars.co.za`. The temporary result keeps a printable ASCII URL with a nonempty path, limited to 512 characters after removing the query and fragment. The client checks the host again before displaying the photo. Missing photos cause no extra marketplace search.
 
 ## Refreshing saved market searches (#1306)
 
@@ -391,6 +391,20 @@ The scheduler reuses searches an owning dealer opened in the past day for still-
 Within one search the service compares each pair of advert and vehicle trim labels once. It still checks each advert’s fuel, transmission and vehicle attributes separately, including when two adverts use identical trim wording. Private comparisons never enter the public snapshot. The full result, wider matches and exact matches preserve the original advert order before summarising. Each narrower set is a subset of the one before it, so identical counts allow those sets to share read-only summary figures for the response. Similar matches keep their own figures.
 
 Compare mixed fuel and transmission results, conflicting body types and different derivatives against the same saved observation. Run the 200 concurrent indexed lookups with the original data and threshold. Expect less benefit from adverts with distinct trims. An uncached external search still depends on provider throughput.
+
+## Cars.co.za listings (#1607, in review)
+
+Cars.co.za was a link only: on 5 December 2026 it refused the development server. On 29 December 2026 it answered the same server normally, so it is now read like the other two sites. If it refuses again, the usual pause applies and the pop-up offers its link. Nothing disguises the server to get around a refusal.
+
+**What is read.** `_carscoza` in [live_listings](../../backend/services/live_listings.py) reads the search page its robots.txt allows, 20 adverts a page and at most three pages: the first, then the others together. The site ignores a fuel filter, so `fits` applies fuel and gearbox. An advert whose own make or model names another car is dropped.
+
+**What an advert says.** The list page already carries the condition grade, the roadworthy mark and the seller's note, so no advert page is opened. `carscoza_advert` keeps those three and the same warnings as AutoTrader: stolen and recovered, rebuilt, or accident damaged. Sellers sometimes type other things as the condition ("Cash only"); only a known grade is kept. A note is cut at 2 000 characters. The card shows Condition and Roadworthy ("Not stated" when the seller left it out), and the note opens with a tap. The site has no field for previous owners or service history.
+
+**The name searched.** The site needs its own spelling, so it has a list of its own, [carscozaCatalogue](../../mobile/src/data/carscozaCatalogue.ts): 75 makes and 624 models, read on 29 December 2026. The server's copy is written by `siteNamesShared.test.ts` like the others. 1 353 of the catalogue's 11 990 cars have no name there, because the site has none of them.
+
+**The market estimate does not use it** (owner, 29 December 2026). Many dealers put one car on both AutoTrader and Cars.co.za, and counting both would count that car twice.
+
+**Kept results.** `FEATURE_VERSION` is 4, so each kept result is read again once.
 
 ## A model number alone names the trim (#1399)
 

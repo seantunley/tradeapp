@@ -16,7 +16,7 @@ export type LiveListingsBrand = ListingsSite;
 
 const TABS: { site: LiveListingsBrand; label: string; advisory: string }[] = [
   { site: "autotrader", label: "AutoTrader",
-    advisory: "AutoTrader: dealer stock from dealers rated 3 stars or more. Asking prices, not sold prices." },
+    advisory: "AutoTrader: dealer stock. Asking prices, not sold prices." },
   { site: "webuycars", label: "WeBuyCars",
     advisory: "WeBuyCars: its own stock, not reconditioned; condition varies by car. Asking prices." },
   { site: "carscoza", label: "Cars.co.za",

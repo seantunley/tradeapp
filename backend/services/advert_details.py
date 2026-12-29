@@ -152,7 +152,7 @@ def warnings(note: Optional[str]) -> list[str]:
 
 
 # ---- Reading the page ----
-def _note(value) -> Optional[str]:
+def note_text(value, limit: int = NOTE_MAX) -> Optional[str]:
     if not isinstance(value, str):
         return None
     text = re.sub(r"(?i)<br\s*/?>|</p>", "\n", value)
@@ -160,7 +160,7 @@ def _note(value) -> Optional[str]:
     text = re.sub(r"[^\S\n]+", " ", re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text))
     text = re.sub(r" ?\n ?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return (text if len(text) <= NOTE_MAX else text[:NOTE_MAX].rstrip() + "…") or None
+    return (text if len(text) <= limit else text[:limit].rstrip() + "…") or None
 
 
 def _service(text: str) -> Optional[str]:
@@ -194,7 +194,7 @@ def parse(page: str, wanted: str) -> dict:
                 if isinstance(r, dict) and isinstance(r.get("label"), str) and isinstance(r.get("text"), str)}
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise net.SiteUnavailable("the advert's data has an unexpected shape") from e
-    owners, note = info.get("previous owners", ""), _note(data.get("description"))
+    owners, note = info.get("previous owners", ""), note_text(data.get("description"))
     return {"owners": int(owners) if re.fullmatch(r"[0-9]{1,2}", owners) else None,
             "service": _service(info.get("service history", "")), "updated": _date(info.get("last updated", "")),
             "note": note, "warnings": warnings(note)}

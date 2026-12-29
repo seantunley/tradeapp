@@ -3,7 +3,7 @@ generation, drive, body and doors are read. An advert of the same trim whose fue
 and which states nothing that differs from our car, is exact (owner's rule, 7 December 2026, #518: an unstated
 generation, drive or body is named as unconfirmed but doesn't stop the match); the same trim with its fuel or gearbox
 unstated is "wider" (never a default figure); a stated difference is another vehicle. comparables() gives the estimate the
-exact adverts of the car's year and their figures, the wider set apart, and never reads a link-only site. The owner's
+exact adverts of the car's year and their figures, the wider set apart. The owner's
 example: a 2021 Suzuki Jimny 1.5 GLX among GA and GL trims, a Gen 3 and a 2026. Never calls the sites."""
 import asyncio
 import os
@@ -26,7 +26,6 @@ def _fresh(monkeypatch):
                              (ll, "_waiters", {}), (net, "_budgets", {}), (net, "_blocked_until", {}),
                              (net, "_global", deque())):
         monkeypatch.setattr(mod, name, value)
-    monkeypatch.setattr(ll, "LINK_ONLY", frozenset({"carscoza"}))
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "true")
 
 
@@ -370,22 +369,6 @@ def test_comparables_are_the_verified_adverts_of_the_cars_year_with_the_wider_se
     assert [x["price"] for x in unknown["listings"]] == [400000, 600000, 630000, 640000]
     assert sorted(x["price"] for x in unknown["wider_listings"]) == [400000, 600000, 610000, 620000, 630000, 640000]
     assert calls == ["Hilux"]                                                          # one site read, then the cache
-
-
-def test_comparables_never_reads_a_link_only_site(monkeypatch):
-    fetched = []
-
-    async def fetch(make, model, c):
-        fetched.append(1)
-        return [], 0
-
-    async def no_requests(*a, **kw):
-        raise AssertionError("a link-only site must never be requested")
-    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
-    monkeypatch.setattr(net, "fetch", no_requests)
-    out = asyncio.run(ll.comparables("carscoza", "Suzuki", "Jimny", "1.5 GLX", 2021, C))
-    assert out["status"] == "link" and out["listings"] == [] and out["summary"]["count"] == 0
-    assert out["wider_listings"] == [] and out["search_url"].startswith("https://www.cars.co.za/") and fetched == []
 
 
 def test_comparables_passes_on_why_a_site_couldnt_be_read(monkeypatch):

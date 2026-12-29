@@ -17,8 +17,8 @@ can be followed per make, model and year.
 - `fingerprint` links the same car advertised on two sites as "probably the same vehicle"; the adverts stay separate.
 - Retention: records unseen for RETAIN_DAYS are deleted by the job, in batches, whatever the storage switch says.
 
-Stored on fresh site reads only (live_listings hands them over through `on_fresh_read`; cache hits and link-only
-sites store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
+Stored on fresh site reads only (live_listings hands them over through `on_fresh_read`; cache hits
+store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
 car's own dealership opening live listings for a car open for cover saves its search in `market_searches`; the
 re-check job re-runs those searches while the car stays open, a bounded page at a time.
 """
@@ -74,11 +74,6 @@ def storing() -> bool:
     """Keep listings only when both switches are on: reading the sites (live_listings.enabled) and keeping them."""
     flag = os.environ.get("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")
     return flag and ll.enabled()
-
-
-def link_only() -> frozenset:
-    """Sites live listings only link to (never fetched): nothing to store or re-check there."""
-    return frozenset(getattr(ll, "LINK_ONLY", ()))
 
 
 def _ts(when: Optional[datetime] = None) -> str:
@@ -191,7 +186,7 @@ def store_soon(source: str, make: str, model: str, c: "ll.Criteria", listings: l
     """Store a fresh read in the background (live_listings.on_fresh_read). `observed_at`: when the site answered (epoch
     seconds), recorded as the observation's time however late the store runs. Never raises; when MAX_PENDING stores
     are already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
-    if not storing() or source in link_only() or c.rating != ll.DEFAULT_RATING:
+    if not storing() or c.rating != ll.DEFAULT_RATING:
         return  # a read at someone's own rating (#1604) isn't the market as we follow it
     if len(_pending) >= MAX_PENDING:
         stats["skipped"] += 1
@@ -259,8 +254,8 @@ async def expire_old(now: Optional[datetime] = None) -> int:
 
 
 async def recheck_pass(now: Optional[datetime] = None) -> dict:
-    """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search (or one
-    on a link-only site) is dropped; an open car's is run through live_listings.search, with its cache, failed-search
+    """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search
+    is dropped; an open car's is run through live_listings.search, with its cache, failed-search
     pause, budgets and per-site limits. `checked_at` records each attempt; `observed_at` the time the site was actually
     read for the last successful answer (a cached answer's own fetch time, never moved back); `last_result` whether
     this attempt read the site ("fresh"), was answered from the cache ("cached"), or neither (its status). Then the
@@ -288,7 +283,7 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
                 break
             examined += 1
             sub = await db.submissions.find_one({"id": r.get("submission_id")}, _SUB_FIELDS)
-            if r.get("source") in link_only() or not deal_open(sub):
+            if not deal_open(sub):
                 await db[SEARCHES].delete_one({"id": r["id"]})
                 dropped += 1
                 continue
