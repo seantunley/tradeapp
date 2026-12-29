@@ -91,7 +91,7 @@ def _model(names: dict, make: str, model: str, full: str) -> Optional[str]:
     own = re.sub(rf"^{plain}\b\s*", "", derivative, flags=re.I | re.A).strip()
     car = f"{model} | {full}".upper()
     for for_make, rx, tries in _FILED:
-        m = rx.search(car) if for_make == make else None
+        m = rx.search(car) if _key(for_make) == _key(make) else None
         first = (m[1] or "") if m and rx.groups else ""
         if m and (hit := next((h for t in tries if (h := names.get(_key(t.replace("$1", first))))), None)):
             return hit

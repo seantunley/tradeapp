@@ -1,5 +1,6 @@
 """Real PostgreSQL snapshot reads and shared dispatch, using synthetic observations only."""
 import asyncio
+import json
 import os
 import time
 import uuid
@@ -58,10 +59,11 @@ def test_a_saved_advert_that_gains_a_field_needs_a_new_version():
     """Results saved before a release are served for hours after it. Without a new version the new field is missing on
     every one of them, as WeBuyCars' condition was on 25 December 2026 (#1540)."""
     data = observation(time.time())
-    data["listings"][0].update(photo="https://img.autotrader.co.za/1/Fit420x315", condition={"grade": 3})
+    data["listings"][0].update(photo="https://img.autotrader.co.za/1/Fit420x315", condition={"grade": 3}, advert={"note": "One owner"},
+                               seller="A Motors")
     saved = queue._public(data, SITE)["listings"][0]
-    assert (index.FEATURE_VERSION, sorted(saved)) == (3, [
-        "body", "colour", "condition", "fuel", "location", "mileage_km", "photo", "price", "transmission", "url",
+    assert (index.FEATURE_VERSION, sorted(saved)) == (4, [
+        "advert", "body", "colour", "condition", "fuel", "location", "mileage_km", "photo", "price", "seller", "transmission", "url",
         "variant", "verified", "year"]), "A field was added or removed: raise market_queue.FEATURE_VERSION, then update this list."
 
 
@@ -259,5 +261,29 @@ def test_200_independent_indexed_market_reads(monkeypatch):
             if times[189] < 300:
                 break
         assert times[189] < 300
+
+    exercise(monkeypatch, scenario)
+
+
+def test_a_cars_co_za_note_is_kept_without_the_sellers_contact_details(monkeypatch):
+    """Kept like the other two sites (owner, 29 Dec 2026, #1607), but never a phone number, email address or link: from
+    the site's own page to the saved row."""
+    private = "Tel.0821234567 or 082\u2013123\u20134567, 083 123 4567, jane@example.com, example.co.za/stock or www.janescars.co.za."
+    adverts = [{"attributes": {"make": "Toyota", "model": "Corolla", "year": 2020, "variant": "1.8 Prestige", "price": 219900, "mileage": 85000,
+                               "website_url": f"https://www.cars.co.za/for-sale/used/2020-Toyota-Corolla-1.8/{n}/", "seller_type": "private",
+                               "agent_name": "Jane Private", "condition": "Good", "roadworthy": "1", "description": note}}
+               for n, note in enumerate(("Full history. " + private, "Call 082, 123, 4567 for a viewing"), 1)]
+    page = {"props": {"initialState": {"searchCarReducer": {"searchResults": {"meta": {"total": 2}, "data": adverts}}}}}
+
+    async def scenario(db):
+        rows, total = ll.parse_carscoza(f'<script id="__NEXT_DATA__">{json.dumps(page)}</script>', "Toyota", "Corolla")
+        answer = {**observation(time.time()), "listings": rows, "total_on_site": total, "read": 2}
+        await index.save("carscoza", "Toyota", "Corolla", CAR, answer)
+        stored = str(await db.market_snapshots.find_one({}))
+        assert not [word for word in ("4567", "0821", "example", "jane", "Jane", "co.za/stock", "viewing") if word in stored]
+        first, second = (await index.lookup("carscoza", "Toyota", "Corolla", CAR))["listings"]
+        assert first["advert"]["condition"] == "Good" and first["advert"]["note"].startswith("Full history. Tel.[see the advert] or [see")
+        assert (first["price"], first["mileage_km"], second["advert"]["note"]) == (219900, 85000, None)
+        assert rows[0]["advert"]["note"] == "Full history. " + private  # the live answer is not changed
 
     exercise(monkeypatch, scenario)

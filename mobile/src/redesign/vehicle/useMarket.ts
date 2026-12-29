@@ -101,8 +101,6 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       if (!signal.aborted) put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null });
     };
     for (const { site } of SITES) {
-      // Cars.co.za is link-only. Its full popup still requests the server-built link when tapped.
-      if (site === "carscoza") continue;
       const qs = query(sub, site);
       if (!qs) { unavailable(site); continue; }
       const carYear = sub?.year_of_production ?? sub?.year ?? null;
@@ -141,5 +139,5 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key, generation]);
   const mine = found.key === key ? found.sites : {};
-  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: site !== "carscoza" && !(site in mine) }));
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: !(site in mine) }));
 }

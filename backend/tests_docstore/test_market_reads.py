@@ -102,14 +102,13 @@ def test_disabled_link_and_denied_requests_never_lookup_drive(monkeypatch):
     monkeypatch.setattr(route.market_listings, "storing", lambda: False)
     monkeypatch.setattr(route, "_catalogue_drive", unexpected)
     monkeypatch.setattr(route.live_listings, "enabled", lambda: False)
-    monkeypatch.setattr(route.live_listings, "LINK_ONLY", {"carscoza"})
 
     async def request(source, uid):
         return await route.get_live_listings(source, "Toyota", "Corolla", 2020, None, "", "", "", "",
                                              "car", {"id": uid})
 
     async def scenario():
-        assert (await request("carscoza", "allowed"))["status"] == "link"
+        assert (await request("carscoza", "allowed"))["status"] == "disabled"
         assert (await request("autotrader", "allowed"))["status"] == "disabled"
         try:
             await request("carscoza", "denied")

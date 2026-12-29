@@ -1,6 +1,7 @@
 /**
  * What a listing says about its car, on its card (#1529, #1540): AutoTrader's previous owners, service history and last
- * updated; WeBuyCars' condition, from its own inspection. Only the longer reading opens in a popup: the seller's note and
+ * updated; WeBuyCars' condition, from its own inspection; the condition and roadworthy a Cars.co.za seller chose
+ * (#1607). Only the longer reading opens in a popup: the seller's note and
  * the roadworthy issues (owner, 25 December 2026).
  */
 import React, { useEffect, useRef } from "react";
@@ -37,6 +38,9 @@ function factsOf(details: HeldDetails, c?: ListingCondition | null): Fact[] {
     if (!c.issues.length && c.issue_count != null) facts.push(["Roadworthy issues", c.issue_count ? String(c.issue_count) : "None listed"]);
     return facts;
   }
+  if (details && "roadworthy" in details) {
+    return [["Condition", details.condition], ["Roadworthy", details.roadworthy == null ? null : details.roadworthy ? "Yes" : "No"]];
+  }
   const wait = details ? null : "…";
   return [["Previous owners", details?.owners == null ? wait : String(details.owners)], ["Service history", details?.service ?? wait],
     ["Last updated", day(details?.updated ?? null) ?? wait]];
@@ -61,7 +65,7 @@ export function AdvertFacts({ site, url, details, condition, load, wide }: {
     const settled = setTimeout(() => load(url), SETTLE_MS);
     return () => clearTimeout(settled);
   }, [on, loads, load, url]);
-  if (!condition && !loads) return null;
+  if (!condition && !loads && !details) return null;
   if (!condition && details === null) return <View ref={ref} />; // AdvertMore says so
   const facts = factsOf(details, condition);
   return (

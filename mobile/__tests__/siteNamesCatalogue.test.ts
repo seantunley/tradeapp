@@ -6,6 +6,7 @@ import path from "path";
 import zlib from "zlib";
 
 import { AUTOTRADER_CATALOGUE } from "@/src/data/autotraderCatalogue";
+import { CARSCOZA_CATALOGUE } from "@/src/data/carscozaCatalogue";
 import { WEBUYCARS_CATALOGUE } from "@/src/data/webuycarsCatalogue";
 import { siteNames } from "@/src/features/vehicle/liveListingsNames";
 
@@ -16,10 +17,11 @@ const cars = [...new Map(rows.filter((r) => +r.year_of_production >= 2006)
   .map((r) => [[r.make, r.model, r.derivative].join("|"), r])).values()];
 
 describe("the whole catalogue", () => {
-  // The rest are cars the site had none of on 28 Dec 2026. A higher count means names stopped matching.
+  // The rest are cars the site had none of on 28 Dec 2026 (Cars.co.za: 29 Dec). A higher count means names stopped matching.
   it.each([
     ["autotrader" as const, AUTOTRADER_CATALOGUE, 412],
     ["webuycars" as const, WEBUYCARS_CATALOGUE, 606],
+    ["carscoza" as const, CARSCOZA_CATALOGUE, 1353],
   ])("finds the car's own model name on %s", (site, names, most) => {
     expect(cars.length).toBeGreaterThan(5000);
     const missing = cars.filter((c) => {
@@ -28,6 +30,22 @@ describe("the whole catalogue", () => {
     });
     expect(missing.length).toBeLessThanOrEqual(most);
   });
+});
+
+it.each([
+  // Cars.co.za finds nothing under another spelling (#1607)
+  ["VOLKSWAGEN", "TIGUAN ALLSPACE", "TIGUAN ALLSPACE 1.4 TSI LIFE DSG (110KW)", "Volkswagen/Tiguan Allspace"],
+  ["VOLKSWAGEN", "T-CROSS", "T-CROSS 1.0 TSI COMFORTLINE", "Volkswagen/T-Cross"],
+  ["LAND ROVER", "RANGE ROVER", "RANGE ROVER SPORT 3.0D SE (190KW)", "Land Rover/Range Rover Sport"],
+  ["LAND ROVER", "DEFENDER / PUMA 110", "DEFENDER PUMA 110 SW", "Land Rover/Defender 110"],
+  ["MERCEDES-BENZ", "GLC", "AMG GLC 43 4MATIC", "Mercedes-AMG/GLC"],
+  ["MERCEDES-BENZ", "C-CLASS", "C200 AMG LINE A/T", "Mercedes-Benz/C-Class"],
+  ["KIA", "K 2700", "K 2700 WORKHORSE P/U S/C", "Kia/K-Series Pick-Up"],
+  ["MINI", "HATCH", "COOPER S A/T (F66)", "MINI/Hatch"],
+  ["GAC Motor", "GS3", "GS3 EMZOOM 1.5T NOVA", "GAC/GS3 Emzoom"],
+  ["vw", "polo", "1.0 tsi", "Volkswagen/Polo"],
+])("Cars.co.za: %s %s, %s", (make, model, derivative, name) => {
+  expect(Object.values(siteNames("carscoza", make, model, derivative)!).join("/")).toBe(name);
 });
 
 it.each([

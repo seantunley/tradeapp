@@ -11,28 +11,6 @@ from services import live_listings as ll
 from test_api_core import auth, run
 
 
-@pytest.fixture(autouse=True)
-def _read_every_site(monkeypatch):
-    """The pipeline tests below use Cars.co.za's page shape as their sample. In the app Cars.co.za is link-only
-    (test_carscoza_is_never_read), so these tests read every site."""
-    monkeypatch.setattr(ll, "LINK_ONLY", frozenset())
-
-
-def test_carscoza_is_never_read(monkeypatch):
-    """Cars.co.za refuses our servers (#341): it is offered as a link to its own search, and never requested, even
-    with live listings switched on or off."""
-    monkeypatch.setattr(ll, "LINK_ONLY", frozenset({"carscoza"}))
-
-    async def never(*_a, **_k):
-        raise AssertionError("Cars.co.za was requested")
-    monkeypatch.setitem(ll._FETCH, "carscoza", never)
-    c = ll.Criteria(year_from=2018, year_to=2026, fuel=None, transmission="Manual")
-    for on in ("true", "false"):
-        monkeypatch.setenv("LIVE_LISTINGS_ENABLED", on)
-        out = asyncio.run(ll.search("carscoza", "Suzuki", "Jimny", c))
-        assert out["status"] == "link" and out["search_url"].startswith("https://www.cars.co.za/usedcars/")
-        assert "listings" not in out
-
 NBSP = " "
 
 
@@ -62,15 +40,25 @@ def test_parse_autotrader_skips_adverts_and_placeholders():
 def test_parse_carscoza_and_webuycars():
     data = {"props": {"initialState": {"searchCarReducer": {"searchResults": {
         "meta": {"total": 2, "featured_listings": {"data": [{"attributes": {"year": 2016, "price": 1}}]}},
-        "data": [{"attributes": {"year": 2019, "variant": "1.8 Prestige", "price": 206900, "mileage": "83 115 Km",
+        "data": [{"attributes": {"year": 2019, "make": "Toyota", "model": "Corolla", "variant": "1.8 Prestige", "price": 206900, "mileage": "83 115 Km",
                                  "colour": "white", "agent_locality": "Cape Town", "website_url": "https://www.cars.co.za/for-sale/used/2019-toyota-corolla/1",
-                                 "seller_type": "private", "vehicle_tags": ["fast seller,good deal"],
-                                 "image": {"path": "carsimages", "name": "11", "extension": ".jpg", "version": 3}}}]}}}}}
-    listings, total = ll.parse_carscoza(f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>')
-    assert total == 2 and len(listings) == 1     # the featured advert (2016) is not a result
+                                 "seller_type": "private", "agent_name": "J Botha", "vehicle_tags": ["fast seller,good deal"],
+                                 "condition": "Very Good", "roadworthy": "1",
+                                 "description": "One owner.<br>Stolen and recovered, code 2.",
+                                 "image": {"path": "carsimages", "name": "11", "extension": ".jpg", "version": 3}}},
+                 {"attributes": {"year": 2019, "make": "Toyota", "model": "Corolla Cross", "variant": "1.8 XS", "price": 1,
+                                 "website_url": "https://www.cars.co.za/for-sale/used/2019-toyota-corolla-cross/2"}}]}}}}}
+    listings, total = ll.parse_carscoza(f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>',
+                                        "Toyota", "Corolla")
+    assert total == 2 and len(listings) == 1     # neither the featured advert (2016) nor the Corolla Cross is a result
     assert listings[0]["mileage_km"] == 83115 and listings[0]["colour"] == "White"
-    assert listings[0]["seller"] == "Private seller" and listings[0]["note"] == "Fast seller, good deal"
-    assert listings[0]["photo"] == "https://img-ik.cars.co.za/carsimages/11.jpg?v=3&tr=w-420,f-auto,q-70"
+    assert listings[0]["seller"] == "Private seller" and listings[0]["note"] is None  # their view of the price isn't ours
+    assert listings[0]["photo"] == "https://img-ik.cars.co.za/tr:w-420,f-auto,q-70/carsimages/11.jpg"
+    assert listings[0]["advert"] == {"condition": "Very good", "roadworthy": True, "warnings": ["Stolen and recovered"],
+                                     "note": "One owner.\nStolen and recovered, code 2."}
+    assert ll.carscoza_advert({"condition": "", "roadworthy": None}) == {
+        "condition": None, "roadworthy": None, "note": None, "warnings": []}
+    assert ll.carscoza_advert({"roadworthy": "0"})["roadworthy"] is False
 
     wbc, wtotal = ll.parse_webuycars({"total": {"value": 1}, "data": [
         {"Year": 2019, "Make": "Toyota", "Model": "Corolla", "Variant": "1.8 Prestige", "Price": 206900,
@@ -79,6 +67,33 @@ def test_parse_carscoza_and_webuycars():
     assert wtotal == 1 and wbc[0]["url"] == "https://www.webuycars.co.za/car-for-sale/Toyota/Corolla/1DA814194"
     assert wbc[0]["photo"] == "https://photos.webuycars.co.za/1.jpeg" and wbc[0]["transmission"] == "Manual"
     assert wbc[0]["note"] == "Good" and wbc[0]["seller"] == "WeBuyCars"
+
+
+def test_carscoza_reads_its_other_pages_up_to_the_cap(monkeypatch):
+    """The first page's total says how many there are: three pages at most, and a total it doesn't state is never exact."""
+    asked, state = [], {"total": 138, "moved": 0}
+
+    async def fetch(_site, _method, url, **_kw):
+        asked.append(url)
+        rows = [{"attributes": {"make": "Volkswagen", "model": "T-Cross", "year": 2023,
+                                "website_url": f"https://www.cars.co.za/for-sale/used/2023-Volkswagen-T-Cross-1.0-TSI/{len(asked)}{n:02}/"}}
+                for n in range(20)]
+        total = state["total"] and state["total"] + (state["moved"] if len(asked) > 1 else 0)
+        meta = {"searchResults": {"meta": {"total": total}, "data": rows}}
+        return f'<script id="__NEXT_DATA__">{json.dumps({"props": {"initialState": {"searchCarReducer": meta}}})}</script>'.encode()
+
+    monkeypatch.setattr(ll.net, "fetch", fetch)
+    c = ll.Criteria(2023, 2023)
+    got = asyncio.run(ll._carscoza("Volkswagen", "T-Cross", c))
+    assert (len(got[0]), got[1], got[2]) == (60, 138, True) and ["P=2" in u or "P=3" in u for u in asked] == [False, True, True]
+    assert all(ll.names_vehicle(x["url"], "Volkswagen", "T-Cross") for x in got[0])
+    asked.clear()
+    state["total"] = None
+    assert asyncio.run(ll._carscoza("Volkswagen", "T-Cross", c))[1:] == (20, False) and len(asked) == 1
+    asked.clear()
+    state.update(total=60, moved=1)  # an advert was added while the pages were read: shown, but not authoritative
+    got = asyncio.run(ll._carscoza("Volkswagen", "T-Cross", c))
+    assert len(got[0]) == 60 and got[2] is False
 
 
 def test_derivative_match_and_summary():
@@ -482,3 +497,23 @@ def test_outbound_requests_refuse_redirects_oversize_and_back_off(monkeypatch):
     assert out[0] == "ok" and "unapproved" in out[1] and "larger" in out[2] and out[3] == "ok" and "429" in out[4]
     assert "resting" in out[5] and out[6] == "not an approved address"
     assert len(seen) == 6                     # the private-address redirect, resting site and evil host never called
+
+
+def test_carscoza_shows_a_grade_as_the_condition_and_nothing_else_sellers_type_there():
+    says = lambda word: ll.carscoza_advert({"condition": word})["condition"]  # noqa: E731
+    assert [says(w) for w in ("Excellent", "As Expected", "Below Average")] == ["Excellent", "As expected", "Below average"]
+    assert [says(w) for w in ("Cash only", "F/plan", "", None)] == [None] * 4
+
+
+def test_an_advert_repeated_on_the_next_page_is_shown_once_and_never_proves_another_gone(monkeypatch):
+    """#1608 review: 21 results, 20 on page one, and page two repeats the last of them instead of giving the 21st."""
+    async def fetch(_site, _method, url, **_kw):
+        ids = [20] if "P=2" in url else range(1, 21)
+        rows = [{"attributes": {"make": "Volkswagen", "model": "T-Cross", "year": 2023,
+                                "website_url": f"https://www.cars.co.za/for-sale/used/2023-Volkswagen-T-Cross-1.0-TSI/{n}/"}} for n in ids]
+        meta = {"searchResults": {"meta": {"total": 21}, "data": rows}}
+        return f'<script id="__NEXT_DATA__">{json.dumps({"props": {"initialState": {"searchCarReducer": meta}}})}</script>'.encode()
+
+    monkeypatch.setattr(ll.net, "fetch", fetch)
+    got = asyncio.run(ll._fetch("carscoza", "Volkswagen", "T-Cross", ll.Criteria(2023, 2023), archive=False))
+    assert len(got["listings"]) == 20 and got["left_out"]["duplicate"] == 1 and got["_complete"] is False
