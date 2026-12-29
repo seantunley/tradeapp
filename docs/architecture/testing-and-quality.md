@@ -430,6 +430,10 @@ The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects
 
 Two high advisories published on 23 December 2026 affect `domutils` before 4.1.0: `GHSA-42h4-gpjh-8xhf` (`removeSubsets()`) and `GHSA-67qx-9g9r-35qr` (`getFeed()`). The app gets version 3 only through `react-native-svg` and `css-select` 5, and no `react-native-svg` release takes the fixed version yet. `css-select` runs only in that library's CSS loaders. The lint rules and `dependencyBoundary.test.ts` keep those loaders out of the app (#911). Both advisories are dated exceptions in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and are removed when `react-native-svg` ships a fix.
 
+## node-forge advisories fixed (#1600, #1599)
+
+Two high advisories published on 28 December 2026 failed the app's audit gate on every pull request: `GHSA-9qhm-wq3j-j774` (fixed in `node-forge` 1.5.0) and `GHSA-q5xr-2c22-5qfr` (fixed in 1.4.6). The lock file moves from 1.4.4 to 1.5.0, inside the range the app's resolutions already allow, so no exception is needed. `@expo/cli` and `@expo/code-signing-certificates` are its only users. The app tests and the web build pass with it; they don't exercise native code signing.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
