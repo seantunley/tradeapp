@@ -189,6 +189,8 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 `plist` 5.2.2, which `simple-plist` uses to write the iOS build settings, is an ES module. Expo's build tools load it through `require`, which needs Node 22.12 or later (or 20.19 or later). The app declares `>=22.12.0 <23`, CI uses the latest Node 22, and every EAS build profile pins Node 22.22.1 in [the build settings](../../mobile/eas.json). Web releases are unaffected.
 
+`node-forge` is 1.5.0 (#1600, #1599). Only Expo's command line and its code-signing helper use it, so it runs when the app is built and never in the app or on the server. A native build after this update is its real test.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
