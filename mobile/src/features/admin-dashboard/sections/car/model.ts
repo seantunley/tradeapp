@@ -45,6 +45,9 @@ export type TuCard = {
   foundBy: "M&M code" | "VIN" | null;
   /** The other variant TransUnion matched the VIN to, when that is why the M&M code was used (#1591). */
   vinVariant: string | null;
+  /** TransUnion confirmed it has no car for the VIN, and that is why the M&M code was used. When neither this nor
+   *  vinVariant is set, the reason isn't known and nothing claims one (#1596). */
+  vinMissed: boolean;
   /** When the figures shown were looked up; for none and estimate, when TransUnion was last asked. */
   fetchedAt: string | null;
   /** TransUnion answered "no car for this VIN" (result code MSG039). */
@@ -77,6 +80,8 @@ export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
   const shown = tuFigures(s, money);
   const priced = shown.trade != null || shown.retail != null;
   const state = !priced ? "none" : shown.estimate ? "estimate" : "found";
+  // What TransUnion gave for the VIN, kept with the value; for a value from before that was kept, on the last answer.
+  const vin = state === "found" && s.tu_values_found_by === "mm_code" ? s.tu_values_vin_match ?? attempt : null;
   return {
     state,
     trade: shown.trade,
@@ -85,8 +90,8 @@ export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
     adjusted: state === "found" && s.tu_values_adjusted ? { trade: num(s.tu_values_adjusted.trade), retail: num(s.tu_values_adjusted.retail) } : null,
     mmCode: latest ? code(latest.mmCode) ?? code(s.mm_code) : code(s.tu_values_mm_code) ?? code(s.mm_code),
     foundBy: state !== "found" ? null : s.tu_values_found_by === "mm_code" ? "M&M code" : s.tu_values_found_by === "vin" ? "VIN" : null,
-    vinVariant: state === "found" && s.tu_values_found_by === "mm_code" && attempt?.vin_vehicle
-      ? text(attempt.vin_vehicle.name) ?? "another variant" : null,
+    vinVariant: vin?.vin_vehicle ? text(vin.vin_vehicle.name) ?? "another variant" : null,
+    vinMissed: !!vin?.vin_missed,
     fetchedAt: state === "found" ? text(s.tu_values_fetched_at) : text(attempt?.at) ?? text(s.tu_values_last_attempt_at),
     noCarForVin: state !== "found" && resultCode === "MSG039",
     note: shown.note,
@@ -103,9 +108,10 @@ export function tuLookupPatch(r: Car): Car {
   const trade = num(r?.trade), retail = num(r?.retail), listPrice = num(r?.list_price);
   const at = text(r?.last_attempt_at) ?? text(r?.fetched_at);
   const mm = code(r?.mm_code);
+  const vin = { ...(r?.vin_vehicle ? { vin_vehicle: r.vin_vehicle } : {}), ...(r?.vin_missed ? { vin_missed: true } : {}) };
   return {
     tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: mm, result_code: text(r?.result_code),
-      ...(r && "mm_used" in r ? { mm_used: code(r.mm_used) } : {}), ...(r?.vin_vehicle ? { vin_vehicle: r.vin_vehicle } : {}) },
+      ...(r && "mm_used" in r ? { mm_used: code(r.mm_used) } : {}), ...vin },
     tu_values_last_attempt_at: at,
     tu_values_result_code: text(r?.result_code),
     ...(trade != null || retail != null || listPrice != null
@@ -113,8 +119,8 @@ export function tuLookupPatch(r: Car): Car {
         tu_values_guide: text(r?.guide),
         // An answer reused from the last 10 minutes leaves them out: the car already has them.
         ...(r?.reused ? {} : { tu_values_adjusted: r?.adjusted ?? null }),
+        tu_values_vin_match: vin,
         // How TransUnion found the car, as the server stores it with the valuation (services/tu_valuation.py found_by).
-        // A reply that doesn't say (an older server) leaves it unknown.
         // A reply that doesn't say (an answer from before it was recorded, or an older server) leaves it unknown.
         tu_values_found_by: r && "mm_used" in r ? (code(r.mm_used) ? "mm_code" : "vin") : null }
       : {}),

@@ -1,2 +1,7 @@
-docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The admin car page names the variant TransUnion matched the VIN to (#1596). Only that paragraph was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-28 | {version} | The admin car page names the variant TransUnion matched the VIN to, says the VIN is not on file only when that was confirmed, and otherwise claims no reason (#1596). Only that paragraph was checked. |
 docs/architecture/deployment-and-release.md	| 2026-12-28 | {version} | What to do when Railway skips a release (#1598). Only that list was checked. |
+docs/architecture/api-architecture.md	| 2026-12-29 | {version} | Admins get `tu_values_vin_match`, why the M&M code was used (#1596). Only that paragraph was checked. |
+docs/architecture/database-architecture.md	| 2026-12-29 | {version} | `vin_missed` and `tu_values_vin_match` (#1596). Only that paragraph was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-29 | {version} | Why the M&M code was used is kept with the value (#1596). Only that paragraph was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | The deal log gives no line of its own to why the M&M code was used (#1596). Only that paragraph was checked. |
+docs/architecture/configuration-register.md	| 2026-12-29 | {version} | `TU_LOOKUPS_PER_HOUR`: keeping why the code was used costs no lookup (#1596). Only that row was checked. |

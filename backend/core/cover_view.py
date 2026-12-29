@@ -575,8 +575,9 @@ def vin_order_view(row: Any) -> Any:
 
 
 # On the car's record, for TradeAPP admins only: where it was loaded (#1563), TransUnion's whole answer and its prices
-# adjusted for the car's mileage and condition. Dealers see the guide price only (owner, 28 December 2026, #1595).
-ADMIN_ONLY = ("loaded_location", "tu_values_adjusted", "tu_values_raw")
+# adjusted for the car's mileage and condition (dealers see the guide price only: owner, 28 December 2026, #1595), and
+# what it gave for the VIN when the M&M code was used (#1596).
+ADMIN_ONLY = ("loaded_location", "tu_values_adjusted", "tu_values_raw", "tu_values_vin_match")
 
 
 def without_vendor_report(sub: dict) -> dict:

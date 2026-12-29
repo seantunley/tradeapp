@@ -90,7 +90,9 @@ describe("Look up again", () => {
     expect(byCode).toMatchObject({ tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "29035470" } });
     const other = tuLookupPatch({ trade: 1, mm_code: "29035470", mm_used: "29035470", vin_vehicle: { mm_code: "29035480", name: "Other" } });
     expect(tuCard(other).vinVariant).toBe("Other");
-    expect(tuCard(byCode).vinVariant).toBeNull();
+    expect(tuCard(other).vinMissed).toBe(false);
+    expect(tuCard(byCode)).toMatchObject({ vinVariant: null, vinMissed: false }); // a reply that doesn't say why: unknown
+    expect(tuCard(tuLookupPatch({ trade: 1, mm_code: "29035470", mm_used: "29035470", vin_missed: true }))).toMatchObject({ vinVariant: null, vinMissed: true });
     expect(tuCard(byCode).foundBy).toBe("M&M code");
     const byVin = tuLookupPatch({ trade: 650000, mm_code: "29035470", mm_used: null });
     expect(byVin).toMatchObject({ tu_values_found_by: "vin", tu_values_attempt: { mm_used: null } });
