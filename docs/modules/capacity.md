@@ -47,6 +47,8 @@ A local 390 × 844 Chromium run used a synthetic page of 40 rows reporting 20,00
 
 ### Local market comparisons (#1306)
 
+The market worker makes one extra request each time it starts: a single Cars.co.za page, for a short access test (#1607). It is outside the searches' limits and is taken out again after the test.
+
 The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request. The reads are one to three: first the car's own year (#1483), then 2 years before to 1 year after when it has fewer than 25 adverts (#1603), and its production years only if none of those has an exact match. A person's own AutoTrader rating (#1604) is a separate result, so people with the same rating share it. One search covers at most 15 production years (`live_listings.MAX_YEARS`). For a version sold for longer, the 15 years around the car's own year are searched. Until #1499 such a search was refused, so 55 versions had no comparisons at all. Results are kept under the name the site uses for the car (#1582), so the first look-up of a car whose name was corrected reads the site afresh.
 
 ```mermaid
