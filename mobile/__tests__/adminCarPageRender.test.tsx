@@ -43,7 +43,7 @@ const selected = {
   dealer_name: "Sipho Dlamini", company_name: "Northgate Motors", dealer_phone: "082 555 0101", dealer_email: "sipho@example.test",
   created_at: "2026-12-05T10:31:00Z", feed_until: FUTURE, feed_days: 14, unseen: true, status: "priced", price: 658200, price_source: "transunion",
   tu_values_trade: 658200, tu_values_retail: 741500, tu_values_list_price: 1091200, tu_values_mm_code: "29035470", mm_code: "29035470",
-  tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "29035470" }, market_values: { trade_price_zar: 800166, retail_price_zar: 874242 },
+  tu_values_found_by: "mm_code", tu_values_vin_match: { vin_missed: true }, tu_values_attempt: { mm_used: "29035470" }, market_values: { trade_price_zar: 800166, retail_price_zar: 874242 },
   deal: { dealer_offer_zar: 640000, dealer_offer_history: [{ price_zar: 630000, at: "2026-12-15T13:20:00Z" }, { price_zar: 640000, at: "2026-12-15T14:02:00Z", by_name: "Sipho" }] },
   mechanical_condition: 9, cosmetic_condition: 9, interior_condition: 9, history_condition: 6, overall_condition: "Good",
   marked_panels: [{ panel: "front_bumper", state: "Scratches", microns: 145 }, { panel: "left_front_tyre", state: null, tread_mm: 5.5, microns: null }],
@@ -88,6 +88,24 @@ describe("the car page", () => {
     expect(screen.getByText("matches TransUnion")).toBeTruthy();
     expect(mockCalls).toEqual([]);  // nothing but the open read is made on opening
   });
+
+  test("a VIN matched to another variant is named, never called missing from TransUnion's file (#1596)", async () => {
+    // As submitted, before any refresh: the reason comes with the accepted lookup and there is no attempt on the car yet.
+    const car = { ...selected, tu_values_attempt: undefined, tu_values_vin_match: { vin_vehicle: { mm_code: "35081410", name: "RRS 3.0 V6 HSE" } } };
+    await render(<CarPage screen={vm({ selected: car })} />);
+    expect(screen.getByText("M&M code (TransUnion matched the VIN to RRS 3.0 V6 HSE)")).toBeTruthy();
+    expect(screen.getByText(/^TransUnion matched the VIN to RRS 3\.0 V6 HSE, so/)).toBeTruthy();
+    expect(screen.queryByText(/not on TransUnion/)).toBeNull();
+  });
+
+  test.each([["no record of it", undefined, undefined], ["a lookup that didn't say", {}, { mm_used: "29035470" }]])(
+    "found by M&M code with %s: the VIN is never said to be missing (#1596)", async (_name, vinMatch, attempt) => {
+      await render(<CarPage screen={vm({ selected: { ...selected, tu_values_vin_match: vinMatch, tu_values_attempt: attempt } })} />);
+      expect(screen.getByText("TransUnion found this car by its M&M code")).toBeTruthy();
+      expect(screen.getByText(/What TransUnion said for the VIN was not kept/)).toBeTruthy();
+      expect(screen.getAllByText("M&M code").length).toBeGreaterThan(1); // the row's name, and "Found by" with no reason
+      expect(screen.queryByText(/not on TransUnion|matched the VIN/)).toBeNull();
+    });
 
   test("vehicle, covers and reports tabs read from the car and its covers", async () => {
     await render(<CarPage screen={vm()} />);

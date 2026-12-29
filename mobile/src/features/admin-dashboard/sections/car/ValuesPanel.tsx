@@ -120,7 +120,8 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
         <Kv
           rows={[
             ["M&M code", tu.mmCode ?? "Not on the car"],
-            ...(tu.foundBy ? [["Found by", tu.foundBy === "M&M code" ? "M&M code (VIN not on TransUnion's file)" : "VIN"] as [string, string]] : []),
+            ...(tu.foundBy ? [["Found by", tu.foundBy !== "M&M code" ? "VIN"
+              : tu.vinVariant ? `M&M code (TransUnion matched the VIN to ${tu.vinVariant})` : tu.vinMissed ? "M&M code (VIN not on TransUnion's file)" : "M&M code"] as [string, string]] : []),
             ...(tuGuide(car) ? [["Guide", tuGuide(car)!.replace(" guide", "")] as [string, string]] : []),
             [tu.state === "found" ? "Looked up" : "Last tried", tu.fetchedAt ? fullTime(tu.fetchedAt) : "Not yet"],
           ]}

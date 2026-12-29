@@ -464,6 +464,21 @@ class Drift(unittest.TestCase):
         self.assertTrue(compare(data,data,today=datetime.date(2026,12,9))['healthy'])
         self.assertFalse(compare(data,data,today=datetime.date(2026,12,30))['healthy'])
 
+    def test_DG25_only_a_finished_audit_exits_3(self):
+        # The weekly workflow turns 3 alone into a warning (#1598): an audit that couldn't run must still fail it.
+        script = Path(__file__).resolve().parents[1] / 'check_drift.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            good, bad, out = Path(tmp) / 'good.json', Path(tmp) / 'bad.json', Path(tmp) / 'out.json'
+            good.write_text('{}')
+            bad.write_text('not json')
+            code = lambda path, *args: subprocess.run([sys.executable, str(path), *args], capture_output=True).returncode
+            self.assertEqual(code(script, '--previous', str(bad), '--output', str(out)), 1)
+            self.assertEqual(code(script, '--unknown'), 2)
+            self.assertEqual(code(script.with_name('missing.py')), 2)
+            self.assertFalse(out.exists())
+            self.assertEqual(code(script, '--previous', str(good), '--output', str(out)), 3)
+            self.assertTrue(out.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

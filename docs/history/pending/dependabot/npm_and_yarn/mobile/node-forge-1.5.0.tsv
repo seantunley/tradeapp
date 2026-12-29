@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-29 | {version} | node-forge 1.5.0 in the native build tools (#1600, #1599). Only that section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-29 | {version} | The two node-forge advisories and their fix (#1600, #1599). Only that section was checked. |

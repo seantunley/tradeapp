@@ -96,6 +96,6 @@ if __name__ == "__main__":
         result = compare(previous, current)
         Path(args.output).write_text(dump(result), encoding="utf-8")
         print("Provider comparisons: " + str(len(result["findings"])) + "; healthy: " + str(result["healthy"]))
-        raise SystemExit(0 if result["healthy"] else 2)
+        raise SystemExit(0 if result["healthy"] else 3)  # not 2: Python's own for a missing script or refused arguments
     except (ValueError, OSError):
         parser.exit(1, "Cannot read/normalize snapshot; visibility unavailable. No raw payload emitted.\n")

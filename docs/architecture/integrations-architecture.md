@@ -239,6 +239,9 @@ How the car was found is kept with its value: `tu_values_found_by` is `mm_code` 
 ([`found_by`](../../backend/services/tu_valuation.py)), written with the last good valuation by a priced lookup
 and by submission with an accepted quote. An answer without a price leaves it alone, like the figures. A quote
 logged before the code was recorded doesn't say, so the field is left unset. No supplier call is added.
+Why the code was used is kept with it, as `tu_values_vin_match` (#1596): the variant TransUnion matched the VIN to, or
+its confirmed "no car". When it is empty the reason isn't known, and the admin page claims none. Dealers aren't sent it
+(`ADMIN_ONLY`).
 
 Where it was never recorded, nothing says "VIN" (#1182). Submission also keeps `price_found_by` with the
 car's set valuation, which later lookups don't change. A reused stored answer or quote from before `mm_used` was
