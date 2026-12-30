@@ -16,7 +16,7 @@ import { adminTime } from "@/src/features/admin-shell/dates";
 
 type Application = Applicant & {
   mobile: string; province: string; status: string; created_at: string; referral_code?: string; full_application?: boolean;
-  answered?: boolean;
+  answered?: boolean; has_account?: boolean;
 };
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -29,7 +29,7 @@ function shown(value: unknown) {
 
 /** Accept and Decline, for a row or an open application. The dialogs belong to the Applications page, which stays
  * mounted while a row leaves the list or the open application closes, so the one-time password stays on screen. */
-function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: Applicant; decided: () => void; size?: "small" }) {
+function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: Application; decided: () => void; size?: "small" }) {
   const stepUp = useStepUp();
   const [checking, setChecking] = useState(false);
   /** Asked before the form opens: the check makes a new session, and that would close the form. */
@@ -43,9 +43,21 @@ function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: App
     <Button size={size} label="Decline" variant="danger" testID={"application-decline-" + applicant.id}
       onPress={() => void openDeclineApplication(dlg, applicant, decided)} />
     <Button size={size} label="Accept" variant="primary" testID={"application-accept-" + applicant.id}
-      disabled={checking} onPress={() => void accept()} />
+      disabled={checking || applicant.has_account} onPress={() => void accept()} />
     {stepUp.prompt}
   </>;
+}
+
+/** An application whose email already signs in (#1612): marked, with why it can only be declined. */
+function HasAccount({ row }: { row: Application }) {
+  const { c } = useAdminUi();
+  if (!row.has_account) return null;
+  return <View style={{ gap: 6, flexBasis: "100%", alignItems: "flex-start" }} testID={"application-has-account-" + row.id}>
+    <Badge label="Already has an account" tone="warn" />
+    <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+      Someone already signs in with this email, so it can&apos;t be accepted. Change that person&apos;s details or permissions under Find a person, and decline this one.
+    </Text>
+  </View>;
 }
 
 type Exchange = { id: string; asked_at: string; message: string; replied_at?: string | null; reply?: string | null; documents: number };
@@ -101,6 +113,7 @@ function ApplicationDetail({ dlg, row, back, decided, changed }:
       {data.reference ? <Text selectable style={muted}>{"Reference " + data.reference}</Text> : null}
       <Text style={muted}>{data.email_confirmed ? "Email address confirmed by the applicant" : "Email address not confirmed"}</Text>
     </View>}
+    <HasAccount row={row} />
     {data && <History items={data.history || []} />}
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger, paddingVertical: 12 }}>{error}</Text> :
       !data ? <Text style={[muted, { paddingVertical: 12 }]}>Loading…</Text> : null}
@@ -164,6 +177,7 @@ export function Applications() {
       {/* A full application is reviewed first; a short request has nothing more to read, so it is decided here. */}
       {a.full_application ? <Button size="small" label="Review application" testID={"application-review-" + a.id} onPress={() => setOpen(a)} />
         : <Decide dlg={dlg} applicant={a} decided={decided} size="small" />}
+      <HasAccount row={a} />
     </View>)}
     <View style={{ flexDirection: "row", gap: 10, paddingTop: 12 }}>
       {after.length > 1 && <Button label="Previous" onPress={() => setAfter(after.slice(0, -1))} />}

@@ -202,6 +202,8 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
                doc->>'role' AS role, doc->>'referral_code' AS referral_code,
                (doc ? 'onboarding_details_enc') AS full_application, (doc ? 'last_reply_at') AS answered,
+               -- shown, not hidden (#1612): it can only be declined (onboarding.onboarding_accept refuses it)
+               EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')) AS has_account,
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
         WHERE doc->>'status' IN ('new', 'pending', 'under_review', 'needs_info')
@@ -209,8 +211,6 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
           -- past its purge date it can't be decided (onboarding.open_filter), so it isn't listed (#724 review)
           AND (NOT doc ? 'purge_at' OR (doc->>'purge_at') COLLATE "C" > $6)
           AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
-          AND NOT EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')
-                          AND coalesce(u.doc->>'deleted_at','') = '')
           AND ($2::text = '' OR doc->>'province' = $2)
           AND ($3::text = '' OR strpos(lower(concat_ws(' ', doc->>'dealership', doc->>'first_name',
                                                        doc->>'surname', doc->>'email', doc->>'id')), lower($3)) > 0)
