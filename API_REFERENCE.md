@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-433 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -69,7 +69,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`. |
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
-| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724); a refe |
+| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724), or sho |
 | GET | `/api/admin/dealer-directory/car` | signed in | One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded. |
 | GET | `/api/admin/dealer-directory/car-photos` | signed in | The small photos of the cars on screen, in the caller's scope (regional managers). |
 | GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for |
@@ -174,6 +174,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
 | POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created. When notification email can go out, the applicant gets a short, polite email in the same tra |
 | GET | `/api/admin/onboarding/{application_id}/documents/{document_id}` | admin | One supporting document of an application under review, for an admin only: read from private R2, opened (unsealed) here and sent as an attachment that the brows |
+| POST | `/api/admin/onboarding/{application_id}/reopen` | admin | Put a declined application back with the new ones, to be decided again (#1612). A decline erases none of the applicant's details, only an open question's reply  |
 | POST | `/api/admin/onboarding/{application_id}/request-info` | admin | Mark a full application "Needs information" and ask the applicant a question (#724). When notification email can go out, the applicant gets an email in the same |
 
 ## admin/partner-clients

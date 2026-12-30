@@ -129,6 +129,52 @@ def test_decline_records_the_reason_and_creates_nothing(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_declined_application_is_listed_apart_and_reopened_whole(monkeypatch):
+    import notifications
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        sent = []
+
+        async def ready(channel):
+            return True
+
+        async def notify(event, *, key, **kw):
+            sent.append((event, key))
+            return key
+
+        monkeypatch.setattr(notifications, "ready", ready)
+        monkeypatch.setattr(notifications, "notify", notify)
+        await docstore.prepare(db, notifications.TABLES)
+        admin, listing = auth(tokens["admin"]), "/api/admin/dealer-directory/applications"
+        ref = await _application(db)
+        before = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        path = f"/api/admin/onboarding/{ref}"
+        assert (await api.post(path + "/reopen", headers=admin)).status_code == 404  # it is open
+        await api.post(path + "/decline", headers=admin, json={"reason": "No such dealer"})
+        [shown] = (await api.get(listing + "?status=declined", headers=admin)).json()["applications"]
+        assert (shown["id"], shown["status"], shown["decline_reason"]) == (ref, "declined", "No such dealer") and shown["decided_at"]
+        assert (await api.post(path + "/reopen")).status_code == 401
+        assert (await api.post(path + "/reopen", headers=auth(tokens["a"]))).status_code == 403
+        codes = [r.status_code for r in await asyncio.gather(*(api.post(path + "/reopen", headers=admin) for _ in range(2)))]
+        assert sorted(codes) == [200, 404]
+        after = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert after.pop("reopened_at") and after == before  # nothing it said was lost, and its purge date stays
+        assert (await api.get(listing + "?status=declined", headers=admin)).json()["applications"] == []
+        assert [a["id"] for a in (await api.get(listing, headers=admin)).json()["applications"]] == [ref]
+        # Declined again: the applicant is told again, not matched to the first email's key.
+        await api.post(path + "/decline", headers=admin, json={"reason": "Still no"})
+        assert [e for e, _ in sent] == ["application_declined"] * 2 and len({k for _, k in sent}) == 2
+        # Past its purge date it is neither listed nor reopened, even before the daily purge deletes it.
+        await db.access_requests.update_one({"id": ref}, {"$set": {"purge_at": "2026-01-01T00:00:00+00:00"}})
+        assert (await api.get(listing + "?status=declined", headers=admin)).json()["applications"] == []
+        assert (await api.post(path + "/reopen", headers=admin)).status_code == 404
+        named = [e["event"] for e in await db.audit_events.find({"op": "event"}, {"_id": 0, "event": 1}).to_list(None)]
+        assert named.count("application.reopened") == 1
+
+    run(monkeypatch, scenario)
+
+
 def test_expired_applications_are_hidden_and_cannot_be_decided(monkeypatch):
     async def scenario(api, tokens, db):
         await _prepare(monkeypatch, db)

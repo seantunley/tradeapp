@@ -601,7 +601,7 @@ async def dealership_document_delete(dealership_id: str, document_id: str, respo
 OPEN_STATUSES = ["new", "pending", "under_review", "needs_info"]
 _DECISION_FIELDS = {"_id": 0, "id": 1, "status": 1, "email": 1, "first_name": 1, "surname": 1, "mobile": 1,
                     "role": 1, "dealership": 1, "province": 1, "referral_code": 1, "onboarding_details_enc": 1,
-                    "documents": 1, "info_requests": 1}
+                    "documents": 1, "info_requests": 1, "reopened_at": 1}
 
 
 def open_filter(now: str) -> dict:
@@ -777,7 +777,30 @@ async def onboarding_decline(application_id: uuid.UUID, body: DeclineApplication
         await _mark_decided(row, {"status": "declined", "decided_by_admin_id": current["id"], "decline_reason": body.reason})
         await business_events.emit("application.declined", "Dealer application declined", "access_requests", row["id"])
         tell = tell and bool((row.get("email") or "").strip()) and bool(await notifications.notify(
-            "application_declined", application_id=row["id"], channel="email", key=f"declined:{row['id']}",
-            actor_id=current["id"],
+            "application_declined", application_id=row["id"], channel="email",
+            # Its own key after a reopening, or the second decline would count as the first one's email (#1612).
+            key=f"declined:{row['id']}" + (f":{row['reopened_at']}" if row.get("reopened_at") else ""), actor_id=current["id"],
             data={"name": row.get("first_name") or "", "dealership": row.get("dealership") or "your dealership"}))
     return {"status": "declined", "applicant_emailed": tell}
+
+
+@router.post("/admin/onboarding/{application_id}/reopen")
+async def onboarding_reopen(application_id: uuid.UUID, response: Response, current: dict = Depends(require_admin)):
+    """Put a declined application back with the new ones, to be decided again (#1612). A decline erases none of the
+    applicant's details, only an open question's reply link, so it comes back whole. Its purge date stays, and once
+    that has passed it can't be reopened. The applicant is sent nothing."""
+    response.headers["Cache-Control"] = "no-store"
+    await docstore.prepare(db, ("access_requests",))
+    async with business_events.change():
+        await docstore.lock("access-requests:all")  # the order _open_application takes: the purge waits
+        await docstore.lock("onboarding-decision:" + str(application_id))
+        await recheck_admin(current)
+        done = await db.access_requests.update_one(
+            {"id": str(application_id), **open_filter(datetime.now(timezone.utc).isoformat()), "status": "declined"},
+            {"$set": {"status": "new", "reopened_at": now_utc()},
+             "$unset": {"decided_at": "", "decided_by_admin_id": "", "decline_reason": ""}})
+        if not done.matched_count:
+            raise HTTPException(404, "This application was already reopened, or is no longer available.")
+        await business_events.emit("application.reopened", "Declined dealer application reopened", "access_requests",
+                                   str(application_id))
+    return {"status": "new"}

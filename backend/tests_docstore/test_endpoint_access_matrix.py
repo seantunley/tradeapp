@@ -436,6 +436,7 @@ ACCESS = {
         GET /api/admin/onboarding/{application_id}
         POST /api/admin/onboarding/{application_id}/decline
         GET /api/admin/onboarding/{application_id}/documents/{document_id}
+        POST /api/admin/onboarding/{application_id}/reopen
         POST /api/admin/onboarding/{application_id}/request-info
         GET /api/admin/partner-clients
         PATCH /api/admin/partner-clients/{client_id}
