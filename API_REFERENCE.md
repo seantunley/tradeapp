@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-433 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+436 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -26,10 +26,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/ads` | admin | List all 10 advertising slots (fills in empty placeholders). |
-| DELETE | `/api/admin/ads/{slot_number}` | admin | Clear a slot. Does NOT refund the dealer — advertising is a pre-paid placement; the slot simply drops out of the home rotation. |
+| GET | `/api/admin/ads` | admin | List legacy bookings and beta campaign summaries. Dealer delivery is always off. |
+| POST | `/api/admin/ads/tools/preview` | admin | Simulate today's rotation or record an ordered test event for this admin only. |
+| GET | `/api/admin/ads/tools/reports` | admin | Return daily test aggregates, excluding viewer identities and preview tickets. |
+| DELETE | `/api/admin/ads/{slot_number}` | admin | Move a campaign or legacy booking to recoverable trash. |
 | GET | `/api/admin/ads/{slot_number}` | admin |  |
-| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given. |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Manage campaign plans, advertiser profiles, rates and original bookings. |
+| POST | `/api/admin/ads/{slot_number}/review` | admin | Reserve beta inventory only. Pricing is frozen at approval and never billed. |
 
 ## admin/ai
 
@@ -324,8 +327,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/ads/active` | signed in | Currently-active ads for the Home advertising tile. Any logged-in user can call this. `light=1` (the current app): each ad names its image by link (`image_url`) |
-| GET | `/api/ads/images/{image_hash}` | signed in, or a download grant for this path | One advertising image's display copy (WebP), by its content hash: only an image a slot names (never any other photo store bytes, nor one a slot names only by a  |
+| GET | `/api/ads/active` | signed in | Compatibility endpoint. Advertising is off for every client, including older Home tiles. |
+| GET | `/api/ads/images/{image_hash}` | signed in, or a download grant for this path | Admin preview only. Recheck the signed-in admin or path grant and current image reference before a 304. |
 
 ## alerts
 

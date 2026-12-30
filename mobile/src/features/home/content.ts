@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 // ---------------------------------------------------------------------------
 // Home / Landing screen — dealer + admin.
-// Video banner at the top, then three tap-to-flip tiles below. Each tile
+// Video banner at the top, then a tap-to-flip tile below. Each tile
 // cycles through pages on tap (front → point 1 → point 2 → ... → loop).
 // ---------------------------------------------------------------------------
 
@@ -21,13 +21,6 @@ export const HERO_VIDEO = require("@/assets/video/hero_v2.mp4");
 // lands developers in the right place.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const HERO_LOGO = null;
-
-// Advertising rotation — bundled bitmaps, cycled per-tap.
-export const AD_TCS = require("@/assets/brands/ad_tcs.jpeg");
-
-export const AD_SWIFT = require("@/assets/brands/ad_swift.jpeg");
-
-export const AD_MERCEDES = require("@/assets/brands/ad_mercedes.jpeg");
 
 // Lifestyle image for the "Trade with Confidence" hero tile front page.
 // Kept for reference — the current implementation uses the full 5-page
@@ -90,17 +83,6 @@ export const BASE_TILES: Tile[] = [
     subtitle: "Reduce your risks — tap to see how",
     // Full-bleed cinematic hero cycle. See HERO_TRADE_PAGES above.
     heroes: HERO_TRADE_PAGES,
-  },
-  {
-    key: "ads",
-    icon: "megaphone",
-    title: "Advertising",
-    subtitle: "Featured partners — tap to browse",
-    ads: [
-      { image: AD_TCS, label: "TheCarScene" },
-      { image: AD_SWIFT, label: "Suzuki Swift" },
-      { image: AD_MERCEDES, label: "Mercedes-Benz EQS" },
-    ],
   },
 ];
 

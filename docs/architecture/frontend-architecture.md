@@ -1188,6 +1188,14 @@ Test: `serviceIntervals`.
 
 Another car typed over the first by hand is noticed at the next press: both VINs whole and different, or without them both registrations, or with neither pair to compare another make and model. Filling in a VIN or registration that was missing is the same car. The notice is shown again, the device is read again and what is sent is marked as a disc of another car's is. The same registration with another VIN is a correction and keeps the position. Until that press, a draft save neither carries nor clears a position. A position that arrives after the last save causes no save by itself; it goes out once as the form is left, or as the app goes to the background, also from a saved draft that was opened and not changed.
 
+## Advertising in Labs (#216)
+
+The lazy [Advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) opens the campaign planner when the API reports campaign capacity. An older server falls back to legacy slots. [CampaignStudio](../../mobile/src/features/advertising/CampaignStudio.tsx) filters the loaded plans and flags overlapping dates locally. [PlacementPreview](../../mobile/src/features/advertising/PlacementPreview.tsx) renders a non-interactive sponsored card with synthetic surroundings. The admin can check compact and desktop layouts without visiting a dealer page.
+
+[Commercial tools](../../mobile/src/features/advertising/Commercial.tsx) manage advertiser logos, rate cards, inventory and review. [Saved previews](../../mobile/src/features/advertising/SavedPreview.tsx) enable approval and the simulator visibility timer only after each supplied image has loaded. A missing image or logo keeps both blocked. [Simulator and reports](../../mobile/src/features/advertising/Simulation.tsx) cover eight placements with test-only events and local CSV export. The cockpit never follows a campaign link.
+
+[Home](../../mobile/src/features/home/useHomeScreen.tsx) no longer requests the active list and its [tile data](../../mobile/src/features/home/content.ts) no longer bundles sample adverts. The [remaining section](../../mobile/src/features/home/sections/HomeRewardsAndMore.tsx) has no rotating advertising panel. The proposed locations have no dealer-side component, reserved space or tracking.
+
 ## Revision history
 
 | Date | Version | Change |
