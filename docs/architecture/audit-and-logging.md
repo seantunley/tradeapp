@@ -95,6 +95,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | user.archived | Users and dealers | A user was archived | Yes |
 | user.restored | Users and dealers | An archived user was restored | Yes |
 | user.deleted | Users and dealers | A user was moved to the trash | Yes |
+| user.moved | Users and dealers | An admin moved a user to another dealership (#1612) | Yes |
 | user.permissions_changed | Users and dealers | A user's permissions or pricing-agent status changed | Yes |
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
@@ -102,6 +103,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| application.reopened | Users and dealers | An admin reopened a declined dealer application (#1612) | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
 | application.info_received | Users and dealers | A dealer applicant replied with the information asked for (#724) | Yes |
 | dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |

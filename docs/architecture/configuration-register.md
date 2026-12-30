@@ -652,6 +652,10 @@ No environment setting. The permission lives in two committed files: `geolocatio
 | 2026-12-17 | 2.42 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
+## Moving people and correcting applications (#1612)
+
+No setting was added. Moving a person ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)) follows `RECORD_ENCRYPTION_V2`: an ID number in the newer format is sealed again for the new dealership, and one in the older format, which isn't bound to a dealership, stays as it is. The sign-in check uses the settings the other admin changes already use.
+
 ## Private cost dashboard · #1169
 
 Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

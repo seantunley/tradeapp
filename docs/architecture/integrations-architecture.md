@@ -563,6 +563,10 @@ Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan sa
 
 No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
 
+## Moving people and correcting applications (#1612)
+
+No supplier or outside service is called when a person is moved, or when an application is corrected or reopened. The welcome email of an accepted application goes to the corrected address through the existing outbox. [The submission builder](../../backend/services/submission_builder.py) answers a repeated submit with the first car only at the dealership it was loaded at.
+
 ## Revision history
 
 | Date | Version | Change |
