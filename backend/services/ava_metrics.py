@@ -10,6 +10,7 @@ from core.running_costs.tokens import live_duration
 from core.util import SAST
 
 FIELDS = ("guided", "notes", "failed", "busy", "duplicates", "closed", "metered", "seconds",
+          "peak_slots", "platform_full", "site_full", "check_errors", "check_stops", "restarts",
           "video_seconds", "unknown", "usd_micro", "requests", "priced", "recordings", "indexed", "learned")
 _pending = {}
 _writer = None
@@ -22,7 +23,10 @@ def note(**values):
     bucket = _pending.setdefault(day, Counter())
     for key, value in values.items():
         if key in FIELDS and type(value) is int and value > 0:
-            bucket[key] += value
+            if key == "peak_slots":
+                bucket[key] = max(bucket[key], value)
+            else:
+                bucket[key] += value
     if _writer is None or _writer.done():
         _writer = asyncio.create_task(_drain(), context=contextvars.Context(), name="ava-counts")
 
@@ -49,8 +53,11 @@ async def _drain():
             counts = _pending.pop(day)
             try:
                 async with asyncio.timeout(4):
-                    await db.operations_settings.update_one({"_id": "ava-day-" + day},
-                                                            {"$inc": dict(counts)}, upsert=True)
+                    peak = counts.pop("peak_slots", 0)
+                    changes = {"$inc": dict(counts)} if counts else {}
+                    if peak:
+                        changes["$max"] = {"peak_slots": peak}
+                    await db.operations_settings.update_one({"_id": "ava-day-" + day}, changes, upsert=True)
             except Exception:
                 # An uncertain commit cannot safely be replayed. Never interfere with inspection or billing.
                 config.logger.warning("Ava usage counts may be incomplete.")

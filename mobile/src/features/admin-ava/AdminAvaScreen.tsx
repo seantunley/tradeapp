@@ -9,10 +9,11 @@ import { Field } from "@/src/features/admin-users/Field";
 import type { AvaFeature, AvaFeatures } from "@/src/features/ava/settings";
 
 type Day = { day: string; guided: number; notes: number; busy: number; duplicates: number; failed: number;
+  peak_slots: number; site_full: number; platform_full: number; check_errors: number; check_stops: number; restarts: number;
   closed: number; metered: number; seconds: number; video_seconds: number; unknown: number; usd_micro: number;
   requests: number; priced: number; recordings: number; indexed: number; learned: number };
 type Dashboard = { days: Day[]; capacity: { active: number; total: number; per_site: number; seconds: number };
-  revision: number; operator: boolean; features: AvaFeatures };
+  revision: number; operator: boolean; voice_available: boolean; features: AvaFeatures };
 
 const controls: [AvaFeature, string, string][] = [
   ["cross_checks", "Inspection cross-checks", "Flag conflicting details on the form without blocking submission."],
@@ -29,7 +30,8 @@ function Usage({ data }: { data: Dashboard }) {
   const { c, s } = useAdminUi();
   const [period, select] = useState("7");
   const days = data.days.slice(0, Number(period)).reverse();
-  const sum = (field: Exclude<keyof Day, "day">) => days.reduce((total, d) => total + d[field], 0);
+  const sum = (field: Exclude<keyof Day, "day" | "peak_slots">) => days.reduce((total, d) => total + (d[field] ?? 0), 0);
+  const high = Math.max(0, ...days.map(d => d.peak_slots ?? 0));
   const peak = Math.max(1, ...days.map(starts));
   const cap = data.capacity;
   const load = cap.active / cap.total;
@@ -37,7 +39,7 @@ function Usage({ data }: { data: Dashboard }) {
     ["Sessions started", sum("guided") + sum("notes"), sum("guided") + " guided · " + sum("notes") + " note taker"],
     ["Time used", minutes(sum("seconds")), sum("metered") ? minutes(sum("seconds") / sum("metered")) + " average" : "No timed sessions"],
     ["Estimated live cost", "$" + (sum("usd_micro") / 1000000).toFixed(2), "USD · incl. " + minutes(sum("video_seconds")) + " camera"],
-    ["Capacity refusals", sum("busy"), sum("duplicates") + " duplicate starts · " + sum("failed") + " setup failures"],
+    ["Capacity refusals", sum("busy"), sum("platform_full") + " platform · " + sum("site_full") + " dealership"],
   ] as const;
   return <View style={{ gap: 14, marginBottom: 18 }}>
     <Card title="Live capacity" testID="ava-capacity" description={cap.per_site + " per dealership · 1 per inspector · up to " + minutes(cap.seconds) + " each"}
@@ -45,8 +47,15 @@ function Usage({ data }: { data: Dashboard }) {
       <View style={{ height: 8, borderRadius: 4, backgroundColor: c.border, overflow: "hidden" }}>
         <View style={{ width: (Math.min(load, 1) * 100 + "%") as `${number}%`, height: 8, backgroundColor: load >= 1 ? c.danger : c.primary }} />
       </View>
+      {data.voice_available === false ? <Text style={s.cardDescription}>Live calls are disabled in this environment.</Text> :
+        load >= .8 ? <Text accessibilityRole="alert" style={s.cardTitle}>{load >= 1 ? "All call slots are in use." : "At least 80% of call slots are in use."}</Text> : null}
     </Card>
     <Tabs options={periods} value={period} onChange={select} label="Usage period" />
+    <Card title={"Peak slots in use · " + high} testID="ava-pressure"
+      description={sum("failed") + " setup failures · " + sum("duplicates") + " duplicate starts · " + sum("restarts") + " restart requests"}>
+      <Text style={s.cardDescription}>{sum("check_errors")} interrupted access checks · {sum("check_stops")} calls ended after repeated check failures</Text>
+      {sum("platform_full") > 0 ? <Text style={s.cardTitle}>The platform reached capacity during this period. Review demand and cost before raising the limit.</Text> : null}
+    </Card>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
       {stats.map(([label, value, detail]) => <Card key={label} style={{ flex: 1, minWidth: 200 }}>
         <Text style={s.label}>{label}</Text>

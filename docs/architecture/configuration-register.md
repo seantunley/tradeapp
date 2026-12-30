@@ -703,7 +703,7 @@ Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` co
 
 ## Development inspection assistance (#1350)
 
-The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
+The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556). The [Ava settings](../../backend/services/inspection_preferences.py) default to a first-name greeting, automatic language, normal pace and brief confirmations. The account mode defaults to the previous device choice or guided. The trial uses the existing development gate and requires no new credential or migration (#1634). The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
 
 `OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 
@@ -716,9 +716,9 @@ The API reads these optional non-secret integer settings at module load. Restart
 
 | Setting | Default | Scope and clamp |
 | --- | --- | --- |
-| `AVA_MAX_SESSIONS` | 16 | Platform, 1–128 shared live slots |
+| `AVA_MAX_SESSIONS` | 10 | Platform, 1–128 shared live slots |
 | `AVA_MAX_SITE_SESSIONS` | 4 | Per dealership, 1 through the platform cap |
-| `AVA_SESSION_SECONDS` | 900 | Session duration, 60–900 seconds |
+| `AVA_SESSION_SECONDS` | 600 | Session duration, 60–600 seconds |
 
 [AVA Cockpit](../modules/ava.md) stores five platform switches in the `ava-features` settings row. All default on when absent. Disabling camera sharing can end a video-capable session at the next supervisor check. Recording Intelligence controls bookmark capture and retrieval independently of permission to play the original audio.
 

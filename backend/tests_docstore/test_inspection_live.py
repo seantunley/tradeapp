@@ -56,6 +56,23 @@ def test_pricing_questions_are_separate_from_dealer_observations():
                     "Dealer: How much to replace a badge? Add the boot badge for 450 rand.")
     assert live.observations(conversation) == "Dealer: Bonnet scratched.\nDealer: Add the boot badge for 450 rand."
     assert live.observations("Dealer: Estimate 800 rand for the bonnet.") == "Dealer: Estimate 800 rand for the bonnet."
+    assert live.observations("Dealer: How much for 2 tyres") == ""
+
+
+@pytest.mark.parametrize("statement", [
+    "Estimate for the bonnet is two thousand rand.",
+    "Estimate to respray the bonnet 2000 rand.",
+    "Estimate to replace the windscreen is 1900 rand.",
+    "The bonnet is dented. Estimate for the bonnet is two thousand rand.",
+    "Estimate for the boot badge R1,500.",
+    "Estimate to respray the bonnet two and a half grand",
+    "Estimate to replace the windscreen 1900",
+])
+def test_dealer_estimates_survive_extraction_filter_without_triggering_a_lookup(statement):
+    assert live.requested_work(statement) is None
+    assert live.observations(statement) == statement
+    assert live.observations("Dealer: How much for 2 tyres? " + statement) == "Dealer: " + statement
+    assert live.observations(statement + "\nDealer: How much to replace a badge") == statement
 
 
 def test_delegation_is_private_bounded_and_reads_cached_evidence_only(monkeypatch):

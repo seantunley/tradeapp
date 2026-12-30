@@ -95,13 +95,24 @@ it.each(["video", "estimate"])("keeps %s advice out of form extraction while ret
     else options.onEstimate!();
     heard("guide", "I see a chipped windscreen. The estimate is 1900 rand.");
     heard("dealer", "The rear bumper needs replacing.");
+    if (kind === "video") {
+      heard("guide", "The bumper looks cracked.");
+      options.onCamera!("off");
+    }
+    heard("guide", "Is the left front door dented?");
+    heard("dealer", "Yes, it is.");
+    heard("guide", "Noted: bonnet, scratches, R800.");
   });
+  expect(screen.getByTestId("inspection-spoken-total").props.children).toBe("R 800");
   await press("stop-voice");
   expect(mockApi).toHaveBeenCalledTimes(1);
+  const request = mockApi.mock.calls[0][1] as { body: string };
+  expect(JSON.parse(request.body).transcript).toContain("needs a valet.\nDealer: The rear bumper needs replacing.\nGuide: Is the left front door dented?\nDealer: Yes, it is.");
   const body = JSON.stringify(mockApi.mock.calls[0]);
   expect(body).toContain("The rear bumper needs replacing.");
   expect(body).not.toContain("1900");
   expect(body).not.toContain("chipped windscreen");
+  expect(body).not.toContain("looks cracked");
 });
 const findings = { marks: [
   { panel: "bonnet", state: "Scratches" },

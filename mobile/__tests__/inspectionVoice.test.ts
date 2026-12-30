@@ -70,18 +70,35 @@ function browser(allowed = true, startEvent = true) {
 }
 
 describe("inspection voice browser transport", () => {
-  it("stops just before the negotiated session deadline", async () => {
+  it.each([[900, 600], [600, 600], [240, 240], [undefined, 600]])("honours the lower of consent and the negotiated deadline (%s)", async (seconds, expected) => {
     jest.useFakeTimers();
     const b = browser();
     const ctrl = new AbortController();
     try {
-      jest.mocked(apiFetch).mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", seconds: 900 }).mockResolvedValue({ ok: true });
+      jest.mocked(apiFetch).mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", seconds }).mockResolvedValue({ ok: true });
       await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
-      jest.advanceTimersByTime(894_999);
+      jest.advanceTimersByTime((expected! - 5) * 1000 - 1);
       expect(b.track.stop).not.toHaveBeenCalled();
       jest.advanceTimersByTime(1);
       expect(b.track.stop).toHaveBeenCalled();
     } finally { ctrl.abort(); b.restore(); jest.useRealTimers(); }
+  });
+
+  it.each(["stop", "leave", "aborted", "failed send"])("requests closure once on %s and always releases the microphone", async action => {
+    const b = browser();
+    const ctrl = new AbortController();
+    try {
+      jest.mocked(apiFetch).mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session" }).mockResolvedValue({ ok: true });
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      if (action === "failed send") b.dc.send.mockImplementationOnce(() => { throw new Error("Disconnected"); });
+      if (action === "stop") connection.stop();
+      if (action === "aborted") ctrl.abort();
+      connection.close();
+      expect(b.dc.send).toHaveBeenCalledTimes(1);
+      expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(b.pc.close).toHaveBeenCalledTimes(1);
+    } finally { ctrl.abort(); b.restore(); }
   });
 
   it("opens no camera until requested, checks the ticket, and stops video independently of the microphone", async () => {
@@ -362,7 +379,7 @@ it("sends the selected note-taker mode on the single voice-start request", async
   try {
     await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes");
     expect(request).toHaveBeenNthCalledWith(1, "/api/inspection/voice", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ sdp: "v=0", mode: "notes", local_cues: true }),
+      method: "POST", body: JSON.stringify({ sdp: "v=0", mode: "notes", local_cues: true, personalise: true }),
     }));
     expect(request).toHaveBeenCalledTimes(2);
   } finally { ctrl.abort(); b.restore(); }
@@ -406,12 +423,12 @@ it("uses spoken commentary for a terminal photo result and retains the same conn
 });
 
 
-describe("note-taker spoken readiness", () => {
-  it("greets exactly once after the server confirms readiness, not before", async () => {
+describe("dealer-led start", () => {
+  it("sets the daily salutation silently before enabling the microphone", async () => {
     const b = browser();
     const request = jest.mocked(apiFetch);
     request.mockReset();
-    let ready!: (value: { ok: boolean }) => void;
+    let ready!: (value: { ok: boolean; salutation?: string }) => void;
     request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
       .mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
     const ctrl = new AbortController();
@@ -419,13 +436,15 @@ describe("note-taker spoken readiness", () => {
       const status = jest.fn();
       const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status, undefined, undefined, "notes");
       expect(b.dc.send).not.toHaveBeenCalled();
+      expect(b.track.enabled).toBe(false);
       b.emit("session.started");
-      ready({ ok: true });
+      ready({ ok: true, salutation: "Good morning" });
       await Promise.resolve();
       expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
-      const greeting = JSON.stringify({ type: "session.commentary.append", event_id: "inspection-photo-1",
-        delegation_id: null, content: "Hi, I'm Ava, your automotive valuation assistant. I'm listening. Take your time." });
-      expect(b.dc.send).toHaveBeenCalledWith(greeting);
+      expect(b.track.enabled).toBe(true);
+      expect(JSON.parse(String(b.dc.send.mock.calls[0][0]))).toMatchObject({
+        type: "session.instructions.append", content: expect.stringContaining("Good morning"),
+      });
       b.emit("session.started");
       b.emit("session.input_transcript.delta", { delta: "Bonnet scratched" });
       await Promise.resolve();
@@ -440,7 +459,7 @@ describe("note-taker spoken readiness", () => {
     const b = browser();
     const request = jest.mocked(apiFetch);
     request.mockReset();
-    let ready!: (value: { ok: boolean }) => void;
+    let ready!: (value: { ok: boolean; salutation?: string }) => void;
     request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
       .mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
     const ctrl = new AbortController();
@@ -462,7 +481,7 @@ describe("note-taker spoken readiness", () => {
       const b = browser();
       const request = jest.mocked(apiFetch);
       request.mockReset();
-      let ready!: (value: { ok: boolean }) => void;
+      let ready!: (value: { ok: boolean; salutation?: string }) => void;
       let fail!: (reason: Error) => void;
       request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
         .mockImplementationOnce(() => new Promise((resolve, reject) => { ready = resolve; fail = reject; }));
@@ -472,7 +491,8 @@ describe("note-taker spoken readiness", () => {
         if (cancel) { ctrl.abort(); ready({ ok: true }); }
         else fail(new Error("Readiness rejected"));
         await Promise.resolve(); await Promise.resolve();
-        expect(b.dc.send).not.toHaveBeenCalled();
+        expect(b.dc.send).toHaveBeenCalledTimes(1);
+        expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
         expect(connection.isClosed()).toBe(true);
       } finally { ctrl.abort(); b.restore(); }
     }
@@ -485,8 +505,10 @@ describe("note-taker spoken readiness", () => {
     request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
     const ctrl = new AbortController();
     try {
-      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      const vehicle = { year: 2023, make: "Toyota", model: "Hilux", derivative: "Extra", vin: "omit" };
+      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "guided", undefined, { vehicle });
       await Promise.resolve();
+      expect(JSON.parse(String(request.mock.calls[0][1]?.body)).vehicle).toEqual({ year: 2023, make: "Toyota", model: "Hilux" });
       expect(b.dc.send).not.toHaveBeenCalled();
     } finally { ctrl.abort(); b.restore(); }
   });

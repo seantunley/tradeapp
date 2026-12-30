@@ -608,7 +608,7 @@ No supplier or outside service is called when a person is moved, or when an appl
 
 ## Inspection provider admission (#1350)
 
-The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Personalised sessions include an optional first name or nickname, vehicle year, make and model and speech preferences (#1634). The browser can send the time-of-day salutation as a silent instruction. The voice service receives no separate profile or valuation report request. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
 Hourly limits count admitted attempts in `ai_usage`. Photo and condition work allows 90 starts per user, 360 per dealership and 1,800 overall. Voice allows 6, 24 and 120 respectively. Photo and condition requests can use two of the four short-request slots. [Live admission](../../backend/services/ava_sessions.py) uses separate shared reservations across workers.
 

@@ -112,6 +112,12 @@ NOT_AUDITED = {
 # The rows of billing_state that only say which server is running a billing job: renewed at every step, up to 96 passes a
 # day while Lago is behind. The rest of billing_state changes a few times a day and is audited (#1255).
 BILLING_LEASES = {"lease", "dunning-lease"}
+# Only Ava's 128 live reservations and daily dashboard totals are disposable (#1639).
+# Keep quota history, settings, corrections and every collection drop on the trail.
+AVA_HOUSEKEEPING = {
+    "ai_usage": re.compile(r"ava-live-[0-7][0-9a-f]"),
+    "operations_settings": re.compile(r"ava-day-[0-9]{4}-[0-9]{2}-[0-9]{2}"),
+}
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
@@ -434,6 +440,10 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                        summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
+    if pattern := AVA_HOUSEKEEPING.get(collection):
+        pairs = [(b, a) for b, a in pairs if not pattern.fullmatch(str((a or b or {}).get("_id", "")))]
+        if not pairs:
+            return []
     if collection == "billing_state":
         # Only the leases and the short-lived estimate payload are housekeeping (#1255). Keep
         # schedules, counters, claims and any other fields on the estimates' row.

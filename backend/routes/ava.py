@@ -7,6 +7,7 @@ from core import ava_settings, business_events, ops_operator
 from core.auth import get_current_user, require_admin
 from core.db import db
 from core.util import now_utc
+from routes import inspection
 from services import ava_metrics, ava_sessions
 
 
@@ -35,6 +36,7 @@ async def capabilities(current=Depends(get_current_user)):
 @router.get("/admin/ava")
 async def settings(current=Depends(require_admin)):
     return {**await ava_settings.read(), "operator": bool(current.get("security_operator")),
+            "voice_available": inspection.enabled(),
             "capacity": await ava_sessions.capacity(), "days": await ava_metrics.history()}
 
 

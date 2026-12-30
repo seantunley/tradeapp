@@ -36,8 +36,10 @@ function refresh() {
     const next = { ...off };
     for (const key of Object.keys(next) as AvaFeature[]) next[key] = result?.[key] === true;
     publish(next);
-  }, () => {
-    if (asked === authGeneration() && token === request) publish(off);
+  }, error => {
+    // A network interruption keeps only this sign-in's last confirmed settings.
+    // Explicit denials still disable tools immediately, as does a change of identity.
+    if (asked === authGeneration() && token === request && [401, 403, 404].includes(error?.status)) publish(off);
   });
 }
 

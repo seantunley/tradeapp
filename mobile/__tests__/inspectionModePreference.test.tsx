@@ -1,50 +1,78 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useInspectionMode } from "@/src/features/submit/inspectionModePreference";
+import { apiFetch } from "@/src/api";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
-const mockValues = new Map<string, string>();
-const mockRead = jest.fn<(key: string, fallback: string) => Promise<string>>();
-const mockWrite = jest.fn<(key: string, value: string) => Promise<boolean>>();
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/src/utils/storage", () => ({ storage: {
-  getItem: (key: string, fallback: string) => mockRead(key, fallback),
-  setItem: (key: string, value: string) => mockWrite(key, value),
+  setItem: async () => true,
+  getItem: async (key: string, fallback: string) => key.endsWith(":old") ? "notes" : fallback,
 } }));
-beforeEach(() => {
-  mockValues.clear(); mockRead.mockReset(); mockWrite.mockReset();
-  mockRead.mockImplementation(async (key, fallback) => mockValues.get(key) ?? fallback);
-  mockWrite.mockImplementation(async (key, value) => { mockValues.set(key, value); return true; });
-});
-const key = (id: string) => "tradeapp.inspection.mode.v1:" + encodeURIComponent(id);
-it("defaults to guided, loads a saved choice and keeps account preferences separate", async () => {
-  mockValues.set(key("saved-user"), "notes");
-  const a = await renderHook(() => useInspectionMode("saved-user"));
-  const b = await renderHook(() => useInspectionMode("other-user"));
+const request = jest.mocked(apiFetch);
+beforeEach(() => { request.mockReset(); });
+it("uses this phone's saved mode until a dealer has an account choice", async () => {
+  request.mockResolvedValueOnce({ mode: null }).mockResolvedValueOnce({ mode: "guided" });
+  const a = await renderHook(() => useInspectionMode("old"));
   expect(a.result.current.mode).toBe("notes");
+  await a.unmount();
+  const b = await renderHook(() => useInspectionMode("old"));
   expect(b.result.current.mode).toBe("guided");
-  await act(async () => { b.result.current.select("notes"); });
-  expect(mockWrite).toHaveBeenCalledWith(key("other-user"), "notes");
-  expect(mockValues.get(key("saved-user"))).toBe("notes");
-  expect(b.result.current.mode).toBe("notes");
 });
-it("updates mounted settings and inspection together without another read", async () => {
-  const a = await renderHook(() => useInspectionMode("shared-user"));
-  const b = await renderHook(() => useInspectionMode("shared-user"));
-  expect(mockRead).toHaveBeenCalledTimes(1);
+it("shares a mode update and writes only the field the dealer changed", async () => {
+  request.mockResolvedValue({ mode: "guided" });
+  const a = await renderHook(() => useInspectionMode("shared"));
+  const b = await renderHook(() => useInspectionMode("shared"));
+  request.mockResolvedValueOnce({ mode: "notes" });
   await act(async () => { a.result.current.select("notes"); });
   expect(b.result.current.mode).toBe("notes");
-  expect(mockWrite).toHaveBeenCalledTimes(1);
-  expect(b.result.current.saving).toBe(false);
-  await a.unmount(); await b.unmount();
-  const reopened = await renderHook(() => useInspectionMode("shared-user"));
-  expect(reopened.result.current.mode).toBe("notes");
+  expect(request).toHaveBeenLastCalledWith("/api/inspection/preferences",
+    expect.objectContaining({ method: "PATCH", body: JSON.stringify({ mode: "notes" }) }));
 });
-it("keeps a failed device save as a visible temporary choice and allows retry", async () => {
-  const view = await renderHook(() => useInspectionMode("retry-user"));
-  mockWrite.mockResolvedValueOnce(false);
+it("keeps a failed mode save temporary and permits retry", async () => {
+  request.mockResolvedValueOnce({ mode: null }).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ mode: "notes" });
+  const view = await renderHook(() => useInspectionMode("retry"));
   await act(async () => { view.result.current.select("notes"); });
   expect(view.result.current.mode).toBe("notes");
   expect(view.result.current.saveError).toBe(true);
   await act(async () => { view.result.current.select("notes"); });
   expect(view.result.current.saveError).toBe(false);
-  expect(mockValues.get(key("retry-user"))).toBe("notes");
+});
+it("discards late results across sign-ins and omits an unused nickname", async () => {
+  let late!: (data: object) => void;
+  request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+    .mockResolvedValue({ address: "none", mode: "notes" });
+  const a = await renderHook(() => useInspectionMode("dealer"));
+  await act(async () => { bumpAuthGeneration(); });
+  await act(async () => { late({ nickname: "Dave", mode: "guided" }); });
+  expect(a.result.current.nickname).toBe("");
+  expect(a.result.current.mode).toBe("notes");
+  await act(async () => {
+    await a.result.current.save({ address: "none", nickname: "Dave", language: "auto", detail: "brief", pace: "normal" });
+  });
+  expect(request.mock.calls.at(-1)?.[1]?.body).not.toContain("Dave");
+});
+it("does not fetch preferences without an enabled account", async () => {
+  await renderHook(() => useInspectionMode(undefined));
+  expect(request).not.toHaveBeenCalled();
+});
+it("keeps a temporary mode when saving other Profile settings until the dealer retries", async () => {
+  request.mockResolvedValueOnce({ mode: "guided" }).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ mode: "guided", pace: "slower" }).mockResolvedValueOnce({ mode: "notes", pace: "slower" });
+  const view = await renderHook(() => useInspectionMode("edit-pace"));
+  await act(async () => { view.result.current.select("notes"); });
+  await act(async () => {
+    await view.result.current.save({ address: "first", nickname: "", language: "auto", detail: "brief", pace: "slower" });
+  });
+  expect(view.result.current).toMatchObject({ pace: "slower", mode: "notes", saveError: true });
+  await act(async () => { view.result.current.select("notes"); });
+  expect(view.result.current).toMatchObject({ pace: "slower", mode: "notes", saveError: false });
+});
+
+it("saves a displayed fallback once when the account has no mode", async () => {
+  request.mockResolvedValueOnce({ mode: null }).mockResolvedValue({ mode: "guided" });
+  const view = await renderHook(() => useInspectionMode("device-only"));
+  await act(async () => { view.result.current.select("guided"); });
+  await act(async () => { view.result.current.select("guided"); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PATCH")).toHaveLength(1);
 });

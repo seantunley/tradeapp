@@ -30,7 +30,7 @@ sequenceDiagram
 
 ### Capture and recovery
 
-- On supported phone web/PWA sessions, `mobile/src/features/submit/inspectionRecording.ts` mixes the dealer microphone and Ava’s incoming WebRTC audio through Web Audio. MediaRecorder requests 48 kbit/s, roughly 5.4 MB for a 15-minute session before container overhead. Actual bitrate depends on the browser. Pause and resume use the same clip.
+- On supported phone web/PWA sessions, `mobile/src/features/submit/inspectionRecording.ts` mixes the dealer microphone and Ava’s incoming WebRTC audio through Web Audio. MediaRecorder requests 48 kbit/s, roughly 3.6 MB for a 10-minute session before container overhead. Actual bitrate depends on the browser. Pause and resume use the same clip.
 - `useInspectionAudio.ts` sends the finished blob with the dealership selected at capture. An upload has a 90-second timeout. Form and login changes invalidate late responses. The draft carries opaque IDs only.
 - One failed upload can be retried in memory or explicitly discarded while keeping the form entries. Leaving or reloading can lose unsaved audio. There is no offline recording queue. An unsupported browser or a full recording list leaves manual inspection available.
 - The web player in `mobile/src/redesign/vehicle/InspectionAudio.tsx` opens on demand from Condition or the owner’s Recon view. It requests the complete clip, checks size and type and creates a temporary browser URL. Closing, switching clips or leaving the focused view stops playback and revokes the URL. Browser codec support determines playback compatibility.

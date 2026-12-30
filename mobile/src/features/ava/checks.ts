@@ -1,5 +1,6 @@
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { panelConditions } from "@/src/features/submit/options";
+import { parseMoneyInput } from "@/src/utils/format";
 
 type Details = Pick<SubmitVehicleVM, "accidentDamage" | "accidentTypes" | "overallCondition" | "paintEvidence" |
   "lastServiceMileage" | "mileage" | "markedPanels" | "reconItems" | "unseen" | "serviceHistory">;
@@ -19,11 +20,12 @@ export function crossChecks(vm: Details, final: boolean): Check[] {
     respray ||= conditions.includes("Resprayed");
     if (mark.panel.endsWith("_tyre") && conditions.includes("Needs replacing") && !mark.recon_zar) tyres++;
   }
-  if (tyres && !vm.reconItems.some(line => line.category === "Tyres" && Number(line.amount) > 0)) {
+  if (tyres && !vm.reconItems.some(line => line.category === "Tyres" && (parseMoneyInput(line.amount) ?? 0) > 0)) {
     checks.push({ step: 3, message: tyres === 1 ? "One tyre needs replacing and has no cost." : tyres + " tyres need replacing and have no cost." });
   }
   if (!final) return checks;
-  if (vm.serviceHistory !== "No Service History" && vm.mileage && Number(vm.lastServiceMileage) > Number(vm.mileage)) {
+  const mileage = parseMoneyInput(vm.mileage);
+  if (vm.serviceHistory !== "No Service History" && mileage !== null && (parseMoneyInput(vm.lastServiceMileage) ?? 0) > mileage) {
     checks.push({ step: 4, message: "The last service mileage is higher than the odometer reading." });
   }
   if (respray && vm.paintEvidence === false) {

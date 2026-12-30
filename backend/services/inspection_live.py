@@ -27,7 +27,7 @@ def guidance(video, pricing):
         "Wait for the backend. Only repeat its estimate for that work as a guide in rand. Never invent or "
         "extrapolate a price. No result means no estimate. Never delegate dictated costs, general advice or commands."
     ) if pricing else " Do not delegate or suggest any prices."
-    return camera + prices + " Neither visual advice nor estimates are observations or accepted costs."
+    return camera + prices + " Your visual advice and estimates are not findings or accepted costs. Keep the dealer's own stated estimates."
 
 
 def video_offer(sdp, allowed):
@@ -68,11 +68,17 @@ _QUESTION = re.compile(
     r"|(?:give me an )?estimate (?:the cost of |for |to ))"
     r"(.+?)(?: please)?$"
 )
+_PRICE = re.compile(r"\d{2}|\br\s*\d|\b(?:rands?|hundred|thousand|grand|million)\b")
 
 
 def _question(text):
     words = re.split(r"[.?!;\n]", text.lower().rstrip(" .?!\n"))[-1]
-    return _QUESTION.fullmatch(" ".join(words.replace(",", " ").replace("’", "'").split()))
+    match = _QUESTION.fullmatch(" ".join(words.replace(",", " ").replace("’", "'").split()))
+    # "Estimate to ..." can introduce a dictated price. Leave possible amounts
+    # for extraction in context, even when the part isn't in the price catalogue.
+    if match and not text.rstrip().endswith("?") and _PRICE.search(match[1]):
+        return None
+    return match
 
 
 def observations(text):
