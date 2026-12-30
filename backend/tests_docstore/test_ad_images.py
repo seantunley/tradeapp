@@ -310,3 +310,99 @@ def test_campaigns_are_admin_only_plans_even_inside_the_window(monkeypatch):
         assert (await api.put(path, headers=admin, json={**edit, "revision": None})).status_code == 200
 
     run(monkeypatch, scenario)
+
+
+def test_booking_review_rotation_and_test_reports(monkeypatch):
+    async def scenario(api, tokens, db):
+        import asyncio
+        import server
+        from datetime import datetime, timedelta
+        from core.ad_campaigns import SAST, PLACES
+        admin = auth(tokens["admin"])
+        second = await db.users.find_one({"id": "adm"}, {"_id": 0})
+        second.update(id="reviewer", email="reviewer@example.com")
+        await db.users.insert_one(second)
+        reviewer = auth(server.sign_token("reviewer", second["email"], "admin", amr=("pwd", "otp")))
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Gauteng"}})
+        await db.dealer_groups.insert_one({"id": "north", "name": "North", "dealership_ids": ["DA"]})
+        path = "/api/admin/ads/"
+        today = datetime.now(SAST).date()
+        campaign = {"placement": "cover_inline", "advertiser": "Transport", "profile_id": 61, "headline": "Move stock",
+                    "action": "Learn more", "destination": "https://example.com/stock", "priority": 5, "daily_cap": 1,
+                    "province": "Gauteng", "group_id": "north", "state": "planned", "start": str(today),
+                    "end": str(today + timedelta(days=1))}
+        profile = {"name": "Transport", "kind": "partner", "domain": "example.com", "status": "approved"}
+        rate = {"placement": "cover_inline", "daily_cents": 101, "capacity": 1}
+
+        async def save(n, data, revision=None, status=200):
+            r = await api.put(path + str(n), headers=admin, json={**data, "revision": revision})
+            assert r.status_code == status, r.text
+            if status == 200:
+                return r.json()["slot"]["updated_at"]
+
+        async def decide(n, revision, action, who=admin, status=200, note=""):
+            r = await api.post(path + str(n) + "/review", headers=who,
+                               json={"revision": revision, "decision": action, "note": note})
+            assert r.status_code == status, r.text
+            if status == 200:
+                return r.json()["slot"]["updated_at"]
+
+        profile_rev = await save(61, {"profile": profile, "image_base64": AD2})
+        for n, key in enumerate(PLACES, 161):
+            rev = await save(n, {"rate": {**rate, "placement": key}})
+            if key == "cover_inline":
+                rate_rev = rev
+        await save(11, {"campaign": {**campaign, "destination": "https://other.example"}}, status=400)
+        rev = await save(11, {"campaign": campaign, "image_base64": AD})
+        pending = await decide(11, rev, "submit")
+        await decide(11, pending, "approve", status=403)
+        await decide(11, pending, "return", reviewer, 400)
+        returned = await decide(11, pending, "return", reviewer, note="Check dates")
+        pending = await decide(11, returned, "submit")
+        booked = await decide(11, pending, "approve", reviewer)
+        await save(61, {"profile": profile}, profile_rev, 409)
+        await save(11, {"campaign": campaign}, booked, 409)
+        assert (await api.delete(path + "11", headers=admin, params={"revision": booked})).status_code == 409
+        other = await save(12, {"campaign": {**campaign, "priority": 1}})
+        pending = await decide(12, other, "submit")
+        await decide(12, pending, "approve", reviewer, 409)
+        rate_rev = await save(165, {"rate": {**rate, "capacity": 2, "daily_cents": 300}}, rate_rev)
+        await decide(12, pending, "approve", reviewer, 409)
+        pending = await decide(12, pending, "return", reviewer, note="Reprice")
+        other = await decide(12, pending, "submit")
+        await decide(12, other, "approve", reviewer)
+        await save(165, {"rate": rate}, rate_rev, 409)
+        listing = (await api.get(path[:-1] + "?light=1", headers=admin)).json()
+        assert listing["profiles"][0]["image_url"] and len(listing["rates"]) == 8
+        assert sorted(p["booking"]["total_cents"] for p in listing["campaigns"]) == [202, 600]
+        assert (await api.get("/api/ads/active", headers=auth(tokens["a"]))).json() == {"ads": []}
+
+        async def simulate(site="DA", event="next", ticket="", status=200):
+            r = await api.post(path + "tools/preview", headers=admin, json={
+                "placement": "cover_inline", "dealership_id": site, "event": event, "ticket": ticket})
+            assert r.status_code == status, r.text
+            return r.json()
+
+        assert (await simulate("DB"))["selected"] is None
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+        assert (await simulate("DB"))["selected"] is None  # right province, wrong group
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Free State"}})
+        assert (await simulate())["selected"] is None  # right group, wrong province
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Gauteng"}})
+        first = await simulate()
+        assert first["selected"] == 11
+        await simulate(event="click", ticket=first["ticket"], status=409)
+        await asyncio.sleep(1.05)
+        for event in ("impression", "engagement", "click"):
+            assert (await simulate(event=event, ticket=first["ticket"]))["recorded"]
+            assert not (await simulate(event=event, ticket=first["ticket"]))["recorded"]
+        assert (await simulate())["selected"] == 12
+        reports = (await api.get(path + "tools/reports", headers=admin)).json()["reports"]
+        assert next(p for p in reports if p["slot_number"] == 11)["metrics"][str(today)] == {
+            "impression": 1, "engagement": 1, "click": 1}
+        paused = await decide(11, booked, "pause")
+        resumed = await decide(11, paused, "resume")
+        released = await decide(11, resumed, "release")
+        await save(11, {"campaign": campaign}, released)
+
+    run(monkeypatch, scenario)

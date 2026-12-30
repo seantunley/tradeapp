@@ -1316,9 +1316,11 @@ Everyone who sees a car's service history gets `service_record` with it: the own
 
 ## Advertising delivery stays off (#216)
 
-The [ads router](../../backend/routes/ads.py) preserves the six paths in the [endpoint inventory](../../API_REFERENCE.md). A signed-in request to `GET /api/ads/active` returns an empty list before reading inventory, including when light is omitted. Only an admin session or its valid image-specific grant can read the display image. Dealer requests receive 404 before conditional cache handling.
+The [ads router](../../backend/routes/ads.py) has nine operations in the [endpoint inventory](../../API_REFERENCE.md). A signed-in request to `GET /api/ads/active` returns an empty list before reading inventory, including when light is omitted. Only an admin session or its valid image-specific grant can read the display image. Dealer requests receive 404 before conditional cache handling.
 
 Under `/api/admin/ads`, the list separates ten original bookings from at most 50 plans. Numbers 11–60 accept a campaign with a null revision on creation and the previous updated_at on update. Deletion of a plan takes that revision as a query parameter. Conflicting revisions return 409. Unknown campaign fields, publishing states and arbitrary destinations are rejected. See [the advertising contract](advertising-architecture.md) for image limits and dates.
+
+Numbers 61–160 hold advertiser profiles and 161–168 hold placement rates. The admin-only POST review action binds a campaign to the quoted price and a second reviewer. POST tools/preview simulates eligibility and records test events. GET tools/reports returns test aggregates. [Campaign rules](../../backend/core/ad_campaigns.py) never deliver to dealer clients.
 
 ## Revision history
 

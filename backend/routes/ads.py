@@ -5,13 +5,15 @@ from __future__ import annotations
 import base64
 import io
 import re
-from datetime import date, datetime, timedelta, timezone
-from typing import Literal, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
+from core import ad_campaigns as studio
+from core.ad_campaigns import CampaignSave, Decision, ProfileSave, RateSave, Trial
 from core import ad_images, media_execution, photo_store
 from core.auth import current_session, get_user_flexible, require_admin, sign_photo_grant
 from core.db import db
@@ -32,34 +34,6 @@ AD_ASPECT_LABEL = "16:10 landscape"
 
 
 # ---- Request models ---------------------------------------------------
-class Campaign(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    advertiser: str = Field(min_length=1, max_length=50)
-    headline: str = Field(min_length=1, max_length=64)
-    detail: str = Field(default="", max_length=100)
-    placement: Literal["recon_footer", "history_footer", "reports_footer"]
-    action: Literal["", "Learn more", "View offer", "Get a quote"] = ""
-    state: Literal["draft", "planned", "paused"] = "draft"
-    start: date
-    end: date
-
-    @model_validator(mode="after")
-    def check_window(self):
-        if self.end < self.start or self.end - self.start > timedelta(days=365):
-            raise ValueError("Choose an end date within 365 days of the start.")
-        return self
-
-
-class CampaignSave(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    campaign: Campaign
-    # A null revision claims a free number. A stale tab cannot replace a different plan.
-    revision: str | None
-    image_base64: str = ""
-
-
 class AdvertisingSlotUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -76,7 +50,7 @@ def _ad_public(slot: dict) -> dict:
     active = bool(slot.get("dealership_id")) and (ends_at is not None) and (ends_at > now)
     return {
         "slot_number": slot.get("slot_number"),
-        **({"campaign": slot["campaign"]} if slot.get("campaign") else {}),
+        **{key: slot[key] for key in ("campaign", "profile", "rate", "review", "booking") if slot.get(key)},
         "dealership_id": slot.get("dealership_id"),
         "dealership_name": slot.get("dealership_name"),
         "duration_months": slot.get("duration_months"),
@@ -101,7 +75,7 @@ async def _ad_public_full(slot: dict) -> dict:
 # Only the admin cockpit receives grants. Recheck the role and reference before even a 304.
 AD_CACHE_CONTROL = "private, no-cache"
 AD_IMAGE_PATH = re.compile(r"/api/ads/images/[0-9a-f]{40}")
-LIGHT = {"_id": 0, "image_base64": 0}  # a light list reads the rows without the image bytes, trimmed in Postgres
+LIGHT = {"_id": 0, "image_base64": 0, "metrics": 0, "trial": 0}  # a light list reads the rows without the image bytes, trimmed in Postgres
 
 
 def _has_image(slot: dict) -> bool:
@@ -131,7 +105,7 @@ async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
     if current.get("role") != "admin" or not re.fullmatch(r"[0-9a-f]{40}", image_hash):
         raise HTTPException(404, "Image not found")
     fields = {"_id": 0, **{f: 1 for f in ad_images.REF_FIELDS}}
-    slots = await db.advertising_slots.find({}, fields).to_list(LAST_NUMBER)
+    slots = await db.advertising_slots.find({}, fields).to_list(studio.LAST_RECORD)
     if not any(ad_images.display_hash(s) == image_hash for s in slots):
         raise HTTPException(404, "Image not found")
     headers = {"Cache-Control": AD_CACHE_CONTROL, "ETag": f'"{image_hash}"'}
@@ -148,7 +122,7 @@ async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
 async def admin_list_ads(current: dict = Depends(require_admin), session: tuple = Depends(current_session),
                          light: bool = False):
     """List legacy bookings and beta campaign summaries. Dealer delivery is always off."""
-    rows = await db.advertising_slots.find({}, LIGHT).to_list(LAST_NUMBER)
+    rows = await db.advertising_slots.find({}, LIGHT).to_list(studio.LAST_RECORD)
     if not light:
         # A legacy client only needs the original ten. Never load all campaign images.
         originals = await db.advertising_slots.find({"slot_number": {"$lte": AD_SLOT_COUNT}},
@@ -159,17 +133,24 @@ async def admin_list_ads(current: dict = Depends(require_admin), session: tuple 
                 slot["image_base64"] = images[slot["slot_number"]]
     docs = {d["slot_number"]: d for d in rows}
     # No inline originals or per-plan fallback reads, including before the media cutover.
-    plans = []
+    plans, profiles = [], []
     for slot in rows:
-        if slot.get("campaign"):
+        if slot.get("campaign") or slot.get("profile"):
             link = await _with_image(slot, True, session) if ad_images.display_hash(slot) else {}
-            plans.append({**_ad_public(slot), **link})
+            target = profiles if slot.get("profile") else plans
+            target.append({**_ad_public(slot), **link})
     out = []
     for n in range(1, AD_SLOT_COUNT + 1):
         raw = docs.get(n)
         out.append({**_ad_public(raw), **await _with_image(raw, light, session)} if raw
                    else _ad_public({"slot_number": n}))
+    groups = await db.dealer_groups.find({}, {"_id": 0, "id": 1, "name": 1}).sort("name", 1).to_list(501)
     return {
+        "profiles": profiles,
+        "groups": groups[:500],
+        "more_groups": len(groups) > 500,
+        "provinces": studio.PROVINCES,
+        "rates": [_ad_public(r) for r in rows if r.get("rate")],
         "slots": out,
         "campaigns": plans,
         "campaign_limit": PLAN_LIMIT,
@@ -187,8 +168,8 @@ async def admin_list_ads(current: dict = Depends(require_admin), session: tuple 
 
 @router.get("/admin/ads/{slot_number}")
 async def admin_get_ad(slot_number: int, current: dict = Depends(require_admin)):
-    if slot_number < 1 or slot_number > LAST_NUMBER:
-        raise HTTPException(400, f"slot_number must be 1..{LAST_NUMBER}")
+    if slot_number < 1 or slot_number >= studio.FIRST_RATE:
+        raise HTTPException(400, f"slot_number must be 1..{studio.FIRST_RATE - 1}")
     d = await db.advertising_slots.find_one({"slot_number": slot_number}, {"_id": 0})
     return {"slot": await _ad_public_full(d) if d else _ad_public({"slot_number": slot_number})}
 
@@ -208,17 +189,19 @@ def _check_creative(data: bytes, content_type: str):
 @router.put("/admin/ads/{slot_number}")
 async def admin_upsert_ad(
     slot_number: int,
-    payload: AdvertisingSlotUpsert | CampaignSave,
+    payload: AdvertisingSlotUpsert | CampaignSave | ProfileSave | RateSave,
     current: dict = Depends(require_admin),
 ):
-    """Save a beta campaign with revision checking, or maintain an original dealership booking."""
-    plan = isinstance(payload, CampaignSave)
-    if not 1 <= slot_number <= LAST_NUMBER or plan != (slot_number > AD_SLOT_COUNT):
-        raise HTTPException(400, "Choose a valid campaign or legacy booking number.")
-
-    raw = (payload.image_base64 or "").strip()
+    """Manage campaign plans, advertiser profiles, rates and original bookings."""
+    plan = not isinstance(payload, AdvertisingSlotUpsert)
+    valid = (isinstance(payload, AdvertisingSlotUpsert) and 1 <= slot_number <= AD_SLOT_COUNT
+             or isinstance(payload, CampaignSave) and AD_SLOT_COUNT < slot_number <= LAST_NUMBER
+             or isinstance(payload, ProfileSave) and studio.FIRST_PROFILE <= slot_number < studio.FIRST_RATE
+             or isinstance(payload, RateSave) and slot_number == studio.rate_number(payload.rate.placement))
+    studio.require(valid, "Choose the correct advertising record number.", 400)
+    raw = "" if isinstance(payload, RateSave) else payload.image_base64.strip()
     if plan and not raw:
-        return await _save_plan(slot_number, payload, current, {})
+        return await _save_record(slot_number, payload, current, {})
     ctype = "image/jpeg"
     if raw.startswith("data:"):
         try:
@@ -255,7 +238,7 @@ async def admin_upsert_ad(
     media = {"image_content_type": ctype, "image_bytes": len(img_bytes), "image": image,
              "image_base64": image_data_url, "on": on}
     if plan:
-        return await _save_plan(slot_number, payload, current, media)
+        return await _save_record(slot_number, payload, current, media)
 
     dship = await db.dealerships.find_one({"id": payload.dealership_id}, {"_id": 0, "name": 1})
     if not dship:
@@ -268,29 +251,88 @@ async def admin_upsert_ad(
         return await _save_booking(slot_number, payload, current, media, existing, dship)
 
 
-async def _save_plan(number, payload: CampaignSave, current, media):
+async def _audit(number, action, details):
+    import governance
+    await governance.record("advertising." + action, "Advertising " + action.replace("_", " "),
+                            entity_type="advertising_slots", entity_id=str(number), details=details,
+                            db=db, must_commit_with_change=True)
+
+
+async def _save_record(number, payload, current, media):
     import docstore
     import governance
-    await docstore.prepare(db, ["advertising_slots", governance.AUDIT_COLLECTION])
+    await docstore.prepare(db, ["advertising_slots", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION])
     async with docstore.transaction(db):
+        await docstore.lock("ad-studio")
         await docstore.lock(f"ad-slot:{number}")
         prior = await db.advertising_slots.find_one({"slot_number": number}, LIGHT)
-        if (prior is None) != (payload.revision is None) or (prior or {}).get("updated_at") != payload.revision:
-            raise HTTPException(409, "This campaign changed. Close it and refresh before editing.")
+        studio.check_revision(prior, payload.revision)
         now = datetime.now(timezone.utc).isoformat()
-        doc = {"slot_number": number, "campaign": payload.campaign.model_dump(mode="json"),
-               "created_at": (prior or {}).get("created_at", now), "updated_at": now, "updated_by": current["id"]}
-        if not media and prior:
-            if ad_images.ref(prior):
-                doc["image_ref_at"] = now
-            if prior.get("image_bytes"):
-                doc["image_bytes"] = prior["image_bytes"]
+        doc = {"slot_number": number, "created_at": (prior or {}).get("created_at", now),
+               "updated_at": now, "updated_by": current["id"]}
+        rows = await studio.inventory(db)
+        if isinstance(payload, CampaignSave):
+            studio.require(not (prior or {}).get("booking"), "Release this booking before editing.")
+            await studio.validate_plan(db, payload.campaign, rows)
+            doc.update(campaign=payload.campaign.model_dump(mode="json"), review={}, metrics={})
+            action = "plan_saved"
+            details = {"placement": payload.campaign.placement, "state": payload.campaign.state}
+        elif isinstance(payload, ProfileSave):
+            studio.require(not any(r.get("booking") and r["campaign"]["profile_id"] == number for r in rows),
+                           "Release this advertiser's reservations before editing.")
+            if payload.profile.dealership_id:
+                site = await db.dealerships.find_one({"id": payload.profile.dealership_id}, studio.ACTIVE_FIELDS)
+                studio.require(studio.active(site) or payload.profile.status == "archived", "Choose an active dealership.")
+            doc["profile"] = payload.profile.model_dump()
+            action, details = "advertiser_saved", {"kind": payload.profile.kind, "status": payload.profile.status}
+        else:
+            windows = studio.booked(rows, payload.rate.placement)
+            studio.require(studio.peak(windows) <= payload.rate.capacity, "Capacity is below reserved inventory.")
+            doc["rate"] = payload.rate.model_dump()
+            action, details = "rate_saved", doc["rate"]
+        if not media and prior and ad_images.ref(prior):
+            doc["image_ref_at"] = now
         await _write(doc, media)
-        await governance.record("advertising.plan_saved", "Saved advertising plan", entity_type="advertising_slots",
-                                entity_id=str(number), details={"placement": payload.campaign.placement,
-                                                                "state": payload.campaign.state},
-                                db=db, must_commit_with_change=True)
-        return {"slot": _ad_public(doc)}
+        await _audit(number, action, details)
+        return {"slot": _ad_public({**(prior or {}), **doc})}
+
+
+@router.post("/admin/ads/{slot_number}/review")
+async def review_campaign(slot_number: int, payload: Decision, current: dict = Depends(require_admin)):
+    """Reserve beta inventory only. Pricing is frozen at approval and never billed."""
+    import docstore
+    import governance
+    await docstore.prepare(db, ["advertising_slots", "dealerships", "dealer_groups", governance.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        await docstore.lock("ad-studio")
+        await docstore.lock(f"ad-slot:{slot_number}")
+        where = {"slot_number": slot_number, "updated_at": payload.revision}
+        record = await db.advertising_slots.find_one(where, LIGHT)
+        studio.require(record and record.get("campaign"), "Refresh to review the current campaign.")
+        change = await studio.review(db, record, payload, current["id"], datetime.now(timezone.utc).isoformat())
+        result = await db.advertising_slots.update_one(where, {"$set": change})
+        studio.require(result.matched_count, "Campaign changed during review.")
+        await _audit(slot_number, payload.decision, {"status": change["review"]["status"]})
+        return {"slot": _ad_public({**record, **change})}
+
+
+@router.post("/admin/ads/tools/preview")
+async def simulate(payload: Trial, current: dict = Depends(require_admin)):
+    """Simulate today's rotation or record an ordered test event for this admin only."""
+    import docstore
+    await docstore.prepare(db, ["advertising_slots", "dealerships", "dealer_groups"])
+    async with docstore.transaction(db):
+        await docstore.lock("ad-studio")
+        return await studio.trial(db, payload, current["id"])
+
+
+@router.get("/admin/ads/tools/reports")
+async def preview_reports(current: dict = Depends(require_admin)):
+    """Return daily test aggregates, excluding viewer identities and preview tickets."""
+    fields = {"_id": 0, "slot_number": 1, "metrics": 1, "campaign": 1}
+    rows = await db.advertising_slots.find({"slot_number": {"$gt": AD_SLOT_COUNT, "$lte": LAST_NUMBER}},
+                                           fields).to_list(PLAN_LIMIT)
+    return {"reports": rows, "delivery_enabled": False}
 
 
 async def _save_booking(slot_number, payload, current, media, existing, dship):
@@ -364,8 +406,15 @@ async def admin_clear_ad(slot_number: int, current: dict = Depends(require_admin
         if not revision:
             raise HTTPException(409, "Refresh the campaign before moving it to Trash.")
         where["updated_at"] = revision
-    moved = await trash.move_to_trash(db, "advertising_slots", where,
-                                      label=f"Advertising slot {slot_number}", reason="Cleared by an admin")
+        where["booking"] = None
+    import docstore
+    await docstore.prepare(db, ["advertising_slots", trash.TRASH])
+    async with docstore.transaction(db):
+        if slot_number > AD_SLOT_COUNT:
+            await docstore.lock("ad-studio")
+        await docstore.lock(f"ad-slot:{slot_number}")
+        moved = await trash.move_to_trash(db, "advertising_slots", where,
+                                          label=f"Advertising slot {slot_number}", reason="Cleared by an admin")
     if slot_number > AD_SLOT_COUNT and not moved:
         raise HTTPException(409, "This campaign changed. Refresh before moving it to Trash.")
     return {"ok": True, "slot_number": slot_number}

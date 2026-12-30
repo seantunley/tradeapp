@@ -878,7 +878,7 @@ The step shows one block for each service the car should have had by its mileage
 
 ## Advertising plan lifecycle (#216)
 
-An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. No dealer data, order, payment or impression is created.
+An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. A second admin may approve a submitted campaign and reserve inventory at a frozen daily price. Pausing holds inventory and releasing frees it. The simulator uses current group membership and province to rotate eligible offers. Only explicit simulator sessions can create test impressions, engagements and clicks. No charge or order is created.
 
 The [ads router](../../backend/routes/ads.py) locks the plan number and checks the revision before saving. A stale edit or removal requires refreshing. Moving a plan to Trash keeps its creative. Restoring requires an empty number. Original bookings keep their own duration rules and can supply an image to a separate draft without being extended.
 

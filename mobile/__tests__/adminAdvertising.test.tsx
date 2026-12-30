@@ -119,3 +119,58 @@ test("two planned campaigns sharing a last day show a warning and a duplicate st
   expect(path).toBe("/api/admin/ads/13");
   expect(JSON.parse(options.body)).toMatchObject({ revision: null, campaign: { state: "draft", headline: "Repair 1" } });
 });
+
+test("the eight placement previews, advertiser and rate tools stay inside the admin beta", async () => {
+  mockFetch.mockImplementation(async path => path === "/api/admin/ads?light=1" ?
+    { slots: [], campaign_limit: 50, campaigns: [], profiles: [] } : {});
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await screen.findByLabelText("Planner");
+  for (const label of ["Home dashboard", "Give Cover", "My Valuations", "Recon suppliers",
+    "Valuation History", "Reports", "Trading Desk", "Partner Offers"]) {
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(screen.getByText("Sponsored")).toBeTruthy();
+  }
+  await fireEvent.press(screen.getByLabelText("Advertisers"));
+  await fireEvent.press(screen.getByLabelText("New advertiser"));
+  await fireEvent.changeText(screen.getByLabelText("Business name"), "Test Partner");
+  await fireEvent.press(screen.getByLabelText("approved"));
+  await fireEvent.press(screen.getByLabelText("Save advertiser"));
+  await wait();
+  await fireEvent.press(await screen.findByLabelText("Rate cards"));
+  await fireEvent.press(screen.getByLabelText("Price Give Cover"));
+  await fireEvent.changeText(screen.getByLabelText("Daily price (ZAR)"), "99.99");
+  await fireEvent.press(screen.getByLabelText("Save rate"));
+  await wait();
+  const writes = mockFetch.mock.calls.filter(([, o]) => o?.method);
+  expect(writes.map(([path]) => path)).toEqual(["/api/admin/ads/61", "/api/admin/ads/165"]);
+  expect(JSON.parse(writes[0][1].body).profile).toMatchObject({ name: "Test Partner", status: "approved" });
+  expect(JSON.parse(writes[1][1].body).rate).toEqual({ placement: "cover_inline", capacity: 1, daily_cents: 9999 });
+});
+
+test("saved campaigns need confirmation and reports label all exported traffic", async () => {
+  const campaign = { advertiser: "Test", profile_id: 61, placement: "home_partner", state: "planned",
+    start: "2099-01-01", end: "2099-01-03", headline: "=example", action: "", detail: "" };
+  const plan = { slot_number: 11, updated_at: "rev", campaign };
+  mockFetch.mockImplementation(async path => path === "/api/admin/ads?light=1" ?
+    { slots: [], campaign_limit: 50, campaigns: [plan],
+      profiles: [{ slot_number: 61, profile: { status: "approved", name: "Test" } }],
+      rates: [{ rate: { placement: "home_partner", daily_cents: 500, capacity: 1 } }] } : {});
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await fireEvent.press(await screen.findByLabelText("Review & bookings"));
+  await fireEvent.press(screen.getByLabelText("Review"));
+  await screen.findByText("Sponsored");
+  await fireEvent.press(screen.getByLabelText("Submit for review"));
+  expect(mockFetch.mock.calls.filter(([, o]) => o?.method)).toHaveLength(0);
+  await fireEvent.press(screen.getByLabelText("Confirm · Submit for review"));
+  await wait();
+  const [path, opts] = mockFetch.mock.calls.find(([, o]) => o?.method === "POST")!;
+  expect(path).toBe("/api/admin/ads/11/review");
+  expect(JSON.parse(opts.body)).toEqual({ decision: "submit", revision: "rev", note: "" });
+  const csv = require("@/src/features/advertising/Simulation").testCsv([
+    { report: plan, date: "2099-01-02", impression: 2, engagement: 1, click: 1 }]);
+  expect(csv).toContain("Simulator only");
+  expect(csv).toContain("'=example");
+  expect(csv).toContain("50.0%");
+});

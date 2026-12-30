@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-433 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+436 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -27,9 +27,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/ads` | admin | List legacy bookings and beta campaign summaries. Dealer delivery is always off. |
+| POST | `/api/admin/ads/tools/preview` | admin | Simulate today's rotation or record an ordered test event for this admin only. |
+| GET | `/api/admin/ads/tools/reports` | admin | Return daily test aggregates, excluding viewer identities and preview tickets. |
 | DELETE | `/api/admin/ads/{slot_number}` | admin | Move a campaign or legacy booking to recoverable trash. |
 | GET | `/api/admin/ads/{slot_number}` | admin |  |
-| PUT | `/api/admin/ads/{slot_number}` | admin | Save a beta campaign with revision checking, or maintain an original dealership booking. |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Manage campaign plans, advertiser profiles, rates and original bookings. |
+| POST | `/api/admin/ads/{slot_number}/review` | admin | Reserve beta inventory only. Pricing is frozen at approval and never billed. |
 
 ## admin/ai
 

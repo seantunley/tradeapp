@@ -24,6 +24,31 @@ export const placements = {
     detail: "Explore detailing packages for trade vehicles.", action: "View offer",
     context: "Saved reports", meta: "End of list",
   },
+  home_partner: {
+    name: "Home dashboard", position: "Below quick actions, clear of tasks and alerts.",
+    brand: "Roadwise", headline: "A service partner for your fleet", detail: "Find a workshop near your branch.",
+    context: "Quick actions", meta: "Home", action: "Learn more",
+  },
+  cover_inline: {
+    name: "Give Cover", position: "After every 14 vehicles, outside the bidding controls.",
+    brand: "Transit Works", headline: "Collect your next purchase", detail: "Arrange intercity transport for new stock.",
+    context: "Give Cover", meta: "Vehicle 14 of 28", action: "Get a quote",
+  },
+  valuations_footer: {
+    name: "My Valuations", position: "Below the valuation list, clear of prices and actions.",
+    brand: "Stockline", headline: "Explore dealer stock finance", detail: "Discuss your next purchase with a specialist.",
+    context: "My Valuations", meta: "End of list", action: "Learn more",
+  },
+  desk_footer: {
+    name: "Trading Desk", position: "After the trading summary, outside negotiations.",
+    brand: "Fleetcare", headline: "Prepare commercial vehicles for handover", detail: "Book a fleet inspection.",
+    context: "Trading Desk", meta: "Summary", action: "Get a quote",
+  },
+  partner_offers: {
+    name: "Partner Offers", position: "Featured promotion on a dedicated offers page.",
+    brand: "Trim Works", headline: "Refresh your showroom stock", detail: "Explore this month's detailing packages.",
+    context: "Partner Offers", meta: "Featured", action: "View offer",
+  },
 } as const;
 
 export type Placement = keyof typeof placements;
@@ -35,8 +60,8 @@ export function sample(key: Placement): Creative {
 }
 
 // A static, non-interactive mock of the end of a page. No dealer records, links or telemetry.
-export function PlacementPreview({ placement, creative, image }: {
-  placement: Placement; creative: Creative; image?: string | null;
+export function PlacementPreview({ placement, creative, image, logo, cardRef }: {
+  placement: Placement; creative: Creative; image?: string | null; logo?: string | null; cardRef?: React.Ref<View>;
 }) {
   const c = useCockpitColors();
   const [phone, setPhone] = useState(false);
@@ -58,7 +83,7 @@ export function PlacementPreview({ placement, creative, image }: {
         <Text style={{ color: C.paper, flex: 1, fontSize: 14, fontWeight: "600" }}>{where.context}</Text>
         <Text style={{ color: C.sand, fontSize: 12 }}>{where.meta}</Text>
       </View>
-      <View testID="sponsored-preview" style={{ backgroundColor: C.slate, borderColor: C.mist, borderWidth: 1,
+      <View ref={cardRef} testID="sponsored-preview" style={{ backgroundColor: C.slate, borderColor: C.mist, borderWidth: 1,
         padding: 12, gap: 12, borderRadius: 12, flexDirection: "row", alignItems: "center" }}>
         {image && failed !== image
           ? <Image source={{ uri: image }} accessible={false} resizeMode="cover" onError={() => setFailed(image)}
@@ -68,6 +93,7 @@ export function PlacementPreview({ placement, creative, image }: {
             </View>}
         <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {!!logo && <Image source={{ uri: logo }} resizeMode="contain" accessible={false} style={{ width: 34, height: 22 }} />}
             <Text style={{ color: C.amber, fontWeight: "600", fontSize: 12 }}>Sponsored</Text>
             <Text style={{ color: C.sand, fontSize: 12, flexShrink: 1 }}>{creative.advertiser || "Advertiser"}</Text>
           </View>

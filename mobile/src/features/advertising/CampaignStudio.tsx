@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, TextInput, View, useWindowDimensions } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import Plus from "lucide-react-native/icons/plus";
 import { apiFetch, listImageUri } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -8,82 +8,36 @@ import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { Badge, BetaBadge, Button, Card, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { sastDay, sastLocaleDateString } from "@/src/utils/sast";
-import { keys, placements, PlacementPreview, sample, type Creative, type Placement } from "./PlacementPreview";
+import { keys, placements, PlacementPreview, sample, type Placement } from "./PlacementPreview";
 
-type Campaign = Creative & {
-  placement: Placement; start: string; end: string; state: "draft" | "planned" | "paused";
-};
-type Asset = { slot_number: number; image_base64?: string | null; image_url?: string | null; has_image: boolean };
-export type Plan = Asset & { updated_at: string; campaign: Campaign };
+import { Choices, Field, Select, day, days, valid, money, pickCreative, row, names, keyFor,
+  type Studio, type Campaign, type Asset, type Plan } from "./Controls";
+import { Directory, Rates, Bookings } from "./Commercial";
+import { Simulator, Reports } from "./Simulation";
+
 type Legacy = Asset & { dealership_name?: string | null };
 type Editor = { number: number; revision: string | null; campaign: Campaign; uri?: string | null; upload?: string };
 
-export async function pickCreative(maxBytes: number, reading: () => void) {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "image/jpeg,image/png,image/webp";
-  const file = await new Promise<File | null>(resolve => {
-    input.onchange = () => resolve(input.files?.[0] || null);
-    input.oncancel = () => resolve(null);
-    input.click();
-  });
-  if (!file) return null;
-  if (!file.size || file.size > maxBytes || !input.accept.split(",").includes(file.type)) {
-    throw new Error("Choose a JPG, PNG or WebP file up to 3 MB.");
-  }
-  reading();
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read the selected image."));
-    reader.readAsDataURL(file);
-  });
-  return { url, size: file.size };
-}
-
-const day = 86400000;
 const dateLabel = (d: string) => sastLocaleDateString(d, "en-ZA", { day: "numeric", month: "short", year: "numeric" });
 const statuses = { draft: "Draft", planned: "Planned", paused: "Paused" } as const;
 const status = (a: Campaign, today: string) => a.end < today ? "Ended" : statuses[a.state];
-const valid = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
-  && new Date(date).toISOString().slice(0, 10) === date;
 const overlaps = (a: Campaign, b: Campaign) => a.placement === b.placement && b.state === "planned"
   && a.start <= b.end && b.start <= a.end;
-const row = { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 } as const;
-
-function Field({ label, value, change, limit, hint, half }: {
-  label: string; value: string; change: (value: string) => void; limit: number; hint?: string; half?: boolean;
+export function CampaignStudio(props: Studio & {
+  limit: number; legacy: Legacy[]; section: string; navigate: (page: string) => void;
 }) {
-  const { c } = useAdminUi();
-  return <View style={{ gap: 6, flexGrow: 1, flexBasis: half ? 138 : "auto", flexShrink: 1, minWidth: 0 }}>
-    <Text style={{ color: c.textSecondary, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={change} maxLength={limit} placeholder={hint}
-      placeholderTextColor={c.textDisabled} style={{ backgroundColor: c.inputBg, color: c.text, fontSize: 14, minHeight: 40,
-        borderRadius: 8, paddingHorizontal: 10, borderColor: c.borderLight, borderWidth: 1, minWidth: 0 }} />
+  const { section, navigate } = props;
+  return <View style={{ gap: 16 }}>
+    <Choices label="Advertising tools" items={["Planner", "Advertisers", "Rate cards", "Review & bookings", "Simulator", "Test reports"]}
+      change={navigate} value={section} />
+    {section === "Advertisers" ? <Directory {...props} /> : section === "Rate cards" ? <Rates {...props} />
+      : section === "Review & bookings" ? <Bookings {...props} /> : section === "Simulator" ? <Simulator {...props} />
+      : section === "Test reports" ? <Reports {...props} /> : <Planner {...props} />}
   </View>;
 }
 
-function Choices({ label, items, value, change }: {
-  label: string; items: string[]; value: string; change: (x: string) => void;
-}) {
-  const { c } = useAdminUi();
-  return <View style={{ gap: 6 }}>
-    <Text style={{ fontSize: 13, color: c.textSecondary, fontWeight: "600" }}>{label}</Text>
-    <View style={row}>{items.map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={item}
-      accessibilityState={{ selected: value === item }} onPress={() => change(item)}
-      style={{ paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderRadius: 8,
-        borderColor: value === item ? c.ok : c.borderLight, backgroundColor: value === item ? c.okBg : c.card }}>
-      <Text style={{ fontSize: 13, color: value === item ? c.ok : c.text }}>{item}</Text>
-    </Pressable>)}</View>
-  </View>;
-}
-
-const names = keys.map(k => placements[k].name);
-const keyFor = (name: string) => keys[names.findIndex(n => n === name)];
-
-export function CampaignStudio({ plans, limit, legacy, maxBytes, reload }: {
-  plans: Plan[]; limit: number; legacy: Legacy[]; maxBytes: number; reload: () => void;
-}) {
+function Planner(props: Studio & { limit: number; legacy: Legacy[] }) {
+  const { plans, limit, legacy, reload, maxBytes } = props;
   const { c, s } = useAdminUi();
   const { width } = useWindowDimensions();
   const now = useNow();
@@ -133,13 +87,13 @@ export function CampaignStudio({ plans, limit, legacy, maxBytes, reload }: {
   return <View style={{ gap: 18 }}>
     <View style={{ flexDirection: width >= 1150 ? "row" : "column", gap: 16 }}>
       <Card title="Proposed placements" style={width >= 1150 ? { flex: 2 } : undefined}>
-        <View style={{ gap: 8 }}>{keys.map(k => {
+        <View style={row}>{keys.map(k => {
           const count = plans.filter(p => p.campaign.placement === k && p.campaign.state === "planned" && p.campaign.end >= today).length;
           return <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: placement === k }}
             accessibilityLabel={placements[k].name} onPress={() => setPlacement(k)}
-            style={{ ...row, padding: 12, borderWidth: 1, borderRadius: 10,
+            style={{ ...row, flexBasis: 153, flexGrow: 1, padding: 10, borderWidth: 1, borderRadius: 10,
               borderColor: placement === k ? c.ok : c.border, backgroundColor: placement === k ? c.okBg : c.card }}>
-            <Text style={{ color: placement === k ? c.ok : c.text, fontSize: 14, fontWeight: "600", flexGrow: 1 }}>{placements[k].name}</Text>
+            <Text style={{ color: placement === k ? c.ok : c.text, fontSize: 14, fontWeight: "600", width: "100%" }}>{placements[k].name}</Text>
             <Text style={{ color: c.textSecondary, fontSize: 13 }}>{count} planned</Text>
           </Pressable>;
         })}</View>
@@ -161,7 +115,7 @@ export function CampaignStudio({ plans, limit, legacy, maxBytes, reload }: {
         {!visible.length && <Text style={s.description}>{plans.length ? "No matching campaigns." : "Choose a placement above to start your first campaign."}</Text>}
         {visible.map(p => {
           const a = p.campaign;
-          const conflict = a.state === "planned" && sorted.some(q => q !== p && overlaps(a, q.campaign));
+          const conflict = !p.booking && a.state === "planned" && sorted.some(q => q !== p && overlaps(a, q.campaign));
           return <View key={p.slot_number} style={{ ...row, borderTopWidth: 1, borderColor: c.border, paddingTop: 14, gap: 14 }}>
             <View style={{ flexGrow: 1, flexBasis: 200, gap: 5 }}>
               <Text style={{ color: c.text, fontWeight: "600" }}>{a.headline}</Text>
@@ -172,7 +126,8 @@ export function CampaignStudio({ plans, limit, legacy, maxBytes, reload }: {
             <Badge label={status(a, today)} tone={status(a, today) === "Planned" ? "info" : "neutral"} />
             <View style={row}>
               <Button label="Duplicate" size="small" disabled={!free} loading={opening === p.slot_number} onPress={() => void open(p, true)} />
-              <Button label="Edit" size="small" accessibilityLabel={`Edit ${a.headline}`} onPress={() => void open(p)} />
+              {!!p.review && <Badge label={p.review.status} tone="info" />}
+              <Button label="Edit" disabled={!!p.booking} size="small" accessibilityLabel={`Edit ${a.headline}`} onPress={() => void open(p)} />
             </View>
           </View>;
         })}
@@ -184,16 +139,18 @@ export function CampaignStudio({ plans, limit, legacy, maxBytes, reload }: {
         </View>}
       </View>
     </Card>
-    {editor && <CampaignEditor initial={editor} plans={plans} maxBytes={maxBytes} close={() => setEditor(null)}
+    {editor && <CampaignEditor studio={props} initial={editor} plans={plans} maxBytes={maxBytes} close={() => setEditor(null)}
       saved={() => { setEditor(null); reload(); }} />}
   </View>;
 }
 
-function CampaignEditor({ initial, plans, maxBytes, close, saved }: {
-  initial: Editor; plans: Plan[]; maxBytes: number; close: () => void; saved: () => void;
+function CampaignEditor({ studio, initial, plans, maxBytes, close, saved }: {
+  studio: Studio; initial: Editor; plans: Plan[]; maxBytes: number; close: () => void; saved: () => void;
 }) {
   const { c, s } = useAdminUi();
   const [a, update] = useState(initial.campaign);
+  const profile = studio.profiles.find(p => p.slot_number === a.profile_id);
+  const rate = studio.rates.find(r => r.rate.placement === a.placement)?.rate;
   const [upload, setUpload] = useState(initial.upload);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -246,11 +203,17 @@ function CampaignEditor({ initial, plans, maxBytes, close, saved }: {
     <Choices label="Placement" items={names} value={placements[a.placement].name} change={name => set({ ...a, placement: keyFor(name) })} />
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20 }}>
       <View style={{ flexGrow: 1, flexBasis: 320, flexShrink: 1, gap: 12, minWidth: 0 }}>
-        <Field label="Advertiser" value={a.advertiser} change={advertiser => set({ ...a, advertiser })} limit={50} hint="Business name" />
+        <Select label="Approved advertiser" value={String(a.profile_id || "")} empty="Manual draft"
+          items={studio.profiles.filter(p => p.profile.status === "approved").map(p => ({ id: String(p.slot_number), name: p.profile.name }))}
+          change={id => set({ ...a, profile_id: Number(id) || null, destination: "", advertiser: studio.profiles.find(p => p.slot_number === Number(id))?.profile.name || "" })} />
+        {!a.profile_id && <Field label="Advertiser" value={a.advertiser} change={advertiser => set({ ...a, advertiser })} limit={50} hint="Business name" />}
         <Field label="Headline" value={a.headline} change={headline => set({ ...a, headline })} limit={64} hint="One short offer" />
         <Field label="Supporting line (optional)" value={a.detail} change={detail => set({ ...a, detail })} limit={100} />
         <Choices label="Action preview" items={["None", "Learn more", "View offer", "Get a quote"]}
-          value={a.action || "None"} change={action => set({ ...a, action: action === "None" ? "" : action })} />
+          value={a.action || "None"} change={action => set({ ...a, action: action === "None" ? "" : action,
+            destination: action === "None" ? "" : a.destination })} />
+        {!!a.action && <Field label="HTTPS destination" value={a.destination || ""} limit={180}
+          hint={"https://" + (profile?.profile.domain || "example.com") + "/offer"} change={destination => set({ ...a, destination })} />}
         <View style={row}>
           <Field label="Start (SAST)" value={a.start} change={start => set({ ...a, start })} half limit={10} hint="YYYY-MM-DD" />
           <Field label="End (SAST)" value={a.end} change={end => set({ ...a, end })} half limit={10} hint="YYYY-MM-DD" />
@@ -259,12 +222,24 @@ function CampaignEditor({ initial, plans, maxBytes, close, saved }: {
           change={label => set({ ...a, state: label.toLowerCase() as Campaign["state"] })} />
       </View>
       <View style={{ flexGrow: 2, flexBasis: 440, flexShrink: 1, gap: 12, minWidth: 0 }}>
-        <PlacementPreview creative={a} placement={a.placement} image={upload || initial.uri} />
+        <PlacementPreview logo={profile ? listImageUri(profile) : undefined} creative={a} placement={a.placement} image={upload || initial.uri} />
         <View style={row}>
           <Button size="small" label={upload || initial.uri ? "Replace image" : "Add image"} disabled={busy} onPress={() => void pick()} />
           <Text style={s.label}>Optional · JPG, PNG or WebP · 3 MB max</Text>
         </View>
-        {conflict && <Text style={{ color: c.warn }}>Dates overlap with {conflict.campaign.advertiser} in this placement. Allow one card per page.</Text>}
+        <Select label="Province" items={studio.provinces.map(id => ({ id, name: id }))} empty="All provinces"
+          value={a.province || ""} change={province => set({ ...a, province })} />
+        <Select label="Dealership group" items={studio.groups} empty="All groups" value={a.group_id || ""}
+          change={group_id => set({ ...a, group_id })} />
+        {studio.more_groups && <Text style={s.description}>First 500 groups shown.</Text>}
+        <Choices label="Rotation priority (5 highest)" items={["1","2","3","4","5"]} value={String(a.priority ?? 1)}
+          change={v => set({ ...a, priority: Number(v) })} />
+        <Choices label="Daily limit per test viewer" items={Array.from({ length: 12 }, (_, i) => String(i + 1))}
+          value={String(a.daily_cap ?? 2)} change={v => set({ ...a, daily_cap: Number(v) })} />
+        <Text style={s.description}>{rate && !invalid ? money(days(a) * rate.daily_cents) + " for " + days(a) + " days" :
+          "Choose an approved advertiser and configure a rate before submitting for review."}</Text>
+        {initial.revision && <Text style={s.description}>Saving resets review and test counts. Export any results first.</Text>}
+        {conflict && <Text style={{ color: c.warn }}>Dates overlap with {conflict.campaign.advertiser} in this placement. Check capacity in Rate cards.</Text>}
       </View>
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}

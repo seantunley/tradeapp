@@ -1,5 +1,6 @@
 // Admin-only campaign planning with access to the original bookings for continuity.
-import { CampaignStudio, pickCreative, type Plan } from "@/src/features/advertising/CampaignStudio";
+import { pickCreative, type Plan, type Catalogue } from "@/src/features/advertising/Controls";
+import { CampaignStudio } from "@/src/features/advertising/CampaignStudio";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
@@ -78,6 +79,8 @@ export default function AdminAdvertisingScreen() {
   const { width: pageWidth } = useWindowDimensions();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [limit, setLimit] = useState(0);
+  const [section, setSection] = useState("Planner");
+  const [catalogue, setCatalogue] = useState<Catalogue>({ profiles: [], groups: [], provinces: [], rates: [] });
   const [tab, setTab] = useState("campaigns");
   const legacy = tab === "legacy" || !limit;
   const [refreshing, setLoading] = useState(false);
@@ -92,6 +95,8 @@ export default function AdminAdvertisingScreen() {
   const apply = useCallback(([adsRes, dsRes]: any[]) => {
     setSlots(adsRes.slots || []);
     setLimit(adsRes.campaign_limit || 0);
+    setCatalogue({ profiles: adsRes.profiles || [], groups: adsRes.groups || [], more_groups: adsRes.more_groups,
+      provinces: adsRes.provinces || [], rates: adsRes.rates || [] });
     setPlans(adsRes.campaigns || []);
     setSpec(adsRes.spec || null);
     const list: Dealership[] = (dsRes.dealerships || []).map((d: any) => ({
@@ -252,7 +257,7 @@ export default function AdminAdvertisingScreen() {
             <TradeAppLoading size="large" color={colors.primary} />
           </View>
         ) : (
-          !legacy ? <CampaignStudio plans={plans} limit={limit} legacy={slots} reload={load}
+          !legacy ? <CampaignStudio section={section} navigate={setSection} {...catalogue} sites={dealerships.filter(d => d.active)} plans={plans} limit={limit} legacy={slots} reload={load}
             maxBytes={spec?.max_bytes ?? 3145728} /> :
           <Card title="Advert slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
             {!visible.length ? (

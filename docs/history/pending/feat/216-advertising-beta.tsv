@@ -1,4 +1,4 @@
-docs/architecture/advertising-architecture.md	| 2026-12-30 | {version} | Document the preview-only campaign planner, placement proposals, media and rollback boundaries (#216, in review). |
-docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Describe the campaign planner, static sponsored cards and removal of Home samples (#216, in review). |
-docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Define the disabled advertising list, admin-only media and revision checks (#216, in review). |
-docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Separate advertising plans from delivery and legacy bookings (#216, in review). |
+docs/architecture/advertising-architecture.md	| 2026-12-30 | {version} | Document the beta reservations, inventory, simulator, reports and media boundaries (#216, in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Describe the eight placements, commercial tools, test reporting and removal of Home samples (#216, in review). |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Define the disabled advertising list, admin review, rates, preview, reports and media (#216, in review). |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Describe independent review and test reservations with dealer delivery off (#216, in review). |

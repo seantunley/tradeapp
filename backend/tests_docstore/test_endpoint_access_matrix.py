@@ -363,6 +363,9 @@ ACCESS = {
         DELETE /api/admin/ads/{slot_number}
         GET /api/admin/ads/{slot_number}
         PUT /api/admin/ads/{slot_number}
+        POST /api/admin/ads/{slot_number}/review
+        POST /api/admin/ads/tools/preview
+        GET /api/admin/ads/tools/reports
         GET /api/admin/ai
         GET /api/admin/ai/models
         GET /api/admin/audit
