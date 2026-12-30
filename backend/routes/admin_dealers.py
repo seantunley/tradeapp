@@ -13,15 +13,16 @@ from billing import clients as billing_clients
 from billing import config as billing_config
 from fastapi import APIRouter, Depends, HTTPException, Request
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
 from core import business_events
 from core import field_crypto, live_changes, login_guard, notify_outbox
-from core.auth import end_sessions, hash_password, require_admin, validate_new_password
-from core.tenancy import recheck_admin
+from core.auth import end_sessions, hash_password, is_cover_agent, is_manager, require_admin, validate_new_password
+from core.keyrings import Unreadable
+from core.tenancy import live, recheck_admin
 from core.config import logger
 from core.db import db
 from core.media_execution import images as image_pool
@@ -53,6 +54,13 @@ class DealerPasswordReset(BaseModel):
 
 class DealerActiveToggle(BaseModel):
     active: bool
+
+
+class DealerMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dealership_id: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00]*$")
+    # Where the admin's page showed this person: a move decided on an old page is refused, never applied over a newer one.
+    from_dealership_id: Optional[str] = Field(default=None, max_length=100, pattern=r"^[^\x00]*$")
 
 
 class DealerPhotoUpload(BaseModel):
@@ -644,7 +652,7 @@ async def admin_dealer_summary(dealer_id: str, current: dict = Depends(require_a
     ds_id = user.get("dealership_id")
     tallies, ds, manifest = await asyncio.gather(
         _submission_tallies("dealer_id", [dealer_id]),  # lifetime, every dealership (as the list counts it)
-        db.dealerships.find_one({"id": ds_id}, {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1})
+        db.dealerships.find_one({"id": ds_id, "deleted_at": None}, {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1})
         if ds_id else asyncio.sleep(0, None),
         db[user_photos.COLL].find_one({"id": dealer_id}, {"_id": 0, **{f: 1 for f in user_photos.FIELDS}}),
     )
@@ -731,3 +739,95 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
         await business_events.emit("user.restored", "Archived user restored", "users", dealer_id,
                                    dealership_id=user.get("dealership_id"), active=not suspended)
     return {"status": "restored", "active": not suspended}
+
+
+_MOVE_SITE = {"_id": 0, "id": 1, "name": 1, "address": 1, "company_reg_no": 1, "vat_no": 1, "active": 1, "archived_at": 1,
+              "deleted_at": 1}
+_MOVE_PERSON = {"_id": 0, "id": 1, "role": 1, "dealership_id": 1, "dealer_group_id": 1, "reporting_group_id": 1,
+                "archived_at": 1, "deleted_at": 1, "disabled_by_dealership": 1, "is_manager": 1, "is_cover_agent": 1,
+                "is_pricing_agent": 1, "sa_id_number_enc": 1, "dealer_info.id_number_enc": 1}
+_MOVED_MEANWHILE = "This person's account changed meanwhile, so they were not moved. Reload and try again."
+_HAS_COVERS = ("This person has given covers for their dealership, and those must stay with it, so this account can't be moved. "
+               "Instead, change the email on this account, archive it, and add them as a new person at the other dealership.")
+
+
+@router.post("/admin/dealers/{dealer_id}/move")
+async def admin_move_dealer(dealer_id: str, payload: DealerMove, request: Request, current: dict = Depends(require_admin)):
+    """Move a person to another dealership (#1612). Needs a fresh second factor. Nothing of the old dealership goes with
+    them: they are signed out everywhere, Manager and Give Cover are switched off, a group or reporting link whose
+    group doesn't hold the new dealership is removed, and their saved drafts go to the trash. Their valuations, stock
+    and reports stay with the old dealership, which is what every read of them asks for.
+
+    Refused when they have given a cover for any other dealership: a cover is found by its agent alone, on every cover
+    screen, and is unique per agent and car, so it would follow them and could be overwritten from the new dealership.
+
+    Locks, in the order every writer of these rows takes (tenancy.recheck_reach, and dealer_groups before them): the
+    groups, both dealerships' write locks, both dealership rows, the two account rows. A dealer's write under way
+    either commits first, or finds the account changed and is refused."""
+    if (ask := step_up(request)) is not None:
+        return ask
+    await docstore.prepare(db, ("dealer_groups", "submissions", "photo_blobs", trash.TRASH))
+    async with business_events.change("users", "dealerships", "cover_offers", "submission_drafts", "stock_items", "vin_report_orders"):
+        seen = await db.users.find_one({"id": dealer_id}, _MOVE_PERSON) or {}
+        if seen.get("role") != "dealer":
+            raise HTTPException(404, "Dealer not found")
+        old, new = seen.get("dealership_id") or None, payload.dealership_id
+        if old != (payload.from_dealership_id or None):
+            raise HTTPException(409, _MOVED_MEANWHILE)
+        if old == new:
+            raise HTTPException(400, "This person is already at that dealership.")
+        links = {k: seen.get(k) for k in ("dealer_group_id", "reporting_group_id")}
+        for group_id in sorted({g for g in links.values() if g}):
+            await docstore.lock(f"dealer-group:{group_id}")
+        sites = sorted({new, old} - {None})
+        for site_id in sites:
+            await docstore.lock("dealership-write:" + site_id)
+        rows = {i: (await db.dealerships.find_locked({"id": i}, _MOVE_SITE) or [None])[0] for i in sites}
+        for user_id in sorted([current["id"], dealer_id]):
+            await db.users.find_locked({"id": user_id}, {"_id": 0, "id": 1})
+        await recheck_admin(current)
+        person = await db.users.find_one({"id": dealer_id}, _MOVE_PERSON) or {}
+        if person.get("role") != "dealer" or (person.get("dealership_id") or None) != old or any(person.get(k) != v for k, v in links.items()):
+            raise HTTPException(409, _MOVED_MEANWHILE)
+        if person.get("archived_at") or person.get("deleted_at"):
+            raise HTTPException(409, "This person is archived. Restore them first, then move them.")
+        site = rows[new]
+        if not live(site):
+            raise HTTPException(409, "That dealership is switched off, archived or gone. Choose another.")
+        if await db.cover_offers.find_one({"agent_user_id": dealer_id, "agent_dealership_id": {"$ne": new}}, {"_id": 0, "id": 1}):
+            raise HTTPException(409, _HAS_COVERS)
+        try:  # the ID number is sealed to the person at their dealership (#363): opened there, sealed for the new one
+            resealed = field_crypto.rebind("users", person, {"id": dealer_id, "dealership_id": new})
+        except Unreadable:
+            logger.error("dealers: a stored identity value failed verification; user %s was not moved", dealer_id)
+            raise HTTPException(409, "This person's stored ID number can't be read, so they were not moved. Ask TradeApp's "
+                                     "engineers to check the record.") from None
+        gone = {}
+        for link, group_id in links.items():
+            group = await db.dealer_groups.find_one({"id": group_id, "deleted_at": None, "archived_at": None},
+                                                    {"_id": 0, "dealership_ids": 1}) if group_id else None
+            if group_id and new not in ((group or {}).get("dealership_ids") or []):
+                gone[link] = ""
+        if "reporting_group_id" in gone:
+            gone.update(reporting_mode="", managed_dealership_ids="", managed_provinces="")
+        suspended_with_site = person.get("disabled_by_dealership") is True
+        await db.users.update_one({"id": dealer_id}, end_sessions({
+            "$set": {**resealed, "dealership_id": new, "is_manager": False, "is_cover_agent": False, "is_pricing_agent": False,
+                     "company_info": {"company_name": site.get("name") or "", "company_address": site.get("address") or "",
+                                      "company_reg_no": site.get("company_reg_no"), "vat_no": site.get("vat_no")},
+                     **({"active": True} if suspended_with_site else {})},  # the old dealership's switch, not theirs
+            "$unset": {"disabled_by_dealership": "", **gone},
+            "$inc": {"scope_version": 1}}))  # a reporting change decided on an old page is refused
+        if old:  # rows from before dealerships belong to whoever made them (tenancy.owns): name the dealership they were made at
+            for coll, owner in (("submissions", "dealer_id"), ("stock_items", "dealer_id"), ("vin_report_orders", "user_id")):
+                await db[coll].update_many({owner: dealer_id, "dealership_id": {"$in": [None, ""]}}, {"$set": {"dealership_id": old}})
+        drafts = await trash.move_to_trash(db, "submission_drafts", {"dealer_id": dealer_id}, dealership_id=old,
+                                           label="Saved drafts of a person who changed dealership",
+                                           reason="Moved to another dealership by an admin", drop=("loaded_location",))
+        removed = sorted(k for k in links if k in gone)
+        await business_events.emit("user.moved", "User moved to another dealership; signed out, permissions switched off",
+                                   "users", dealer_id, dealership_id=new, from_dealership_id=old, links_removed=removed,
+                                   was_manager=is_manager(person), was_cover_agent=is_cover_agent(person),
+                                   drafts_trash_id=drafts and drafts["id"])
+    return {"status": "moved", "dealership": {"id": new, "name": site.get("name") or ""}, "links_removed": removed,
+            "drafts_trashed": (drafts or {}).get("counts", {}).get("submission_drafts", 0)}

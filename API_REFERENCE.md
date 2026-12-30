@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+435 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -102,6 +102,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/admin/dealers/{dealer_id}` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/active` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. Any covers they still have open close, and each car's owner is told, as when the account  |
+| POST | `/api/admin/dealers/{dealer_id}/move` | admin | Move a person to another dealership (#1612). Needs a fresh second factor. Nothing of the old dealership goes with them: they are signed out everywhere, Manager  |
 | POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
 | POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. Covers that closed with the archive stay closed: their owners were told so. One an outcome had settled follo |

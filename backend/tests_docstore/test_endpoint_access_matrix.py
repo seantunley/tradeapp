@@ -523,6 +523,7 @@ ACCESS = {
         """),
     # The second factor again when it is more than 10 minutes old.
     "admins, just signed in": (("admin", "security operator"), """
+        POST /api/admin/dealers/{dealer_id}/move
         POST /api/admin/dealers/{dealer_id}/password
         POST /api/admin/dealerships/{dealership_id}/users
         PUT /api/admin/notifications/providers/bulksms/credentials
