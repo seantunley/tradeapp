@@ -12,7 +12,7 @@ from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.cover_browse import _code, _label, _named_stock, _natural, _number, _plate
 from core.cover_view import PROVINCES
 from core.dealer_worklist import Outcome, WORKLIST_SIZE
-from core.deals import listed_now
+from core.deals import counted_sql, listed_now
 from core.regional import instant_sql
 
 
@@ -276,7 +276,7 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, priced_at text,
              reference text, license_number text, mileage jsonb, dealer_offer_zar jsonb, year text, make_name text, model_name text,
              derivative_name text)
-        WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb
+        WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb AND {counted_sql()}
           AND ((status IS DISTINCT FROM 'pending' AND priced_at COLLATE "C" >= {start})
                OR (deal->'done' IN ('true'::jsonb, 'false'::jsonb)
                    AND (submitted_at COLLATE "C" >= {start} OR created_at COLLATE "C" >= {start})))

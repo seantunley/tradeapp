@@ -670,8 +670,8 @@ def test_the_car_is_in_the_feed_14_days_and_its_covers_never_expire(monkeypatch)
 def test_the_30_day_sweep_is_one_change_per_car(monkeypatch):
     """#455 re-review: the 30-day automatic no deal handles each car under its cover lock in one transaction. A
     failure between writing the outcome and closing the covers leaves the car as it was, and the next sweep does it
-    whole. A sale recorded at the same moment either wins (the sweep then skips the car) or loses with a 409, and never
-    leaves a mix. A legacy cover with no status closes too. Clearing the outcome of an archived car doesn't reopen its
+    whole. A sale recorded at the same moment always stands: before the sweep, which then skips the car, or after it
+    (#1616), and never leaves a mix. A legacy cover with no status closes too. Clearing the outcome of an archived car doesn't reopen its
     covers: nobody can act on them."""
     async def scenario(api, tokens, db):
         import asyncio
@@ -719,7 +719,7 @@ def test_the_30_day_sweep_is_one_change_per_car(monkeypatch):
     assert r["after failure"][1] == {"f1": "active", "legacy": None}
     assert r["retried"] == (1, False, {"f1": "closed", "legacy": "closed"})
     assert r["reopened archived"] == (200, {"f1": "closed", "legacy": "closed"})
-    assert r["race"] in [(0, 200, True, "accepted"), (1, 409, False, "closed")]
+    assert r["race"] in [(0, 200, True, "accepted"), (1, 200, True, "accepted")]
 
 
 def test_outcome_and_covers_change_together(monkeypatch):

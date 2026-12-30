@@ -12,7 +12,7 @@ from core import live_changes
 from core.auth import get_current_user, require_admin
 from core.config import ARCHIVE_AFTER_DAYS
 from core.db import db
-from core.deals import auto_expire_pending_deal_outcomes
+from core.deals import COUNTED, auto_expire_pending_deal_outcomes, counted_sql
 from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
@@ -123,7 +123,7 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
                        AND doc->>'status' = 'priced' AND (doc->>'created_at') COLLATE "C" < ${len(where.args)}) AS unanswered
               FROM (SELECT doc, doc #> '{{deal,done}}' AS done
                       FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl} WHERE {mine} OFFSET 0) cars) cars
-             WHERE doc->'retracted' IS DISTINCT FROM 'true'::jsonb
+             WHERE doc->'retracted' IS DISTINCT FROM 'true'::jsonb AND {counted_sql("(doc->'deal')")}
                AND (doc->>'status' IS DISTINCT FROM 'pending' OR done IN ('true', 'false'))""", *where.args)
     # Retroactively close any submission that expired without a dealer-recorded outcome, in the caller's scope only.
     swept = await auto_expire_pending_deal_outcomes({"id": {"$in": row["unanswered"]}}) if row["unanswered"] else 0
@@ -206,6 +206,7 @@ async def _recent_outcomes(current: dict) -> tuple[dict, dict, str]:
             # Exclude retracted (Edit & Re-submit) originals — the -vN
             # replacement is what counts for outcomes.
             {"retracted": {"$ne": True}},
+            COUNTED,
         ],
     }
     scope: dict = {}
@@ -343,7 +344,7 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
         return buckets[key]
 
     cursor = db.submissions.find(
-        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}},  # same scope as the dealer view (CORE-16)
+        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}, **COUNTED},  # same scope as the dealer view (CORE-16)
         {"_id": 0, "deal": 1, "dealership_id": 1, "dealer_id": 1, "dealer_name": 1, "company_name": 1},
     )
     async for s in cursor:
