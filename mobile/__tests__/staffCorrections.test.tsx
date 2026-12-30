@@ -1,5 +1,5 @@
-/** Correcting a help desk user's or a regional manager's account from the cockpit (#1611): their sign-in email, and the
- *  invitation sent again. */
+/** Correcting a help desk user's or a regional manager's account from the cockpit (#1611): their sign-in email, the
+ *  invitation sent again, and their two-factor reset. */
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
@@ -72,4 +72,18 @@ test("an invitation is sent again only while it is waiting, and the page says wh
   await press("regional-resend");
   await press("regional-confirm-confirm");
   expect(screen.getByText(/^Email delivery failed/)).toBeTruthy();
+});
+
+test("two-factor is reset for a help desk user and a regional manager, once confirmed", async () => {
+  await render(<DeskStaff />);
+  await act(async () => { fireEvent.press(await screen.findByTestId("desk-factors-d1")); });
+  expect(screen.getByText("Reset two-factor for Pat Smith?")).toBeTruthy();
+  expect(writes()).toEqual([]);
+  await press("person-factors-confirm");
+  expect(screen.queryByTestId("person-factors-confirm")).toBeNull();
+  await screen.unmount();
+  await regional();
+  await press("regional-factors");
+  await press("person-factors-confirm");
+  expect(writes()).toEqual([["DELETE", "/api/admin/users/d1/mfa", undefined], ["DELETE", "/api/admin/users/r1/mfa", undefined]]);
 });

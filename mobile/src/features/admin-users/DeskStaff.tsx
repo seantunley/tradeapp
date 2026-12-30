@@ -10,6 +10,7 @@ import { ActionDialog } from "../admin-shell/ActionDialog";
 import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
 import { AdminDetailsDialog, type Details } from "./AdminDetailsDialog";
 import { Field } from "./Field";
+import { ResetFactorsDialog } from "./ResetFactorsDialog";
 
 const path = "/api/helpdesk/staff";
 const roles: Record<DeskRole, string> = { helpdesk_agent: "Agent", helpdesk_manager: "Manager" };
@@ -87,6 +88,7 @@ function Directory({ refresh }: { refresh: () => void }) {
   const [people, setPeople] = useState<Staff[]>([]);
   const [dialog, setDialog] = useState<{ person?: Staff }>();
   const [editing, setEditing] = useState<Staff>();
+  const [factors, setFactors] = useState<Staff>();
   const [error, setError] = useState(false);
   const loading = useLoadOnOpen(directory, {
     apply: data => { setPeople(data.staff); setError(false); },
@@ -107,8 +109,10 @@ function Directory({ refresh }: { refresh: () => void }) {
             <Badge label={p.active ? "Enabled" : "Disabled"} tone={p.active ? "ok" : "neutral"} />
             <Button label="Edit" accessibilityLabel={"Edit " + p.name} testID={"desk-edit-" + p.id} onPress={() => setEditing(p)} />
             <Button label="Manage" accessibilityLabel={"Manage " + p.name} onPress={() => setDialog({ person: p })} />
+            <Button label="Reset two-factor" accessibilityLabel={"Reset two-factor for " + p.name} testID={"desk-factors-" + p.id} onPress={() => setFactors(p)} />
           </View>)}
     {dialog && <AccountDialog person={dialog.person} close={() => setDialog(undefined)} saved={refresh} />}
+    {factors && <ResetFactorsDialog person={factors} onClose={() => setFactors(undefined)} />}
     {editing && <AdminDetailsDialog target={editing} onClose={() => setEditing(undefined)} onSaved={refresh} />}
   </Card>;
 }

@@ -730,6 +730,8 @@ Whoever holds the sign-in address can reset the password, so both changes need a
 
 A password link works only while the account still has the address it was sent to. `POST /api/auth/reset-password` checks that under the account's lock, for every kind of account, so a link made while the address was being changed fails too. Sending a regional manager's invitation again needs the same recent passkey or code, cancels the earlier link in the same transaction and counts towards the three links an address may get in an hour. [Tests](../../backend/tests_docstore/test_staff_corrections.py) cover both roles.
 
+Reset two-factor is offered for a dealer, a help desk user and a regional manager. The cockpit doesn't offer it for another admin, because it also signs them out, and acting on an admin takes two people.
+
 ## Revision history
 
 | Date | Version | Change |

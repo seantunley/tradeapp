@@ -8,6 +8,7 @@ import { ActionDialog } from "../admin-shell/ActionDialog";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
 import { AdminDetailsDialog, type Details } from "../admin-users/AdminDetailsDialog";
 import { Field } from "../admin-users/Field";
+import { ResetFactorsDialog } from "../admin-users/ResetFactorsDialog";
 import { job, label, live, reasons, useRead, useSearch, type Mode, type Organisation, type Person, type Site, type Team } from "../admin-users/access";
 
 const root = "/api/admin/regional-managers";
@@ -47,6 +48,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
   const [editing, setEditing] = useState<Details>();
+  const [factors, setFactors] = useState(false);
   const [email, setEmail] = useState<string>(); // the sign-in address being typed, while its dialog is open
   const manager = !!user?.manager;
   const cover = !!user?.cover;
@@ -236,6 +238,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
           {!home && <View style={[section, wrap]}>
             <Button label="Edit details" testID="regional-edit" disabled={busy} onPress={() => void edit(user)} />
             <Button label="Change sign-in email" testID="regional-email" disabled={busy} onPress={() => setEmail(user.email)} />
+            <Button label="Reset two-factor" testID="regional-factors" disabled={busy} onPress={() => setFactors(true)} />
             {user.status === "invited" && <Button label="Send the link again" testID="regional-resend" disabled={busy} onPress={() => resend(user)} />}
             <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
           </View>}
@@ -273,6 +276,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
       run={generation => saveEmail(user, email.trim(), generation)} onClose={() => setEmail(undefined)}>
       <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="regional-email-field" />
     </ActionDialog>}
+    {factors && user && <ResetFactorsDialog person={{ id: user.id, name: user.name || user.email }} onClose={() => setFactors(false)} />}
     {confirm && <ActionDialog visible title={confirm.title} testPrefix="regional-confirm"
       message={confirm.message} run={confirm.run} onClose={() => setConfirm(undefined)} />}
   </AdminPage>;
