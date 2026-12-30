@@ -703,7 +703,7 @@ Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` co
 
 ## Development inspection assistance (#1350)
 
-The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556). No additional credentials, language settings, profile fields or database changes are required. The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
+The [language and wording rules](../../backend/services/inspection_languages.py) ship with the development inspection API (#1556). The [Ava settings](../../backend/services/inspection_preferences.py) default to a first-name greeting, automatic language, normal pace and brief confirmations. The account mode defaults to the previous device choice or guided. The trial uses the existing development gate and requires no new credential or migration (#1634). The client requests local phrases per voice session. Without that request the server retains the original English closing cue.
 
 `OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 
