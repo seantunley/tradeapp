@@ -86,6 +86,7 @@ def test_car_routes_read_only_the_fields_they_use(monkeypatch):
         out["stock"] = (moved.status_code, {k: stock.get(k) for k in ("mm_code", "make_name", "mileage", "vin")})
         out["unstock"] = (await api.post("/api/submissions/sub-b/untransfer-from-stock", headers=b)).status_code
         step["now"] = "report"
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Toyota"}})  # a make the report covers (#1601)
         out["report"] = (await api.post("/api/submissions/sub-b/reports", headers=b, json={"type": "outvin_spec"})).status_code
         step["now"] = "deal"
         deal = await api.patch("/api/submissions/sub-b/deal", headers=b, json={"done": False, "no_deal_reason": "Other"})

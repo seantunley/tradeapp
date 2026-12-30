@@ -76,7 +76,8 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
     groups = {g["group"]: [e["event"] for e in g["events"]] for g in listed["groups"]}
     assert "cover.reduced" in groups["Covers"] and "report.ordered" in groups["Reports"]
     # retired events stay findable, after the live ones in their group (#638)
-    assert groups["Covers"][-1] == "cover.expired" and groups["Submissions"][-2:] == ["submission.priced", "submission.repriced"]
+    assert groups["Covers"][-1] == "cover.expired" and groups["Submissions"][-3:] == [
+        "submission.priced", "submission.repriced", "submission.declined"]
     assert all(e.get("retired") for g in listed["groups"] for e in g["events"] if e["event"] in ("cover.expired", "submission.priced"))
 
 

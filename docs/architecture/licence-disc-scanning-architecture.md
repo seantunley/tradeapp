@@ -111,7 +111,7 @@ sequenceDiagram
  A-->>D: One disc and dealership_id
 ```
 
-scan_links id UUID hex, user_id, dealership_id, status, disc, created_at/expires_at ISO, purge_at datetime, scanned_at/consumed_at when relevant. LINK_MINUTES=30, COOLDOWN_SECONDS=60, USER_QUOTA=5, DEALERSHIP_QUOTA=20 (count currently live rows including consumed), SMS_TIMEOUT_SECONDS=8, purge300s. APP_BASE_URL absolute http(s), BULKSMS_TOKEN_ID/SECRET and dealer phone needed for SMS; fallback URL returned when not sent. SMS occurs after DB insert; sent boolean not proof human received, failed send still consumes link/quota. Do not send SMS during tests. Phone login required even with unguessable ID; link is not authentication. Phone may be acting for another dealership in same still-authorized group, but post predicate requires owner and current scope including link's dealer. Desktop poll/take exact acting dealership, group all refused. DiscIn accepts short string fields license_number20,VIN20,engine30,register20,expiry20,make60,model80,colour40,raw license_disk_data4000; extra ignored, VIN or plate required for useful input. Disc contains sensitive vehicle identifiers; purge and access restrictions required.
+scan_links id UUID hex, user_id, dealership_id, status, disc, created_at/expires_at ISO, purge_at datetime, scanned_at/consumed_at when relevant. LINK_MINUTES=30, COOLDOWN_SECONDS=60, USER_QUOTA=5, DEALERSHIP_QUOTA=20 (count currently live rows including consumed), purge300s. APP_BASE_URL absolute http(s), BulkSMS set up and SMS switched on in Cockpit > Notifications (#1610), and dealer phone needed for SMS; fallback URL returned when not sent. SMS occurs after DB insert; sent boolean not proof human received, failed send still consumes link/quota. Do not send SMS during tests. Phone login required even with unguessable ID; link is not authentication. Phone may be acting for another dealership in same still-authorized group, but post predicate requires owner and current scope including link's dealer. Desktop poll/take exact acting dealership, group all refused. DiscIn accepts short string fields license_number20,VIN20,engine30,register20,expiry20,make60,model80,colour40,raw license_disk_data4000; extra ignored, VIN or plate required for useful input. Disc contains sensitive vehicle identifiers; purge and access restrictions required.
 
 ```mermaid
 stateDiagram-v2
@@ -152,7 +152,7 @@ Licence-disc decoding shares the bounded image executor with other image transfo
 
 The texted scan link now reads "TradeApp: scan the licence disc here". The link, its 30 minutes and the sign-in check are unchanged.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 Attaching a disc to a saved car returns the car without its `loaded_location`, for every role. A disc scanned on a phone for a form open on a computer doesn't bring the phone's position: the car keeps the position of the device that has the form.
 

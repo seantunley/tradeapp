@@ -417,6 +417,10 @@ When the dealer ticked the services due by the car's mileage, the [Trust Report]
 
 [Deal outcomes](../../backend/routes/stats.py), [Stock](../../backend/routes/stock.py) and [VIN reports](../../backend/routes/vin_reports.py) show a person's own rows only at the dealerships they belong to now, as My Valuations does. Before, a row they made was found by their id alone, so it would have followed them when they were moved ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)). Admins see everything, as before.
 
+## A warranty nobody answered (#1613)
+
+The Trust Report prints "Not answered" for a factory warranty with an empty status. The older yes/no field beside it is read only for a car saved before the status existed, so an unanswered warranty no longer prints as "Expired / None". Stored PDF versions stay as they were printed.
+
 ## Revision history
 
 | Date | Version | Change |

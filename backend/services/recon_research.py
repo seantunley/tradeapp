@@ -43,6 +43,7 @@ NEGATIVE = timedelta(days=3)
 READER = 2
 COOLDOWN = timedelta(minutes=5)
 MAX_OPERATIONS = 8
+DECIDED_MAX = 20
 RESEARCH_SECONDS = 90
 _background: set[asyncio.Task] = set()
 
@@ -424,7 +425,7 @@ def _public_ids(vehicle, operations):
 
 
 async def _cached(dealer, ids, shared):
-    projection = dict.fromkeys(("status", "reader", "operation", "prices", "checks", "allowance", "allowance_until"), 1)
+    projection = dict.fromkeys(("status", "reader", "operation", "prices", "checks", "allowance", "allowance_until", "withdrawn"), 1)
     where = [{"id": {"$in": list(ids.values())}, "dealership_id": dealer}]
     if shared:
         where.append({"id": {"$in": list(shared.values())}, "kind": "published", "status": "approved"})
@@ -500,7 +501,7 @@ async def lookup(current: dict, vehicle: dict, operations: dict[str, str], *, re
                       **({"guide": True} if price.get("guide") else {}),
                       **({"provisional": True} if row["status"] == "review" else {})}
                      for op, row in rows.items() if op != "checks" and (row["status"] == "approved"
-                         or (row["status"] == "review" and len(row.get("prices", [])) >= 2))
+                         or (row["status"] == "review" and not row.get("withdrawn") and len(row.get("prices", [])) >= 2))
                      for price in row["prices"]]}
 
 
@@ -514,7 +515,17 @@ async def queue(response: Response, limit: int = Query(20, ge=1, le=50), offset:
                                     {"_id": 0, **dict.fromkeys(fields, 1)})
     # The datastore breaks ties by insertion sequence and serves the single sort key from the queue index.
     rows = await cursor.sort([("submitted_at", 1)]).skip(offset).limit(limit + 1).to_list(limit + 1)
-    return {"rows": rows[:limit], "more": len(rows) > limit}
+    return {"rows": rows[:limit], "more": len(rows) > limit, "decided": await _decided() if not offset else []}
+
+
+async def _decided():
+    """The newest decisions still in force, for Withdraw (#1614). An expired one has nothing left to withdraw. The copy
+    shared with other dealerships has no `reviewed_at`, so it is never listed."""
+    now = _now()
+    fields = ("id", "revision", "status", "reviewed_at", "vehicle", "operation", "label", "low", "high")
+    return await db.recon_research.find({"status": {"$in": ["approved", "rejected"]}, "expires_at": {"$gt": now.isoformat()},
+                                         "reviewed_at": {"$gt": (now - REVIEW_WINDOW).isoformat()}},
+        {"_id": 0, **dict.fromkeys(fields, 1)}).sort([("reviewed_at", -1)]).limit(DECIDED_MAX).to_list(DECIDED_MAX)
 
 
 class Decision(BaseModel):
@@ -549,6 +560,32 @@ async def review(item_id: str, decision: Decision, current: dict = Depends(requi
                                 entity_id=item_id, dealership_id=row["dealership_id"], details={"revision": decision.revision},
                                 db=db, must_commit_with_change=True)
         return {"status": status}
+
+
+@router.post("/{item_id}/withdraw")
+async def withdraw(item_id: str, decision: Decision, current: dict = Depends(require_admin)):
+    """Take back a decision (#1614): `decision` is the one being withdrawn, so a newer one is never undone unseen. The
+    item goes back to the queue as it was researched. Nothing is looked up again: the item itself still answers for its
+    dealership. A withdrawn approval is no longer used, not even as a provisional price, until it is decided again."""
+    await docstore.prepare(db, ["users", "recon_research", docstore.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        await tenancy.recheck_admin(current)
+        status = "approved" if decision.decision == "approve" else "rejected"
+        row = await db.recon_research.find_one_and_update({"id": item_id, "revision": decision.revision,
+            "status": status, "reviewed_at": {"$exists": True}, "expires_at": {"$gt": _now().isoformat()}},
+            {"$set": {"status": "review", "withdrawn": status == "approved"}, "$unset": {"reviewed_at": "", "reviewed_by": ""}},
+            projection={"_id": 0, "dealership_id": 1, "publish_id": 1, "prices": 1})
+        if not row:
+            raise HTTPException(409, "This decision has changed or expired. Reload the queue.")
+        if status == "approved" and row.get("publish_id"):
+            await docstore.lock("recon-public:" + row["publish_id"])
+            # Only the copy of these prices: another dealership's approval for the same work may have replaced it since.
+            await db.recon_research.delete_one({"id": row["publish_id"], "kind": "published", "prices": row.get("prices", [])})
+        await governance.record("recon.research.withdrawn", f"Recon evidence decision withdrawn ({status})",
+                                entity_type="recon_research", entity_id=item_id, dealership_id=row["dealership_id"],
+                                details={"revision": decision.revision, "decision": status},
+                                db=db, must_commit_with_change=True)
+        return {"status": "review"}
 
 
 PHOTO_MAX_BYTES = 1024 * 1024

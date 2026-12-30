@@ -71,6 +71,10 @@ _ANCHOR = instant_sql("coalesce(nullif(created_at,''),nullif(submitted_at,''),CA
 _KEPT = f"""(coalesce(status,'pending') NOT IN ('priced','declined') OR anchor IS NULL
                           OR anchor + interval '{ARCHIVE_AFTER_DAYS} days' >= now() OR feed_end >= now())"""
 
+# My offer as the car's page reads it: the deal's, else an older car's own field (#1609).
+_OFFER = "coalesce(" + ", ".join(f"CASE WHEN jsonb_typeof({at})='number' THEN ({at})::numeric END"
+                                 for at in ("deal->'dealer_offer_zar'", "dealer_offer_zar")) + ")"
+
 
 def scope_sql(w, query):
     """Exact my_submissions_scope. No generic superset prefilter for private counts."""
@@ -192,7 +196,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     order = {
         "submitted": "made", "closed": "ended", "car": "place" if r.current else title, "ref": "nullif(lower(trim(reference)),'')", "plate": plate,
         "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
-        "val": "CASE WHEN status='priced' AND jsonb_typeof(price)='number' THEN price::numeric END",
+        "val": _OFFER,
         "status": "CASE result WHEN 'done' THEN 1 WHEN 'progress' THEN 2 ELSE 3 END",
         "top": top, "covers": f"coalesce({count},0)", "source": "source",
         "activity": "changed",
@@ -221,7 +225,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, declined_at text,
              priced_at text, cover_relisted_at text, feed_days jsonb, resubmit_in_progress jsonb, year_registered text,
              year text, make_name text, model_name text, derivative_name text, reference text, vin text, license_number text,
-             mileage jsonb, price jsonb)
+             mileage jsonb, dealer_offer_zar jsonb)
         WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb AND f.id <> ''
       ), matches AS MATERIALIZED (
         SELECT id, result, made, result='progress' AND status='declined' AS attention, {order} AS rank_key
@@ -261,7 +265,7 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
     order = {
         None: "NULL::int", "car": "place", "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
         "ref": f"({_natural('btrim(reference)')}) COLLATE \"C\"", "plate": f"({_natural(plate)}) COLLATE \"C\"",
-        "priced": instant_sql("priced_at"), "fig": "CASE WHEN jsonb_typeof(price)='number' THEN price::numeric END",
+        "priced": instant_sql("priced_at"), "fig": _OFFER,
         "out": "expired",
     }[r.sort]
     sql = f"""
@@ -270,7 +274,7 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
                CASE deal->'done' WHEN 'true'::jsonb THEN 'deal_done' WHEN 'false'::jsonb THEN 'no_deal' ELSE 'pending' END AS bucket
         FROM {cars._light_tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, priced_at text,
-             reference text, license_number text, mileage jsonb, price jsonb, year text, make_name text, model_name text,
+             reference text, license_number text, mileage jsonb, dealer_offer_zar jsonb, year text, make_name text, model_name text,
              derivative_name text)
         WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb
           AND ((status IS DISTINCT FROM 'pending' AND priced_at COLLATE "C" >= {start})

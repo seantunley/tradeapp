@@ -21,7 +21,7 @@ import { usePrefs, type Channel, type PrefMeta } from "./usePrefs";
 type Action = { label: string; onPress: () => void; disabled?: boolean };
 
 /** A section of key and value pairs, two across; an empty value reads "Not set" in sand. */
-export function DetailCard({ title, rows, actions, testID }: { title: string; rows: Item[]; actions?: Action[]; testID?: string }) {
+export function DetailCard({ title, rows, actions, note, testID }: { title: string; rows: Item[]; actions?: Action[]; note?: React.ReactNode; testID?: string }) {
   return (
     <Panel title={title} testID={testID} style={s.fill}
       right={actions?.length ? (
@@ -30,8 +30,9 @@ export function DetailCard({ title, rows, actions, testID }: { title: string; ro
             accessibilityLabel={`${a.label}: ${title}`} style={{ paddingVertical: 0 }} />)}
         </View>
       ) : undefined}>
-      <View style={{ marginTop: 4, marginBottom: 8 }}>
+      <View style={{ marginTop: 4, marginBottom: 8, gap: 12 }}>
         <KV items={rows.map((r) => [r.k, r.v === NOT_SET ? <Text style={[TYPE.textMd, { color: C.sand, marginTop: 2 }]}>{NOT_SET}</Text> : r.v])} />
+        {note}
       </View>
     </Panel>
   );

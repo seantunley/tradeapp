@@ -301,6 +301,7 @@ ACCESS = {
         POST /api/submissions/{sub_id}/reconditioning/{index}/supplier
         DELETE /api/suppliers/{sid}
         PUT /api/suppliers/{sid}
+        POST /api/suppliers/{sid}/restore
         """),
     "the person whose it is": (("dealer",), """
         DELETE /api/drafts/{draft_id}
@@ -452,6 +453,7 @@ ACCESS = {
         POST /api/admin/public-submissions/{sub_id}/restore
         GET /api/admin/recon-research
         POST /api/admin/recon-research/{item_id}/review
+        POST /api/admin/recon-research/{item_id}/withdraw
         GET /api/admin/regional-managers
         POST /api/admin/regional-managers/preview
         GET /api/admin/regional-managers/{user_id}
@@ -477,7 +479,6 @@ ACCESS = {
         GET /api/admin/submissions/photos
         DELETE /api/admin/submissions/{sub_id}
         POST /api/admin/submissions/{sub_id}/bimmer-spec
-        POST /api/admin/submissions/{sub_id}/decline
         GET /api/admin/submissions/{sub_id}/market-estimates
         GET /api/admin/submissions/{sub_id}/records
         GET /api/admin/submissions/{sub_id}/vin-history
@@ -540,6 +541,9 @@ ACCESS = {
         POST /api/admin/partner-clients
         POST /api/admin/partner-clients/{client_id}/rotate-key
         POST /api/admin/regional-managers
+        PATCH /api/admin/staff/{user_id}
+        PUT /api/admin/regional-managers/{user_id}/email
+        POST /api/admin/regional-managers/{user_id}/invitation
         PUT /api/admin/regional-managers/{user_id}/status
         POST /api/admin/trash/{trash_id}/purge
         PUT /api/admin/users/{user_id}/dealer-group
@@ -574,6 +578,7 @@ ACCESS = {
         POST /api/operations/ownership/orders/release
         POST /api/operations/ownership/reports/{report_id}/attach
         POST /api/operations/ownership/reports/{report_id}/dismiss
+        POST /api/operations/ownership/reports/{report_id}/put-back
         POST /api/operations/queries/{pid}/stop
         POST /api/operations/security/addresses/{ip}/block
         POST /api/operations/security/addresses/{ip}/release
@@ -670,6 +675,7 @@ BODIES = {
     "POST /api/admin/trash/{trash_id}/purge": {"reason": "Access test"},
     "PATCH /api/cover/saved-searches/{sid}": {"alerts": True},
     "POST /api/admin/regional-managers": {"group_id": "G", **{k: PERSON[k] for k in ("first_name", "last_name", "email")}},
+    "PUT /api/admin/regional-managers/{user_id}/email": {"email": PERSON["email"], "scope_version": 0},
     "POST /api/helpdesk/staff": {**PERSON, "role": "helpdesk_agent"},
 }
 

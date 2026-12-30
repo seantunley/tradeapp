@@ -133,6 +133,8 @@ async def change_ownership(body: CalendarChange, current: dict = Depends(ops_ope
 
 P = cartrust_reorder.P
 LIST_MAX = 50
+DISMISSED_MAX = 20
+_DISMISSED = {"resolved": True, "resolution.what": "dismissed"}
 _GONE = "This has already been dealt with. Refresh the list."
 
 
@@ -193,8 +195,9 @@ async def _orders_for(vins: list) -> list:
 @router.get("/ownership/unresolved")
 async def unresolved(response: Response, current: dict = Depends(require_admin),
                      authorization: Optional[str] = Header(None)):
-    """The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on.
-    Metadata only: never a report's content. Read when the screen opens, after an action and on Refresh."""
+    """The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on, and
+    the newest dismissed reports, which can be put back (#1614). Metadata only: never a report's content. Read when the
+    screen opens, after an action and on Refresh."""
     response.headers["Cache-Control"] = "private, no-store"
     now = datetime.now(timezone.utc)
     cars = await db.submissions.find(_unconfirmed(now), _CAR_FIELDS).to_list(LIST_MAX)
@@ -202,6 +205,9 @@ async def unresolved(response: Response, current: dict = Depends(require_admin),
     reports = await db.cartrust_unmatched_callbacks.find({"resolved": False}, {"_id": 0, **dict.fromkeys((
         "id", "received_at", "reason", "vin", "client_guid", "status", "has_report", "fetch_error"), 1)}) \
         .sort("received_at", -1).to_list(LIST_MAX)
+    dismissed = await db.cartrust_unmatched_callbacks.find(_DISMISSED, {"_id": 0, **dict.fromkeys((
+        "id", "received_at", "resolved_at", "reason", "vin", "client_guid"), 1)}) \
+        .sort("resolved_at", -1).to_list(DISMISSED_MAX)
     choices = await _orders_for(sorted({r["vin"] for r in reports if r.get("has_report") and r.get("vin")}))
     orders = sorted([*map(_car_row, cars), *map(_vin_row, vins)], key=lambda o: o["ordered_at"] or "", reverse=True)
     names = {d["id"]: d.get("name") for d in await db.dealerships.find(
@@ -216,6 +222,7 @@ async def unresolved(response: Response, current: dict = Depends(require_admin),
             "reports": [{**r, "has_report": bool(r.get("has_report")),
                          "orders": [shown(o) for o in choices if r.get("has_report") and typed_vin(o["vin"]) == r.get("vin")]}
                         for r in reports],
+            "dismissed": dismissed,
             "can_change": needs is None, "change_needs": needs}
 
 
@@ -295,4 +302,17 @@ async def dismiss_report(report_id: str, body: Settle, current: dict = Depends(o
     """A kept report that belongs to no order here: taken off the list. Its record stays."""
     async with docstore.transaction(db):
         await _settle(report_id, body, current, "dismissed a report that matches no order", {"what": "dismissed"})
+    return {"ok": True}
+
+
+@router.post("/ownership/reports/{report_id}/put-back")
+async def put_back_report(report_id: str, body: Settle, current: dict = Depends(ops_operator.operator)):
+    """A report dismissed by mistake (#1614): on the list again, to attach or dismiss. Never one that was attached."""
+    async with docstore.transaction(db):
+        await ops_operator.confirm(db, current)
+        done = await db.cartrust_unmatched_callbacks.update_one({"id": report_id, **_DISMISSED}, {
+            "$set": {"resolved": False}, "$unset": {"resolved_at": "", "resolved_by": "", "resolution": ""}})
+        if not done.matched_count:
+            raise HTTPException(409, _GONE)
+        await _audit("put a dismissed report back on the list", body, report_id, {"what": "put back"})
     return {"ok": True}

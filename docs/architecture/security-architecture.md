@@ -475,9 +475,9 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 ## Operator containment controls (#96)
 
-The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. It holds on every server and through a restart: with shared limits on, the shared list alone decides who is refused (a block it missed during an outage is handed over by the server that made it, unless it was released since), and the block is also one small settings row, written with its audit record and loaded at start-up for the time it has left (#1499). Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
+The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. It holds on every server and through a restart: with shared limits on, the shared list alone decides who is refused (a block it missed during an outage is handed over by the server that made it, unless it was released since), and the block is also one small settings row, written with its audit record and loaded at start-up for the time it has left (#1499). Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to. Putting back a dismissed ownership report has the same guard as dismissing it (security operator, recent strong sign-in, reason, audit) and lists the same metadata, never a report's content. Withdrawing a recon decision needs an administrator, as deciding does, and is refused when the revision or the decision has changed (#1614).
 
-Acting on another admin's account also needs a second security operator's approval. The approval keeps the sign-in it was given in and is refused once that sign-in has ended, gone idle or been revoked (#1499). It still lapses after ten minutes. An approval stored before this has no sign-in on it and keeps to the account checks for the minutes it has left.
+Acting on another admin's account also needs a second security operator's approval. Both do their part in the same dialog, opened from Operations > Security or from the admin's row in Accounts > Admins and platform users (#1611): one approves the action for the operator who will do it, and that operator then names who approved it. The dialog says so when there is no second operator to ask. The approval keeps the sign-in it was given in and is refused once that sign-in has ended, gone idle or been revoked (#1499). It still lapses after ten minutes. An approval stored before this has no sign-in on it and keeps to the account checks for the minutes it has left.
 
 A picture or PDF link carries a signed grant instead of a session. Once the route has checked the grant, threat detection counts the request for the person it was made for. A forged or refused link counts for the address, and a blocked address still refuses a forged link (#1499).
 
@@ -707,7 +707,7 @@ The [condition route](../../backend/routes/submission_condition.py) takes the sa
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `geolocation=(self)`; frames and other origins stay refused, and the browser still asks the dealer. The separate recovery site keeps `geolocation=()`, so cars loaded there have the reason "denied".
 
@@ -720,6 +720,22 @@ The help desk's page draws the normal sign-in form, so passwords, passkeys, the 
 ## Help desk notifications (#1562)
 
 [The access list](../../backend/core/helpdesk_access.py) lets help desk accounts reach five more routes: registering and removing their own device, reading and changing their own notification switches, and opening one notification. Each works on the caller's own record, and a notification opens only for the people it was sent to. It holds a ticket number and an address, no ticket text; the ticket itself is still read through the ticket API with its role check and audit entry. Suspended or removed staff are left out when a notice is sent. Signing out, or being signed out remotely, removes the device as it does for dealers.
+
+## Who changes what, said on screen (#1613)
+
+No permission changed. The screens and refusals now name who can help: a manager at the dealership for what a manager may do, TradeApp support for manager access and for a dealer's own name, mobile number, email and VAT number. [Account routes](../../backend/routes/account.py) still refuse a manager-only change from other staff with 403. The app no longer offers it.
+
+## An admin's own details (#1610)
+
+`PATCH /api/auth/me` lets an admin change their own first name, last name and mobile number, on their own account only. The email address, role, password and permissions can't be changed there. It asks for no fresh passkey or code, because the mobile number is never used to sign in or reset a password: it only receives the cockpit's test messages, which do ask for one. The change is recorded with the names of the fields, never the number. `PATCH /api/admin/staff/{user_id}` changes the same three fields on another admin's, a help desk user's or a regional manager's account, and needs a passkey or code used in the last 10 minutes.
+
+## The sign-in email of help desk users and regional managers (#1611)
+
+Whoever holds the sign-in address can reset the password, so both changes need a passkey or code used in the last 10 minutes, checked again under the row locks. A help desk user's email is changed with their access (`PUT /api/helpdesk/staff/{user_id}`), by a security operator with a reason. A regional manager's has its own route (`PUT /api/admin/regional-managers/{user_id}/email`), for any admin. The address is stored in lower case. One that another account has, an archived one included, gets 409, and the unique index decides between two changes at the same moment. In the same transaction every session ends, unused password and invitation links are cancelled, and the named audit event says that the email changed, without the address. An admin's own email can't be changed.
+
+A password link works only while the account still has the address it was sent to. `POST /api/auth/reset-password` checks that under the account's lock, for every kind of account, so a link made while the address was being changed fails too. Sending a regional manager's invitation again needs the same recent passkey or code, cancels the earlier link in the same transaction and counts towards the three links an address may get in an hour. [Tests](../../backend/tests_docstore/test_staff_corrections.py) cover both roles.
+
+Reset two-factor is offered for a dealer, a help desk user and a regional manager. The cockpit doesn't offer it for another admin, because it also signs them out, and acting on an admin takes two people.
 
 ## Revision history
 
@@ -802,4 +818,4 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ## Push turned on per device by the dealer (#1386)
 
-A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.
+A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before, unless push was turned off on it (**Turn off** in Profile, #1613). Turn off releases the device with its own token and secret, exactly as sign-out does. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.

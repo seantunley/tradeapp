@@ -44,7 +44,7 @@ AD_ASPECT_LABEL = "16:10 landscape"
 class AdvertisingSlotUpsert(BaseModel):
     dealership_id: str
     image_base64: str
-    duration_months: int = Field(..., ge=1, le=60)
+    duration_months: int = Field(..., ge=0, le=60)  # 0: change a running booking's picture and keep its dates (#1614)
 
 
 # ---- Serializers ------------------------------------------------------
@@ -184,7 +184,8 @@ async def admin_upsert_ad(
     current: dict = Depends(require_admin),
 ):
     """Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the
-    SAME dealership extends the run by the months given."""
+    SAME dealership extends the run by the months given; with 0 months only the picture changes. Saving another
+    dealership over an ACTIVE slot moves that booking to the trash first, as Clear does, so it can be restored (#1614)."""
     if slot_number < 1 or slot_number > AD_SLOT_COUNT:
         raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
 
@@ -225,55 +226,53 @@ async def admin_upsert_ad(
     image = await ad_images.prepare(image_data_url) if on else {"ref": None, "blobs": {}}
 
     now = datetime.now(timezone.utc)
-    existing = await db.advertising_slots.find_one({"slot_number": slot_number},
-                                                   {"_id": 0, "image_base64": 0, "image_ref": 0})
-
-    prior_ends_at = parse_iso((existing or {}).get("ends_at"))
-    same_active_dealer = bool(
-        existing
-        and existing.get("dealership_id") == payload.dealership_id
-        and prior_ends_at
-        and prior_ends_at > now
-    )
-    if same_active_dealer:
-        starts_at = parse_iso(existing["starts_at"]) or now
-        prior_months = int(existing.get("duration_months") or 0)
-        new_total_months = prior_months + payload.duration_months
-        delta_months = payload.duration_months
-    else:
-        starts_at = now
-        new_total_months = payload.duration_months
-        delta_months = payload.duration_months
-
-    ends_at = starts_at + timedelta(days=30 * new_total_months)
-
-    doc = {
-        "slot_number": slot_number,
-        "dealership_id": payload.dealership_id,
-        "dealership_name": dship.get("name"),
-        "image_content_type": ctype,
-        "image_bytes": len(img_bytes),
-        "duration_months": new_total_months,
-        "starts_at": starts_at.isoformat(),
-        "ends_at": ends_at.isoformat(),
-        "created_at": (existing or {}).get("created_at") or now.isoformat(),
-        "updated_at": now.isoformat(),
-        "updated_by": current["id"],
-    }
-    # The reference is stamped with this save's updated_at (ad_images.ref). In the compatible phase the row keeps the
-    # image too, as older servers read it (photo_store.off_record); before stage 2 it keeps only the image.
-    off = on and photo_store.off_record()
-    unset = {"image_base64": ""} if off else {}
-    if on:
-        doc |= {"image_ref": image["ref"], "image_ref_at": doc["updated_at"]}
-    else:
-        unset = {"image_ref": "", "image_ref_at": ""}
-    if not off:
-        doc["image_base64"] = image_data_url
     import docstore
-    await docstore.prepare(db, ["advertising_slots"])
+    import trash
+    await docstore.prepare(db, ["advertising_slots", trash.TRASH, docstore.AUDIT_COLLECTION])
     async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
         await docstore.lock(f"ad-slot:{slot_number}")  # an empty slot has no row to lock: a restore takes this too
+        existing = await db.advertising_slots.find_one({"slot_number": slot_number},
+                                                       {"_id": 0, "image_base64": 0, "image_ref": 0})
+        running = bool(existing and existing.get("dealership_id") and _active(existing, now))
+        same_active_dealer = running and existing["dealership_id"] == payload.dealership_id
+        if not (payload.duration_months or same_active_dealer):
+            raise HTTPException(400, "This slot has no running booking for that dealership. Choose at least one month.")
+        replaced = None
+        if running and not same_active_dealer:  # kept whole in the trash, its picture included (#1614)
+            replaced = await trash.move_to_trash(
+                db, "advertising_slots", {"slot_number": slot_number},
+                label=f"Advertising slot {slot_number} · {existing.get('dealership_name') or 'earlier booking'}",
+                reason="Replaced by another dealership's booking")
+            existing = None
+        starts_at, new_total_months = now, payload.duration_months
+        if same_active_dealer:
+            starts_at = parse_iso(existing["starts_at"]) or now
+            new_total_months += int(existing.get("duration_months") or 0)
+        ends_at = starts_at + timedelta(days=30 * new_total_months)
+
+        doc = {
+            "slot_number": slot_number,
+            "dealership_id": payload.dealership_id,
+            "dealership_name": dship.get("name"),
+            "image_content_type": ctype,
+            "image_bytes": len(img_bytes),
+            "duration_months": new_total_months,
+            "starts_at": starts_at.isoformat(),
+            "ends_at": ends_at.isoformat() if payload.duration_months else existing["ends_at"],
+            "created_at": (existing or {}).get("created_at") or now.isoformat(),
+            "updated_at": now.isoformat(),
+            "updated_by": current["id"],
+        }
+        # The reference is stamped with this save's updated_at (ad_images.ref). In the compatible phase the row keeps the
+        # image too, as older servers read it (photo_store.off_record); before stage 2 it keeps only the image.
+        off = on and photo_store.off_record()
+        unset = {"image_base64": ""} if off else {}
+        if on:
+            doc |= {"image_ref": image["ref"], "image_ref_at": doc["updated_at"]}
+        else:
+            unset = {"image_ref": "", "image_ref_at": ""}
+        if not off:
+            doc["image_base64"] = image_data_url
         await db.advertising_slots.update_one(
             {"slot_number": slot_number},
             {"$set": doc, **({"$unset": unset} if unset else {})},
@@ -283,8 +282,9 @@ async def admin_upsert_ad(
 
     return {
         "slot": _ad_public(doc),  # no image bytes back: the editor has them
-        "added_months": delta_months,
-        "extended_from_active": bool(same_active_dealer),
+        "added_months": payload.duration_months,
+        "extended_from_active": same_active_dealer,
+        "replaced": bool(replaced),  # the earlier booking is in the trash
     }
 
 

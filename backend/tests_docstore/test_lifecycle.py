@@ -62,7 +62,13 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
                                          "created_at": now.isoformat()})
         r["legacy"] = await db.submissions.find_one({"id": "legacy"}, {"_id": 0})
         r["admin prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 1})).status_code
-        r["decline priced"] = (await api.post(f"/api/admin/submissions/{sid}/decline", headers=admin)).status_code
+        r["declines"] = (await api.post("/api/admin/submissions/legacy/decline", headers=admin)).status_code
+        # A car marked long ago, when TradeApp still priced cars: read as it is.
+        await db.submissions.insert_one({"id": "old", "dealership_id": "DA", "dealer_id": "ua", "status": "declined", "price": None,
+                                         "declined_at": now.isoformat(), "created_at": now.isoformat()})
+        r["old view"] = (await api.get("/api/submissions/old", headers=a)).json()["submission"]
+        r["old needs"] = (await api.get("/api/admin/submissions/counts", headers=admin)).json()["attention_reasons"]["check"]
+        await db.submissions.delete_one({"id": "old"})
         r["owner view"] = (await api.get(f"/api/submissions/{sid}", headers=a)).json()
         r["other dealer"] = (await api.get(f"/api/submissions/{sid}", headers=auth(tokens["b"]))).status_code
         r["queued"] = await db.notify_outbox.count_documents({"channel": "reward_award"})
@@ -86,7 +92,8 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
     assert r["no quote"] == ("priced", None, "no_valuation")  # no quote named: to cover without a valuation
     assert r["legacy"]["status"] == "pending" and open_for_cover(r["legacy"])  # legacy pending: untouched, still open
     assert r["admin prices"] in (404, 405)  # TradeAPP no longer prices
-    assert r["decline priced"] == 400
+    assert r["declines"] in (404, 405)  # nor declines to (#1614)
+    assert r["old view"]["status"] == "declined" and not open_for_cover(r["old view"]) and r["old needs"] == 1
     sub = r["owner view"].get("submission", r["owner view"])
     assert sub["status"] == "priced" and sub["price"] == 100000.0 and sub["bucket"] == "priced"
     assert r["other dealer"] in (403, 404)

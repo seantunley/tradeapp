@@ -60,10 +60,11 @@ A security operator with recent authentication sends the full calendar, current 
 
 ### Settling an unconfirmed order (#1499)
 
-Two cards under the queue list what the system may not settle by itself. They are read when the screen opens, after an action and on Refresh.
+Two cards under the queue, and a third for reports dismissed by mistake, list what the system may not settle by itself. They are read when the screen opens, after an action and on Refresh.
 
 - **Orders not confirmed.** Ask the supplier for the order reference shown. If there is no such order, a security operator with recent authentication releases it, with a reason. The dealer can then order again, and that order is paid for. If the order exists, leave it: its report will complete it.
 - **Reports without an order.** A report whose reference we don't know is kept with its PDF, sealed. An operator attaches it to an order for the same VIN that still lacks its report, or dismisses it. Attaching completes and charges the order through the same writes as its own callback.
+- **Recently dismissed reports** (#1614). The 20 newest dismissed reports, shown only when there are any. An operator with recent authentication and a reason puts one back on the list above. A report that was attached can't be put back. The list shows the same details as the one above and never the report's content.
 
 Each action is audited. None of them orders anything.
 

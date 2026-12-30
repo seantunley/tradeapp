@@ -28,21 +28,22 @@ flowchart LR
 | AD_MAX_IMAGE_BYTES | 3 MiB decoded image |
 | AD_RECOMMENDED_WIDTH / HEIGHT | 1600 × 1000 |
 | AD_ASPECT_LABEL | 16:10 landscape; recommendation not proof enforced image dimensions |
-| duration_months | integer 1–60 per request; extension adds to previous total |
+| duration_months | integer 0–60 per request; extension adds to previous total; 0 only for a running booking of the same dealership (#1614) |
 | MEDIA_STORE / PHOTOS_OFF_RECORD | Shared storage flags and staged marker, see media reference |
 | PHOTO_GRANT_HOURS | shared photo grant default12h, capped by session |
 | AD_CACHE_CONTROL | origin private,no-cache; edge v12 currently forces API no-store |
 
 ## 2. Slot record and timing
 
-advertising_slots record contains slot_number, dealership_id, dealership_name snapshot, image_content_type, image_bytes, duration_months, starts_at, ends_at, created_at, updated_at, updated_by, legacy image_base64 and/or image_ref, image_ref_at. No schema-level foreign key observed. Public list serialization includes slot identity, dealer label, times, active, has_image and content type, not editor's original bytes by default when light flag used. Active = assigned in serializer and valid future end; active route filters image presence and ends_at>UTC now. No separate start scheduler; writes start immediately. Month = fixed 30 days, not calendar months. End computed starts_at+30×total months. Same dealership on still-active slot extends from existing starts_at and adds duration; expired/different dealership starts anew. Slot replacement preserves original created_at when row already exists. Per-request 60-month limit does not bound cumulative extensions.
+advertising_slots record contains slot_number, dealership_id, dealership_name snapshot, image_content_type, image_bytes, duration_months, starts_at, ends_at, created_at, updated_at, updated_by, legacy image_base64 and/or image_ref, image_ref_at. No schema-level foreign key observed. Public list serialization includes slot identity, dealer label, times, active, has_image and content type, not editor's original bytes by default when light flag used. Active = assigned in serializer and valid future end; active route filters image presence and ends_at>UTC now. No separate start scheduler; writes start immediately. Month = fixed 30 days, not calendar months. End computed starts_at+30×total months. Same dealership on still-active slot extends from existing starts_at and adds duration; expired/different dealership starts anew. 0 months changes the picture and keeps the start, end and total (#1614); without a running booking for that dealership it is refused with 400. Replacing an ended booking preserves its created_at. Saving another dealership over a running booking first moves that booking to the trash, picture included, in the same transaction, so it is restored as a cleared one is (#1614); the new row starts afresh. Per-request 60-month limit does not bound cumulative extensions.
 
 ```mermaid
 stateDiagram-v2
  [*] --> Empty
  Empty --> Active: Admin assigns
  Active --> Active: Extend same advertiser
- Active --> Active: Replace advertiser and start
+ Active --> Active: Change the picture, dates kept
+ Active --> Trash: Replaced by another advertiser
  Active --> Expired: Time reaches ends_at
  Expired --> Active: New placement
  Active --> Trash: Clear
@@ -59,12 +60,12 @@ Expired slots may remain in database; active list excludes them. Clearing moves 
 | --- | --- |
 | GET /admin/ads?light=1 | Admin, 10 slots including empty placeholders, image URLs, recommended image spec |
 | GET /admin/ads/{slot_number} | Admin editor reads full original |
-| PUT /admin/ads/{slot_number} | Admin, dealership_id, image_base64, duration_months; returns slot metadata, added_months, extended_from_active |
+| PUT /admin/ads/{slot_number} | Admin, dealership_id, image_base64, duration_months; returns slot metadata, added_months, extended_from_active, replaced (the earlier booking went to the trash) |
 | DELETE /admin/ads/{slot_number} | Admin, trash move, returns ok and slot number |
 | GET /ads/active?light=1 | Signed-in user, active image/label/end list sorted by slot |
 | GET /ads/images/{image_hash} | Current session or exact path grant; admin any referenced slot, ordinary user only currently active slot; conditional image response |
 
-PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB else413, declared type JPEG/PNG/WebP else400, dealer exists else404. Base64 decoding permissive validate=False; normalization re-encodes canonical bytes. Actual image content validation depends on preparation phase; don't claim strict MIME authentication in all legacy cases. Image prep off event loop once refs_on (recorded sweep v2). Existing slot metadata read before write transaction; then transaction upserts row first, calls store_blobs with sweep lock. When refs_on, stamp image_ref_at=updated_at; stale ref not served. Compatible phase retains inline, off_record removes it. Before v2 marker keeps inline only and clears refs. External R2 writes not rolled back by database transaction, use orphan sweep. Same slot concurrent duration extensions can compute from stale prior read; do not assert serializable extension or PUT idempotency. Repeating a successful PUT for active same dealer adds months again.
+PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB else413, declared type JPEG/PNG/WebP else400, dealer exists else404. Base64 decoding permissive validate=False; normalization re-encodes canonical bytes. Actual image content validation depends on preparation phase; don't claim strict MIME authentication in all legacy cases. Image prep off event loop once refs_on (recorded sweep v2). The transaction takes the slot lock, reads the existing slot, upserts the row, then calls store_blobs with the sweep lock. When refs_on, stamp image_ref_at=updated_at; stale ref not served. Compatible phase retains inline, off_record removes it. Before v2 marker keeps inline only and clears refs. External R2 writes not rolled back by database transaction, use orphan sweep. Two extensions of one slot wait for each other and both count, since the slot is read under its lock (#1614); PUT is not idempotent. Repeating a successful PUT for active same dealer adds months again.
 
 ```mermaid
 sequenceDiagram
@@ -117,6 +118,10 @@ Only the web cockpit opens this screen. Selecting a slot still fetches its full 
 ## After the UX check of 25 December 2026 (#1536)
 
 The advert editor opens in the cockpit's one pop-up, [AdminDialog](../../mobile/src/features/admin-shell/AdminDialog.tsx). Slots, bookings and the API are unchanged.
+
+## Correcting a booking (#1614)
+
+The editor of a running booking starts at 0 months to add, so a new picture is saved without a longer run. Choosing another dealership needs at least one month, and the editor says that the running booking moves to the trash and can be restored. Clear slot shows for every booked slot, also one without an image. A booking has a picture and no link.
 
 ## Revision history
 

@@ -22,6 +22,7 @@ import { DealershipPicker, type PickedDealership } from "./DealershipPicker";
 import { useStepUp } from "../admin-shell/useStepUp";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi, type Tone } from "../admin-shell/ui";
 import { job, label, type Person, type Site } from "./access";
+import { ResetFactorsDialog } from "./ResetFactorsDialog";
 import { adminDay } from "@/src/features/admin-shell/dates";
 
 const STATUS: Record<Person["status"], [string, Tone]> = {
@@ -58,7 +59,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [photos, setPhotos] = useState(false);
-  const [factors, setFactors] = useState<number | null>(null); // the session the reset was asked under
+  const [factors, setFactors] = useState(false);
   const [gone, setGone] = useState(false);
   const [moving, setMoving] = useState<number | null>(null); // the session the move was asked under
   const [to, setTo] = useState<PickedDealership | null>(null);
@@ -228,7 +229,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
           <Button label="Reset password" testID="person-reset-password" disabled={!dealer || archived || busy !== null}
             onPress={() => void resetPassword()} />
           <Text style={muted}>Set a new password or have one made, to give them privately.</Text>
-          <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived || busy !== null} onPress={() => setFactors(authGeneration())} />
+          <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived || busy !== null} onPress={() => setFactors(true)} />
           <Text style={muted}>For a lost phone or passkey. They set it up again at their next sign-in.</Text>
           <Button label={active ? "Suspend sign-in" : "Allow sign-in"} variant={active ? "danger" : "secondary"} testID="person-active"
             loading={busy === "active"} disabled={!dealer || archived || (!active && siteOff) || (busy !== null && busy !== "active")} onPress={() => void signIn()} />
@@ -262,14 +263,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         onSaved={() => { setEditing(false); changed(); }} />
       <DealerPhotosModal dealer={photos && dealer ? { id: dealer.id, name, profile_pic: dealer.profile_pic, cover_photo: dealer.cover_photo } : null}
         onClose={() => setPhotos(false)} onSaved={() => { setPhotos(false); changed(); }} />
-      <ActionDialog visible={factors !== null} generation={factors ?? undefined} testPrefix="person-factors" title={"Reset two-factor for " + name + "?"} confirmLabel="Reset two-factor"
-        message="Their passkeys and authenticator app are removed and they are signed out. They set up a new one straight after their next password sign-in."
-        note="Needs your passkey or authenticator code from the last 10 minutes."
-        run={async (generation) => {
-          await apiFetch(`/api/admin/users/${person.id}/mfa`, { method: "DELETE", generation });
-          if (generation === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
-        }}
-        onClose={() => setFactors(null)} />
+      {factors ? <ResetFactorsDialog person={{ id: person.id, name }} onDone={onChanged} onClose={() => setFactors(false)} /> : null}
       <ActionDialog visible={moving !== null} generation={moving ?? undefined} testPrefix="person-move" size="form" title={"Move " + name + " to another dealership"}
         confirmLabel="Move" confirmDisabled={!to}
         note="Needs your passkey or authenticator code from the last 10 minutes."

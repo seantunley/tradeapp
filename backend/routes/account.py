@@ -66,8 +66,8 @@ NOTIFICATION_PREF_KEYS = {
     },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
-        "description": "When a new car matches one of your saved Give cover searches, by push, email or WhatsApp as "
-                       "each search is set. Off stops them all.",
+        "description": "When a new car matches one of your saved Give cover searches, sent the way each search is set. "
+                       "Off stops every message.",
         "roles": ["dealer"],
         "channels": ["push", "email"],
         "linked": True,  # one switch for every channel a saved search alerts by (core/saved_searches.PREF)
@@ -85,12 +85,6 @@ NOTIFICATION_PREF_KEYS = {
         "default": False,
         "channels": ["push", "email"],
         "linked": True,
-    },
-    "valuation_declined": {
-        "label": "Valuation declined",
-        "description": "When TradeApp can't make an offer on one of your cars.",
-        "roles": ["dealer"],
-        "channels": ["push"],
     },
     "outside_reply": {
         "label": "Outside buyer responded",

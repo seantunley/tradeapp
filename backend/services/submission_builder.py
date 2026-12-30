@@ -275,11 +275,11 @@ def inspection_fields(payload: Inspection) -> dict:
         # Warranty & Maintenance Plan (dealer-declared at valuation).
         # Legacy `factory_warranty` bool is mirrored from
         # `factory_warranty_status == "active"` so any downstream code
-        # that still reads the bool keeps working.
+        # that still reads the bool keeps working. Not answered (or cleared again, #1613) is None: False reads as "Expired".
         "factory_warranty_status": payload.factory_warranty_status,
         "maintenance_plan_status": payload.maintenance_plan_status,
         "service_plan_status": payload.service_plan_status,
-        "factory_warranty": (payload.factory_warranty_status == "active"),
+        "factory_warranty": payload.factory_warranty_status == "active" if payload.factory_warranty_status else None,
         "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
         # #631: marked panels come from an inspection, so not when unseen
         "marked_panels": [] if payload.unseen else payload.marked_panels,

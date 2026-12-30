@@ -136,7 +136,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
           </View>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
-      ) : permStatus === "web" && webState === "default" ? (
+      ) : permStatus === "web" && (webState === "default" || webState === "off") ? (
         <TouchableOpacity style={styles.permBanner} onPress={turnOnWeb} testID="web-push-on" accessibilityRole="button">
           <Ionicons name="notifications-outline" size={16} color={colors.primary} />
           <View style={{ flex: 1 }}>

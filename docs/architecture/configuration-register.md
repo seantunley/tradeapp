@@ -8,7 +8,7 @@ This register records the historical repository example variables only. Values a
 
 ## Recon availability (#1414)
 
-The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. See [recon estimates](../modules/recon-estimates.md).
+The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. Withdrawing a review decision (#1614) needs no setting and works without the key. See [recon estimates](../modules/recon-estimates.md).
 
 ## Backend variable register
 
@@ -61,7 +61,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WHATSAPP_TOKEN` | Yes / protect | Private | Secret / withheld | WhatsApp alerts for saved Give cover searches (Meta WhatsApp Cloud API; #211). Until both are set, WhatsApp alerts are skipped and logged. WHATSAPP_TEMPLATE is an approved template taking two values: search name, car. |
 | `WHATSAPP_PHONE_NUMBER_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `WHATSAPP_TEMPLATE` | Review classification | Private | new_match | See source and feature-specific reference. |
-| `BULKSMS_TOKEN_ID` | Yes / protect | Private | Secret / withheld | Scan link by SMS from Get cover (BulkSMS; #211). Until both are set, no SMS is sent and the link is shown on screen. |
+| `BULKSMS_TOKEN_ID` | Yes / protect | Private | Secret / withheld | BulkSMS token, used only when none is installed in Cockpit > Notifications. SMS must also be switched on there. |
 | `BULKSMS_TOKEN_SECRET` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `OPENAI_API_KEY` | Yes / protect | Private | Secret / withheld | AI (GOOGLE_API_KEY is accepted as an alias for GEMINI_API_KEY) |
 | `ANTHROPIC_API_KEY` | Yes / protect | Private | Secret / withheld | Claude: normally loaded in cockpit > AI (stored encrypted); this is used only when none is loaded there |
@@ -281,7 +281,7 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
 | `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. Emails sent at once use the same provider settings (#1297).
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, the scan link's included (#1610). Emails sent at once use the same provider settings (#1297).
 
 ## Recon photo uploads (#1029)
 
@@ -549,15 +549,17 @@ No new setting, secret or switch. These limits are constants in the code:
 | `NEARBY_BELOW`, `YEARS_BEFORE`, `YEARS_AFTER` | Fewer than 25 adverts for the car's own year: 2 years before to 1 after are read too | [live_listings.py](../../backend/services/live_listings.py) |
 | `RATINGS`, `DEFAULT_RATING` | AutoTrader dealer rating a person may choose: 0 (every seller), 3 or 4 stars or more; 3 until they choose | [live_listings.py](../../backend/services/live_listings.py) |
 
+The makes that may order factory options are constants too, with no setting: `OUTVIN_SUPPORTED_MAKES` in [outvin_client.py](../../backend/services/outvin_client.py), `supported_makes` in the report catalogue and `OUTVIN_MAKES` in the app. Volkswagen, Audi, Skoda and Seat left them on 29 December 2026 (#1601).
+
 The Porsche VIN decode takes the model year from the years its model was built. A 997 or 987 with year code B or C is a 2011 or 2012 car.
 
 ## Own year first in live listings (#1483)
 
 No new setting. `LIVE_LISTINGS_ENABLED` still decides whether the sites are read. `MARKET_LISTINGS_STORE` and `MARKET_LOCAL_READS` cover Cars.co.za like the other two sites (owner, 29 December 2026, #1607). The AutoTrader filter starts at dealers rated 3 stars or more, and each person can change their own in Profile (owner, 29 December 2026, #1604). Searching the car's own year first uses one site read. A second read happens when that year has fewer than 25 adverts or no exact one, and a third only when those years have no exact advert either. The existing search budgets count every read.
 
-## Each site's own names (#1582, in review)
+## Each site's own names (#1582)
 
-No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
+No new setting. The site names are lists in the code, not configuration: see [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582). `FEATURE_VERSION` is 3, so kept results are read again once after the release.
 
 ## Advert details (#1529)
 
@@ -593,9 +595,13 @@ The app's display name, the register's descriptions and the default labels spell
 
 How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mobile/src/features/submit/serviceIntervals.ts), so a changed figure needs a release. No setting, secret or outside account was added, and nothing is looked up. The limits are fixed in [submission.py](../../backend/models/submission.py): an interval of 5 000 to 50 000 km, and no services listed above 1 000 000 km.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
+
+## Corrections to entered details have no setting (#1613)
+
+No setting, secret or switch is added. A factory warranty that wasn't answered is stored as not answered in both of its fields ([submission builder](../../backend/services/submission_builder.py)). `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` now also decide whether the app offers WhatsApp for a saved search. The dealer reads that it isn't available, never a setting's name.
 
 ## Revision history
 

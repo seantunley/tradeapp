@@ -258,6 +258,20 @@ test("automatic status clears an explicit selection and preserves priority", asy
   expect(writes()[0].body).toEqual({ version: 4, priority: "urgent" });
 });
 
+test("a category is corrected beside the priority, and a linked issue keeps it a bug or a feature (#1613)", async () => {
+  await openTicket();
+  await press("Category");
+  await press("Billing");
+  await press("Save update");
+  expect(writes()[0].body).toEqual({ version: 4, category: "billing" });
+  mockTicket = { ...mockTicket, issue_number: 9 };
+  await press("Reload ticket");
+  await screen.findByText(/An engineering issue is attached/);
+  await press("Category");
+  expect(screen.getByLabelText("Request a feature")).toBeTruthy();
+  expect(screen.queryByLabelText("Billing")).toBeNull();
+});
+
 test("private notes cannot pick up a public reply or change status", async () => {
   await openTicket();
   await press("Set status");

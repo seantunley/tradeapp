@@ -86,6 +86,8 @@ Voice uses audio-only GPT-Live-1.2, stills and extraction use GPT-5.2. [Public m
 
 The mode selector exposes a labelled radio group. Each rating is a separate group whose selected state is explicit on the web. Tab enters the current choice or the first unselected option, and the arrow keys move within that group. Selecting a mode does not start microphone capture. Disabled modes remain unavailable during saving. Changing Overall preserves manual ratings.
 
+The drawing on the start screen is decoration only, so screen readers skip it on the web and in the app.
+
 ## Verification and recovery
 
 Contract tests: [inspection](../../backend/tests_docstore/test_inspection.py), [running costs](../../backend/tests_docstore/test_running_costs.py), [photo quality](../../mobile/__tests__/photoQuality.test.ts), [standard checks](../../mobile/__tests__/standardPhotoChecks.test.ts), [proposals](../../mobile/__tests__/guidedInspection.test.ts). No test result or live deployment is asserted here. After approval and development deployment, exercise real iOS and Android phone browsers/PWAs, local bad photos, semantic wrong-angle and duplicate photos, manual fallback, permissions, spoken corrections, network loss, lock/background and teardown, and compare terminal usage to the provider. Confirm current API project entitlement; investigate any unconfirmed closure before broader rollout. Test worker restarts and cross-worker routing. Removing the dedicated key and redeploying disables provider beta while preserving ordinary inspection and local checks. No production activation is included.

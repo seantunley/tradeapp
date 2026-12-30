@@ -11,7 +11,7 @@ import docstore
 import notifications
 from core import business_events, notify_outbox, outside_sales, tenancy
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
-from core.auth import get_current_user, is_manager
+from core.auth import ASK_MANAGER, get_current_user, is_manager
 from core.cover_view import without_vendor_report
 from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
@@ -52,10 +52,7 @@ async def update_submission_deal(
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only the submitting dealership can update deal tracking.")
     if not is_manager(current):
-        raise HTTPException(
-            403,
-            "Only managers on this dealership can update the deal tracking. Please ask your admin to enable manager access.",
-        )
+        raise HTTPException(403, f"Only managers can record My Offer or an outcome. {ASK_MANAGER}")
 
     sub = await db.submissions.find_one({"id": sub_id}, car_fields())  # the access check only (#555)
     if not sub:

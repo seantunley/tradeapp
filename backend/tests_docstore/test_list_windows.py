@@ -40,6 +40,10 @@ def _cars(n):
         done = pick([None, None, True, False])
         if done is not None:
             car["deal"] = {"done": done, "auto_expired": done is False and i % 2 == 0}
+        offer = random.Random(f"offer{i}").choice  # My offer (#1609): the deal's, else an older car's own field
+        car["dealer_offer_zar"] = offer([None, None, 7, 100, 98000])
+        if offer([True, False]):
+            car["deal"] = {**(car.get("deal") or {}), "dealer_offer_zar": offer([None, 90, 100, 100.5])}
         cars.append(car)
         for j in range(pick([0, 0, 1, 3])):
             status = pick(["active", None, "declined", "cancelled"])
@@ -51,6 +55,11 @@ def _cars(n):
               {**base, "id": "moved", "dealership_id": "DB", "dealer_id": "ua"},  # my own car, loaded at another dealership: it stays there (#1612)
               {**base, "id": "old", "created_at": _ago(200), "priced_at": _ago(120)}]
     return cars + others, covers
+
+
+def _offer(car):
+    offer = (car.get("deal") or {}).get("dealer_offer_zar")
+    return car.get("dealer_offer_zar") if offer is None else offer
 
 
 def _title(car):
@@ -82,9 +91,9 @@ def _reverse(rows, key):
 
 
 CURRENT = {"feed": lambda c: _when(c["feed_until"]), "activity": lambda c: _when(c["last_cover_at"]), "car": _title,
-           "covers": lambda c: c["open_cover_count"], "top": lambda c: c["top_cover_zar"], "submitted": None}
+           "covers": lambda c: c["open_cover_count"], "top": lambda c: c["top_cover_zar"], "submitted": None, "val": lambda c: _offer(c)}
 OUTCOMES = {None: None, "car": _title, "ref": lambda c: (c["reference"] or "").strip(), "plate": _plate, "km": lambda c: c["mileage"],
-            "priced": lambda c: _when(c["priced_at"]), "fig": lambda c: c["price"], "out": lambda c: c["auto_expired"]}
+            "priced": lambda c: _when(c["priced_at"]), "fig": lambda c: c["dealer_offer_zar"], "out": lambda c: c["auto_expired"]}
 
 
 def _whole(monkeypatch, check):
@@ -141,6 +150,9 @@ def test_deal_outcomes_page_as_the_whole_list_did(monkeypatch):
     async def check(db, read, every):
         whole = await read("/api/stats/deal-outcomes/list?pictures=0&snapshot=1")
         assert "moved" not in [c["id"] for c in whole["pending"]] and min(whole["counts"].values()) > 17
+        kept = {c["id"]: c for c in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+        shown = {c["id"]: c["dealer_offer_zar"] for rows in (whole["pending"], whole["deal_done"], whole["no_deal"]) for c in rows}
+        assert shown == {i: _offer(kept[i]) for i in shown} and any(shown.values())
         for bucket, sorts in (("pending", OUTCOMES), ("no_deal", {k: OUTCOMES[k] for k in ("out", "fig")}), ("deal_done", {None: None})):
             for sort, value in sorts.items():
                 for direction in (1, -1):

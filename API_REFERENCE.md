@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-435 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+440 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -29,7 +29,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/ads` | admin | List all 10 advertising slots (fills in empty placeholders). |
 | DELETE | `/api/admin/ads/{slot_number}` | admin | Clear a slot. Does NOT refund the dealer — advertising is a pre-paid placement; the slot simply drops out of the home rotation. |
 | GET | `/api/admin/ads/{slot_number}` | admin |  |
-| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given. |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given; with 0 |
 
 ## admin/ai
 
@@ -213,6 +213,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/recon-research` | admin |  |
 | POST | `/api/admin/recon-research/{item_id}/review` | admin |  |
+| POST | `/api/admin/recon-research/{item_id}/withdraw` | admin | Take back a decision (#1614): `decision` is the one being withdrawn, so a newer one is never undone unseen. The item goes back to the queue as it was researched |
 
 ## admin/regional-managers
 
@@ -222,6 +223,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/regional-managers` | admin | Create a dedicated regional account with no dealership reach until assigned. |
 | POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
 | GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
+| PUT | `/api/admin/regional-managers/{user_id}/email` | admin | Correct a regional manager's sign-in email, end their sessions and cancel their unused password links (#1611). |
+| POST | `/api/admin/regional-managers/{user_id}/invitation` | admin | Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611). |
 | PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/reports
@@ -264,6 +267,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/staff` | admin |  |
 | POST | `/api/admin/staff` | admin |  |
+| PATCH | `/api/admin/staff/{user_id}` | admin |  |
 
 ## admin/stats
 
@@ -281,7 +285,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
-| POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
@@ -357,7 +360,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/logout` | no session | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in | Restore the session. With startup=1, omit dealer pictures unused by the dealer screens. |
-| PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| PATCH | `/api/auth/me` | signed in | An admin changes their own name and mobile number (#1610); the cockpit's test SMS goes to that number. Everyone else's details are kept by a TradeApp admin, so  |
 | GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
 | POST | `/api/auth/mfa/enrol/confirm` | sign-in ticket | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
 | POST | `/api/auth/mfa/enrol/start` | sign-in ticket | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
@@ -554,7 +557,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/operations/ownership/orders/release` | security operator, recent step-up | The supplier has no such order: it failed, so the dealer may order again. Only an unconfirmed one. It keeps its reference, so a report that arrives for it after |
 | POST | `/api/operations/ownership/reports/{report_id}/attach` | security operator, recent step-up | Put a kept report on the order it belongs to: only an order for the report's own VIN that still lacks its report. The order completes and is charged as by its o |
 | POST | `/api/operations/ownership/reports/{report_id}/dismiss` | security operator, recent step-up | A kept report that belongs to no order here: taken off the list. Its record stays. |
-| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on. Metadata only: never a report's content. Read when t |
+| POST | `/api/operations/ownership/reports/{report_id}/put-back` | security operator, recent step-up | A report dismissed by mistake (#1614): on the list again, to attach or dismiss. Never one that was attached. |
+| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on, and the newest dismissed reports, which can be put b |
 | GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
 | POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
@@ -761,10 +765,11 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership. Available to any user on the dealership so that admins and pricing-agent users can  |
+| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership, or with `deleted=true` the deleted ones, for a manager to restore. Available to any |
 | POST | `/api/suppliers` | signed in |  |
 | DELETE | `/api/suppliers/{sid}` | signed in | Soft-delete: sets `deleted_at`. Existing snapshots on submission reconditioning items keep the supplier's captured name / contact so the PDF still renders — but |
 | PUT | `/api/suppliers/{sid}` | signed in |  |
+| POST | `/api/suppliers/{sid}/restore` | signed in | Undo a delete: the supplier is back in the list and the dropdowns, as it was. |
 
 ## support
 
