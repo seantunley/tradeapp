@@ -239,9 +239,6 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
       setBimmerLoading(false);
     }
   };
-  const [declineModal, setDeclineModal] = useState(false);
-  const [declineNote, setDeclineNote] = useState("");
-  const [declining, setDeclining] = useState(false);
   const [kredoHistory, setKredoHistory] = useState<KredoHistory | null>(null);
   const [kredoLoading, setKredoLoading] = useState(false);
   const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
@@ -285,12 +282,6 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
     isOutvinSupported,
     outvinReportLabel,
     fetchBimmerSpec,
-    declineModal,
-    setDeclineModal,
-    declineNote,
-    setDeclineNote,
-    declining,
-    setDeclining,
     kredoHistory,
     setKredoHistory,
     kredoLoading,

@@ -148,7 +148,7 @@ The vehicle report route still rejects an accident and claim history request wit
 | stats | 3 |
 | stock | 4 |
 | submissions | 28 |
-| suppliers | 4 |
+| suppliers | 5 |
 | support | 1 |
 | unregister-push | 1 |
 | vehicles | 2 |
@@ -495,7 +495,7 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 ### Saving a Give Cover search (#1499)
 
-`POST /api/cover/saved-searches` keeps one row per search. When the agent already has a search with the same filters, [the route](../../backend/routes/saved_searches.py) returns that row with its own id, gives it the name and channels just sent and turns its alerts on. The order the makes were picked in doesn't make a different search. The read, the comparison and the write share one lock per person, so a double tap or a second try after a lost answer can't store the search twice. Saving the same search again never meets the limit on saved searches; a new one still does. The request and response shapes are unchanged.
+`POST /api/cover/saved-searches` keeps one row per search. When the agent already has a search with the same filters, [the route](../../backend/routes/saved_searches.py) returns that row with its own id, gives it the name and channels just sent and turns its alerts on. The order the makes were picked in doesn't make a different search. The read, the comparison and the write share one lock per person, so a double tap or a second try after a lost answer can't store the search twice. Saving the same search again never meets the limit on saved searches; a new one still does. The request and response shapes are unchanged. `GET` also answers `whatsapp_off`: null when a WhatsApp alert can reach this person, otherwise one sentence for them to read (#1613). It names no setting. `PATCH` changes the name and the channels; a blank name is refused.
 
 ### Private vehicle search (#1385)
 
@@ -680,7 +680,7 @@ Creating, changing or deleting a group, and restoring one from the trash, also a
 
 ## Dealer management centre
 
-Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
+Applications page newest first. One whose email already has an account carries `has_account: true` and can only be declined; `status=declined` lists the declined ones with `decided_at` and `decline_reason` until their purge date (#1612). The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
 
 [Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
 
@@ -690,7 +690,7 @@ Applications omit emails that already have accounts and page newest first. The d
 
 ## Regional invitations and account settings
 
-GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085). `person_id` returns one person, for a page opened from its own address (#1536).
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. So does PUT /api/admin/regional-managers/{user_id}/email, which takes email and scope_version, ends the manager's sessions, cancels their unused password links and returns the new address and version (#1611). POST /api/admin/regional-managers/{user_id}/invitation sends the invitation again and returns `invitation_sent` (#1611). It answers 409 once a password is set or while the account is suspended, 429 after three links to the address in an hour, and 503 while email can't be sent. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085). `person_id` returns one person, for a page opened from its own address (#1536).
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
@@ -892,7 +892,7 @@ Supporting documents (#728): POST `/api/access-requests/draft/documents?kind=…
 
 ### Accepting and declining applications (#724)
 
-Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
+Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent`, an optional `dealership_id`, and an optional `email` and `dealership` that correct the application's (#1612). It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. POST `/api/admin/onboarding/{application_id}/reopen` puts a declined application back to `new` before its purge date and answers 404 otherwise (#1612). Responses are no-store.
 
 ### Needs information and applicant emails (#724, #727)
 
@@ -1063,7 +1063,9 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 ## Cockpit writes and month labels (#1499)
 
-- [`PATCH /api/admin/dealerships/{id}`](../../backend/routes/admin_dealers.py): an empty string clears `company_reg_no`, `vat_no` and the accounts contact's name, phone and email. `null`, or leaving a field out, still means "not changed", so an older form can't wipe a dealership's details. The cockpit sends only the boxes that changed.
+- [`PATCH /api/admin/dealerships/{id}`](../../backend/routes/admin_dealers.py): an empty string clears `province` (#1612), `company_reg_no`, `vat_no` and the accounts contact's name, phone and email. `null`, or leaving a field out, still means "not changed", so an older form can't wipe a dealership's details. The cockpit sends only the boxes that changed. `POST /api/admin/dealerships` takes an empty `province` as none.
+- [`PATCH /api/my-dealership`](../../backend/routes/account.py) with a different `address` removes the stored `address_lines`, as the cockpit's one-line change does, so the admin form never shows the old address (#1612).
+- `POST /api/admin/dealers/{id}/move` takes `dealership_id` and `from_dealership_id` (where the admin's page showed the person; left out for someone without one). It answers the new `dealership`, `links_removed` and `drafts_trashed`; 400 for the same dealership, 404 for anyone but a dealer, and 409 with the reason when the move is refused. See [tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612) (#1612).
 - [`PATCH /api/admin/makes-catalogue`](../../backend/routes/vehicles.py) takes `changes`, a list of `{make, model?, enabled}`; without `model` it is the whole make. The server applies them to the stored settings under one lock, so two admins or two quick ticks never undo each other. The answer holds everything hidden now. Without `changes` the complete `disabled_makes` and `disabled_models` still replace the stored ones, for an older cockpit.
 - `GET /api/admin/partner-clients/{id}/usage` and [`GET /api/admin/stats/home-mtd`](../../backend/routes/stats.py) name the South African month in `month`. The counted period always started at midnight SAST; the label was a month behind because that instant is still the month before in UTC.
 - `POST /api/admin/trash/{id}/restore` answers 409 for an advert whose slot has been booked again.
@@ -1078,7 +1080,7 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/alerts` (the caller's 30 newest, with `unread` and `next`, the cursor to pass as `before` for the next page, or null on the last), `GET /api/alerts/unread` (one count) and `POST /api/alerts/read` (`ids`, at most 100, or `{}` for every unread one). All three cover only the caller's own alerts about dealerships they reach now (`tenancy.dealership_scope`, one lookup per request; review of #1288). The preferences catalogue replaces `cover_outcome` with `cover_accepted` and `cover_lost` (push and email) and adds `valuation_declined` and `outside_reply` (push only); PUT ignores keys outside the catalogue, `cover_outcome` included. The decline in [admin submissions](../../backend/routes/admin_submissions.py) now uses `send_push_gated` with `valuation_declined`; the accepted ([deal](../../backend/routes/submission_edits.py)), declined ([cover](../../backend/routes/cover.py)), condition-cancelled ([condition covers](../../backend/core/condition_covers.py)) and outside-reply ([guest](../../backend/routes/outside_guest.py)) pushes carry their switch as `pref`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/alerts` (the caller's 30 newest, with `unread` and `next`, the cursor to pass as `before` for the next page, or null on the last), `GET /api/alerts/unread` (one count) and `POST /api/alerts/read` (`ids`, at most 100, or `{}` for every unread one). All three cover only the caller's own alerts about dealerships they reach now (`tenancy.dealership_scope`, one lookup per request; review of #1288). The preferences catalogue replaces `cover_outcome` with `cover_accepted` and `cover_lost` (push and email) and adds `outside_reply` (push only); PUT ignores keys outside the catalogue, `cover_outcome` included. `valuation_declined` went with `POST /admin/submissions/{sub_id}/decline` (#1614). The accepted ([deal](../../backend/routes/submission_edits.py)), declined ([cover](../../backend/routes/cover.py)), condition-cancelled ([condition covers](../../backend/core/condition_covers.py)) and outside-reply ([guest](../../backend/routes/outside_guest.py)) pushes carry their switch as `pref`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
 `GET /api/push/events/{id}` (the details behind a phone notification) applies the same rule. Only an event its sender marked `personal` opens without a dealership check. Any other event returns 404 unless the recipient still reaches the dealership it names. It also returns 404 when that dealership is missing, as in events stored before the field existed (review of #1288).
 
@@ -1167,7 +1169,7 @@ When the gallery manifest contains inspection audio, the owner still receives on
 - `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
 - `PATCH /api/auth/me` changes an admin's own first name, last name and mobile number (#1610). A dealer gets 403, an empty name or a number that can't be dialled 422. `PATCH /api/admin/staff/{user_id}` takes the same three fields for another admin, a help desk user or a regional manager, and needs a fresh passkey or code; any other account gets 404. `GET /api/admin/staff`, `GET /api/helpdesk/staff` and `GET /api/admin/regional-managers/{user_id}` return them.
 - `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
-- `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
+- `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends. A reset link also answers 400 once the account has another email address (#1611).
 - The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
 - The operations routes send `step_up` inside `detail` in their 403; the other routes send it beside `detail`. The app reads both (#1499), so either one opens the passkey or code check.
 - `POST /api/client-errors` keeps a report whose text was cut through an emoji: the half character becomes the replacement character (#1499). It answered 422 and the report was lost.
@@ -1191,7 +1193,7 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 | --- | --- |
 | `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, first_name, last_name, phone, role, active, created_at and version. |
 | `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
-| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
+| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. An optional `email` changes the sign-in address and cancels unused password links (#1611); one that another account has yields 409. A stale version yields 409. An unknown or non-support target yields 404. |
 
 Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
 
@@ -1211,7 +1213,7 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 
 ## Report orders that were interrupted, and edited cars (#1499)
 
-- **`GET /api/operations/ownership/unresolved`** (admin) lists ownership orders the supplier never confirmed and reports that matched no order. It returns metadata only, at most 50 of each. `POST …/ownership/orders/release`, `…/ownership/reports/{id}/attach` and `…/ownership/reports/{id}/dismiss` need a security operator with recent authentication and a reason. Something settled meanwhile answers 409. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
+- **`GET /api/operations/ownership/unresolved`** (admin) lists ownership orders the supplier never confirmed and reports that matched no order. It returns metadata only, at most 50 of each, and `dismissed`, the 20 newest dismissed reports (#1614). `POST …/ownership/orders/release`, `…/ownership/reports/{id}/attach`, `…/ownership/reports/{id}/dismiss` and `…/ownership/reports/{id}/put-back` need a security operator with recent authentication and a reason. Something settled meanwhile answers 409. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
 - **`GET /api/kredo/cartrust/status/{id}`** may carry `ownership_unconfirmed` or `can_reorder`, true or absent.
 - **`POST /api/vin-reports/order`** for an ownership report whose answer was lost returns the order as `pending` with `ownership_unconfirmed`. It used to answer 502 and mark the order failed. The same VIN answers 409 to that dealer until the report arrives or staff release the order. The list and the look-up by `request_id` carry the same field.
 - **`POST /api/submissions/{id}/reports`** answers 503 when the supplier's answer couldn't be stored. The answer is kept on the order, and the next order delivers it without a second supplier call. An order cut off more than 10 minutes ago is taken over by the next request.
@@ -1314,6 +1316,14 @@ Everyone who sees a car's service history gets `service_record` with it: the own
 `POST /api/submissions/{id}/resubmit` ignores the field and carries over the one of the version it replaces.
 
 `GET /api/submissions/{id}` returns it to admins only. No answer to a dealer holds it, not even to the one who loaded the car: [`ADMIN_ONLY`](../../backend/core/cover_view.py) is removed from the owner's view, and the covering dealer's view is an allowlist without it.
+
+## Correcting what was entered (#1613)
+
+- **`POST /api/suppliers/{sid}/restore`** brings a deleted recon supplier back, for the managers who may delete it. `GET /api/suppliers?deleted=true` lists the deleted ones, for managers only. The plain list is unchanged.
+- **`PUT /api/recon/actuals/{submission_id}/{index}`** accepts a deleted workshop only when that invoice already names it. The answer's saved lines carry `supplier_name`.
+- **`POST /api/submissions/{id}/outside-confirmation`** takes the action `remove`. It answers 409, with what to do, while a request waits or after the buyer replied.
+- **`POST /api/helpdesk/tickets/{id}`** takes `category` from staff.
+- **A refusal for a missing manager right** says "Ask a manager at your dealership, or contact TradeApp support if you need manager access." (`ASK_MANAGER` in [auth.py](../../backend/core/auth.py)). Only TradeApp switches that access on.
 
 ## Advertising delivery stays off (#216)
 
@@ -1442,7 +1452,7 @@ Numbers 61–160 hold advertiser profiles and 161–168 hold placement rates. Th
 
 ## External dealer confirmations (#991)
 
-The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal. The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
+The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal and for `remove`, which unlinks the buyer (#1613). The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
 
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 

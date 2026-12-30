@@ -162,8 +162,9 @@ export function MobileConditionAndHistory({ view }: { view: VehicleDetailView })
             <Text style={styles.sectionTitle}>Warranty, Maintenance &amp; Service Plan</Text>
             <View style={styles.detailsList}>
               {(() => {
-                const fwStatus = sub.factory_warranty_status
-                  || (sub.factory_warranty === true ? "active" : sub.factory_warranty === false ? "expired" : null);
+                // Beside an empty status the older yes/no answer means nothing was answered (#1613).
+                const fwStatus = sub.factory_warranty_status !== undefined ? sub.factory_warranty_status
+                  : (sub.factory_warranty === true ? "active" : sub.factory_warranty === false ? "expired" : null);
                 const label = (v: string | null | undefined) =>
                   v === "active" ? "Active" : v === "expired" ? "Expired" : "Not answered";
                 const colour = (v: string | null | undefined) =>

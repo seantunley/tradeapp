@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-437 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+443 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -72,7 +72,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`. |
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
-| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724); a refe |
+| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724), or sho |
 | GET | `/api/admin/dealer-directory/car` | signed in | One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded. |
 | GET | `/api/admin/dealer-directory/car-photos` | signed in | The small photos of the cars on screen, in the caller's scope (regional managers). |
 | GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for |
@@ -105,6 +105,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/admin/dealers/{dealer_id}` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/active` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. Any covers they still have open close, and each car's owner is told, as when the account  |
+| POST | `/api/admin/dealers/{dealer_id}/move` | admin | Move a person to another dealership (#1612). Needs a fresh second factor. Nothing of the old dealership goes with them: they are signed out everywhere, Manager  |
 | POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
 | POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. Covers that closed with the archive stay closed: their owners were told so. One an outcome had settled follo |
@@ -177,6 +178,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
 | POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created. When notification email can go out, the applicant gets a short, polite email in the same tra |
 | GET | `/api/admin/onboarding/{application_id}/documents/{document_id}` | admin | One supporting document of an application under review, for an admin only: read from private R2, opened (unsealed) here and sent as an attachment that the brows |
+| POST | `/api/admin/onboarding/{application_id}/reopen` | admin | Put a declined application back with the new ones, to be decided again (#1612). A decline erases none of the applicant's details, only an open question's reply  |
 | POST | `/api/admin/onboarding/{application_id}/request-info` | admin | Mark a full application "Needs information" and ask the applicant a question (#724). When notification email can go out, the applicant gets an email in the same |
 
 ## admin/partner-clients
@@ -214,6 +216,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/recon-research` | admin |  |
 | POST | `/api/admin/recon-research/{item_id}/review` | admin |  |
+| POST | `/api/admin/recon-research/{item_id}/withdraw` | admin | Take back a decision (#1614): `decision` and `reviewed_at` are the one shown, so a newer one is never undone unseen. The item goes back to the queue as it was r |
 
 ## admin/regional-managers
 
@@ -223,6 +226,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/regional-managers` | admin | Create a dedicated regional account with no dealership reach until assigned. |
 | POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
 | GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
+| PUT | `/api/admin/regional-managers/{user_id}/email` | admin | Correct a regional manager's sign-in email, end their sessions and cancel their unused password links (#1611). |
+| POST | `/api/admin/regional-managers/{user_id}/invitation` | admin | Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611). |
 | PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/reports
@@ -283,7 +288,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
-| POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
@@ -556,7 +560,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/operations/ownership/orders/release` | security operator, recent step-up | The supplier has no such order: it failed, so the dealer may order again. Only an unconfirmed one. It keeps its reference, so a report that arrives for it after |
 | POST | `/api/operations/ownership/reports/{report_id}/attach` | security operator, recent step-up | Put a kept report on the order it belongs to: only an order for the report's own VIN that still lacks its report. The order completes and is charged as by its o |
 | POST | `/api/operations/ownership/reports/{report_id}/dismiss` | security operator, recent step-up | A kept report that belongs to no order here: taken off the list. Its record stays. |
-| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on. Metadata only: never a report's content. Read when t |
+| POST | `/api/operations/ownership/reports/{report_id}/put-back` | security operator, recent step-up | A report dismissed by mistake (#1614): on the list again, to attach or dismiss. Never one that was attached. |
+| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on, and the newest dismissed reports, which can be put b |
 | GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
 | POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
@@ -763,10 +768,11 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership. Available to any user on the dealership so that admins and pricing-agent users can  |
+| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership, or with `deleted=true` the deleted ones, for a manager to restore. Available to any |
 | POST | `/api/suppliers` | signed in |  |
 | DELETE | `/api/suppliers/{sid}` | signed in | Soft-delete: sets `deleted_at`. Existing snapshots on submission reconditioning items keep the supplier's captured name / contact so the PDF still renders — but |
 | PUT | `/api/suppliers/{sid}` | signed in |  |
+| POST | `/api/suppliers/{sid}/restore` | signed in | Undo a delete: the supplier is back in the list and the dropdowns, as it was. |
 
 ## support
 

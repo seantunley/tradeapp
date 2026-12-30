@@ -10,6 +10,7 @@ import { ActionDialog } from "../admin-shell/ActionDialog";
 import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
 import { AdminDetailsDialog, type Details } from "./AdminDetailsDialog";
 import { Field } from "./Field";
+import { ResetFactorsDialog } from "./ResetFactorsDialog";
 
 const path = "/api/helpdesk/staff";
 const roles: Record<DeskRole, string> = { helpdesk_agent: "Agent", helpdesk_manager: "Manager" };
@@ -23,17 +24,18 @@ function AccountDialog({ person, close, saved }: {
   const [role, setRole] = useState<DeskRole>(person?.role ?? "helpdesk_agent");
   const [active, setActive] = useState(person?.active ?? true);
   const [reason, setReason] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(person?.email ?? "");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [password, setPassword] = useState("");
-  const ready = !!reason.trim() && (person ? person.role !== role || person.active !== active :
-    !!first.trim() && !!last.trim() && email.includes("@") && password.length >= 12);
+  const moved = !!person && email.trim().toLowerCase() !== person.email.toLowerCase();
+  const ready = !!reason.trim() && email.includes("@") && (person ? moved || person.role !== role || person.active !== active :
+    !!first.trim() && !!last.trim() && password.length >= 12);
   async function submit(asked: number) {
     const changes = { role, reason: reason.trim() };
     if (person) {
       await apiFetch(path + "/" + encodeURIComponent(person.id), {
-        method: "PUT", generation: asked, body: JSON.stringify({ ...changes, active, version: person.version }),
+        method: "PUT", generation: asked, body: JSON.stringify({ ...changes, active, version: person.version, ...(moved && { email: email.trim() }) }),
       });
     } else {
       await apiFetch(path, { method: "POST", generation: asked, body: JSON.stringify({
@@ -48,7 +50,8 @@ function AccountDialog({ person, close, saved }: {
     confirmDisabled={!ready} note="A security operator must confirm with a recent passkey or authenticator code.">
     <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10 }}>
       {person ? <>
-        <Text style={{ color: c.text }}>{person.email}</Text>
+        <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"
+          testID="desk-email" hint={moved ? "They are signed out and sign in with this address. Password links sent to the old one stop working." : "The address they sign in with."} />
         <Button label={active ? "Access enabled · Disable" : "Access disabled · Enable"}
           variant={active ? "secondary" : "danger"} onPress={() => setActive(!active)} />
       </> : <>
@@ -85,6 +88,7 @@ function Directory({ refresh }: { refresh: () => void }) {
   const [people, setPeople] = useState<Staff[]>([]);
   const [dialog, setDialog] = useState<{ person?: Staff }>();
   const [editing, setEditing] = useState<Staff>();
+  const [factors, setFactors] = useState<Staff>();
   const [error, setError] = useState(false);
   const loading = useLoadOnOpen(directory, {
     apply: data => { setPeople(data.staff); setError(false); },
@@ -105,8 +109,10 @@ function Directory({ refresh }: { refresh: () => void }) {
             <Badge label={p.active ? "Enabled" : "Disabled"} tone={p.active ? "ok" : "neutral"} />
             <Button label="Edit" accessibilityLabel={"Edit " + p.name} testID={"desk-edit-" + p.id} onPress={() => setEditing(p)} />
             <Button label="Manage" accessibilityLabel={"Manage " + p.name} onPress={() => setDialog({ person: p })} />
+            <Button label="Reset two-factor" accessibilityLabel={"Reset two-factor for " + p.name} testID={"desk-factors-" + p.id} onPress={() => setFactors(p)} />
           </View>)}
     {dialog && <AccountDialog person={dialog.person} close={() => setDialog(undefined)} saved={refresh} />}
+    {factors && <ResetFactorsDialog person={factors} onClose={() => setFactors(undefined)} />}
     {editing && <AdminDetailsDialog target={editing} onClose={() => setEditing(undefined)} onSaved={refresh} />}
   </Card>;
 }

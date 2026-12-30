@@ -285,6 +285,10 @@ who sent the car again from there could load it twice. `submission_builder.keep_
 
 Messages these jobs send (undelivered notices, saved-search alerts, the weekly summary and push titles) spell the brand "TradeApp". Schedules, keys and retries are unchanged, so a job queued before the change still sends once.
 
+## When a WhatsApp alert can't be sent (#1613)
+
+The scan and the sender are unchanged: a WhatsApp alert is skipped when WhatsApp isn't set up or the dealer has no usable mobile number. [`whatsapp_off`](../../backend/core/saved_searches.py) now holds that check for both the sender and the saved-search list, so the app never offers a channel that sends nothing. It reads the settings and the signed-in user already loaded: no extra read and no call to WhatsApp.
+
 ## Revision history
 
 | Date | Version | Change |

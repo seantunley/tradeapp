@@ -54,6 +54,11 @@ def test_a_repeat_gets_the_first_answer_and_another_car_is_refused(monkeypatch):
         await db.submissions.update_one({"id": sid}, {"$unset": {"idempotency_details": ""}})
         assert (await send(CAR_A)).json()["id"] == sid
 
+        # Its dealer works at another dealership now (#1612): the old one's car is not handed over again.
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DB"}})
+        elsewhere = await send(CAR_A)
+        assert elsewhere.status_code == 409 and "submission" not in elsewhere.json()["detail"], elsewhere.text
+
     run(monkeypatch, scenario)
 
 

@@ -104,6 +104,9 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
               </View>
             ))}
           </View>
+          <Text style={styles.welcomeSub}>
+            Billing, notifications, operations and the other sections are on a computer.
+          </Text>
     </>
   );
 }

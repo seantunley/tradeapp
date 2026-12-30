@@ -667,6 +667,10 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) covers an admin's read, every dealer answer of the loading and a covering dealership, a repeated submit, an edit, broken values and the audit trail. It also sends cars from drafts: the first position stays when the car is finished somewhere else, only the dealer who owns the draft gets it, and another car in the same form doesn't, also when the save that says so failed; a draft of another dealership, a second form left open on a draft that took another car, and the next car sent after a lost answer get none of it; no draft answer and no trash entry holds it. [carLocation.test](../../mobile/__tests__/carLocation.test.ts) covers one read per car, the 100 ms limit and later tries, a device call that fails, the browser's answers and the admin wording. [submitLocation.test](../../mobile/__tests__/submitLocation.test.tsx) runs the real Submit form: a draft opened on the last step and midway, one read across a sent draft, none for an edit, a silent device that must not delay the send, a failing device, and a draft save that carries the position once it is known without a save of its own. The web header test expects `geolocation=(self)`. How accurate a real phone is can only be checked by hand.
 
+## Moving people and correcting applications (#1612)
+
+[test_person_move.py](../../backend/tests_docstore/test_person_move.py) reads a person's Deal outcomes, stock and VIN reports, moves them and reads again: nothing of the old dealership may answer. It also covers each refusal (nothing may change), a person without a living dealership, two moves at once, and a move racing the switch-off of the new dealership. [test_list_windows.py](../../backend/tests_docstore/test_list_windows.py) now expects a dealer's own car at another dealership to be absent from Deal outcomes; it used to expect it there.
+
 ## Revision history
 
 | Date | Version | Change |

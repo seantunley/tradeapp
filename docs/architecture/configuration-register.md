@@ -8,7 +8,7 @@ This register records the historical repository example variables only. Values a
 
 ## Recon availability (#1414)
 
-The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. See [recon estimates](../modules/recon-estimates.md).
+The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. Withdrawing a review decision (#1614) needs no setting and works without the key. See [recon estimates](../modules/recon-estimates.md).
 
 ## Backend variable register
 
@@ -599,6 +599,10 @@ How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mo
 
 No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
 
+## Corrections to entered details have no setting (#1613)
+
+No setting, secret or switch is added. A factory warranty that wasn't answered is stored as not answered in both of its fields ([submission builder](../../backend/services/submission_builder.py)). `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` now also decide whether the app offers WhatsApp for a saved search. The dealer reads that it isn't available, never a setting's name.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -653,6 +657,10 @@ No environment setting. The permission lives in two committed files: `geolocatio
 | 2026-12-17 | 2.41 | The buyer-confirmation Worker holds the gate secret too; the confirmation origin and secret are set in development (#991). Only those two entries were checked. |
 | 2026-12-17 | 2.42 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
+
+## Moving people and correcting applications (#1612)
+
+No setting was added. Moving a person ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)) follows `RECORD_ENCRYPTION_V2`: an ID number in the newer format is sealed again for the new dealership, and one in the older format, which isn't bound to a dealership, stays as it is. The sign-in check uses the settings the other admin changes already use.
 
 ## Private cost dashboard · #1169
 

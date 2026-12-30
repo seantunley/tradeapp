@@ -11,7 +11,7 @@ The client excludes generic Other slots in `pendingRepairs`, and the server retu
 
 ## Recon searches and photo hints (#1414)
 
-A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
+A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. Withdrawing a staff decision (#1614) sends nothing to the supplier: the evidence already paid for goes back for review. See [recon estimates](../modules/recon-estimates.md).
 
 ## Adapter boundaries
 
@@ -43,7 +43,7 @@ For each active integration maintain owner, purpose, request schema, data classi
 | Mercedes | services/mbtools_client | MBTOOLS_API_BASE, MBTOOLS_API_KEY | Provider-specific response validation |
 | Market listings | services/live_listings, market_listings | LIVE_LISTINGS_ENABLED, MARKET_LISTINGS_STORE | Reading and retaining separately authorized; default store off |
 | Email | notifications (Postmark or SMTP), core/util, notify_outbox | The cockpit's sealed provider settings or POSTMARK_SERVER_TOKEN / the SMTP set, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME, SUPPORT_EMAIL | Durable delivery and retries where queued |
-| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured |
+| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured. The app offers it only when it is set up and the dealer has a usable number (#1613) |
 | SMS | scan links | The BulkSMS token set up in Cockpit > Notifications (#1610) | Scan link shown if unavailable |
 | Push | push_direct, web_push | FCM_SERVICE_ACCOUNT_FILE, APNS_KEY_FILE/KEY_ID/TEAM_ID/BUNDLE_ID/SANDBOX, WEB_PUSH_VAPID_PRIVATE_KEY/CONTACT | Device preferences and scoped payload |
 | AI adapters | services/ai_guard, ai_settings, ai clients | OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, AI_TOKEN_ENCRYPTION_KEY, AI_LIMIT_USER_HOUR/DEALERSHIP_HOUR/TOTAL_HOUR | Quota, guarded outputs, explicit provider configuration; no commercial personal subscription mode |
@@ -562,6 +562,10 @@ Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan sa
 ## Where a car was loaded (#1563)
 
 No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
+
+## Moving people and correcting applications (#1612)
+
+No supplier or outside service is called when a person is moved, or when an application is corrected or reopened. The welcome email of an accepted application goes to the corrected address through the existing outbox. [The submission builder](../../backend/services/submission_builder.py) answers a repeated submit with the first car only at the dealership it was loaded at.
 
 ## Revision history
 

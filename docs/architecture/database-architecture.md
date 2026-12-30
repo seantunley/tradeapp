@@ -226,7 +226,7 @@ Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../
 | service_record | Optional (#1569): `interval_km`, `done` (the services in the service book) and, when the first service isn't at the interval, `first_km`, all in km. Null when skipped. No table, index or migration |
 | paint_evidence, paint_quality, accident_damage, accident_damage_types, rim_size | Conditional damage attributes |
 | reconditioning_items, reconditioning_total_zar | Embedded lines, category/label, amount_zar, photo references; rounded sum |
-| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state; legacy boolean mirrors active |
+| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state, null when not answered; the legacy boolean is true for active, false for expired and null when not answered (#1613). Cars saved before that can hold false for a warranty nobody answered |
 | mileage, body_type, extras_fitted, extras_other, marked_panels | Validated extras and panel data; unseen excludes panels |
 | photos, thumbnail | Original/display manifest or legacy inline; lists must use small thumbnail |
 | status, price, price_notes, priced_at, market_analysis, market_analysis_at, tyre_estimate, tyre_estimate_at | Pricing and analysis, initially pending/null in builder; valuation adapter applies final fields |
@@ -763,6 +763,10 @@ The first admin account that startup creates in an empty database is labelled "T
 ## Where a car was loaded (#1563)
 
 No table or index changes and nothing is backfilled. A new car's row gains one small value, `loaded_location` (about 120 bytes), written in the insert that saves the car, so there is no extra statement. An edited car copies it from the version it replaces.
+
+## Moving people and correcting applications (#1612)
+
+No table or index was added or changed. [The move](../../backend/routes/admin_dealers.py) sets `users.dealership_id`, `company_info`, the permission flags and `sa_id_number_enc`, raises `scope_version`, removes the group links that no longer fit, and gives the person's own `submissions`, `stock_items` and `vin_report_orders` rows without a `dealership_id` the old one. `access_requests` gains `reopened_at`; an accepted application may hold a corrected `email` and `dealership`. Deal outcomes and VIN reports add the dealership to reads that already used the person's id, so they read the same rows or fewer.
 
 ## Revision history
 

@@ -83,18 +83,35 @@ def matches(sub: dict, f: dict, province: Optional[str], has_trust_report: bool 
             and (f.get("y1") is None or (year is not None and year <= f["y1"])))
 
 
-async def _whatsapp(phone: str, name: str, car: str) -> bool:
-    """True once sent, or when there is nothing to send to (WhatsApp not set up, no usable number); False to retry."""
-    token, phone_id = os.environ.get("WHATSAPP_TOKEN"), os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
-    template = os.environ.get("WHATSAPP_TEMPLATE", "new_match")
-    if not (token and phone_id):
-        logger.info("WhatsApp alert skipped: WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set")
-        return True
-    digits = re.sub(r"\D", "", phone or "")
+def _whatsapp_number(user: dict) -> str:
+    """The number WhatsApp sends to, with its country code; "" when the dealer has no usable one."""
+    digits = re.sub(r"\D", "", (user.get("dealer_info") or {}).get("phone") or "")
     if digits.startswith("0"):
         digits = "27" + digits[1:]
-    if len(digits) < 10:
+    return digits if len(digits) >= 10 else ""
+
+
+def _whatsapp_account() -> tuple:
+    return os.environ.get("WHATSAPP_TOKEN"), os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
+
+
+def whatsapp_off(user: dict) -> Optional[str]:
+    """Why WhatsApp can't reach this dealer, in the words they are shown; None when it can (#1613). The same two checks
+    a WhatsApp alert is skipped by, so the app never offers, or shows as on, a channel that sends nothing."""
+    if not all(_whatsapp_account()):
+        return "WhatsApp alerts aren't available yet."
+    if not _whatsapp_number(user):
+        return "WhatsApp needs a mobile number on your account. Contact TradeApp support to add one."
+    return None
+
+
+async def _whatsapp(user: dict, name: str, car: str) -> bool:
+    """True once sent, or when there is nothing to send to (WhatsApp not set up, no usable number); False to retry."""
+    if off := whatsapp_off(user):
+        logger.info("WhatsApp alert skipped: %s", off)
         return True
+    (token, phone_id), digits = _whatsapp_account(), _whatsapp_number(user)
+    template = os.environ.get("WHATSAPP_TEMPLATE", "new_match")
     import httpx
     async with httpx.AsyncClient(timeout=10) as client:
         r = await client.post(
@@ -269,7 +286,7 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
                                 html=f"<p>A car matching your saved search <b>{html.escape(name)}</b> is waiting for your cover:</p>"
                                      f"<p><b>{html.escape(car)}</b></p><p>Open Give cover in TradeApp to place your cover.</p>",
                                 queued=True)
-    return await _whatsapp((user.get("dealer_info") or {}).get("phone", ""), name, car)
+    return await _whatsapp(user, name, car)
 
 
 def _register() -> None:

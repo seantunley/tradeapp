@@ -26,7 +26,7 @@ flowchart TD
 - `backend/core/noc_status.py` holds the rules. Each panel is a pure function of stored readings and returns a tone, a headline, its problems and a few figures. `read` runs the panels side by side, each with its own six-second limit, and shares an answer for 15 seconds. A panel that fails becomes `unknown` and never hides the others.
 - `backend/core/noc_alerts.py` compares each answer with what was last told. `step` is the pure decision. `_tell` repeats it under a transaction lock and queues the messages in the same transaction.
 - `backend/routes/noc_status.py` owns the two routes. `backend/core/operations_store.py` (`open_incidents`) and `backend/core/security_wall.py` (`open_findings`) add one small read each.
-- `mobile/app/status.tsx` is the route. `mobile/src/features/noc-status/` holds the board and list, the card, the alert settings and the ordering rules.
+- `mobile/app/status.tsx` is the route. `mobile/src/features/noc-status/` holds the board and list, the card, the alert settings and the ordering rules. The alert settings offer Turn on for a device where push was turned off in Profile, as for one never turned on (#1613).
 
 ### What each colour means
 

@@ -97,7 +97,7 @@ export function StepService({ vm, cols, interval }: { vm: SubmitVehicleVM; cols:
   const desk = useDesk();
   const [picking, setPicking] = useState(false);
   if (vm.unseen) return <UnseenNote what="the service history" />;
-  const plans: [string, string | null, (v: "active" | "expired") => void, string][] = [
+  const plans: [string, string | null, (v: "active" | "expired" | null) => void, string][] = [
     ["Factory warranty", vm.factoryWarrantyStatus, vm.setFactoryWarrantyStatus, "warranty"],
     ["Maintenance plan", vm.maintenancePlanStatus, vm.setMaintenancePlanStatus, "maintenance"],
     ["Service plan", vm.servicePlanStatus, vm.setServicePlanStatus, "service-plan"],
@@ -129,7 +129,8 @@ export function StepService({ vm, cols, interval }: { vm: SubmitVehicleVM; cols:
       <Grid cols={cols}>
         {plans.map(([label, value, set, id]) => (
           <Box key={id} label={label}>
-            <Pills label={label} options={PLAN} value={planPill(value)} onChange={(p) => set(planValue(p))} testID={id} />
+            <Pills label={label} options={PLAN} value={planPill(value)} testID={id}
+              onChange={(p) => set(planValue(p) === value ? null : planValue(p))} />
           </Box>
         ))}
       </Grid>

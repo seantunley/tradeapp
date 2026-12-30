@@ -116,7 +116,7 @@ to another account before the old request completes.
 | Record deal | routes/submission_edits.py | Outcome, permissions, audit |
 | Transfer/return stock | routes/stock.py | One stock item per submission |
 | Mark sold | routes/stock.py | Sale amount and inventory history |
-| Admin decline/delete | routes/admin_submissions.py | Authority, trash and audit |
+| Admin delete | routes/admin_submissions.py | Authority, trash and audit. An admin can no longer decline to price a car ("Cannot Offer", #1614); cars declined earlier keep the status and read as Check valuation |
 
 Supplier reports and notification delivery are separate workflows; failure must remain visible. Check duplicate submit, competing covers, expired/retracted records, closed outcomes, group switching, retries and failed supplier responses.
 
@@ -685,7 +685,7 @@ Inside `_car_stock_lock` every stock write first checks the user is still a mana
 
 ## Workflow events commit with their step (#326)
 
-Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
+Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
 
 ## List photo and sign-in tab order (#1275, #1276)
 
@@ -693,7 +693,7 @@ Give cover: a car opened from the feed starts on the photo its card shows (#1275
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-No step or outcome changes. Before its push, a declined valuation ([admin submissions](../../backend/routes/admin_submissions.py)), an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+No step or outcome changes. Before its push, an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
 ## Building the visible cover list (#1302)
 
@@ -875,6 +875,16 @@ The step shows one block for each service the car should have had by its mileage
 5. The car gets the position its draft kept, else the one sent. A car started in one place and finished in another shows the first. This also covers a saved draft opened on its last step and sent at once.
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
+
+## Moving a person and reopening an application (#1612)
+
+An admin moves a person from their page in Cockpit > Accounts: choose the new dealership, confirm, and pass the sign-in check. The person signs in again and starts there with neither Manager nor Give Cover. What stays behind and what is refused is in [tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612). A declined application can be reopened from the Declined filter until its purge date, and the applicant's email and dealership name can be corrected on Accept ([onboarding](../modules/dealer-onboarding.md#putting-an-application-right-1612)).
+
+## Taking an answer or a buyer back (#1613)
+
+- **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.
+- **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
+- **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
 
 ## Advertising plan lifecycle (#216)
 
