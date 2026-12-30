@@ -5,3 +5,4 @@ docs/modules/ownership-hours.md	| 2026-12-30 | {version} | Recently dismissed re
 docs/architecture/api-architecture.md	| 2026-12-30 | {version} | `dismissed` in the unresolved list and `…/reports/{id}/put-back` (#1614). Only the changed section was checked. |
 docs/architecture/advertising-architecture.md	| 2026-12-30 | {version} | Change a running booking's picture without adding a month, clear one without an image, and keep a replaced booking in the trash (#1614). Only the changed section was checked. |
 docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | The mail server form shows and clears the reply-to address (#1614). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | The administrator's phone says a deleted car goes to the trash and can be restored (#1614). Only the changed section was checked. |
