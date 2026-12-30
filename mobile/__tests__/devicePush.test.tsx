@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import type { WebPushState } from "@/src/pwa/webPush";
 
 let mockState: WebPushState = "default";
+let mockStored = true;
 const mockEnable = jest.fn<() => Promise<WebPushState>>();
 const mockSuccess = jest.fn<(...a: unknown[]) => void>();
 const mockError = jest.fn<(...a: unknown[]) => void>();
@@ -18,7 +19,7 @@ jest.mock("@/src/utils/reportError", () => ({ reportCaught: (_a: string, fallbac
 jest.mock("@/src/pwa/webPush", () => ({
   webPushState: () => Promise.resolve(mockState),
   enableWebPush: () => mockEnable(),
-  keepWebPushOff: async () => { mockOff.push("kept off"); },
+  keepWebPushOff: async () => { mockOff.push("kept off"); return mockStored; },
 }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockSuccess(...a), error: (...a: unknown[]) => mockError(...a),
   info: (...a: unknown[]) => mockInfo(...a) } }));
@@ -56,6 +57,18 @@ it("says it's on once registered, and turns this device off as sign-out does (#1
   expect(mockOff).toEqual(["kept off", "released"]); // remembered first, so nothing registers it again in between
   expect(screen.queryByTestId("device-push-off")).toBeNull();
   expect(screen.getByTestId("device-push-on")).toBeTruthy();
+});
+
+it("a browser that can't store the choice still turns off, and the dealer is told it may come back (#1613)", async () => {
+  mockState = "on";
+  mockStored = false;
+  mockOff.length = 0;
+  await render(<DevicePush />);
+  await fireEvent.press(await screen.findByTestId("device-push-off"));
+  await waitFor(() => expect(mockError).toHaveBeenCalledWith("Notifications are off for now", undefined, expect.stringContaining("couldn't save your choice")));
+  expect(mockOff).toEqual(["kept off", "released"]);
+  expect(mockSuccess).not.toHaveBeenCalled();
+  mockStored = true;
 });
 
 it("explains how to unblock when the browser blocked notifications", async () => {

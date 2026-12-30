@@ -240,10 +240,7 @@ export default function WheelPicker<T extends string | number>({
                       <TouchableOpacity
                         key={`${opt}-${i}`}
                         style={styles.item}
-                        onPress={() => {
-                          setCurrent(opt);
-                          scrollRef.current?.scrollTo({ y: i * ITEM_HEIGHT, animated: true });
-                        }}
+                        onPress={() => scrollToIndex(i)}
                         activeOpacity={0.7}
                       >
                         <Animated.View style={drum.rowStyle(i)}>

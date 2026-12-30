@@ -5,6 +5,7 @@ import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { ActionDialog } from "../admin-shell/ActionDialog";
+import { toast } from "@/src/components/feedback/toast";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
 import { AdminDetailsDialog, type Details } from "../admin-users/AdminDetailsDialog";
 import { Field } from "../admin-users/Field";
@@ -128,7 +129,16 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
     setConfirm({ title: "Send the link again?",
       message: person.email + " gets a new link to set their password. It works once, for 30 minutes. The link sent before stops working.",
       run: async (generation) => {
-        const result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/invitation", { method: "POST", generation });
+        let result;
+        try {
+          result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/invitation",
+            { method: "POST", body: JSON.stringify({ scope_version: person.scope_version }), generation });
+        } catch (e: any) {
+          if (e?.status !== 409 || generation !== authGeneration()) throw e;
+          toast.error("Nothing was sent", undefined, e.message); // changed since this page opened: closing it reads the list again
+          onClose();
+          return;
+        }
         if (generation === authGeneration()) setMessage(result.invitation_sent ? "Invitation sent to " + person.email + ". The link expires in 30 minutes." : NOT_SENT);
       } });
   }

@@ -45,11 +45,16 @@ class SavedPatch(BaseModel):
     channels: Optional[list[Channel]] = Field(default=None, max_length=3)
 
 
+def _shown(row: dict) -> dict:
+    """A saved search as every answer gives it. One saved before channels existed goes by Push (channels_of), so the app
+    shows and edits it as that (#1613); an empty list the dealer chose stays empty."""
+    return {**{k: v for k, v in row.items() if k not in ("_id", "user_id")}, "channels": channels_of(row)}
+
+
 @router.get("/cover/saved-searches")
 async def list_saved(current: dict = Depends(require_pricing_agent)):
     rows = await db.saved_searches.find({"user_id": current["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", 1).to_list(MAX_PER_USER)
-    # A search saved before channels existed goes by Push (channels_of), so the app shows and edits it as that (#1613).
-    return {"saved_searches": [{**row, "channels": channels_of(row)} for row in rows],
+    return {"saved_searches": [_shown(row) for row in rows],
             "whatsapp_off": whatsapp_off(current)}  # null: it can be chosen. Otherwise why not, for the dealer to read.
 
 
@@ -79,9 +84,7 @@ async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent))
             raise HTTPException(400, f"You can keep up to {MAX_PER_USER} saved searches. Delete one first.")
         else:
             await db.saved_searches.insert_one(row)
-    row.pop("_id", None)
-    row.pop("user_id", None)
-    return {"saved_search": row}
+    return {"saved_search": _shown(row)}
 
 
 @router.patch("/cover/saved-searches/{sid}")
@@ -94,7 +97,10 @@ async def update(sid: str, payload: SavedPatch, current: dict = Depends(require_
     res = await db.saved_searches.update_one({"id": sid, "user_id": current["id"]}, {"$set": changes})
     if not res.matched_count:
         raise HTTPException(404, "Saved search not found")
-    return {"saved_search": await db.saved_searches.find_one({"id": sid}, {"_id": 0, "user_id": 0})}
+    row = await db.saved_searches.find_one({"id": sid, "user_id": current["id"]}, {"_id": 0, "user_id": 0})
+    if not row:  # deleted at the same moment
+        raise HTTPException(404, "Saved search not found")
+    return {"saved_search": _shown(row)}
 
 
 @router.delete("/cover/saved-searches/{sid}")
