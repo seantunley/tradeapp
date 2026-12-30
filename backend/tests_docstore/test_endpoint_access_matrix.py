@@ -455,6 +455,7 @@ ACCESS = {
         POST /api/admin/public-submissions/{sub_id}/restore
         GET /api/admin/recon-research
         POST /api/admin/recon-research/{item_id}/review
+        POST /api/admin/recon-research/{item_id}/withdraw
         GET /api/admin/regional-managers
         POST /api/admin/regional-managers/preview
         GET /api/admin/regional-managers/{user_id}
@@ -480,7 +481,6 @@ ACCESS = {
         GET /api/admin/submissions/photos
         DELETE /api/admin/submissions/{sub_id}
         POST /api/admin/submissions/{sub_id}/bimmer-spec
-        POST /api/admin/submissions/{sub_id}/decline
         GET /api/admin/submissions/{sub_id}/market-estimates
         GET /api/admin/submissions/{sub_id}/records
         GET /api/admin/submissions/{sub_id}/vin-history
@@ -579,6 +579,7 @@ ACCESS = {
         POST /api/operations/ownership/orders/release
         POST /api/operations/ownership/reports/{report_id}/attach
         POST /api/operations/ownership/reports/{report_id}/dismiss
+        POST /api/operations/ownership/reports/{report_id}/put-back
         POST /api/operations/queries/{pid}/stop
         POST /api/operations/security/addresses/{ip}/block
         POST /api/operations/security/addresses/{ip}/release

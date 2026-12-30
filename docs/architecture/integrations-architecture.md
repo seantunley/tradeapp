@@ -11,7 +11,7 @@ The client excludes generic Other slots in `pendingRepairs`, and the server retu
 
 ## Recon searches and photo hints (#1414)
 
-A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
+A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. Withdrawing a staff decision (#1614) sends nothing to the supplier: the evidence already paid for goes back for review. See [recon estimates](../modules/recon-estimates.md).
 
 ## Adapter boundaries
 

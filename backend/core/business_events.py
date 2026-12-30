@@ -49,7 +49,6 @@ EVENTS: dict[str, tuple[str, str]] = {
     "submission.created": ("Submissions", "A dealer submitted a car"),
     "submission.resubmitted": ("Submissions", "A dealer withdrew a car, edited it and submitted it again"),
     "submission.vin_mismatch": ("Submissions", "A car was submitted although its VIN points to another make, model or year"),
-    "submission.declined": ("Submissions", "TradeApp declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
     "submission.condition_updated": ("Submissions", "The submitting dealership updated condition or reconditioning"),
@@ -117,6 +116,7 @@ VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "reques
 RETIRED: dict[str, tuple[str, str]] = {
     "submission.priced": ("Submissions", "TradeApp priced a car (retired: TradeApp no longer prices cars, #331)"),
     "submission.repriced": ("Submissions", "TradeApp changed a car's price (retired, #331)"),
+    "submission.declined": ("Submissions", "TradeApp declined to price a car (retired: TradeApp no longer prices cars, #1614)"),
     "cover.expired": ("Covers", "A cover closed after 14 days (retired: covers no longer expire, #454)"),
 }
 
@@ -133,7 +133,7 @@ SAME_TRANSACTION = frozenset({
     "dealership.document_removed",
     # #326
     "cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "cover.accepted", "cover.declined",
-    "submission.created", "submission.resubmitted", "submission.vin_mismatch", "submission.declined",
+    "submission.created", "submission.resubmitted", "submission.vin_mismatch",
     "submission.deleted", "submission.deal_recorded", "stock.transferred", "stock.returned", "stock.sold",
     "report.ordered", "auth.password_reset_requested",
 })

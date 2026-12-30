@@ -8,7 +8,7 @@ This register records the historical repository example variables only. Values a
 
 ## Recon availability (#1414)
 
-The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. See [recon estimates](../modules/recon-estimates.md).
+The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. Withdrawing a review decision (#1614) needs no setting and works without the key. See [recon estimates](../modules/recon-estimates.md).
 
 ## Backend variable register
 

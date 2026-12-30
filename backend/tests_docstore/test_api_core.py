@@ -458,7 +458,7 @@ def test_notification_preferences_change_only_what_is_sent(monkeypatch):
     last, stored = run(monkeypatch, scenario)
     assert last == {"cover_offer_received": True, "cover_accepted": True, "cover_lost": True, "cover_wanted": False,
                     "cover_completed": True, "feed_ending": False,
-                    "weekly_summary": True, "valuation_declined": True, "outside_reply": True, "ownership_ready": True}
+                    "weekly_summary": True, "outside_reply": True, "ownership_ready": True}
     assert stored == {"from_a_newer_app": False, "weekly_summary": True, "cover_wanted": False, "feed_ending": False}
 
 

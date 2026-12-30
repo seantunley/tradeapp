@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-440 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+441 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -214,6 +214,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/recon-research` | admin |  |
 | POST | `/api/admin/recon-research/{item_id}/review` | admin |  |
+| POST | `/api/admin/recon-research/{item_id}/withdraw` | admin | Take back a decision (#1614): `decision` and `reviewed_at` are the one shown, so a newer one is never undone unseen. The item goes back to the queue as it was r |
 
 ## admin/regional-managers
 
@@ -285,7 +286,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
-| POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
@@ -558,7 +558,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/operations/ownership/orders/release` | security operator, recent step-up | The supplier has no such order: it failed, so the dealer may order again. Only an unconfirmed one. It keeps its reference, so a report that arrives for it after |
 | POST | `/api/operations/ownership/reports/{report_id}/attach` | security operator, recent step-up | Put a kept report on the order it belongs to: only an order for the report's own VIN that still lacks its report. The order completes and is charged as by its o |
 | POST | `/api/operations/ownership/reports/{report_id}/dismiss` | security operator, recent step-up | A kept report that belongs to no order here: taken off the list. Its record stays. |
-| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on. Metadata only: never a report's content. Read when t |
+| POST | `/api/operations/ownership/reports/{report_id}/put-back` | security operator, recent step-up | A report dismissed by mistake (#1614): on the list again, to attach or dismiss. Never one that was attached. |
+| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on, and the newest dismissed reports, which can be put b |
 | GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
 | POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |

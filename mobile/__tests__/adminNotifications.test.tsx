@@ -224,6 +224,19 @@ describe("channels and providers", () => {
     await waitFor(() => expect(screen.queryByTestId("notifications-sheet")).toBeNull());
   });
 
+  test("the mail server's stored reply-to is shown, and emptying it clears it (#1614)", async () => {
+    const stored = SETTINGS();
+    (stored.providers.smtp as any).reply_to = "old@tradeapp.example";
+    mockSaved = stored;
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    expect((await screen.findByTestId("notifications-smtp-reply-to")).props.value).toBe("old@tradeapp.example");
+    await fireEvent.changeText(screen.getByTestId("notifications-smtp-reply-to"), " ");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(1));
+    expect(calls("PUT", "/providers/smtp/credentials")[0].body.reply_to).toBeNull();
+  });
+
   test("a failed check shows the reason and keeps the panel open", async () => {
     mockPutError = Object.assign(new Error("[object Object]"), { status: 422,
       data: { detail: { code: "auth_failed", detail: "The server refused the sign-in. Check the username and password." } } });

@@ -43,40 +43,6 @@ export const makeStylesPart4 = (colors: Palette) => StyleSheet.create({
     marginTop: 6,
     fontFamily: fonts.mono,
   },
-  // "Cannot Offer" admin footer button
-  declineBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    borderRadius: radius.md,
-    gap: 6,
-    minWidth: 130,
-  },
-  declineBtnText: {
-    color: colors.text,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    fontSize: 13,
-    textTransform: "uppercase",
-  },
-  // Decline modal — dealer-facing quote block
-  declineQuote: {
-    borderLeftWidth: 3,
-    borderLeftColor: colors.text,
-    paddingLeft: spacing.sm,
-    paddingVertical: 8,
-    marginVertical: spacing.sm,
-  },
-  declineQuoteText: {
-    color: colors.text,
-    fontSize: 13,
-    lineHeight: 19,
-    fontStyle: "italic",
-  },
   // Reports & Documents section
   reportsSection: {
     marginBottom: spacing.lg,

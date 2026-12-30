@@ -132,7 +132,8 @@ type Order = { kind: "car" | "vin"; id: string; reference: string | null; vin: s
   status: string; ordered_at: string | null; client_guid: string | null };
 type KeptReport = { id: string; received_at: string; reason: string; vin: string | null; client_guid: string | null;
   has_report: boolean; fetch_error?: string | null; orders: Order[] };
-type Unresolved = { orders: Order[]; reports: KeptReport[]; can_change: boolean; change_needs: "operator" | "mfa" | null };
+type Dismissed = Pick<KeptReport, "id" | "received_at" | "reason" | "vin" | "client_guid"> & { resolved_at: string };
+type Unresolved = { orders: Order[]; reports: KeptReport[]; dismissed?: Dismissed[]; can_change: boolean; change_needs: "operator" | "mfa" | null };
 
 const when = (iso?: string | null) => formatDateTime(parseTime(iso ?? undefined)) + " SAST";
 const orderName = (o: Order) => (o.reference ?? "VIN report") + (o.dealership ? " · " + o.dealership : "");
@@ -194,6 +195,21 @@ function UnresolvedCards() {
       </View>)}
       {!data.reports.length && <Text style={s.body}>None. Every report found its order.</Text>}
     </Card>
+    {!!data.dismissed?.length && <Card title="Recently dismissed reports"
+      hint="Put one back if it was dismissed by mistake. It returns to the list above.">
+      {data.dismissed.map(r => <View key={r.id} style={block}>
+        <Text style={s.bodyStrong}>VIN {r.vin || "unknown"}</Text>
+        <Text style={s.meta}>Received {when(r.received_at)} · {r.reason}</Text>
+        <Text style={s.meta}>Dismissed {when(r.resolved_at)}</Text>
+        <Text style={s.meta} selectable>Order reference {r.client_guid ?? "none"}</Text>
+        <View style={{ flexDirection: "row" }}>{start(r.id, "Put back")}</View>
+        {open === r.id && <FixForm testID={"own-" + r.id}
+          intro="The report goes back to Reports without an order, to attach or dismiss. Nothing is ordered or charged."
+          placeholder="For example: it belongs to a car loaded since"
+          actions={[{ label: "Put back", primary: true, run: act("/reports/" + r.id + "/put-back", {}) }]}
+          onDone={done} onCancel={cancel} />}
+      </View>)}
+    </Card>}
   </>;
 }
 

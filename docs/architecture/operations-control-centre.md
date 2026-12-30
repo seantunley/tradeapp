@@ -6,7 +6,7 @@
 
 ## Recon research review (#1414)
 
-Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
+Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. **Recently decided** lists the newest 20 decisions of the last 30 days that still apply; Withdraw puts one back in the queue, stops an approved price at once for every dealership and buys no search (#1614). The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Runtime and failure domains
 
@@ -616,7 +616,7 @@ Blocking an IPv6 address blocks its whole /64 network, which is one home, phone 
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
-Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499). Every admin can read them. The actions Release order, Attach and Dismiss use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
+Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499). Every admin can read them. **Recently dismissed reports** lists the newest 20 dismissed, and Put back returns one to the list (#1614). The actions Release order, Attach, Dismiss and Put back use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
 
 ## Verification recovery and monitoring (#1470)
 
