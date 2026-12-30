@@ -27,6 +27,10 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 `recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
 
+## Inspection preferences (#1634)
+
+The [inspection settings service](../../backend/services/inspection_preferences.py) updates optional `users.ava_preferences` fields for the authenticated account. Mode, address, nickname, language, pace and detail are independent of recordings. Each patch sets only selected fields. Changing away from nickname clears that field. The first acknowledged fresh session per South African date conditionally replaces `users.ava_last_start` (ISO date). Neither field is indexed. Existing accounts need no backfill. Reverting the feature leaves the fields unused.
+
 ## Inspection recording references (#1450)
 
 `photo_uploads` holds a `recording-` prefixed ID and nested recording entry containing the original blob reference, uploader, dealership, mode and creation time. A draft checkpoint binds `recording_dealership_id` and stores the entry under `submission_drafts.media[].recording` and keeps only its opaque ID in form data. Submission moves the claimed entries to `submission_media.recordings`. Resubmission can inherit recordings from the previous vehicle record. Claims lock draft and upload rows, check ownership and freshness and coordinate with the sweep lock in the write transaction. A stale claim returns 409. An eligible owner detail read projects the recordings manifest by vehicle ID. List reads avoid the audio blobs.
@@ -116,7 +120,7 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 `stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
 
-`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction.
+`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change. The same goes for `catalogue_settings` (#1499): a catalogue change reads and writes its one row inside a transaction. And for `billing_state` (#1615): its `dun:hold:<invoice id>` row says the daily run held the payer for that invoice, reversing a payment removes it, and an admin's lift marks it `waived`, which keeps it for good.
 
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 

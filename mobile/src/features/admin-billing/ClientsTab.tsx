@@ -1,5 +1,6 @@
 /** Billing > Clients and payers: every dealer group and lone dealership, who pays, the billing email and VAT number,
- *  a group's billing address, the client's own prices, and starting or stopping billing. The list is shown a page at a time. */
+ *  a group's billing address, the client's own prices, starting or stopping billing, and
+ *  putting any of its payers on hold (#1615). The list is shown a page at a time. */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import Building2 from "lucide-react-native/icons/building-2";
@@ -12,6 +13,7 @@ import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Colu
 import { Field } from "@/src/features/admin-users/Field";
 import { ADDRESS_LINES, addressLinesOf, type AddressLines } from "@/src/features/dealers/addressLines";
 import { send, useBillingRead, type BillingRead, type Client, type Items } from "./api";
+import { HoldDialog, type HoldAsk } from "./HoldDialog";
 import { MAX_CENTS, centsToInput, formatCents, randsToCents, when } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -26,6 +28,13 @@ const LEFT_OVER = { group: "Deleted dealer group, still billed", dealership: "In
 export function payersOf(cl: Client): { id: string; name: string }[] {
   if (cl.kind === "dealership" || cl.payer_mode === "group") return [{ id: cl.id, name: cl.name || cl.id }];
   return cl.dealerships.map((d) => ({ id: `dlr-${d.id}`, name: d.name || d.id }));
+}
+
+/** The payers whose account can go on hold: those its invoices go to, and any that is on hold though it no longer pays. */
+export function holdable(cl: Client): { id: string; name: string }[] {
+  const pays = payersOf(cl);
+  const others = [{ id: cl.id, name: cl.name || cl.id }, ...cl.dealerships.map((d) => ({ id: `dlr-${d.id}`, name: d.name || d.id }))];
+  return [...pays, ...others.filter((o) => cl.on_hold?.includes(o.id) && !pays.some((p) => p.id === o.id))];
 }
 
 /** A group that pays has its own billing address: a full tax invoice needs the client's (#1499). */
@@ -72,6 +81,7 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
   });
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<"start" | "stop" | null>(null);
+  const [ask, setAsk] = useState<HoldAsk | null>(null);
   const { body, problem } = clientChange(cl, draft, lines.map((l) => l.code));
   const unsaved = !!body || !!problem; // billing starts with what is saved, so never while something else is on screen
 
@@ -176,6 +186,21 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
         </View>
         </>}
         <View style={{ gap: 6 }}>
+          <Text style={s.label}>Account</Text>
+          {holdable(cl).map((p) => {
+            const held = !!cl.on_hold?.includes(p.id);
+            return (
+              <View key={p.id} testID={`billing-client-account-${p.id}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <Text style={{ color: c.text, fontSize: 14, flex: 1, minWidth: 140 }}>{p.name}</Text>
+                <View><Badge label={held ? "On hold" : "Not on hold"} tone={held ? "danger" : "neutral"} /></View>
+                <Button testID={`billing-client-${held ? "reinstate" : "suspend"}-${p.id}`} size="small" variant={held ? "secondary" : "danger"}
+                  label={held ? "Reinstate" : "Put on hold"}
+                  onPress={() => setAsk({ payer: p.id, name: p.name, action: held ? "reinstate" : "suspend" })} />
+              </View>
+            );
+          })}
+        </View>
+        <View style={{ gap: 6 }}>
           <Text style={s.label}>Invoices</Text>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             {payersOf(cl).map((p) => (
@@ -195,6 +220,7 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
           toast.success(confirm === "start" ? "Billing started" : "Billing stopped", name);
           await onChanged();
         }} />
+      <HoldDialog ask={ask} onClose={() => setAsk(null)} onDone={onChanged} />
     </Card>
   );
 }
@@ -214,7 +240,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
     { key: "name", label: "Client", flex: 2, sortValue: (r) => (r.name || "").toLowerCase(), render: (r) => (
       <View>
         <Text style={{ color: c.text, fontWeight: "600" }}>{r.name || r.id}</Text>
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.left_over ? LEFT_OVER[r.kind] : r.kind === "group" ? `Group, ${r.dealerships.length} dealerships` : "Dealership"}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.left_over ? LEFT_OVER[r.kind] : r.kind === "group" ? `Group, ${r.dealerships.length} dealership${r.dealerships.length === 1 ? "" : "s"}` : "Dealership"}</Text>
       </View>) },
     { key: "pays", label: "Who pays", flex: 1.2, render: (r) => (
       <Text style={{ color: c.text }}>{r.kind === "dealership" ? "The dealership" : r.payer_mode === "group" ? "The group" : "Each dealership"}</Text>) },

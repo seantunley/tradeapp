@@ -17,6 +17,7 @@ TX_COLLECTIONS = [
     "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
     # #1479: a credit debit commits with its charge; a paid credit invoice adds its credits and closes its request
     "billing_charges", "billing_credits", "billing_credit_ledger", "billing_credit_requests",
+    "billing_state",  # #1615: reversing a payment, and an admin's lift, change what the daily run did for an invoice
     "billing_clients",  # #1499: a dealership or group change marks its billing record for the next sync
     "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
     "alerts",  # #449: kept with the push notice it records, in the same transaction
@@ -33,7 +34,7 @@ COLLECTIONS = frozenset(TX_COLLECTIONS) | {
     "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
     "public_valuation_ratelimit", "push_events", "tu_lookup_log",
     "billing_charges", "billing_clients", "billing_holds", "billing_invoices", "billing_items",
-    "billing_payments", "billing_settings", "billing_state",
+    "billing_payments", "billing_settings",
 }
 AUDIT = frozenset(("audit_events", "audit_seals", "audit_seal_checkpoint", "tradeapp_audit_bypass"))
 

@@ -13,6 +13,7 @@ import httpx
 
 from core import pdf_seal
 from core.config import logger, ROOT_DIR
+from core.vin import police_vin
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +235,7 @@ def _compute_valuation_pdf_etag(
     canonical = json.dumps(
         {
             "v": VALUATION_PDF_VERSION,
+            **({"police_vin": 1} if police_vin(sub.get("vin")) else {}),  # only those cars' stored copies are rebuilt (#1632)
             # A deadline can pass without a callback or a write to the submission.
             "ownership_pending": _ownership_pending(sub),
             "sub": {k: v for k, v in sub.items() if not k.startswith("pdf_cache_")},

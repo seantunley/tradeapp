@@ -1212,6 +1212,12 @@ The lazy [Advertising screen](../../mobile/src/components/AdminAdvertisingScreen
 
 [Home](../../mobile/src/features/home/useHomeScreen.tsx) no longer requests the active list and its [tile data](../../mobile/src/features/home/content.ts) no longer bundles sample adverts. The [remaining section](../../mobile/src/features/home/sections/HomeRewardsAndMore.tsx) has no rotating advertising panel. The proposed locations have no dealer-side component, reserved space or tracking.
 
+## A VIN the police assigned (#1632)
+
+A VIN that starts with AAPV was given to the car by the police, because its own was missing or had been tampered with. [PoliceVin](../../mobile/src/redesign/PoliceVin.tsx) shows an amber **Police Assigned VIN** badge and a note that reports on this VIN may miss history recorded under the original one. It draws nothing for any other VIN, and never says the car was stolen, because the VIN alone does not prove that. The rule is `policeVin` in [vin.ts](../../mobile/src/utils/vin.ts), read from the VIN already on the page, so there is no extra request.
+
+It is always in view: under the VIN on the owner's page (phone and computer), under Vehicle details on the desktop Give cover page, above the trade values on the phone's Give cover page, and at the top of a shared car's details. The help pages explain it.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1416,7 +1422,7 @@ Confirmed non-vehicle feedback takes precedence over all advisory issues and use
 
 ### Voice readiness and interruption
 
-The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
+The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. Both modes hold microphone input until the server acknowledges readiness. A silent time-of-day instruction can precede the first turn. The dealer may say “Hi” or start dictating. Profile controls the greeting name, language, pace, confirmation detail and mode through the [account settings](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx). Recon shows the availability check each time the card appears and offers a mode choice before Start. A slow account refresh leaves the device mode usable. Start remains available during a mode save. Selecting the saved mode again skips the write. The notice keeps the mode chosen at opening, or the first available mode after an availability retry. A failed save keeps the temporary choice across steps and Profile offers a retry if the other settings cannot load (#1634). The pre-recording notice describes shared name and car labels. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. A microphone grant does not imply that the speaker can play audio. Test both on phones.
 
 The form tracks its own lifetime and the sign-in generation. Leaving the session tears down the connection, while hiding the app stops the microphone. A stale result cannot populate a replacement form. The [inspection reference](../modules/inspection-assistance.md) describes the extraction and retry limits.
 
