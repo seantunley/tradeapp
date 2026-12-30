@@ -27,6 +27,12 @@ describe("declined and closed covers", () => {
     expect(buyerOptions(covers).map((o) => o.key)).toEqual(["c2", "outside", "stock"]);
   });
 
+  test("after Change outcome, the covers an outcome closed can be chosen again, but no other (#1616)", () => {
+    const more: Cover[] = [...covers, { id: "c5", price_zar: 80000, status: "closed", closed_reason: "account removed" },
+      { id: "c6", price_zar: 70000, status: "closed", closed_reason: "outcome", account_removed: true }];
+    expect(buyerOptions(more, true).map((o) => o.key)).toEqual(["c0", "c2", "c4", "outside", "stock"]);
+  });
+
   test("a picked buyer that stops being offered is never swapped, and its price isn't kept", () => {
     const before = buyerOptions(covers);
     const draft = { ...EMPTY_DRAFT, outcome: "done" as const, buyer: "c2", version: covers[2].updated_at, final: 125000 };

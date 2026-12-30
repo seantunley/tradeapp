@@ -49,7 +49,7 @@ job_loop.run_tracked records attempt/success/error/next run; logs failure and co
 | Notification delivery | core/notify_outbox.py | Retry/dead state, reconcile provider outcome |
 | Audit/log scans | governance, core/log_scans.py, audit_integrity.py | Track backlog, seal and findings; preserve evidence |
 | Automatic close of cars without an outcome (`outcome_expiry`) | core/deals.py `start` | Every 24 hours (#1499). Each car is checked again under its own lock; one that fails is left for the next pass and fails the job in Operations |
-| Weekly summary | weekly_summary.py | Idempotent notices; verify time boundaries |
+| Weekly summary | weekly_summary.py | Idempotent notices; verify time boundaries. A car closed as Loaded by mistake, and the covers on it, are not counted (#1616) |
 | Catalogue/startup migration | core/startup.py | Version marker, readiness, no silent destructive reseed |
 | Session family clean-up | core/session_family.py `begin` | Not a job: a person's old sign-ins (a day past their end) are removed inside their next sign-in, so nothing wakes the database for it |
 | Media/PDF cleanup | photo_store.py, stored_documents.py | Sweep locks, retained references, trash |

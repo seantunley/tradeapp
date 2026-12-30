@@ -19,11 +19,13 @@ export type Cover = {
   agent_phone?: string | null;
   agent_dealership_name?: string | null;
   agent_dealership_province?: string | null;
+  closed_reason?: string | null;
+  account_removed?: boolean;
 };
 
 export type Stage = "await" | "decide" | "done" | "nodeal";
 
-export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
+export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Loaded by mistake", "Other"];
 
 /**
  * Stages as the prototype draws them. A car is valued at its TransUnion trade value when it is submitted (#331), so
@@ -187,9 +189,15 @@ export const EMPTY_DRAFT: Draft = { outcome: null, buyer: null, final: null, rea
 
 export type BuyerOption = { key: string; name: string; sub: string; price: number | null; version?: string | null };
 
-export function buyerOptions(covers: Cover[]): BuyerOption[] {
+/** A cover its car's own outcome closed. A car that closed by itself after its 30 days keeps its covers closed, but the
+ *  sale made to one of them can still be recorded (#1616). Not one of a dealer whose account was removed. */
+const settled = (c: Cover) => !c.account_removed
+  && (c.status === "accepted" || (c.status === "closed" && (c.closed_reason ?? "outcome") === "outcome"));
+
+/** `undecided`: the outcome was cleared ("Change outcome"), so the covers it closed can be chosen again. */
+export function buyerOptions(covers: Cover[], undecided = false): BuyerOption[] {
   return [
-    ...openCovers(covers).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
+    ...liveCovers(covers).filter((c) => isOpen(c) || (undecided && settled(c))).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
       price: c.price_zar, version: c.updated_at || c.created_at || null })),
     { key: "outside", name: "A dealer outside TradeApp", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },

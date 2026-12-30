@@ -106,6 +106,10 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const edit = (c: Card) => router.push(`/submit?resubmit_from=${encodeURIComponent(c.id)}` as never);
+  // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
+  // Only on a computer: never in the installed app (native or the home-screen web app), even on a wide screen (owner, 18 Dec 2026, #1344).
+  const editAction = (c: Card) => editable(c) && !(nativeApp() || isStandalone())
+    ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null;
   // One arrangement at every width: these fit a 1280 laptop, and a wider window only spreads them.
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", flex: 3, minWidth: 236, sortValue: c => c.title, render: c => (
@@ -120,11 +124,9 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
     { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 80, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
     { key: "top", label: "Highest cover", minWidth: 106, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
     { key: "feed", label: "Open for covers", tip: FEED_TIP, minWidth: 134, flex: 1.2, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
-    // Only on a computer: never in the installed app (native or the home-screen web app), even on a wide screen (owner, 18 Dec 2026, #1344).
     { key: "open", label: "", width: 144, render: c => (
       <View style={s.actions}>
-        {editable(c) && !(nativeApp() || isStandalone()) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
+        {editAction(c)}
         <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
       </View>
     ) },
@@ -159,7 +161,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
           return (
             <VehicleBlock photo={c.photo} vehicle={c.raw} fallback={c.raw.reference ?? undefined} description={description} plate={c.raw.license_number} action="Open valuation"
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
-              onPress={() => open(c)} testID={`subs-block-${c.id}`}>
+              aside={editAction(c)} onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
                 { label: "Highest cover", value: c.top },
                 { label: "Covers", value: c.covers },

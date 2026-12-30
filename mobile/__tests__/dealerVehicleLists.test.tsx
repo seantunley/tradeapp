@@ -121,6 +121,17 @@ describe("Dealer vehicle lists", () => {
     expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
   });
 
+  it("offers the same Edit on the grid's cards, beside the card's own button (#1616)", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
+    expect(within(screen.getByTestId("subs-block-open")).queryByTestId("subs-edit-open")).toBeNull(); // never a button in a button
+    await fireEvent.press(screen.getByTestId("subs-edit-open"));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
+    await fireEvent.press(screen.getByTestId("vehicle-layout-list")); // the layout is remembered
+  });
+
   it("shows a sort indicator on every data heading and reverses the row order on a second press", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);
