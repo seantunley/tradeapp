@@ -1,6 +1,6 @@
 // One private SQLite file for this preview. No app, dealer, recording or billing connections.
 export const STARTS = 20;
-export const DURATION = 40_000;
+export const DURATION = 60_000;
 const COOLDOWN = 600_000;
 
 export function ledger(db) {

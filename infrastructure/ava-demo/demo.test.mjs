@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { DURATION, STARTS, gate, ledger, previewCors, validOffer } from "./guard.mjs";
 import { voice } from "./voice.mjs";
@@ -46,6 +47,21 @@ test("only the paired homepage can use CORS and its token must match that hostna
   assert.equal((await homepage(other)).status, 403);
   assert.equal((await homepage(request())).status, 403);
   assert.equal((await homepage(request("test", "192.0.2.2", previewOrigin))).status, 200);
+});
+
+test("both entry points advertise one minute and setup uses part of that minute", async () => {
+  assert.equal(DURATION, 60_000);
+  for (const page of ["./index.html", "../../website/src/ava-live.html"]) {
+    const html = await readFile(new URL(page, import.meta.url), "utf8");
+    assert.ok(html.includes(`Up to ${DURATION / 1000} seconds`));
+  }
+  let clock = 1000;
+  const start = preview({ now: () => clock, open: async (_, __, deadline) => {
+    assert.equal(deadline, 61_000);
+    clock += 1500;
+    return sdp;
+  } });
+  assert.equal((await start(request())).body.ms, 58_500);
 });
 
 test("simultaneous and repeated attempts cannot buy another session", async () => {

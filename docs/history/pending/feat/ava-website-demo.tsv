@@ -5,3 +5,5 @@ docs/modules/ava-voice-demo.md	| 2026-12-30 | {version} | Describe in-page voice
 docs/modules/public-website.md	| 2026-12-30 | {version} | Keep the live call on the homepage and preserve practice entries (#1630). |
 docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Explain the exact preview origin and widget hostname (#1630). |
 docs/architecture/technical-reference.md	| 2026-12-30 | {version} | Index the in-page demo and direct call (#1630). |
+docs/modules/ava-voice-demo.md	| 2026-12-30 | {version} | Extend each trial call to 60 seconds including setup (#1630). |
+docs/modules/public-website.md	| 2026-12-30 | {version} | Show the one-minute limit in the homepage dialog (#1630). |
