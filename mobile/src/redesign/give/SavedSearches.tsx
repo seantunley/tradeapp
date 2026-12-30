@@ -76,13 +76,13 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   const [editing, setEditing] = useState<Saved | null>(null);
   const btn = desk ? { minWidth: 140 } : null;
   // The server takes names of up to 80 characters, and many filters make a longer one (#1613).
-  const suggested = autoName(g.f).slice(0, 80).trim();
+  const suggested = () => autoName(g.f).slice(0, 80).trim();
   // Only with a car to show: with no saved search matching one, the preview opened nothing (#1613).
   const sample = form && onPing ? sv.preview() : null;
   const save = async () => {
     if (!form) return;
     // As chosen: no channel means a search saved without alerts, never a quiet fallback to Push (#235).
-    if (await sv.save(form.name.trim() || suggested, form.channels)) {
+    if (await sv.save(form.name.trim() || suggested(), form.channels)) {
       setForm(null);
       g.flash(savedMessage(form.channels));
     }
@@ -90,7 +90,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   return (
     <>
       <Btn small kind={desk ? "graphite" : "ghost"} label={desk ? "Save search" : "Save this search"} icon={desk ? "plus" : undefined}
-        style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: suggested, channels: ["Push"] })} testID="save-search" />
+        style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: suggested(), channels: ["Push"] })} testID="save-search" />
       {showChips && sv.rows?.length ? (
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
