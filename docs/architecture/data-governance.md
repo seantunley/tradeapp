@@ -89,7 +89,7 @@ The [development evidence integration](audit-and-logging.md#daily-fingerprints-i
 
 ## 3. Trash — recoverable deletion versus purge
 
-[backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
+[backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design. An advert booking that another dealership replaces while it is running goes to the trash with its picture, as Clear does (#1614). Withdrawing a recon approval deletes the copy shared with other dealerships without the trash: the reviewed item keeps the evidence and can be approved again.
 
 ```mermaid
 sequenceDiagram
