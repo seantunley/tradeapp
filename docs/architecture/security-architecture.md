@@ -735,7 +735,7 @@ Whoever holds the sign-in address can reset the password, so both changes need a
 
 A password link works only while the account still has the address it was sent to. `POST /api/auth/reset-password` checks that under the account's lock, for every kind of account, so a link made while the address was being changed fails too. Sending a regional manager's invitation again needs the same recent passkey or code, cancels the earlier link in the same transaction and counts towards the three links an address may get in an hour. [Tests](../../backend/tests_docstore/test_staff_corrections.py) cover both roles.
 
-`DELETE /api/admin/users/{user_id}/mfa` resets the two-factor of a dealer, a help desk user or a regional manager, by one admin. It refuses an admin's account with 409. An admin's is the action `reset-factors` on `POST /api/operations/security/users/{user_id}/{action}`, under the same rule as Lock and Sign out: a security operator does it and a second one approves it (owner, 30 December 2026). Nobody can reset their own there. Two usable security operators are therefore needed before an admin loses a phone, and Accounts says when there are fewer.
+Reset two-factor is offered for a dealer, a help desk user, a regional manager and another admin. One admin does it alone, after a passkey or authenticator code used in the last 10 minutes, and never for themselves (`DELETE /api/admin/users/{user_id}/mfa`, recorded as `auth.mfa_reset`). Locking, unlocking, signing out or releasing another admin still takes two security operators. The owner chose one admin for the reset on 30 December 2026: with two admins, a two-person reset could never help either of them after a lost phone.
 
 ## Revision history
 

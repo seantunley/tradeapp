@@ -12,7 +12,6 @@ export function HomeRewardsAndMore({ view }: { view: HomeScreenVM }) {
     colors,
     tilesForGrid,
     tradeTile,
-    adsTile,
   } = view;
   return (
     <>
@@ -34,49 +33,19 @@ export function HomeRewardsAndMore({ view }: { view: HomeScreenVM }) {
                     tile={t}
                     styles={styles}
                     colors={colors}
-                    autoRotateMs={t.key === "ads" ? 5000 : 0}
+                    autoRotateMs={0}
                   />
                 </View>
               ))}
             </View>
           ) : null}
 
-          {/* Wide-screen only: Trade heroes tile + Advertising tile
-              side-by-side in ONE row. Both share the same total width
-              as every other section on the page (welcome header, hero
-              logo panel, app-icon row, live cover-value banner) so the
-              layout reads as a coherent centred column. On phones the
-              two tiles fall through the flip-tile grid above (stacked
-              full-width) so this row is wide-only.
-              The heroes tile keeps a wider column (58%) than ads (42%)
-              because the baked-in 2:1 cinematic images carry marketing
-              copy on the left AND a UI preview mock on the right — a
-              50/50 split cropped the mock. Both tiles are the SAME
-              vertical height so the row reads as balanced. */}
-          {isWide && (tradeTile || adsTile) ? (
+          {isWide && tradeTile ? (
             <View style={styles.heroAdRow}>
-              {tradeTile ? (
-                <View style={styles.heroAdLeftCol}>
-                  <FlipTile
-                    tile={tradeTile}
-                    styles={styles}
-                    colors={colors}
-                    autoRotateMs={0}
-                    outerStyle={styles.heroAdTileOuter}
-                  />
-                </View>
-              ) : null}
-              {adsTile ? (
-                <View style={styles.heroAdRightCol}>
-                  <FlipTile
-                    tile={adsTile}
-                    styles={styles}
-                    colors={colors}
-                    autoRotateMs={5000}
-                    outerStyle={styles.heroAdTileOuter}
-                  />
-                </View>
-              ) : null}
+              <View style={styles.heroAdLeftCol}>
+                <FlipTile tile={tradeTile} styles={styles} colors={colors}
+                  autoRotateMs={0} outerStyle={styles.heroAdTileOuter} />
+              </View>
             </View>
           ) : null}
 

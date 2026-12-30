@@ -8,7 +8,7 @@ import { useEvent } from "expo";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { apiFetch, listImageUri } from "@/src/api";
+import { apiFetch } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { useFeatures } from "@/src/utils/features";
@@ -20,8 +20,6 @@ export type DealOutcomes = {
     sold: number;
     total: number;
   };
-
-export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };
 
 export type QuickAction = {
     key: string;
@@ -145,34 +143,7 @@ export function useHomeScreen() {
     } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base hint */ }
   }, [user?.role]);
   useFocusEffect(useCallback(() => { loadIncomingCount(); }, [loadIncomingCount]));
-  const [activeAds, setActiveAds] = useState<ActiveAd[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const r = await apiFetch("/api/ads/active?light=1"); // images by link, not in the list (#592)
-        if (!cancelled && Array.isArray(r?.ads)) setActiveAds(r.ads);
-      } catch { /* silent-ok: apiFetch reports a failed request; the bundled sample ads show */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-  // Dynamic tile list — inject the admin-managed active ads onto the
-  // Advertising tile. The "value of cars covered" figure is now rendered
-  // as its own standalone banner above the tile row (see below).
-  const dynamicTiles = useMemo<Tile[]>(() => {
-    return BASE_TILES.map((t) => {
-      if (t.key === "ads" && activeAds.length) {
-        return {
-          ...t,
-          ads: activeAds.map((a) => ({
-            image: { uri: listImageUri(a) ?? "" },
-            label: a.dealership_name || undefined,
-          })),
-        };
-      }
-      return t;
-    });
-  }, [activeAds]);
+  // Advertising is an admin-only planning tool. Never fetch adverts or insert samples here.
   // Native-only visual refresh (Feb 2026): track whether we're running
   // on iOS/Android so the native palette and tile-removal rules can be applied without touching
   // the shared narrow-web / web-desktop branches. Dave's spec is firm
@@ -214,13 +185,9 @@ export function useHomeScreen() {
     // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
     { key: "governance", label: "Audit and logs", hint: "Findings · audit trail · system log · reports", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
   ] as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
-  const tiles: Tile[] = dynamicTiles;
-  // Split out the Ads + hero (trade) tiles so we can render them
-  // side-by-side in a dedicated 2-column row on wide screens. On phones
-  // both tiles remain in the main tile grid (stacked full-width).
-  const adsTile = tiles.find((t) => t.key === "ads") || null;
+  const tiles: Tile[] = BASE_TILES;
   const tradeTile = tiles.find((t) => t.key === "trade") || null;
-  const otherTiles = tiles.filter((t) => t.key !== "ads" && t.key !== "trade");
+  const otherTiles = tiles.filter((t) => t.key !== "trade");
   const tilesForGrid = isWide ? otherTiles : tiles;
 
   return {
@@ -249,14 +216,10 @@ export function useHomeScreen() {
     loadDealOutcomes,
     incomingPartial: incoming?.partial === true,
     loadIncomingCount,
-    activeAds,
-    setActiveAds,
-    dynamicTiles,
     isNativeMobile,
     NATIVE_PALETTE,
     quickActions,
     tiles,
-    adsTile,
     tradeTile,
     otherTiles,
     tilesForGrid,

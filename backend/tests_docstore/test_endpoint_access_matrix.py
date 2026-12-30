@@ -159,7 +159,6 @@ ACCESS = {
         """),
     "dealers and admins": ((*DEALERS, *ADMINS), """
         GET /api/ads/active
-        GET /api/ads/images/{image_hash}
         GET /api/alerts
         POST /api/alerts/read
         GET /api/alerts/unread
@@ -359,11 +358,15 @@ ACCESS = {
         GET /api/admin/dealer-directory/team
         """),
     "admins": (ADMINS, """
+        GET /api/ads/images/{image_hash}
         GET /api/admin/access-network
         GET /api/admin/ads
         DELETE /api/admin/ads/{slot_number}
         GET /api/admin/ads/{slot_number}
         PUT /api/admin/ads/{slot_number}
+        POST /api/admin/ads/{slot_number}/review
+        POST /api/admin/ads/tools/preview
+        GET /api/admin/ads/tools/reports
         GET /api/admin/ai
         GET /api/admin/ai/models
         GET /api/admin/audit
@@ -598,7 +601,7 @@ ACCESS = {
 ROUTES = {route.strip(): callers for callers, routes in ACCESS.values() for route in routes.strip().splitlines()}
 # Not called as those let in: there is nothing here for them, and why. The features' own tests open these.
 NOTHING_HERE = {
-    "GET /api/ads/images/{image_hash}": "no advert is running",
+    "GET /api/ads/images/{image_hash}": "no advertising image in the fixture",
     "GET /api/inspection/recordings/{recording_id}": "nothing recorded",
     "GET /api/submissions/{sub_id}/recordings/{recording_id}": "nothing recorded",
     "GET /api/helpdesk/tickets/{tid}/attachments/{eid}": "a ticket without a screenshot",

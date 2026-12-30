@@ -164,18 +164,14 @@ def test_admin_reset_ends_sessions_tickets_and_challenges(monkeypatch):
         from fastapi import HTTPException
 
         from core.auth import _user_from_token
-        for uid in ("adm2", "adm3"):  # an admin's reset takes two security operators (#1611)
-            await db.users.insert_one({"id": uid, "email": f"{uid}@example.com", "role": "admin", "security_operator": True})
+        await db.users.insert_one({"id": "adm2", "email": "admin2@example.com", "role": "admin"})
         secret = await _enrol(db, {"id": "adm", "email": "admin@example.com"})
         session = auth(_sign("adm", "admin@example.com", "admin", sv=1))  # after _enrol ended sessions
         grant = (await api.post("/api/auth/download-grant", headers=session, json={"path": "/api/x"})).json()["token"]
         ticket = (await login(api, "admin@example.com")).json()["ticket"]
         await api.post("/api/auth/passkeys/register/options", headers=session)
         before = await db.auth_challenges.count_documents({"user_id": "adm"})
-        await api.post("/api/operations/security/approvals", headers=auth(_sign("adm3", "adm3@example.com", "admin")),
-                       json={"target_id": "adm", "action": "reset-factors", "actor_id": "adm2", "reason": "Lost phone"})
-        reset = await api.post("/api/operations/security/users/adm/reset-factors", headers=auth(
-            _sign("adm2", "adm2@example.com", "admin")), json={"reason": "Lost phone", "second_approver_id": "adm3"})
+        reset = await api.delete("/api/admin/users/adm/mfa", headers=auth(_sign("adm2", "admin2@example.com", "admin")))
         r = {"before": before, "reset": reset, "me": await api.get("/api/auth/me", headers=session),
              "ticket": await api.post("/api/auth/mfa/verify", json={"ticket": ticket, "code": code(secret)}),
              "left": await db.auth_challenges.count_documents({"user_id": "adm"})}
