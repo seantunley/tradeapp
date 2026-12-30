@@ -5,100 +5,89 @@ updated: 2026-12-30
 theme: night home
 -->
 <section class="story" id="top">
-  <div class="stage">
-    <div class="scene">
-      <div class="shot hilux">
-        <img src="/assets/hilux-2400.webp" srcset="/assets/hilux-1600.webp 1600w, /assets/hilux-2400.webp 2400w" sizes="(max-width: 1099px) 130vw, max(150vw, 235vh)" width="2400" height="1337" alt="A white Toyota Hilux double cab in the bushveld at dusk, with your price written on the windscreen" fetchpriority="high">
-        <b class="glass" aria-hidden="true">R485 000</b>
-      </div>
+  <div class="scene">
+    <div class="shot hilux">
+      <img src="/assets/hilux-2400.webp" srcset="/assets/hilux-1600.webp 1600w, /assets/hilux-2400.webp 2400w" sizes="(max-width: 1099px) 130vw, max(150vw, 235vh)" width="2400" height="1337" alt="A white Toyota Hilux double cab in the bushveld at dusk, with R485 000 written on the windscreen" fetchpriority="high">
+      <b class="glass" aria-hidden="true">R485 000</b>
     </div>
-    <div class="beat">
-      <div class="words">
-        <h1><span>Get Cover.</span> <span>Give Cover.</span></h1>
-        <p class="hook">What did your last bad trade-in cost you?</p>
-        <p>TradeApp shows you what other dealers will pay for a car before you sign for it.</p>
-      </div>
-      <div class="strip">
-        <p role="status"><strong data-says>A customer wants to trade in this Hilux. What do you offer?</strong></p>
-        <div class="dial">
-          <output for="offer-range">R 485 000</output>
-          <input type="range" id="offer-range" min="420000" max="520000" step="1000" value="485000" aria-label="Your offer in rand" aria-valuetext="R 485 000">
-        </div>
-        <a class="btn main big" href="#asking">Make the offer</a>
-      </div>
+  </div>
+  <div class="hero words">
+    <h1><span>Get Cover.</span> <span>Give Cover.</span></h1>
+    <p>TradeApp is for motor dealers. See what other dealers will pay for a trade-in before you make your customer an offer.</p>
+    <div class="actions">
+      <a class="btn main big" href="{{app}}/register">Request access</a>
+      <a class="btn big" href="#why">See how it works</a>
     </div>
-    <div class="beat">
-      <span class="mark-at" id="asking"></span>
-      <div class="words">
-        <h2>Now the WhatsApps start.</h2>
-        <p role="status" data-hint>The Hilux is yours. Find the best price.</p>
-        <p class="boss"><b>The boss</b>Did we make money on that Hilux? <time>15:30</time></p>
-      </div>
-      <div class="chats">
-        <article class="chat">
-          <h3><i>S</i>Sipho <small>Jacaranda Auto</small></h3>
-          <p class="you">Morning Sipho. 2023 Hilux Raider auto, white. What can you do? <time>09:12</time></p>
-          <p class="spare">What’s the mileage <time>09:26</time></p>
-          <p class="you spare">61 400 km <time>09:27</time></p>
-          <p class="key">Pics? <time>09:40</time></p>
-          <p class="you">14 photos <time>09:52</time></p>
-          <button class="key" type="button" data-price="448000" data-row="3">448 <time>11:05</time></button>
-        </article>
-        <article class="chat">
-          <h3><i>K</i>Kagiso <small>Highveld Auto</small></h3>
-          <p class="you">Hi Kagiso, Hilux for you. 2023, 61 400 km <time>09:14</time></p>
-          <p class="key">Service history? <time>09:31</time></p>
-          <p class="you">Full, with agents <time>09:33</time></p>
-          <p class="spare">Can you send me the book <time>10:02</time></p>
-          <button class="key" type="button" data-price="452000" data-row="2">452 if the book checks out <time>11:48</time></button>
-        </article>
-        <article class="chat">
-          <h3><i>D</i>Dealers GP <small>Group</small></h3>
-          <p class="spare"><b>Themba</b>What year is that Hilux? <time>10:20</time></p>
-          <p class="you spare">2023 <time>10:21</time></p>
-          <p class="key"><b>Johan</b>Mileage? <time>10:44</time></p>
-          <p class="you">61 400 <time>10:45</time></p>
-          <p class="key"><b>Themba</b>Anyone keen on a Polo? <time>12:31</time></p>
-        </article>
-        <article class="chat">
-          <h3><i>A</i>Annelie <small>Coastline Auto</small></h3>
-          <p class="you">Annelie, 2023 Hilux Raider, 61 400 km. Yours if the price is right <time>09:20</time></p>
-          <p class="spare">Driving, will send you a voice note <time>12:50</time></p>
-          <button class="key voice" type="button" data-price="467000" data-row="0" aria-label="Play the voice note from Annelie, 1 minute 42 seconds"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="wave" viewBox="0 0 90 20" width="90" height="20" aria-hidden="true"><path d="M2 8v4M7 5v10M12 7v6M17 3v14M22 6v8M27 8v4M32 4v12M37 1v18M42 5v10M47 7v6M52 3v14M57 6v8M62 8v4M67 5v10M72 2v16M77 6v8M82 8v4M87 9v2"/></svg>1:42 <time>12:58</time></button>
-          <p class="heard" hidden>“…ja no, it’s a clean bakkie. I’ll do four six seven on it.”</p>
-          <p>Did you get my voice note? <time>15:55</time></p>
-        </article>
-        <article class="chat">
-          <h3><i>L</i>Lerato <small>Bushveld Auto</small></h3>
-          <p class="spare">Is this the Hilux from the group? <time>12:15</time></p>
-          <p class="you spare">Same one <time>12:16</time></p>
-          <p class="key">What’s the mileage? <time>13:02</time></p>
-          <button class="key" type="button" data-price="459500" data-row="1">459 500 but I must see it first <time>16:20</time></button>
-        </article>
-      </div>
-      <div class="strip">
-        <p class="big-number"><b data-clock>16:20</b><span>You started at 09:12</span></p>
-        <p class="big-number"><b data-down>R 25 500 down</b><span data-best>Best so far: R 459 500</span></p>
-        <a class="btn main big" href="#get-cover">Put it all in one place</a>
-      </div>
+  </div>
+  <div class="why" id="why">
+    <div class="words">
+      <h2>What did your last bad trade-in cost you?</h2>
+      <p>You give R 485 000 for this Hilux. Then the WhatsApps start.</p>
     </div>
-    <div class="beat">
-      <span class="mark-at" id="get-cover"></span>
-      <div class="place">
-        <div>
-          <h2>Now it’s all in one place</h2>
-          <p><span class="extra">The photos, the mileage and the service history are on the car, so nobody has to ask.</span> Every price comes in with a dealer’s name on it, even the one that sat in a voice note. You see them all before you make your offer.</p>
-          <p class="example">The dealers, cars and prices on this page are made up. The phones show TradeApp’s own screens.</p>
-        </div>
-        <div class="phone car-page"><img src="/assets/car.webp" width="720" height="1558" loading="lazy" alt="The Hilux in TradeApp: 61 400 km, very good condition, full service history with agents, TransUnion trade R 455 000 and retail R 529 900"></div>
-        <div class="phone covers"><div><img src="/assets/get-4.webp" width="720" height="1558" loading="lazy" alt="Four covers received. Coastline Auto R 467 000, Bushveld Auto R 459 500, Highveld Auto R 452 000 and Jacaranda Auto R 448 000"><i></i><i></i><i></i><i></i></div></div>
-      </div>
-      <div class="strip">
-        <p data-toll><strong>That Hilux cost you R 18 000 and seven hours.</strong> <span>You paid R 485 000. The best price was R 467 000.</span></p>
-        <p data-pays><strong>TradeApp is {{price}} a month.</strong> <span>What you lost on that one car would’ve paid for 4 months.</span></p>
-        <a class="btn main big" href="{{app}}/register">Request access</a>
-      </div>
+    <div class="chats">
+      <article class="chat">
+        <h3><i>S</i>Sipho <small>Jacaranda Auto</small></h3>
+        <p class="you">Morning Sipho. 2023 Hilux Raider auto, white. What can you do? <time>09:12</time></p>
+        <p>What’s the mileage <time>09:26</time></p>
+        <p class="you">61 400 km <time>09:27</time></p>
+        <p class="key">Pics? <time>09:40</time></p>
+        <p class="you">14 photos <time>09:52</time></p>
+        <p class="key" data-price="448000">448 <time>11:05</time></p>
+      </article>
+      <article class="chat">
+        <h3><i>K</i>Kagiso <small>Highveld Auto</small></h3>
+        <p class="you">Hi Kagiso, Hilux for you. 2023, 61 400 km <time>09:14</time></p>
+        <p class="key">Service history? <time>09:31</time></p>
+        <p class="you">Full, with agents <time>09:33</time></p>
+        <p>Can you send me the book <time>10:02</time></p>
+        <p class="key" data-price="452000">452 if the book checks out <time>11:48</time></p>
+      </article>
+      <article class="chat">
+        <h3><i>D</i>Dealers GP <small>Group</small></h3>
+        <p><b>Themba</b>What year is that Hilux? <time>10:20</time></p>
+        <p class="you">2023 <time>10:21</time></p>
+        <p class="key"><b>Johan</b>Mileage? <time>10:44</time></p>
+        <p class="you">61 400 <time>10:45</time></p>
+        <p class="key"><b>Themba</b>Anyone keen on a Polo? <time>12:31</time></p>
+      </article>
+      <article class="chat">
+        <h3><i>L</i>Lerato <small>Bushveld Auto</small></h3>
+        <p>Is this the Hilux from the group? <time>12:15</time></p>
+        <p class="you">Same one <time>12:16</time></p>
+        <p class="key">What’s the mileage? <time>13:02</time></p>
+        <p class="key" data-price="459500">459 500 but I must see it first <time>16:20</time></p>
+      </article>
+      <article class="chat">
+        <h3><i>A</i>Annelie <small>Coastline Auto</small></h3>
+        <p class="you">Annelie, 2023 Hilux Raider, 61 400 km. Yours if the price is right <time>09:20</time></p>
+        <p>Driving, will send you a voice note <time>12:50</time></p>
+        <p class="key voice"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="wave" viewBox="0 0 90 20" width="90" height="20" role="img" aria-label="Voice note"><path d="M2 8v4M7 5v10M12 7v6M17 3v14M22 6v8M27 8v4M32 4v12M37 1v18M42 5v10M47 7v6M52 3v14M57 6v8M62 8v4M67 5v10M72 2v16M77 6v8M82 8v4M87 9v2"/></svg>1:42 <time>12:58</time></p>
+        <p>Did you get my voice note? <time>15:55</time></p>
+        <p class="heard" data-price="467000">“…ja no, it’s a clean bakkie. I’ll do four six seven on it.”</p>
+      </article>
     </div>
+    <p class="boss"><b>The boss</b>Did we make money on that Hilux? <time>15:30</time></p>
+    <div class="strip">
+      <p class="big-number"><b data-clock>16:20</b><span>You started at 09:12</span></p>
+      <p class="big-number"><b data-down>R 18 000 down</b><span data-best>The best price was R 467 000, in a voice note</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="together" id="get-cover">
+  <div class="place">
+    <div>
+      <h2>Now it’s all in one place</h2>
+      <p>The photos, the mileage and the service history are on the car, so nobody has to ask. Every price comes in with a dealer’s name on it, and you see them all before you make your offer.</p>
+      <p class="example">The dealers, cars and prices on this page are made up. The screens are TradeApp’s own.</p>
+    </div>
+    <div class="phone car-page"><img src="/assets/car.webp" width="720" height="1558" loading="lazy" alt="The Hilux in TradeApp: 61 400 km, very good condition, full service history with agents, TransUnion trade R 455 000 and retail R 529 900"></div>
+    <div class="phone covers"><div><img src="/assets/get-4.webp" width="720" height="1558" loading="lazy" alt="Four covers received. Coastline Auto R 467 000, Bushveld Auto R 459 500, Highveld Auto R 452 000 and Jacaranda Auto R 448 000"><i></i><i></i><i></i><i></i></div></div>
+  </div>
+  <div class="strip">
+    <p><strong>That Hilux cost you R 18 000 and seven hours.</strong> <span>You paid R 485 000. The best price was R 467 000.</span></p>
+    <p><strong>TradeApp is {{price}} a month.</strong> <span>What you lost on that one car would’ve paid for 4 months.</span></p>
+    <a class="btn main big" href="{{app}}/register">Request access</a>
   </div>
 </section>
 
@@ -148,7 +137,7 @@ theme: night home
       <h3>Take this off your offer</h3>
       <ul aria-live="polite"><li><span>Front bumper</span><i>Resprayed</i><b>R 1 450</b></li><li><span>Right rear quarter</span><i>Dents</i><b>R 2 100</b></li></ul>
       <p class="total"><span>Total</span><b data-total>R 3 550</b></p>
-      <p class="example">Tap a panel and mark it yourself. The costs are examples.</p>
+      <p class="example"><span class="by-hand">Tap a panel and mark it yourself. </span>The costs are examples.</p>
     </div>
   </div>
 </section>

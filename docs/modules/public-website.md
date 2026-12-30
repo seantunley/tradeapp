@@ -51,14 +51,14 @@ If one of these files changes shape, the build stops with an error. [The workflo
 
 It follows one trade, in the order a dealer lives it: the problem, what it costs, then the way out. Everything runs in the browser on made-up cars, dealers and prices, and the page says so. Nothing is sent to TradeApp or stored.
 
-1. **The offer.** A customer wants to trade in a Hilux. The visitor sets the offer, and it is written on the windscreen like a price on a dealer's floor.
-2. **The WhatsApps.** Five chats cover the bakkie while a clock runs from 09:12 to 16:20: mileage, photos, service history, and the best price buried in a voice note. The strip below shows what the visitor's own offer lost.
-3. **All in one place.** The same four prices fly into the app's own screen, with the loss set against the monthly price.
+1. **The home screen.** The slogan, one sentence that says what TradeApp is and who it is for, Request access and See how it works, with a Hilux that has a price written on its windscreen like on a dealer's floor.
+2. **The WhatsApps** (`#why`). "What did your last bad trade-in cost you?" Five chats cover the bakkie: mileage, photos, service history, and the best price buried in a voice note. The strip below shows what the day cost: from 09:12 to 16:20, and R 18 000 down. A phone shows four of the chats and only their main messages.
+3. **All in one place** (`#get-cover`). The same four prices in the app's own screen, with the loss set against the monthly price.
 4. **Ava** (`#ava`). A recorded inspection to hear, a drawing of the car to mark by hand, and a line to tell Ava what is wrong with the car by voice or by typing. The page knows a small list of words in English, Afrikaans and isiZulu; it is a demonstration and isn't connected to the real Ava.
 5. **Give cover** (`#give-cover`). The visitor prices a Swift against TransUnion trade and retail.
 6. **The price** (`#price`). The visitor enters how many cars they pay too much for and what they lose on each. The page compares that with the subscription.
 
-The first three share one screen that changes as the visitor scrolls or taps. Without scripts, with reduced motion or on a phone held sideways they are plain sections.
+It is an ordinary page that scrolls. Nothing has to be pressed to follow it, and no part changes into another: the owner found an earlier version, which swapped screens when a button was pressed, confusing on a phone (30 December 2026). On a computer the Hilux stays in place while the chats roll over it, and the messages arrive one after the other. Without scripts or with reduced motion everything is there at once.
 
 `MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
 

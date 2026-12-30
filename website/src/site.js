@@ -14,43 +14,59 @@ if (document.documentElement.classList.contains("home")) {
 $$("#menu a").forEach(a => a.addEventListener("click", () => $("#menu").hidePopover()));
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+// Runs once, when this comes into view.
+const once = (target, share, run) => new IntersectionObserver((seen, eye) => {
+  if (!seen.some(({ isIntersecting }) => isIntersecting)) return;
+  eye.disconnect();
+  run();
+}, { threshold: share }).observe(target);
 // Writes a price on a windscreen, left to right, like a marker.
 const write = glass => still.matches || glass.animate({ clipPath: ["inset(-20% 100% -20% 0)", "inset(-20% 0 -20% 0)"] }, { duration: 700, easing: "cubic-bezier(.3, 0, .4, 1)" });
-const arriving = new IntersectionObserver(seen => seen.forEach(({ isIntersecting, target }) => {
-  if (!isIntersecting) return;
-  arriving.unobserve(target);
-  write(target);
-}), { threshold: .8 });
-$$(".glass").forEach(glass => arriving.observe(glass));
+$$(".glass").forEach(glass => once(glass, .8, () => write(glass)));
 
 // A slider, the amount above it, and the price written on the car's windscreen.
 const dial = (id, says, glass) => {
   const input = $(id), output = $("output", input.parentElement);
-  const tell = () => {
+  input.addEventListener("input", () => {
     output.textContent = says(Number(input.value));
     input.setAttribute("aria-valuetext", output.textContent);
     if (glass) glass.textContent = output.textContent.replace("\u00a0", "");
-  };
-  input.addEventListener("input", tell);
+  });
   if (glass) input.addEventListener("change", () => write(glass));
-  return Object.assign(input, { tell });
+  return input;
 };
 
-// The home page is one made-up trade on one screen: price the Hilux, look for a buyer, then see it all in one place.
-// Scrolling moves it on, and so do its buttons, which are links to the same places.
-const story = $(".story");
-if (story) {
-  const BEST = 467000, RIVAL = 450000; // Annelie's price, and what the dealer across the road offered
-  const monthly = Number($("#price").dataset.monthly);
-  const stage = $(".stage", story), beats = $$(".beat", story), marks = $$(".mark-at", story);
-  const says = $("[data-says]"), question = says.textContent, offer = dial("#offer-range", rand, $(".hilux .glass"));
-  const clock = $("[data-clock]"), down = $("[data-down]"), best = $("[data-best]"), hint = $("[data-hint]"), heard = $(".heard");
-  const cars = dial("#cars-range", String), loss = dial("#loss-range", rand);
-  const messages = $$(".chat > :not(h3):not(.heard), .boss"), prices = $$("[data-price]"), rows = $$(".covers i");
-  const say = (name, first, rest) => { $("strong", $(name)).textContent = first; $("span", $(name)).textContent = rest; };
-  let paid = Number(offer.value), highest = 0, now = 0, arrived = false;
+// The home page is one made-up trade, told down the page. It reads the same without any of this.
+const why = $("#why");
+if (why) {
+  // The Hilux goes dark once the chats are over it.
+  new IntersectionObserver(seen => why.parentElement.classList.toggle("dim", seen.at(-1).isIntersecting), { rootMargin: "0px 0px -50% 0px" }).observe(why);
+
+  // On a computer the messages arrive in the order they were sent, and the clock runs with them.
+  const PAID = 485000, clock = $("[data-clock]"), down = $("[data-down]"), best = $("[data-best]"), covers = $(".covers");
+  if (!still.matches && matchMedia("(min-width: 1100px)").matches) {
+    const end = best.textContent, time = message => $("time", message)?.textContent ?? "";
+    const messages = $$(".chat > p, .boss", why).sort((a, b) => (time(a) || "24:00").localeCompare(time(b) || "24:00"));
+    let highest = 0;
+    why.classList.add("live");
+    [clock.textContent, down.textContent, best.textContent] = ["09:12", "No price yet", "Only questions"];
+    once($(".chats"), .3, () => messages.forEach((message, i) => setTimeout(() => {
+      message.classList.add("in");
+      clock.textContent = time(message) || clock.textContent;
+      if (!message.dataset.price) return;
+      highest = Math.max(highest, message.dataset.price);
+      down.textContent = `${rand(PAID - highest)} down`;
+      best.textContent = i === messages.length - 1 ? end : `Best so far: ${rand(highest)}`;
+    }, 250 + i * 230)));
+  }
+  // The same four prices come into the app, one after the other.
+  if (!still.matches) {
+    covers.classList.add("wait");
+    once(covers, .5, () => covers.classList.remove("wait"));
+  }
 
   // What guessing costs in a month, next to what TradeApp costs.
+  const monthly = Number($("#price").dataset.monthly), cars = dial("#cars-range", String), loss = dial("#loss-range", rand);
   const sums = () => {
     const guess = cars.value * loss.value, more = guess - monthly, bars = $$(".bars i");
     $("[data-guess]").textContent = `${rand(guess)} a month`;
@@ -58,99 +74,6 @@ if (story) {
     $("[data-sum]").textContent = more > 0 ? `On those numbers, every month without TradeApp costs you ${rand(more)}. That’s ${rand(more * 12)} a year.` : "On those numbers, TradeApp costs more than you’re losing. You’re good at this.";
   };
   [cars, loss].forEach(input => input.addEventListener("input", sums));
-  sums();
-
-  const standing = () => {
-    const lost = paid - highest;
-    down.textContent = !highest ? "No price yet" : lost > 0 ? `${rand(lost)} down` : lost ? `${rand(-lost)} up` : "Breaking even";
-    best.textContent = highest ? `Best so far: ${rand(highest)}` : "Only questions";
-  };
-  const hear = price => { highest = Math.max(highest, price); standing(); };
-
-  // The car is bought at this price, and the rest of the page follows from it.
-  const sign = () => {
-    paid = Math.max(offer.value, RIVAL);
-    const lost = paid - BEST, months = Math.floor(lost / monthly);
-    standing();
-    say("[data-toll]", lost > 0 ? `That Hilux cost you ${rand(lost)} and seven hours.` : lost ? `You’re ${rand(-lost)} up, and seven hours down.` : "You broke even, and lost seven hours.",
-      `You paid ${rand(paid)}. The best price was ${rand(BEST)}.`);
-    say("[data-pays]", `TradeApp is ${rand(monthly)} a month.`, months < 1 ? "And you know the number before you sign." : `What you lost on that one car would’ve paid for ${months === 1 ? "a month" : `${months} months`}.`);
-    if (lost > 0) { loss.value = lost; loss.tell(); sums(); }
-  };
-  offer.addEventListener("input", () => { says.textContent = question; });
-  offer.addEventListener("change", sign);
-  $(".strip a", beats[0]).addEventListener("click", event => {
-    sign();
-    if (offer.value >= RIVAL) return;
-    event.preventDefault();
-    says.textContent = `Too low. The dealer across the road offered ${rand(RIVAL)}, and your customer’s gone.`;
-  });
-
-  // The chats arrive in the order they were sent, and the clock runs with them.
-  const time = message => $("time", message).textContent;
-  messages.sort((a, b) => time(a).localeCompare(time(b)));
-  const arrive = () => {
-    if (arrived) return;
-    arrived = true;
-    messages.forEach((message, i) => setTimeout(() => {
-      message.classList.add("in");
-      clock.textContent = time(message);
-      if (message.dataset.price && message.dataset.price != BEST) hear(Number(message.dataset.price));
-    }, still.matches ? 0 : 250 + i * 230));
-  };
-  prices.forEach(price => price.addEventListener("click", () => {
-    prices.forEach(other => other.classList.toggle("picked", other === price));
-    if (price.dataset.price == BEST) {
-      heard.hidden = false;
-      hear(BEST);
-      hint.textContent = `There it is: ${rand(BEST)}, sitting in a voice note.`;
-    } else hint.textContent = `${rand(price.dataset.price)}? There’s a better one.`;
-  }));
-
-  // Every price flies out of its chat to its place in the app.
-  const tidy = () => {
-    const home = stage.getBoundingClientRect();
-    prices.forEach((price, i) => {
-      const row = rows[price.dataset.row], from = price.getBoundingClientRect(), to = row.getBoundingClientRect();
-      if (still.matches || !to.width) return row.classList.add("in");
-      const chip = Object.assign(document.createElement("b"), { className: "chip", textContent: rand(price.dataset.price) });
-      stage.append(chip);
-      const at = (box, x) => `translate(${box.left - home.left + x}px, ${box.top - home.top + box.height / 2 - chip.offsetHeight / 2}px)`;
-      chip.animate([{ transform: at(from, 0) }, { transform: at(to, to.width - chip.offsetWidth) }], { duration: 900, delay: 100 + i * 130, easing: "cubic-bezier(.6, 0, .2, 1)", fill: "both" })
-        .finished.then(() => { row.classList.toggle("in", now === 2); chip.remove(); });
-    });
-  };
-
-  const show = beat => {
-    if (beat === now) return;
-    if (beat) { sign(); arrive(); }
-    if (beat === 2) tidy(); else rows.forEach(row => row.classList.remove("in"));
-    now = beat;
-    beats.forEach((item, i) => item.classList.toggle("on", i === beat));
-    stage.dataset.beat = beat;
-  };
-  const follow = () => {
-    if (!story.classList.contains("live")) return;
-    const at = scrollY / stage.offsetHeight;
-    show(at < .55 ? 0 : at < 1.75 ? 1 : 2);
-  };
-  // It needs some height. On a phone held sideways, the three parts simply follow each other down the page.
-  const tall = matchMedia("(min-height: 600px)");
-  const place = () => {
-    story.classList.toggle("live", tall.matches);
-    if (tall.matches) story.append(...marks); else marks.forEach((mark, i) => beats[i + 1].prepend(mark));
-    now = -1;
-    follow();
-    if (!tall.matches) [...messages, ...rows].forEach(item => item.classList.add("in"));
-  };
-  place();
-  tall.addEventListener("change", place);
-  addEventListener("scroll", follow, { passive: true });
-  if (/^#(asking|get-cover)$/.test(location.hash)) $(location.hash).scrollIntoView({ behavior: "instant" });
-  // Tabbing into a part that isn't showing brings it on.
-  beats.forEach((item, i) => item.addEventListener("focusin", event => {
-    if (i !== now && event.target.matches(":focus-visible")) scrollTo({ top: i && marks[i - 1].offsetTop - bar.offsetHeight });
-  }));
 
   // Give cover: what your price leaves you with.
   const TRADE = 164000, RETAIL = 199900, give = dial("#give-range", rand, $(".swift .glass"));
