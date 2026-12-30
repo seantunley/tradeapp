@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-435 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+436 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -221,6 +221,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
 | GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
 | PUT | `/api/admin/regional-managers/{user_id}/email` | admin | Correct a regional manager's sign-in email, end their sessions and cancel their unused password links (#1611). |
+| POST | `/api/admin/regional-managers/{user_id}/invitation` | admin | Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611). |
 | PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/reports

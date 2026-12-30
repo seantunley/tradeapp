@@ -540,6 +540,7 @@ ACCESS = {
         POST /api/admin/regional-managers
         PATCH /api/admin/staff/{user_id}
         PUT /api/admin/regional-managers/{user_id}/email
+        POST /api/admin/regional-managers/{user_id}/invitation
         PUT /api/admin/regional-managers/{user_id}/status
         POST /api/admin/trash/{trash_id}/purge
         PUT /api/admin/users/{user_id}/dealer-group

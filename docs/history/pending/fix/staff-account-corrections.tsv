@@ -2,3 +2,6 @@ docs/architecture/regional-permissions.md	| 2026-12-30 | {version} | Correcting 
 docs/modules/helpdesk.md	| 2026-12-30 | {version} | Correcting a help desk user's sign-in email (#1611). Only the changed section was checked. |
 docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Changing a staff member's sign-in email (#1611). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | The sign-in email of help desk users and regional managers (#1611). Only the changed section was checked. |
+docs/architecture/regional-permissions.md	| 2026-12-30 | {version} | Sending a regional manager's invitation again (#1611). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Sending a regional manager's invitation again (#1611). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-30 | {version} | Sending a regional manager's invitation again (#1611). Only the changed section was checked. |

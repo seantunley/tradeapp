@@ -1,4 +1,5 @@
-/** Correcting a help desk user's or a regional manager's account from the cockpit (#1611): their sign-in email. */
+/** Correcting a help desk user's or a regional manager's account from the cockpit (#1611): their sign-in email, and the
+ *  invitation sent again. */
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
@@ -54,4 +55,21 @@ test("a regional manager's email is changed, and the page carries on with the ne
   expect(saved).toHaveBeenCalledWith(expect.objectContaining({ id: "r1", email: "lee.jones@example.com", scope_version: 3 }));
   expect(screen.getByText("Email changed. They sign in with lee.jones@example.com from now on.")).toBeTruthy();
   expect(screen.queryByTestId("regional-email-field")).toBeNull();
+});
+
+test("an invitation is sent again only while it is waiting, and the page says whether it went", async () => {
+  await regional();
+  expect(screen.queryByTestId("regional-resend")).toBeNull(); // already signed in once
+  await screen.unmount();
+
+  mockFetch.mockResolvedValueOnce({ invitation_sent: true }).mockResolvedValueOnce({ invitation_sent: false });
+  await regional({ ...LEE, status: "invited" });
+  await press("regional-resend");
+  expect(writes()).toEqual([]); // asked first
+  await press("regional-confirm-confirm");
+  expect(writes()).toEqual([["POST", "/api/admin/regional-managers/r1/invitation", undefined]]);
+  expect(screen.getByText("Invitation sent to lee@example.com. The link expires in 30 minutes.")).toBeTruthy();
+  await press("regional-resend");
+  await press("regional-confirm-confirm");
+  expect(screen.getByText(/^Email delivery failed/)).toBeTruthy();
 });

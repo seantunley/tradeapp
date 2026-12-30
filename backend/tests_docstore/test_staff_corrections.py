@@ -1,4 +1,5 @@
-"""Correcting the accounts of help desk users and regional managers (#1611): the email they sign in with."""
+"""Correcting the accounts of help desk users and regional managers (#1611): the email they sign in with, and
+a regional manager's invitation sent again."""
 import asyncio
 
 import pytest
@@ -100,3 +101,57 @@ def test_a_link_made_while_the_address_was_changing_does_not_work(monkeypatch):
         return [(await api.post(RESET, json={"token": t, "new_password": NEW})).status_code for t in (late, good)]
 
     assert with_governance(monkeypatch, scenario) == [400, 200]
+
+
+def test_an_invitation_is_sent_again_with_a_new_link_until_a_password_is_set(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import auth as core_auth
+        from core import util
+        from notifications import dispatch
+        monkeypatch.setattr(core_auth, "_breached", _no_breach)
+        monkeypatch.setenv("APP_BASE_URL", "https://example.invalid")
+        mail, ready = [], [True]
+
+        async def email_ready():
+            return ready[0]
+
+        async def send(**message):
+            mail.append(message)
+            return True
+        monkeypatch.setattr(dispatch, "email_ready", email_ready)
+        monkeypatch.setattr(util, "send_email", send)
+
+        def token(n):
+            return mail[n]["text"].split("token=")[1].split()[0]
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": []})
+        path = "/api/admin/regional-managers"
+        made = await api.post(path, headers=strong(), json={"group_id": "G", "email": WRONG, "first_name": "Lee", "last_name": "Jones"})
+        uid = made.json()["id"]
+        again = f"{path}/{uid}/invitation"
+        assert (await api.post(again, headers=auth(tokens["a"]))).status_code == 403
+        assert (await api.post(again, headers=strong(age=3600))).status_code == 403
+        assert (await api.post(f"{path}/ua/invitation", headers=strong())).status_code == 404  # a dealer
+        ready[0] = False
+        assert (await api.post(again, headers=strong())).status_code == 503
+        ready[0] = True
+        assert await db.password_resets.count_documents({"consumed_at": None}) == 1  # the refusals cancelled nothing
+
+        sent = await api.post(again, headers=strong())
+        assert sent.json() == {"invitation_sent": True} and [m["to"] for m in mail] == [WRONG, WRONG]
+        assert mail[0]["subject"] == mail[1]["subject"] and token(0) != token(1)
+        assert (await api.post(RESET, json={"token": token(0), "new_password": NEW})).status_code == 400
+        assert (await api.post(again, headers=strong())).status_code == 200
+        assert (await api.post(again, headers=strong())).status_code == 429  # three links an hour for one address
+        assert (await db.password_resets.count_documents({"consumed_at": None})) == 1  # the last one still works
+
+        # Corrected before they accepted: the link goes to the new address, and only that one works.
+        assert (await change(api, "regional_manager", RIGHT, uid=uid)).status_code == 200
+        assert (await api.post(RESET, json={"token": token(2), "new_password": NEW})).status_code == 400
+        await db.users.update_one({"id": uid}, {"$set": {"active": False}})
+        assert (await api.post(again, headers=strong())).status_code == 409  # suspended
+        await db.users.update_one({"id": uid}, {"$set": {"active": True}})
+        assert (await api.post(again, headers=strong())).status_code == 200 and mail[3]["to"] == RIGHT.lower()
+        assert (await api.post(RESET, json={"token": token(3), "new_password": NEW})).status_code == 200
+        assert (await api.post(again, headers=strong())).status_code == 409 and len(mail) == 4  # they have a password now
+        assert await db.audit_events.count_documents({"event": "regional_manager.invited_again", "entity_id": uid}) == 3
+    with_governance(monkeypatch, scenario)

@@ -12,6 +12,7 @@ import { job, label, live, reasons, useRead, useSearch, type Mode, type Organisa
 
 const root = "/api/admin/regional-managers";
 const modes: Record<Mode, string> = { none: "Off", province: "By province", direct: "Specific dealerships", group: "Entire group" };
+const NOT_SENT = "Email delivery failed. Check the address, then use Send the link again.";
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id];
 const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
 const wrap = { ...row, flexWrap: "wrap", gap: 8 } as const;
@@ -97,7 +98,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         setUser(invited);
         onSaved?.(invited);
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
-          : "Email delivery failed. Ask the manager to request a password reset from the sign-in screen.");
+          : NOT_SENT);
       } });
   }
 
@@ -117,7 +118,17 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
     const saved = { ...person, email: result.email, scope_version: result.scope_version };
     setUser(saved);
     onSaved?.(saved);
-    setMessage("Email changed. They sign in with " + result.email + " from now on.");
+    setMessage("Email changed. They sign in with " + result.email + " from now on." +
+      (person.status === "invited" ? " The invitation link sent before no longer works: use Send the link again." : ""));
+  }
+
+  function resend(person: Person) {
+    setConfirm({ title: "Send the link again?",
+      message: person.email + " gets a new link to set their password. It works once, for 30 minutes. The link sent before stops working.",
+      run: async (generation) => {
+        const result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/invitation", { method: "POST", generation });
+        if (generation === authGeneration()) setMessage(result.invitation_sent ? "Invitation sent to " + person.email + ". The link expires in 30 minutes." : NOT_SENT);
+      } });
   }
 
   function changeStatus(person: Person) {
@@ -225,6 +236,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
           {!home && <View style={[section, wrap]}>
             <Button label="Edit details" testID="regional-edit" disabled={busy} onPress={() => void edit(user)} />
             <Button label="Change sign-in email" testID="regional-email" disabled={busy} onPress={() => setEmail(user.email)} />
+            {user.status === "invited" && <Button label="Send the link again" testID="regional-resend" disabled={busy} onPress={() => resend(user)} />}
             <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
           </View>}
         </Card>

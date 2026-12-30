@@ -463,6 +463,13 @@ async def _complete_setup(record: dict, user_id: str, new_password: str) -> None
                                    "users", user_id)
 
 
+async def too_many_links(email: str) -> bool:
+    """PASSWORD_RESET_MAX_PER_HOUR links, of any kind, have been made for this address in the last hour."""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    return await db.password_resets.count_documents({
+        "email": email, "created_at": {"$gte": cutoff.isoformat()}}) >= PASSWORD_RESET_MAX_PER_HOUR
+
+
 async def cancel_password_links(user_id: str) -> None:
     """Inside a transaction holding the account's row: every unused password link of the account stops working (#1611).
     The rows stay, so the hourly limit still counts them."""
@@ -530,12 +537,8 @@ async def _reset_link(email: str, request: Request) -> None:
     itself, the link and its e-mail. Neither the answer nor the time it takes says whether an address has an account."""
     try:
         # At most PASSWORD_RESET_MAX_PER_HOUR links an hour for one account, whoever asks.
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
-        recent_count = await db.password_resets.count_documents({
-            "email": email, "created_at": {"$gte": cutoff.isoformat()},
-        })
-        if recent_count >= PASSWORD_RESET_MAX_PER_HOUR:
-            logger.info("Password-reset rate-limited (%d in last hour)", recent_count)
+        if await too_many_links(email):
+            logger.info("Password-reset rate-limited")
             return
         user = await db.users.find_one(
             {"email": email},

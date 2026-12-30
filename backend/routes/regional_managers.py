@@ -527,20 +527,43 @@ class RegionalAccount(BaseModel):
     last_name: str = Field(min_length=1, max_length=80)
 
 
+async def _invitation_base() -> str:
+    """The address the invitation link opens, once email can be sent. 503 before anything is made or cancelled."""
+    from notifications.dispatch import email_ready
+    from routes.auth import _app_base_url_from_request
+    base = _app_base_url_from_request(None)
+    if not base or not await email_ready():
+        raise HTTPException(503, "Configure the application URL and invitation email service first.")
+    return base
+
+
+async def _send_invitation(base: str, email: str, token: str) -> bool:
+    from core.util import send_email
+    url = f"{base}/reset-password?token={token}"
+    link = html.escape(url, quote=True)
+    # The text part carries the same link: a client that shows only text must still be able to set the password.
+    return await send_email(to=email, subject="Your TradeApp regional manager invitation",
+                            html=('<p>You’ve been invited to join TradeApp as a regional manager.</p>'
+                                  '<p>Choose a password within 30 minutes. This link works once. '
+                                  'Set up two-factor authentication when you sign in.</p>'
+                                  f'<p><a href="{link}">Set your password</a></p>'
+                                  '<p>If you didn’t expect this invitation, ignore this email.</p>'),
+                            text="You’ve been invited to join TradeApp as a regional manager.\n\n"
+                                 "Choose a password within 30 minutes. This link works once. "
+                                 "Set up two-factor authentication when you sign in.\n\n"
+                                 f"Set your password: {url}\n\n"
+                                 "If you didn’t expect this invitation, ignore this email.")
+
 
 @router.post("/admin/regional-managers", status_code=201)
 async def create_regional_manager(payload: RegionalAccount, request: Request,
                                   current: dict = Depends(require_admin)):
     """Create a dedicated regional account with no dealership reach until assigned."""
-    from core.util import send_email
-    from notifications.dispatch import email_ready
-    from routes.auth import _app_base_url_from_request, issue_password_link
+    from routes.auth import issue_password_link
 
     if required := step_up(request):
         return required
-    base = _app_base_url_from_request(None)
-    if not base or not await email_ready():
-        raise HTTPException(503, "Configure the application URL and invitation email service first.")
+    base = await _invitation_base()
     # The account has no known password until the recipient sets their own.
     hashed = await asyncio.to_thread(hash_password, secrets.token_urlsafe(32))
     uid, email = str(uuid.uuid4()), payload.email.lower()
@@ -566,21 +589,31 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
         await governance.record("regional_manager.created", "Dedicated Regional Manager account created with empty scope",
                                 entity_type="users", entity_id=uid, db=db, must_commit_with_change=True)
         _, token = await issue_password_link({"id": uid, "email": email}, request, invitation=True)
-    url = f"{base}/reset-password?token={token}"
-    link = html.escape(url, quote=True)
-    # The text part carries the same link: a client that shows only text must still be able to set the password.
-    sent = await send_email(to=email, subject="Your TradeApp regional manager invitation",
-                            html=('<p>You’ve been invited to join TradeApp as a regional manager.</p>'
-                                  '<p>Choose a password within 30 minutes. This link works once. '
-                                  'Set up two-factor authentication when you sign in.</p>'
-                                  f'<p><a href="{link}">Set your password</a></p>'
-                                  '<p>If you didn’t expect this invitation, ignore this email.</p>'),
-                            text="You’ve been invited to join TradeApp as a regional manager.\n\n"
-                                 "Choose a password within 30 minutes. This link works once. "
-                                 "Set up two-factor authentication when you sign in.\n\n"
-                                 f"Set your password: {url}\n\n"
-                                 "If you didn’t expect this invitation, ignore this email.")
-    return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": sent}
+    return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": await _send_invitation(base, email, token)}
+
+
+@router.post("/admin/regional-managers/{user_id}/invitation")
+async def resend_invitation(user_id: str, request: Request, current: dict = Depends(require_admin)):
+    """Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611)."""
+    from routes.auth import cancel_password_links, issue_password_link, too_many_links
+
+    if required := step_up(request):
+        return required
+    base = await _invitation_base()
+    await docstore.prepare(db, ["users", "audit_events", "password_resets"])
+    async with docstore.transaction(db):
+        target = await _lock_manager(user_id, request, current)
+        if target.get("active") is not True:
+            raise HTTPException(409, "Restore this account before sending the link.")
+        if target.get("invitation_pending") is not True:
+            raise HTTPException(409, "They have already set a password. They can use Forgot password on the sign-in screen.")
+        if await too_many_links(target["email"]):
+            raise HTTPException(429, "Three links have gone to this address in the last hour. Try again later.")
+        await cancel_password_links(user_id)
+        await governance.record("regional_manager.invited_again", "Sent a regional manager's invitation again",
+                                entity_type="users", entity_id=user_id, db=db, must_commit_with_change=True)
+        _, token = await issue_password_link({"id": user_id, "email": target["email"]}, request, invitation=True)
+    return {"invitation_sent": await _send_invitation(base, target["email"], token)}
 
 
 @router.post("/admin/regional-managers/preview")

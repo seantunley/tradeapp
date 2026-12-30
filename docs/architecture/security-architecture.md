@@ -728,7 +728,7 @@ The help desk's page draws the normal sign-in form, so passwords, passkeys, the 
 
 Whoever holds the sign-in address can reset the password, so both changes need a passkey or code used in the last 10 minutes, checked again under the row locks. A help desk user's email is changed with their access (`PUT /api/helpdesk/staff/{user_id}`), by a security operator with a reason. A regional manager's has its own route (`PUT /api/admin/regional-managers/{user_id}/email`), for any admin. The address is stored in lower case. One that another account has, an archived one included, gets 409, and the unique index decides between two changes at the same moment. In the same transaction every session ends, unused password and invitation links are cancelled, and the named audit event says that the email changed, without the address. An admin's own email can't be changed.
 
-A password link works only while the account still has the address it was sent to. `POST /api/auth/reset-password` checks that under the account's lock, for every kind of account, so a link made while the address was being changed fails too. [Tests](../../backend/tests_docstore/test_staff_corrections.py) cover both roles.
+A password link works only while the account still has the address it was sent to. `POST /api/auth/reset-password` checks that under the account's lock, for every kind of account, so a link made while the address was being changed fails too. Sending a regional manager's invitation again needs the same recent passkey or code, cancels the earlier link in the same transaction and counts towards the three links an address may get in an hour. [Tests](../../backend/tests_docstore/test_staff_corrections.py) cover both roles.
 
 ## Revision history
 
