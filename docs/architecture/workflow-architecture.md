@@ -876,6 +876,10 @@ The step shows one block for each service the car should have had by its mileage
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
 
+## Moving a person and reopening an application (#1612)
+
+An admin moves a person from their page in Cockpit > Accounts: choose the new dealership, confirm, and pass the sign-in check. The person signs in again and starts there with neither Manager nor Give Cover. What stays behind and what is refused is in [tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612). A declined application can be reopened from the Declined filter until its purge date, and the applicant's email and dealership name can be corrected on Accept ([onboarding](../modules/dealer-onboarding.md#putting-an-application-right-1612)).
+
 ## Taking an answer or a buyer back (#1613)
 
 - **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.

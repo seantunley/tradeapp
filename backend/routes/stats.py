@@ -12,13 +12,12 @@ from core import live_changes
 from core.auth import get_current_user, require_admin
 from core.config import ARCHIVE_AFTER_DAYS
 from core.db import db
-from core.dealerships import _get_user_dealership_id
-from core.tenancy import visible_dealerships
 from core.deals import auto_expire_pending_deal_outcomes
 from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
-from core.vehicle_page import OutcomePage, outcome_ids
+from core.vehicle_page import OutcomePage, outcome_ids, scope_sql
+from routes.submissions import my_submissions_scope
 
 router = APIRouter()
 
@@ -109,17 +108,12 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
     # either priced OR has an explicit deal.done value.
     scope: dict = {}
     if role != "admin":
-        my_dship = await _get_user_dealership_id(current)
-        # Legacy submissions without dealership_id fall back to the ownership check.
-        scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, {"dealer_id": current.get("id")}]
-                 } if my_dship else {"dealer_id": current.get("id")}
+        scope = await my_submissions_scope(current)  # never the caller's cars of another dealership (#1612)
 
     cars = db.submissions
     pool = await cars._conn_pool()
     where = cars._where()
-    mine = cars._filter_sql(where, scope) if scope else "true"
-    if not mine or not where.exact:
-        raise RuntimeError("the caller's cars can't be told in SQL")
+    mine = scope_sql(where, scope) if scope else "true"
     where.args.append((datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat())
     async with docstore._acquire(pool) as conn:
         row = await conn.fetchrow(f"""
@@ -216,9 +210,7 @@ async def _recent_outcomes(current: dict) -> tuple[dict, dict, str]:
     }
     scope: dict = {}
     if current.get("role") != "admin":
-        scope = {"dealer_id": current.get("id")}
-        if await _get_user_dealership_id(current):
-            scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, scope]}
+        scope = await my_submissions_scope(current)
         query["$and"].append(scope)
     return query, scope, ninety_days_ago
 

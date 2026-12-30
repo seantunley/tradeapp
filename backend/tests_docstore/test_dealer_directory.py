@@ -53,8 +53,11 @@ def test_directory_name_cursor_pending_dates_and_search_validation(monkeypatch):
             {"id": "old", "status": "new", "email": "old@example.com", "created_at": "2026-01-01"},
             {"id": "exists", "status": "new", "email": "A@example.com", "created_at": "2026-01-03"},
         ])
-        first = (await api.get(path + "/applications?limit=1", headers=headers)).json()
-        assert first["applications"][0]["role"] == "sales"
-        second = (await api.get(path + "/applications", params={"after": first["next_after"]}, headers=headers)).json()
-        assert [r["id"] for r in second["applications"]] == ["old"]
+        # One whose email already has an account is listed and marked, in its place in the paging (#1612).
+        cursor, listed = "", []
+        for _ in range(3):
+            page = (await api.get(path + "/applications", params={"limit": 1, "after": cursor}, headers=headers)).json()
+            listed += [(r["id"], r["has_account"], r["role"]) for r in page["applications"]]
+            cursor = page["next_after"]
+        assert listed == [("exists", True, None), ("new", False, "sales"), ("old", False, None)] and cursor is None
     run(monkeypatch, scenario)

@@ -413,6 +413,10 @@ A report built after the car is completed reads its recon photos from the same m
 
 When the dealer ticked the services due by the car's mileage, the [Trust Report](../../backend/pdf_valuation/service.py) prints "Services done" and, when any are missing, "Not in the book" with the service history, in the words the app uses. Nothing is printed when the dealer skipped them. The record is part of what a report is built from, so a stored version doesn't change and the next request builds a new one.
 
+## Whose cars Deal outcomes and VIN reports show (#1612)
+
+[Deal outcomes](../../backend/routes/stats.py), [Stock](../../backend/routes/stock.py) and [VIN reports](../../backend/routes/vin_reports.py) show a person's own rows only at the dealerships they belong to now, as My Valuations does. Before, a row they made was found by their id alone, so it would have followed them when they were moved ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)). Admins see everything, as before.
+
 ## A warranty nobody answered (#1613)
 
 The Trust Report prints "Not answered" for a factory warranty with an empty status. The older yes/no field beside it is read only for a car saved before the status existed, so an unanswered warranty no longer prints as "Expired / None". Stored PDF versions stay as they were printed.

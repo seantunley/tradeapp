@@ -64,6 +64,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "user.archived": ("Users and dealers", "A user was archived"),
     "user.restored": ("Users and dealers", "An archived user was restored"),
     "user.deleted": ("Users and dealers", "A user was moved to the trash"),
+    "user.moved": ("Users and dealers", "An admin moved a user to another dealership"),
     "user.permissions_changed": ("Users and dealers", "A user's permissions or pricing-agent status changed"),
     "dealership.created": ("Users and dealers", "A dealership was created"),
     "dealership.changed": ("Users and dealers", "A dealership's details changed"),
@@ -71,6 +72,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "account.deleted": ("Users and dealers", "A user deleted their own account"),
     "application.accepted": ("Users and dealers", "An admin accepted a dealer application and created its accounts"),
     "application.declined": ("Users and dealers", "An admin declined a dealer application"),
+    "application.reopened": ("Users and dealers", "An admin reopened a declined dealer application"),
     "application.info_requested": ("Users and dealers", "An admin asked a dealer applicant for more information"),
     "application.info_received": ("Users and dealers", "A dealer applicant replied with the information asked for"),
     "partner.client_created": ("Partner API", "A partner API client was created"),
@@ -126,10 +128,10 @@ RETIRED: dict[str, tuple[str, str]] = {
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
-    "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
+    "user.restored", "user.deleted", "user.moved", "user.permissions_changed", "dealership.created", "dealership.changed",
     "account.deleted", "auth.password_reset", "auth.password_setup", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
-    "application.accepted", "application.declined", "application.info_requested", "application.info_received",
+    "application.accepted", "application.declined", "application.reopened", "application.info_requested", "application.info_received",
     "dealership.document_removed",
     # #326
     "cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "cover.accepted", "cover.declined",

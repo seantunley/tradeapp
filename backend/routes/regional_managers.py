@@ -188,10 +188,11 @@ async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120
 @router.get("/admin/dealer-directory/applications")
 async def dealer_applications(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                               province: str = Query("", max_length=40), after: str = Query("", max_length=2048),
-                              limit: int = Query(50, ge=1, le=100), status: str = Query("", pattern=r"^(|new|needs_info)$"),
+                              limit: int = Query(50, ge=1, le=100), status: str = Query("", pattern=r"^(|new|needs_info|declined)$"),
                               current: dict = Depends(require_admin)):
     """Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those
-    waiting for the applicant's answer (#724); a reference (AP-1A2B3C4D) finds its application."""
+    waiting for the applicant's answer (#724), or shows the declined ones, with their reason, until they are purged
+    (#1612); a reference (AP-1A2B3C4D) finds its application."""
     response.headers["Cache-Control"] = "private, no-store"
     stamp, last = read_cursor(after)
     await docstore.prepare(db, ("access_requests", "users"))
@@ -202,15 +203,17 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
                doc->>'role' AS role, doc->>'referral_code' AS referral_code,
                (doc ? 'onboarding_details_enc') AS full_application, (doc ? 'last_reply_at') AS answered,
+               -- shown, not hidden (#1612): it can only be declined (onboarding.onboarding_accept refuses it)
+               EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')) AS has_account,
+               doc->>'decided_at' AS decided_at, doc->>'decline_reason' AS decline_reason,
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
-        WHERE doc->>'status' IN ('new', 'pending', 'under_review', 'needs_info')
+        WHERE doc->>'status' = ANY(CASE WHEN $7::text = 'declined' THEN ARRAY['declined']
+                                        ELSE ARRAY['new', 'pending', 'under_review', 'needs_info'] END)
           AND ($7::text = '' OR doc->>'status' = $7)
           -- past its purge date it can't be decided (onboarding.open_filter), so it isn't listed (#724 review)
           AND (NOT doc ? 'purge_at' OR (doc->>'purge_at') COLLATE "C" > $6)
           AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
-          AND NOT EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')
-                          AND coalesce(u.doc->>'deleted_at','') = '')
           AND ($2::text = '' OR doc->>'province' = $2)
           AND ($3::text = '' OR strpos(lower(concat_ws(' ', doc->>'dealership', doc->>'first_name',
                                                        doc->>'surname', doc->>'email', doc->>'id')), lower($3)) > 0)

@@ -575,6 +575,7 @@ An admin session can stay open for hours. A stolen or forgotten one could make i
 | Reset a dealer's password | `POST /api/admin/dealers/{id}/password` |
 | Change the email a dealer signs in with (its other details save without the check) | `PATCH /api/admin/dealers/{id}` |
 | Add a person, or accept an application | `POST /api/admin/dealerships/{id}/users`, `POST /api/admin/onboarding/{id}/accept` |
+| Move a person to another dealership (#1612) | `POST /api/admin/dealers/{id}/move` |
 | Manager, Give Cover and group manager rights | `PATCH /api/admin/users/{id}/permissions`, `PATCH .../pricing-agent`, `PUT .../dealer-group` |
 | Create or replace a partner key, or switch a revoked partner on again (#1499) | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key`, with `restore: true` for a revoked one |
 | Delete a record for good | `POST /api/admin/trash/{id}/purge` |

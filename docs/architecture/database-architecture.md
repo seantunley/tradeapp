@@ -764,6 +764,10 @@ The first admin account that startup creates in an empty database is labelled "T
 
 No table or index changes and nothing is backfilled. A new car's row gains one small value, `loaded_location` (about 120 bytes), written in the insert that saves the car, so there is no extra statement. An edited car copies it from the version it replaces.
 
+## Moving people and correcting applications (#1612)
+
+No table or index was added or changed. [The move](../../backend/routes/admin_dealers.py) sets `users.dealership_id`, `company_info`, the permission flags and `sa_id_number_enc`, raises `scope_version`, removes the group links that no longer fit, and gives the person's own `submissions`, `stock_items` and `vin_report_orders` rows without a `dealership_id` the old one. `access_requests` gains `reopened_at`; an accepted application may hold a corrected `email` and `dealership`. Deal outcomes and VIN reports add the dealership to reads that already used the person's id, so they read the same rows or fewer.
+
 ## Revision history
 
 | Date | Version | Change |

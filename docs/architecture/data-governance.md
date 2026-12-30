@@ -330,6 +330,12 @@ New log findings, reports and business events spell the brand "TradeApp"; stored
 
 `loaded_location` can say where a person was, so it is personal data. It is kept on the car record with the same trash and retention, and is shown to admins only. A draft holds it too, until the draft is sent or deleted: [move_to_trash](../../backend/trash.py) leaves it out, because the trash keeps drafts indefinitely. The permanent audit trail never copies it from either record (`AUDIT_OMIT_FIELDS` in [governance](../../backend/governance.py)). The dealer is told on Submit's vehicle step, and the device asks for permission. The [privacy policy](../privacy-policy.md) names it in section 3.2, gives its purpose in section 4 (checking the province given for a vehicle; owner, 28 December 2026) and lists the permission in section 12. Admins make that check by eye; the app doesn't compare the two.
 
+## Moving a person, and declined applications (#1612)
+
+When an admin moves a person to another dealership ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)), their valuations, stock and reports stay with the old dealership and they stop reading them. Their saved drafts go to the trash under the old dealership, where an admin can restore or purge them. The ID number is sealed again for the new dealership inside the same transaction and is never shown or logged.
+
+Declined applications are now listed for admins, with the reason, until their existing 180-day purge. Reopening one does not extend it. Correcting an applicant's email or dealership name replaces the value on the application, and the audit entry names the fields only.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -403,6 +403,10 @@ The admin's [invoice list](../../backend/billing/api.py) sorts in PostgreSQL and
 
 New invoice files are named `TradeApp_Tax_Invoice_<number>.pdf`, and invoices, notices and billing screens spell the brand "TradeApp". Amounts, numbering, charges and holds are unchanged. An invoice already sealed keeps the spelling it was issued with.
 
+## Moving a person changes no charge (#1612)
+
+A charge is recorded for the dealership a report was ordered at. Moving a person to another dealership ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)) leaves those orders, and so their charges, with the old one. What the person orders afterwards is for the new one.
+
 ## Revision history
 
 | Date | Change | Scope |

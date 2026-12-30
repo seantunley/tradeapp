@@ -440,6 +440,7 @@ ACCESS = {
         GET /api/admin/onboarding/{application_id}
         POST /api/admin/onboarding/{application_id}/decline
         GET /api/admin/onboarding/{application_id}/documents/{document_id}
+        POST /api/admin/onboarding/{application_id}/reopen
         POST /api/admin/onboarding/{application_id}/request-info
         GET /api/admin/partner-clients
         PATCH /api/admin/partner-clients/{client_id}
@@ -526,6 +527,7 @@ ACCESS = {
         """),
     # The second factor again when it is more than 10 minutes old.
     "admins, just signed in": (("admin", "security operator"), """
+        POST /api/admin/dealers/{dealer_id}/move
         POST /api/admin/dealers/{dealer_id}/password
         POST /api/admin/dealerships/{dealership_id}/users
         PUT /api/admin/notifications/providers/bulksms/credentials

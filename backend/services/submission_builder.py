@@ -81,8 +81,8 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
-    if mark and (mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id
-                 or prior.get("dealership_id") != await _get_user_dealership_id(current)):
+    if prior.get("dealership_id") != await _get_user_dealership_id(current) or mark and (
+            mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id):
         other, ref = other_vehicle(prior, named(payload)), prior.get("reference") or ""
         raise HTTPException(409, {
             "code": "already_submitted", "id": prior["id"], "reference": ref, "other_vehicle": other,
