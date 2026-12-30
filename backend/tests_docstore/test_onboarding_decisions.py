@@ -109,6 +109,39 @@ def test_accept_into_existing_dealership_and_name_clash(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_accept_with_a_corrected_email_and_dealership_name(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        ref = await _application(db, email="jacques@platwheels.co.zq", dealership="Platnum Wheels")
+        path = f"/api/admin/onboarding/{ref}/accept"
+        for wrong in ({"email": "not an address"}, {"dealership": "P"}, {"dealership": "Two\nLines"}, {"dealership": "<b>Bold</b>"}):
+            assert (await api.post(path, headers=admin, json=wrong)).status_code == 422, wrong
+        # The corrected address and name meet the same checks as the application's own.
+        taken = await api.post(path, headers=admin, json={"email": "A@example.com"})
+        clash = await api.post(path, headers=admin, json={"dealership": "a motors"})
+        assert taken.status_code == 409 and "already has an account" in taken.json()["detail"]
+        assert clash.status_code == 409 and clash.json()["dealership_id"] == "DA"
+        row = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert (row["status"], row["email"], row["dealership"]) == ("new", "jacques@platwheels.co.zq", "Platnum Wheels")
+        done = await api.post(path, headers=admin, json={"email": " Jacques@platwheels.co.za ", "dealership": "Platinum Wheels"})
+        assert done.status_code == 200, done.text
+        assert done.json()["user"]["email"] == "jacques@platwheels.co.za" and done.json()["dealership"]["name"] == "Platinum Wheels"
+        user = await db.users.find_one({"id": done.json()["user"]["id"]}, {"_id": 0})
+        assert user["email"] == "jacques@platwheels.co.za" and user["company_info"]["company_name"] == "Platinum Wheels"
+        row = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert (row["email"], row["dealership"]) == ("jacques@platwheels.co.za", "Platinum Wheels")
+        [event] = await db.audit_events.find({"event": "application.accepted"}, {"_id": 0}).to_list(None)
+        assert event["details"]["corrected"] == ["dealership", "email"] and "platwheels" not in str(event).lower()
+        # Sent back as they were, nothing counts as corrected.
+        same = await _application(db, email="Same@example.com", dealership="Same Motors")
+        await api.post(f"/api/admin/onboarding/{same}/accept", headers=admin, json={"email": "same@example.com", "dealership": "Same Motors"})
+        [event] = await db.audit_events.find({"event": "application.accepted", "entity_id": same}, {"_id": 0}).to_list(None)
+        assert "corrected" not in event["details"]
+
+    run(monkeypatch, scenario)
+
+
 def test_decline_records_the_reason_and_creates_nothing(monkeypatch):
     async def scenario(api, tokens, db):
         await _prepare(monkeypatch, db)

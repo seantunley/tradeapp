@@ -66,6 +66,8 @@ function AcceptForm({ applicant, close, hold, onDone }:
   const [manager, setManager] = useState(managerByRole(applicant.role));
   const [cover, setCover] = useState(false);
   const [existing, setExisting] = useState<{ id: string; name: string } | null>(null);
+  const [email, setEmail] = useState(applicant.email);
+  const [dealership, setDealership] = useState(applicant.dealership);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Accepted | null>(null);
@@ -87,7 +89,9 @@ function AcceptForm({ applicant, close, hold, onDone }:
     try {
       const res: Accepted = await apiFetch(`/api/admin/onboarding/${encodeURIComponent(applicant.id)}/accept`, {
         method: "POST", generation: asked,
-        body: JSON.stringify({ manager, cover_agent: cover, ...(existing ? { dealership_id: existing.id } : {}) }),
+        body: JSON.stringify({ manager, cover_agent: cover,
+          ...(email.trim() !== applicant.email ? { email: email.trim() } : {}),
+          ...(existing ? { dealership_id: existing.id } : dealership.trim() !== applicant.dealership ? { dealership: dealership.trim() } : {}) }),
       });
       if (asked !== authGeneration()) return; // another session by now: nothing of this is shown to it
       onDone();
@@ -105,7 +109,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
       const taken = e?.status === 409 && e?.data?.dealership_id;
       if (taken && !existing) setExisting({ id: e.data.dealership_id, name: e.data.dealership_name });
       setError(taken && !existing
-        ? `A dealership named ${e.data.dealership_name} already exists. Accept again to add ${name} to it, or cancel and rename one first.`
+        ? `A dealership named ${e.data.dealership_name} already exists. Accept again to add ${name} to it, or cancel and give the new one another name.`
         // Opened after a fresh sign-in check that has since run out. Checking again here would close this form.
         : needsStepUp(e) ? "Your sign-in check has run out. Close this and choose Accept again."
           : e?.message || "Couldn't accept the application. Try again.");
@@ -154,13 +158,17 @@ function AcceptForm({ applicant, close, hold, onDone }:
   return (
     <DialogFrame title="Accept application"
       message={existing
-        ? `Adds ${name} (${applicant.email}) to the existing dealership ${existing.name} as a dealer.`
-        : `Creates the dealership ${applicant.dealership} from this application, and a dealer account for ${name} (${applicant.email}).`}
+        ? `Adds ${name} to the existing dealership ${existing.name} as a dealer.`
+        : `Creates a dealership from this application, and a dealer account for ${name}. Correct a mistyped email or name here first.`}
       actions={<>
         <DialogButton label="Cancel" kind="cancel" onPress={close} disabled={busy} testID="accept-cancel" />
         <DialogButton label={busy ? "Accepting…" : existing ? "Add to " + existing.name : "Accept"} kind="primary"
-          onPress={() => { void send(); }} disabled={busy} testID="accept-confirm" />
+          onPress={() => { void send(); }} disabled={busy || !email.trim() || (!existing && !dealership.trim())} testID="accept-confirm" />
       </>}>
+      <DialogField label="Email (their sign-in, and where the link goes)" value={email} maxLength={254} editable={!busy}
+        keyboardType="email-address" onChangeText={(v) => { setEmail(v); setError(null); }} testID="accept-email" />
+      {existing ? null : <DialogField label="Dealership name" value={dealership} maxLength={120} editable={!busy} autoCapitalize="words"
+        onChangeText={(v) => { setDealership(v.replace(/[\r\n]/g, " ")); setError(null); }} testID="accept-dealership" />}
       <Toggle label="Manager" hint="Manage the team's valuations and see the dealership's figures." value={manager}
         set={setManager} disabled={busy} testID="accept-manager" />
       <Toggle label="Give Cover" hint="Give cover on other dealerships' cars for this dealership." value={cover}

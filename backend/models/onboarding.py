@@ -1,7 +1,7 @@
 """Bounded dealer application data; incomplete drafts never imply acceptance."""
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from models.registration import PROVINCES
 
@@ -159,11 +159,22 @@ class DocumentRemoval(BaseModel):
 
 
 class AcceptApplication(BaseModel):
-    """An admin's acceptance: a new dealership from the application unless an existing one is named."""
-    model_config = ConfigDict(extra="forbid", strict=True)
+    """An admin's acceptance: a new dealership from the application unless an existing one is named. `email` and
+    `dealership` put right what the applicant typed (#1612), held to the application's own rules
+    (routes/access_requests.AccessRequestIn); left out, the application's stand."""
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    email: Optional[EmailStr] = None
+    dealership: Optional[str] = Field(default=None, min_length=2, max_length=120)
     dealership_id: Optional[str] = Field(default=None, min_length=1, max_length=100, pattern=r"^[^\x00]*$")
     manager: bool = False
     cover_agent: bool = False
+
+    @field_validator("dealership")
+    @classmethod
+    def one_line(cls, value):
+        if value and any(c in value for c in "\r\n\x00<>"):
+            raise ValueError("Use plain text on one line.")
+        return value
 
 
 class DeclineApplication(BaseModel):

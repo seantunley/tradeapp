@@ -604,6 +604,9 @@ _DECISION_FIELDS = {"_id": 0, "id": 1, "status": 1, "email": 1, "first_name": 1,
                     "documents": 1, "info_requests": 1, "reopened_at": 1}
 
 
+_HAS_ACCOUNT = "That email already has an account. Check the address, or decline this application instead."
+
+
 def open_filter(now: str) -> dict:
     """Undecided and not past its purge date (a row without one, from before retention, counts as open)."""
     return {"status": {"$in": OPEN_STATUSES}, "$or": [{"purge_at": {"$exists": False}}, {"purge_at": {"$gt": now}}]}
@@ -643,7 +646,7 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
     applicant gets a welcome email whose single-use set-up link lets them choose their own password (#1130), queued
     in the same transaction, and no password is returned: nobody else ever knows it. `welcome_email` then means
     queued, not delivered: the delivery log shows what happened, and Reset password on the person's page is the
-    admin's recovery. Otherwise, as before, a generated password is returned once for the admin to give the
+    admin's recovery. A mistyped email or dealership name can be corrected in the same step (#1612). Otherwise, a generated password is returned once for the admin to give the
     applicant privately. Making an account needs a fresh second factor (#1459)."""
     if (ask := step_up(request)) is not None:
         return ask
@@ -659,11 +662,17 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             # A suspension or archive either committed before (seen below) or waits for this acceptance (#724 review).
             await docstore.lock("dealership-write:" + body.dealership_id)
         await recheck_admin(current)
-        email = (row.get("email") or "").strip().lower()
+        # What the admin put right (#1612), before every check below: the account, its link and the kept application
+        # all use it. The event names the fields, never their values.
+        email, typed = (row.get("email") or "").strip().lower(), (row.get("dealership") or "").strip()
+        corrected = {**({"email": body.email.lower()} if body.email and body.email.lower() != email else {}),
+                     **({"dealership": body.dealership} if body.dealership and body.dealership != typed else {})}
+        row.update(corrected)
+        email = corrected.get("email", email)
         if not email:
             raise HTTPException(400, "This application has no email address, so no account can be made from it.")
         if await db.users.find_one({"email": email}, {"_id": 0, "id": 1}):
-            raise HTTPException(409, "That email already has an account. Decline this application instead.")
+            raise HTTPException(409, _HAS_ACCOUNT)
         details = open_data(row["onboarding_details_enc"], row["id"], "submitted") if row.get("onboarding_details_enc") else {}
         # Its supporting documents go on the dealership's file and stay there until an admin removes them (owner,
         # 15 Dec 2026, #728); the files themselves stay where they are in R2.
@@ -739,17 +748,18 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
         try:
             await db.users.insert_one(user)
         except DuplicateKeyError:  # the same email made at this moment by another request (unique email index)
-            raise HTTPException(409, "That email already has an account. Decline this application instead.")
+            raise HTTPException(409, _HAS_ACCOUNT)
         await business_events.emit("user.created", f"User created in dealership {site['id']} as dealer from an application",
                                    "users", user_id, dealership_id=site["id"], role="dealer")
         if filed:  # the dealership is now the only owner of these files: removing one there is final (#728 review)
             await db.access_requests.update_one({"id": row["id"]}, {"$unset": {"documents": ""}})
-        await _mark_decided(row, {"status": "accepted", "decided_by_admin_id": current["id"],
+        await _mark_decided(row, {**corrected, "status": "accepted", "decided_by_admin_id": current["id"],
                                   "dealership_id": site["id"], "user_id": user_id})
         from core import outside_sales
         await outside_sales.record_conversion(row)
         await business_events.emit("application.accepted", "Dealer application accepted", "access_requests", row["id"],
-                                   dealership_id=site["id"], user_id=user_id, new_dealership=not body.dealership_id)
+                                   dealership_id=site["id"], user_id=user_id, new_dealership=not body.dealership_id,
+                                   **({"corrected": sorted(corrected)} if corrected else {}))
         if welcome:  # commits with the account, or not at all
             welcome = bool(await notifications.notify(
                 "dealer_welcome", user_id=user_id, channel="email", key=f"welcome:{user_id}", actor_id=current["id"],

@@ -13,6 +13,7 @@ jest.mock("@/src/api", () => ({
     mockCalls.push({ path, method: o.method || "GET", body: o.body ? JSON.parse(o.body) : undefined });
     if (path.startsWith("/api/admin/dealer-directory/applications")) return { applications: mockRows, next_after: null };
     if (path.endsWith("/reopen")) { mockRows = []; return { status: "new" }; }
+    if (path.endsWith("/accept")) return { dealership: { id: "n", name: "A Motors" }, user: { id: "u", email: "x", name: "Thandi Nkosi" }, password: null };
     throw new Error("unexpected " + path);
   }),
 }));
@@ -52,4 +53,24 @@ test("a declined one shows its reason and is reopened after a confirmation", asy
   await act(async () => { buttons[1].onPress(); });
   await screen.findByText("No declined applications");
   expect(mockCalls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`/api/admin/onboarding/${mockRow.id}/reopen`]);
+});
+
+const accept = async () => {
+  await open();
+  await fireEvent.press(screen.getByTestId("application-accept-" + mockRow.id));
+  await screen.findByTestId("accept-confirm");
+};
+const accepted = () => mockCalls.filter((c) => c.path.endsWith("/accept")).map((c) => c.body);
+
+test("the email and dealership name are sent only when the admin corrects them", async () => {
+  await accept();
+  await fireEvent.press(screen.getByTestId("accept-confirm"));
+  await fireEvent.press(await screen.findByTestId("accept-done"));
+  await fireEvent.press(await screen.findByTestId("application-accept-" + mockRow.id));
+  await fireEvent.changeText(await screen.findByTestId("accept-email"), " thandi@example.com ");
+  await fireEvent.changeText(screen.getByTestId("accept-dealership"), "A Motors Sandton");
+  await fireEvent.press(screen.getByTestId("accept-confirm"));
+  await fireEvent.press(await screen.findByTestId("accept-done"));
+  expect(accepted()).toEqual([{ manager: true, cover_agent: false },
+    { manager: true, cover_agent: false, email: "thandi@example.com", dealership: "A Motors Sandton" }]);
 });
