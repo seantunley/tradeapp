@@ -25,8 +25,10 @@ type Item = Price & {
   id: string; revision: string; dealership_id: string; submitted_at: string; expires_at: string;
   vehicle: Vehicle; operation: string; label: string; checks: string[]; sources: Source[];
 };
-type Page = { rows: Item[]; more: boolean };
-type Decision = { item: Item; action: "approve" | "reject" };
+type Decided = Price & Pick<Item, "id" | "revision" | "vehicle" | "operation" | "label"> & {
+  status: "approved" | "rejected"; reviewed_at: string };
+type Page = { rows: Item[]; more: boolean; decided?: Decided[] };
+type Decision = { item: Item; action: "approve" | "reject" } | { item: Decided; action: "withdraw" };
 
 const day = (date: string) => sastLocaleDateString(date, "en-ZA", { day: "numeric", month: "short", year: "numeric" });
 const range = ({ low, high }: Price) => low === high ? formatZAR(low) : formatZAR(low) + " – " + formatZAR(high);
@@ -94,6 +96,23 @@ function Evidence({ item, choose, busy }: { item: Item; choose: (choice: Decisio
   </Card>;
 }
 
+function RecentlyDecided({ items, choose, busy }: { items: Decided[]; choose: (choice: Decision) => void; busy: boolean }) {
+  const { c, s } = useAdminUi();
+  return <Card title="Recently decided" description="Withdraw a wrong decision to put the evidence back for review. Nothing is looked up again." testID="recon-decided">
+    {items.map((item, i) => <View key={item.id} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12,
+      paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: c.border }}>
+      <View style={{ flexGrow: 1, flexBasis: 240, gap: 3 }}>
+        <Text style={s.td}>{[item.label, item.operation !== "checks" && range(item)].filter(Boolean).join(" · ")}</Text>
+        <Text style={s.label}>{name(item.vehicle)}</Text>
+      </View>
+      <Badge tone={item.status === "approved" ? "ok" : "danger"} label={item.status === "approved" ? "Approved" : "Rejected"} />
+      <Text style={s.label}>{day(item.reviewed_at)}</Text>
+      <Button size="small" label="Withdraw" accessibilityLabel={`Withdraw the decision on ${item.label}, ${name(item.vehicle)}`}
+        testID={"withdraw-" + item.id} disabled={busy} onPress={() => choose({ item, action: "withdraw" })} />
+    </View>)}
+  </Card>;
+}
+
 function Queue({ generation }: { generation: number }) {
   const { s } = useAdminUi();
   const [query, setQuery] = useState({ offset: 0 });
@@ -113,14 +132,20 @@ function Queue({ generation }: { generation: number }) {
   const review = async (asked: number) => {
     if (!decision || posting.current || asked !== generation) return;
     const { action, item } = decision;
+    const withdrawing = decision.action === "withdraw";
     posting.current = true;
     setBusy(true);
     try {
-      const result = await apiFetch(`${BASE}/${encodeURIComponent(item.id)}/review`, {
-        generation, method: "POST", body: JSON.stringify({ decision: action, revision: item.revision }),
+      const made = withdrawing ? (decision.item.status === "approved" ? "approve" : "reject") : action;
+      const result = await apiFetch(`${BASE}/${encodeURIComponent(item.id)}/${withdrawing ? "withdraw" : "review"}`, {
+        generation, method: "POST", body: JSON.stringify({ decision: made, revision: item.revision }),
       });
-      const expected = action === "approve" ? "approved" : "rejected";
+      const expected = withdrawing ? "review" : action === "approve" ? "approved" : "rejected";
       if (result?.status !== expected) throw new Error();
+      if (withdrawing) {
+        open(0, `${item.label} is back for review.`);
+        return;
+      }
       const last = page?.rows.length === 1 && !page.more;
       open(last ? Math.max(0, query.offset - LIMIT) : query.offset, `${item.label} ${expected}.`);
     } catch (err) {
@@ -135,6 +160,7 @@ function Queue({ generation }: { generation: number }) {
     }
   };
   const approve = decision?.action === "approve";
+  const withdrawn = decision?.action === "withdraw" ? decision.item.status : null;
   const checks = decision?.item.operation === "checks";
   return <AdminPage scroll testID="recon-review">
     <PageHeader title="Recon review" description="Check vehicle, region, date and repairer. Dealers may already see a provisional average from multiple sites."
@@ -151,14 +177,20 @@ function Queue({ generation }: { generation: number }) {
         <Text style={s.label}>Page {1 + query.offset / LIMIT} · {page.rows.length} awaiting review on this page</Text>
         {page.rows.map(item => <Evidence key={item.id} item={item} choose={choose} busy={busy} />)}
       </View>}
-    {decision && <ActionDialog visible title={approve ? "Approve this evidence?" : "Reject this evidence?"}
+    {!loading && !!page?.decided?.length && <View style={{ marginTop: 14 }}>
+      <RecentlyDecided items={page.decided} choose={choose} busy={busy} />
+    </View>}
+    {decision && <ActionDialog visible title={withdrawn ? "Withdraw this decision?" : approve ? "Approve this evidence?" : "Reject this evidence?"}
       message={[name(decision.item.vehicle), decision.item.label, !checks && range(decision.item)].filter(Boolean).join(" · ")}
-      note={!approve ? "Exclude this evidence from future estimates. Accepted costs stay unchanged." : checks
+      note={withdrawn === "approved"
+        ? "Dealerships stop seeing this evidence at once, the copy shared with others included, until it is approved again. Accepted costs stay unchanged."
+        : withdrawn ? "The evidence goes back for review. Dealers may see a provisional average from multiple sites meanwhile."
+        : !approve ? "Exclude this evidence from future estimates. Accepted costs stay unchanged." : checks
         ? "Confirm that the cited sources support each suggested check for this vehicle."
-        : decision.item.sources.some(source => source.guide)
+        : "sources" in decision.item && decision.item.sources.some(source => source.guide)
         ? "Check the work, unit and amount on each page. Reject mismatches or starting prices. Guide prices stay indicative after approval."
         : "Confirm comparable South African fitted prices including VAT, labour and the correct parts and repair scope."}
-      confirmLabel={approve ? "Confirm approval" : "Confirm rejection"} generation={generation}
+      confirmLabel={withdrawn ? "Withdraw decision" : approve ? "Confirm approval" : "Confirm rejection"} generation={generation}
       onClose={() => choose(null)} run={review} testPrefix="recon-review" />}
   </AdminPage>;
 }

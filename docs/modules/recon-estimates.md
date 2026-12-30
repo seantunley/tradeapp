@@ -120,8 +120,9 @@ Paths below include the API prefix. Requests require authentication and the appr
 | GET `/api/recon/actuals/{submission_id}` | Managers load completed condition lines and any saved actuals. |
 | PUT, DELETE `/api/recon/actuals/{submission_id}/{index}` | Save or remove an invoice line with the cost and condition revisions. |
 | GET `/api/recon/summary` | Managers compare actuals and estimates by vehicle, agent and supplier. Variance equals actual less estimated. Margin impact reverses that sign. |
-| GET `/api/admin/recon-research` | Administrators list outstanding reviews using offset and limit, default 20 and maximum 50. |
+| GET `/api/admin/recon-research` | Administrators list outstanding reviews using offset and limit, default 20 and maximum 50. The first page also carries `decided`: at most the 20 newest decisions still in force (#1614). |
 | POST `/api/admin/recon-research/{item_id}/review` | Submit revision and decision. The transaction records `recon.research.approved` or `recon.research.rejected`. |
+| POST `/api/admin/recon-research/{item_id}/withdraw` | Submit revision and the decision being taken back. Returns the item to the queue and records `recon.research.withdrawn`. A decision that changed or expired returns 409. |
 
 Unknown input fields and contradictory all-clear marks fail validation. A forbidden role or scope returns 403. On a 409, reload the affected record and reconcile the edit.
 
@@ -149,9 +150,11 @@ One research request claims up to eight missing items including checks. The clie
 
 A claim lasts two minutes. A late worker must still own the current unexpired revision. Search results without eligible evidence cache for three days. A failed request cools down for five minutes. Review evidence expires within 30 days, shortened to seven days for any group containing a guide or sooner at the first price age limit. Rejected evidence stays out of estimates. A dealer can enter costs manually at any time.
 
+A wrong decision can be withdrawn while its evidence has not expired (#1614). The item goes back to the queue with the same evidence, revision and expiry. A withdrawn approval is marked `withdrawn`, so its prices are not shown even provisionally until staff decide again. The same transaction deletes the copy shared with other dealerships, but only when that copy holds these prices: a later approval from another dealership may have replaced it. Prices are read from the table on every estimate, so nothing else holds a copy. Withdrawing buys no search, because the item still answers for its own dealership. Another dealership that used the shared copy has no price for that work afterwards, and its next inspection edit or manual request can search as usual.
+
 ## Monitoring and operations
 
-Check the [admin queue](../../mobile/src/features/admin-recon/ReconReview.tsx) for outstanding reviews. Verify each date, operation, source and unit before approval. Use the owner cost view for missing usage and research search counts. A missing amount can reflect insufficient evidence, a pending review or absent tyre size. Inspect these before requesting more research.
+Check the [admin queue](../../mobile/src/features/admin-recon/ReconReview.tsx) for outstanding reviews. Recently decided, under the queue, lists the newest decisions with Withdraw. Verify each date, operation, source and unit before approval. Use the owner cost view for missing usage and research search counts. A missing amount can reflect insufficient evidence, a pending review or absent tyre size. Inspect these before requesting more research.
 
 ## Deployment and recovery
 

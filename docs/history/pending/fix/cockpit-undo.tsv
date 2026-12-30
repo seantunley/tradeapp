@@ -1,0 +1,3 @@
+docs/modules/recon-estimates.md	| 2026-12-30 | {version} | Withdraw a recon review decision, the shared copy included (#1614). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Withdrawing a recon review decision needs no setting (#1614). Only the changed section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | Withdrawing a recon review decision buys no search (#1614). Only the changed section was checked. |

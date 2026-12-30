@@ -366,6 +366,63 @@ def test_service_cache_works_across_cars_and_only_publishes_after_review(monkeyp
 
 
 @database
+def test_a_withdrawn_decision_stops_being_used_at_once_and_looks_nothing_up(monkeypatch):
+    """#1614: a wrong approval goes back to the queue, its shared copy goes, and no price of it is shown meanwhile. A
+    wrong rejection goes back to the queue. No search is bought for either."""
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        car, peer = dict(CAR, body_type="SUV"), dict(USER, dealership_id="peer")
+        ops, calls = {"body_spray:bonnet": "Respray bonnet"}, []
+
+        async def web(*args):
+            calls.append(1)
+            urls = [SOURCE, "https://alternate.co.za/menu"]
+            result = output(*(dict(PRICE, operation="body_spray:bonnet", url=url) for url in urls))
+            result[0]["action"]["sources"] = [{"type": "url", "url": u} for u in urls]
+            return result
+        monkeypatch.setattr(rr, "_provider", web)
+        await rr.lookup(USER, car, ops, request=True)
+        await asyncio.gather(*rr._background)
+        listed = await rr.queue(Response(), 20, 0, ADMIN)
+        item, = listed["rows"]
+        assert listed["decided"] == [] and len((await rr.lookup(USER, car, ops))["rows"]) == 2  # provisional before review
+        say = {d: rr.Decision(decision=d, revision=item["revision"]) for d in ("approve", "reject")}
+
+        await rr.review(item["id"], say["approve"], ADMIN)
+        assert (await rr.lookup(peer, car, ops))["rows"]
+        listed = await rr.queue(Response(), 20, 0, ADMIN)
+        assert not listed["rows"] and [(d["id"], d["status"]) for d in listed["decided"]] == [(item["id"], "approved")]
+        assert not {"dealership_id", "sources", "reviewed_by"} & set(listed["decided"][0])
+        for bad in (say["reject"], rr.Decision(decision="approve", revision="a" * 32)):  # not the decision that stands
+            with pytest.raises(HTTPException) as exc:
+                await rr.withdraw(item["id"], bad, ADMIN)
+            assert exc.value.status_code == 409
+        assert (await rr.withdraw(item["id"], say["approve"], ADMIN)) == {"status": "review"}
+        assert await db.recon_research.find_one({"kind": "published"}) is None
+        assert not (await rr.lookup(peer, car, ops))["rows"]
+        for request in (False, True):
+            again = await rr.lookup(USER, car, ops, request=request)
+            assert again["status"] == "review" and again["rows"] == []  # not even provisionally
+        listed = await rr.queue(Response(), 20, 0, ADMIN)
+        assert listed["decided"] == [] and listed["rows"] == [item]
+        with pytest.raises(HTTPException):
+            await rr.withdraw(item["id"], say["approve"], ADMIN)
+
+        await rr.review(item["id"], say["reject"], ADMIN)
+        await rr.withdraw(item["id"], say["reject"], ADMIN)
+        assert [r["id"] for r in (await rr.queue(Response(), 20, 0, ADMIN))["rows"]] == [item["id"]]
+
+        # Another dealership's approval for the same work has replaced the shared copy: that one stays.
+        await rr.review(item["id"], say["approve"], ADMIN)
+        await db.recon_research.update_one({"kind": "published"}, {"$set": {"prices": [dict(low=5, high=5, as_of=None)]}})
+        await rr.withdraw(item["id"], say["approve"], ADMIN)
+        assert (await rr.lookup(peer, car, ops))["rows"][0]["low"] == 5
+        assert len(calls) == 1 and not rr._background
+        assert await db.audit_events.count_documents({"event": "recon.research.withdrawn"}) == 3
+    run(scenario)
+
+
+@database
 def test_indicative_allowance_is_not_a_quote_or_a_second_search(monkeypatch):
     async def scenario(db):
         from routes import recon

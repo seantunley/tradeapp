@@ -451,6 +451,7 @@ ACCESS = {
         POST /api/admin/public-submissions/{sub_id}/restore
         GET /api/admin/recon-research
         POST /api/admin/recon-research/{item_id}/review
+        POST /api/admin/recon-research/{item_id}/withdraw
         GET /api/admin/regional-managers
         POST /api/admin/regional-managers/preview
         GET /api/admin/regional-managers/{user_id}
