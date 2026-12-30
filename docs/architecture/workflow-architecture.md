@@ -892,6 +892,10 @@ An admin selects a proposed location and prepares a sponsored card in [Advertisi
 
 The [ads router](../../backend/routes/ads.py) locks the plan number and checks the revision before saving. A stale edit or removal requires refreshing. Moving a plan to Trash keeps its creative. Restoring requires an empty number. Original bookings keep their own duration rules and can supply an image to a separate draft without being extended. A legacy image correction defaults to zero months. Replacing a running legacy booking with another dealership preserves the old dates and picture in Trash until the slot is free for restoration.
 
+## A car with a police assigned VIN (#1632)
+
+A VIN that starts with AAPV changes no step: the car is submitted, covered, reported on and closed like any other. Its owner and the dealers pricing it see a badge and a note that its reports may miss earlier history, because every report is ordered on the new VIN. Nothing is stored for it and no order is blocked.
+
 ## Revision history
 
 | Date | Version | Change |

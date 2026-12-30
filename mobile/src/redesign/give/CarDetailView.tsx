@@ -10,6 +10,7 @@ import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PoliceVin } from "../PoliceVin";
 import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { C, useTokens } from "../tokens";
 import { useNow } from "../useNow";
@@ -105,6 +106,7 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
   const body1 = sub ? (
     <>
       <Identity sub={sub} columns={2} />
+      <PoliceVin vin={sub.vin} />
       <MileageIndicator sub={sub} />
       <ConditionService sub={sub} />
       <Recalls sub={sub} />

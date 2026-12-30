@@ -421,6 +421,10 @@ When the dealer ticked the services due by the car's mileage, the [Trust Report]
 
 The Trust Report prints "Not answered" for a factory warranty with an empty status. The older yes/no field beside it is read only for a car saved before the status existed, so an unanswered warranty no longer prints as "Expired / None". Stored PDF versions stay as they were printed.
 
+## A VIN the police assigned (#1632)
+
+`vin_cell` in [vehicle.py](../../backend/pdf_valuation/vehicle.py) prints the same **Police Assigned VIN** badge and note as the app under a VIN that starts with AAPV, in every edition of the Trust Report. The rule is `police_vin` in [vin.py](../../backend/core/vin.py). The older valuation cache gets a new fingerprint for these cars only, so `VALUATION_PDF_VERSION` did not change. Stored copies follow the builder's code as always. Reports sold by a supplier are not changed.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -8,6 +8,7 @@ import { km, reconRand } from "../format";
 import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
+import { PoliceVin } from "../PoliceVin";
 import { TrustReportButton } from "../TrustReportButton";
 import { ActionBar } from "../TabBar";
 import { C, HOME } from "../tokens";
@@ -206,6 +207,7 @@ export function AppDetail({
             onPress={onTrust}
           />}
           {d.historyMessage ? <Text style={p.meta}>{d.historyMessage}</Text> : null}
+          <PoliceVin vin={sub.vin} style={p.card} />
           <TradeFigures car={sub} />
           <View
             ref={panel}
