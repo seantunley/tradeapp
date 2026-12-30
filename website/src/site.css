@@ -53,7 +53,7 @@ p, li, dd { text-wrap: pretty; }
 .bar { position: sticky; z-index: 5; top: 0; display: flex; align-items: center; gap: clamp(12px, 1.6vw, 28px); height: var(--bar); padding: 0 var(--pad); background: var(--void); color: var(--white); --fg: var(--white); --field: transparent; --hover: var(--mist); --focus: var(--green); transition: background-color .25s, color .25s; }
 .logo { flex: none; margin-right: auto; }
 .logo img { height: calc(var(--bar) - 34px); width: auto; }
-.links { display: flex; gap: clamp(12px, 1.7vw, 30px); }
+.links { display: flex; gap: clamp(12px, 1.3vw, 26px); }
 .links a { padding: 10px 0; font-size: .9688rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .links a:hover, .menu a:hover, .foot nav a:hover { text-decoration: underline; }
 .burger { display: none; padding: 10px; margin-right: -10px; background: none; border: 0; cursor: pointer; }
@@ -355,6 +355,38 @@ details > p, details > ol { max-width: 60ch; padding-bottom: 22px; color: var(--
 .colophon a { margin-left: auto; display: flex; gap: 12px; align-items: center; text-decoration: none; font-weight: 600; }
 .colophon a span { display: grid; place-items: center; border: 1px solid #ffffff50; border-radius: 50%; width: 44px; height: 44px; font-size: 1.25rem; }
 .colophon a:hover span { color: var(--void); background: var(--green); }
+
+/* The sample stays legible at phone width without opening a PDF viewer. */
+.trust { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 7vw; padding: var(--gap) var(--pad); background: radial-gradient(ellipse at 82% 68%, #24473b, transparent 60%), #0b1414; }
+.home .trust-copy h2 { font-size: clamp(2.7rem, 5.6vw, 6.5rem); }
+.trust-copy h2 span { color: var(--green); }
+.trust-copy p { max-width: 46ch; margin-top: 20px; color: #d3dfda; }
+.trust-copy strong { color: white; }
+.trust-copy a { margin-top: 28px; }
+.trust-copy .example { margin-top: 14px; color: #b6c7c0; }
+.report-sheet { --line: #d8e0db; --soft: #465550; color: var(--ink); background: #fafbf8; padding: clamp(20px, 2.5vw, 48px); border-radius: 8px; border-top: 6px solid var(--brand); box-shadow: 0 30px 60px #0005; }
+.report-sheet header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; }
+.report-sheet header span, .report-label { font-size: .6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: #146548; }
+.report-sheet h3 { font-size: clamp(1.125rem, 1.6vw, 1.5rem); letter-spacing: -.04em; }
+.report-car { display: flex; align-items: center; gap: 5%; padding-block: 24px; border-block: 1px solid var(--line); margin: 18px 0 24px; }
+.report-car img { width: 36%; aspect-ratio: 1.5; object-fit: cover; border-radius: 4px; }
+.report-car p, .report-sheet dl, .report-sheet details p { font-size: .9375rem; line-height: 1.5; color: var(--soft); }
+.report-car h4 { margin-bottom: 5px; }
+.report-sheet summary { font-size: 1.0625rem; padding-block: 14px; }
+.report-sheet summary:is(:hover, :focus-visible), .report-sheet details[open] summary { color: #146548; }
+.report-sheet dl { display: grid; gap: 10px; padding-bottom: 18px; }
+.report-sheet dl div { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
+.report-sheet dd { font-weight: 600; color: var(--ink); }
+.does#trust-report .btn { margin-top: 20px; }
+@media (max-width: 900px) {
+  .trust { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .trust-copy p { max-width: 58ch; }
+}
+@media (max-width: 550px) {
+  .report-car { display: grid; gap: 14px; padding-block: 16px; }
+  .report-car img { width: 100%; aspect-ratio: 2; }
+  .report-sheet summary { font-size: 1rem; }
+}
 
 /* Trading desk and feature guide */
 .floor, .capabilities { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 8vw; align-items: center; padding: var(--gap) var(--pad); color: var(--fg); background: var(--bg); }

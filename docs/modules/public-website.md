@@ -17,6 +17,8 @@ flowchart LR
   Dist --> Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
   Visitor -->|Try a trade| Demo[Examples in page memory]
+  Visitor -->|Expand Trust Report| Sample[Static Hilux example]
+  Sample -->|Report options| Features[Features page]
   Visitor -->|Book a demo| Chat[WhatsApp message draft]
 ```
 
@@ -57,9 +59,10 @@ It follows one trade, in the order a dealer lives it: the problem, what it costs
 2. **Dealer messages** (`#why`). Five chats include the highest price in a voice note transcript. The visitor can replay or skip the sequence. The result compares their actual slider value to the highest cover, including when the offer is lower or equal.
 3. **Get cover** (`#get-cover`). The same four prices appear in the app screenshot. A positive overpayment is converted to whole months of subscription cost, rounded down.
 4. **Trading desk** (`#trading-desk`). Each example car retains its own replies and sale status until reload. The visitor can reveal the next price, accept the highest received price or restart a completed example. This simulation only offers the highest price for simplicity. In the app the dealer can accept any cover.
-5. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
-6. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. Eight expandable feature descriptions lead to related examples and product information.
-7. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
+5. **TradeApp Trust Report** (`#trust-report`). The fictional Hilux example reuses the opening photograph. Native disclosure controls show factory spec first and let the visitor expand ownership history and tyre and recall guidance together. There is no VIN lookup, report order or PDF generation on the website. The [report section rules](../../backend/core/trust_sections.py) distinguish existing photos and condition from optional reports. The [factory options](../../backend/pdf_valuation/factory_options.py) and [recall guidance](../../backend/pdf_valuation/market.py) explain what can be shown. The visitor should check recall status with the manufacturer using the VIN.
+6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
+7. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. Eight expandable feature descriptions lead to related examples and product information.
+8. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
 
 The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
 
@@ -118,8 +121,8 @@ Measured on 30 December 2026 in Chromium against the local server, uncompressed:
 
 | | Before pictures | On opening | Whole home page |
 | --- | ---: | ---: | ---: |
-| Computer, 1440 × 900 | 153 kB | 811 kB | 998 kB |
-| Phone, 390 × 844 at 3× | 153 kB | 563 kB | 1 047 kB |
+| Computer, 1440 × 900 | 158 kB | 651 kB | 1 003 kB |
+| Phone, 390 × 844 at 3× | 158 kB | 567 kB | 1 051 kB |
 
 These totals use decoded document and resource sizes, excluding audio. The static check counts only assets directly linked in HTML and omits the marker font referenced by CSS. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
 
@@ -129,6 +132,7 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 
 - Move the Hilux price to R 420 000, R 467 000 and R 485 000. Expect R 47 000 up, break even and R 18 000 down respectively.
 - Reveal two more Hilux covers, accept Coastline Auto, switch to the Swift, then return. The Hilux remains sold until restarted.
+- Follow Trust Report from the navigation. Expand ownership history and tyre and recall analysis while leaving Spec data open. Follow the link to `/features/#trust-report` and return to the example.
 - Mark scratches on the left front door of the original Ava example. The total becomes R 4 350 and the remaining amount becomes R 462 650.
 - Set monthly cars to zero and then ten at R 60 000 each. The difference moves from R 3 995 below the subscription to R 596 005 above it.
 
