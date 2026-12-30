@@ -7,20 +7,25 @@ let mockPermission = "granted";
 
 jest.mock("react-native", () => ({ Platform: { OS: "web" } }));
 jest.mock("@/src/api", () => ({ apiFetch: () => Promise.resolve({ public_key: "key" }) }));
-jest.mock("@/src/utils/storage", () => ({ storage: { secureGet: () => Promise.resolve(mockToken), secureSet: () => Promise.resolve() } }));
+const mockKept: Record<string, string> = {};
+jest.mock("@/src/utils/storage", () => ({ storage: {
+  secureGet: (k: string) => Promise.resolve(k === "app.push.device_token" ? mockToken : mockKept[k] ?? ""),
+  secureSet: (k: string, v: string) => { mockKept[k] = v; return Promise.resolve(); },
+  secureRemove: (k: string) => { delete mockKept[k]; return Promise.resolve(); },
+} }));
 jest.mock("@/src/utils/reportError", () => ({ reportCaught: () => () => undefined }));
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.window = { isSecureContext: true, PushManager: {}, Notification: {} };
 Object.defineProperty(g.window as object, "isSecureContext", { value: true });
-g.Notification = { get permission() { return mockPermission; } };
+g.Notification = { get permission() { return mockPermission; }, requestPermission: async () => mockPermission };
 Object.defineProperty(globalThis, "navigator", {
   configurable: true,
   value: { serviceWorker: { getRegistration: () => Promise.resolve({ pushManager: { getSubscription: () => Promise.resolve(mockSubscription) } }) } },
 });
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { syncWebPush, unsubscribeWebPush, webPushState } = require("@/src/pwa/webPush") as typeof import("@/src/pwa/webPush");
+const { enableWebPush, keepWebPushOff, syncWebPush, unsubscribeWebPush, webPushState } = require("@/src/pwa/webPush") as typeof import("@/src/pwa/webPush");
 
 beforeEach(() => { mockSubscription = { endpoint: "https://push.example/1" }; mockToken = "device-1"; mockPermission = "granted"; });
 
@@ -36,6 +41,17 @@ it("the next person's registration waits for the last one's subscription to be d
   dropped();
   await next;
   expect(read).toEqual(["registered"]);
+});
+
+it("stays off at the next start once turned off here, until it is turned on again (#1613)", async () => {
+  let registered = 0;
+  mockSubscription = { toJSON: () => { registered += 1; return {}; } };
+  await keepWebPushOff();
+  await syncWebPush(); // the next start: the browser still allows notifications
+  expect([await webPushState(), registered]).toEqual(["off", 0]);
+  expect(await enableWebPush()).toBe("on");
+  await syncWebPush();
+  expect([await webPushState(), registered]).toEqual(["on", 2]);
 });
 
 it("is on with a stored token and a live subscription", async () => {

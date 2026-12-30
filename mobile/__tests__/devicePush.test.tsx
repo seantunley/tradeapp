@@ -1,4 +1,4 @@
-/** #1386: the dealer Profile shows whether this device gets push, and can turn it on. */
+/** #1386, #1613: the dealer Profile shows whether this device gets push, and can turn it on or off. */
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import React from "react";
 import { Platform } from "react-native";
@@ -18,11 +18,13 @@ jest.mock("@/src/utils/reportError", () => ({ reportCaught: (_a: string, fallbac
 jest.mock("@/src/pwa/webPush", () => ({
   webPushState: () => Promise.resolve(mockState),
   enableWebPush: () => mockEnable(),
+  keepWebPushOff: async () => { mockOff.push("kept off"); },
 }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockSuccess(...a), error: (...a: unknown[]) => mockError(...a),
   info: (...a: unknown[]) => mockInfo(...a) } }));
 const mockUser = { id: "dealer" };
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+const mockOff: string[] = [];
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }), releaseThisDevice: async () => { mockOff.push("released"); } }));
 jest.mock("expo-router", () => ({ usePathname: () => "/" }));
 jest.mock("@/src/pwa/pwa", () => ({ useInstallState: () => "installed", useOnline: () => true, promptInstall: async () => false }));
 
@@ -44,11 +46,16 @@ it("offers Turn on when this device isn't registered, and registers it on a tap"
   expect(screen.queryByTestId("device-push-on")).toBeNull();
 });
 
-it("says it's on, with no button, once registered", async () => {
+it("says it's on once registered, and turns this device off as sign-out does (#1613)", async () => {
   mockState = "on";
   await render(<DevicePush />);
   expect(await screen.findByText("Push notifications are on for this device.")).toBeTruthy();
   expect(screen.queryByTestId("device-push-on")).toBeNull();
+  await fireEvent.press(screen.getByTestId("device-push-off"));
+  expect(await screen.findByText("Push notifications are off for this device.")).toBeTruthy();
+  expect(mockOff).toEqual(["kept off", "released"]); // remembered first, so nothing registers it again in between
+  expect(screen.queryByTestId("device-push-off")).toBeNull();
+  expect(screen.getByTestId("device-push-on")).toBeTruthy();
 });
 
 it("explains how to unblock when the browser blocked notifications", async () => {
