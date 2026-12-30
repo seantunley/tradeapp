@@ -384,6 +384,8 @@ A cover is stored with the dealership it was given for (`agent_dealership_id`). 
 
 `PATCH /api/auth/me` writes only the signed-in admin's own account and takes no id. A dealer, regional manager or help desk account gets 403: a TradeApp admin keeps their details. `PATCH /api/admin/staff/{user_id}` is for admins and changes only an admin's, a help desk user's or a regional manager's account: a dealer's id, or a deleted account's, gets 404.
 
+The [regional manager routes](../../backend/routes/regional_managers.py) for a new sign-in email and for sending the invitation again are for admins, and answer 404 for any account that isn't a live regional manager's (#1611). Both take the `scope_version` the admin's page showed and refuse an older one with 409 under the account's lock, before a link is cancelled or anything is sent, so an invitation goes only to the address the admin confirmed. Neither changes the manager's group, dealerships or provinces.
+
 ## Revision history
 
 | Date | Version | Change |

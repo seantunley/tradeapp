@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import SecuritySection from "@/src/features/profile/SecuritySection";
+import { AdminDetailsDialog } from "@/src/features/admin-users/AdminDetailsDialog";
 import { Ionicons } from "@expo/vector-icons";
 import { useFeatures } from "@/src/utils/features";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
@@ -10,6 +12,7 @@ import type { ProfileVM } from "@/src/features/profile/useProfile";
 /** Profile, dealership, settings and sign-out (phone and narrow web). */
 export function ProfilePhone({ view }: { view: ProfileVM }) {
   const { rewards: rewardsOn } = useFeatures(); // the rewards module (#440)
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const {
     user,
     styles,
@@ -82,6 +85,30 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
             <Text style={styles.roleText}>{user.role.toUpperCase()}</Text>
           </View>
         </View>
+
+        {/* An admin's own name and mobile number, as from their name in the cockpit's menu (#1611). */}
+        {user.role === "admin" ? (
+          <View style={styles.section}>
+            <View style={styles.invoiceHeaderRow}>
+              <Text style={styles.sectionTitle}>My details</Text>
+              <TouchableOpacity
+                style={[styles.invoiceEditBtn, { minHeight: 44, paddingHorizontal: 16 }]}
+                onPress={() => setDetailsOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Edit my details"
+                testID="profile-my-details"
+              >
+                <Ionicons name="create-outline" size={14} color={colors.textSecondary} />
+                <Text style={styles.invoiceEditBtnText}>Edit</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>Mobile number</Text>
+              <Text style={styles.rowValue}>{user.dealer_info?.phone || "Not set"}</Text>
+            </View>
+            {detailsOpen ? <AdminDetailsDialog onClose={() => setDetailsOpen(false)} /> : null}
+          </View>
+        ) : null}
 
         {user.role === "dealer" ? (
           <View style={styles.section}>
