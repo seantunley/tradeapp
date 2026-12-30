@@ -85,7 +85,8 @@ class Campaign(Form):
         if self.province and self.province not in PROVINCES:
             raise ValueError("Unknown province.")
         if self.destination and (not self.action or not re.fullmatch(
-                r"https://[a-z0-9.-]+(?:/[a-zA-Z0-9_/-]*)?", self.destination)):
+                r"https://[a-z0-9.-]+(?:/[a-zA-Z0-9_./-]*)?", self.destination)
+                or any(part in (".", "..") for part in self.destination.split("/"))):
             raise ValueError("Use a plain HTTPS destination on the advertiser's domain.")
         return self
 
@@ -124,8 +125,10 @@ def rate_number(key):
 
 
 def booked(rows, key):
-    # Pausing keeps the reservation. Editing requires releasing it explicitly.
-    return [r["campaign"] for r in rows if r.get("booking") and r["campaign"]["placement"] == key]
+    # Paused reservations count through their last South African day. Keep expired records for history.
+    today = datetime.now(SAST).date().isoformat()
+    return [r["campaign"] for r in rows if r.get("booking") and r["campaign"]["placement"] == key
+            and r["campaign"]["end"] >= today]
 
 
 def peak(windows):

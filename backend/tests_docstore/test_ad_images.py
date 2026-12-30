@@ -244,6 +244,22 @@ def test_one_cutover_and_one_way_back_for_every_holder(monkeypatch):
     assert broken["failed"] == ["ad:1"] and broken["uncovered"] == ["ad:1"]  # fails closed
 
 
+def test_phone_picture_can_be_returned_unchanged_to_extend_a_booking(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        photo = _img("blue", (4032, 3024))
+        before = (await _book(api, tokens, 3, photo)).json()["slot"]
+        saved = (await api.get("/api/admin/ads/3", headers=auth(tokens["admin"]))).json()["slot"]
+        extended = (await _book(api, tokens, 3, saved["image_base64"])).json()["slot"]
+        assert extended["starts_at"] == before["starts_at"]
+        assert extended["ends_at"] > before["ends_at"] and extended["duration_months"] == 2
+        # Exercise the shared upper bound without allocating an oversized picture.
+        monkeypatch.setattr(photo_store, "MAX_PIXELS", 4032 * 3024 - 1)
+        assert (await _book(api, tokens, 3, photo)).status_code == 400
+
+    run(monkeypatch, scenario)
+
+
 def test_a_running_booking_changes_its_picture_alone_and_survives_being_replaced(monkeypatch):
     """#1614: 0 months changes the picture and keeps the dates; another dealership's booking moves the running one to
     the trash, picture included, from where it is restored once the slot is cleared."""
@@ -362,7 +378,7 @@ def test_booking_review_rotation_and_test_reports(monkeypatch):
         path = "/api/admin/ads/"
         today = datetime.now(SAST).date()
         campaign = {"placement": "cover_inline", "advertiser": "Transport", "profile_id": 61, "headline": "Move stock",
-                    "action": "Learn more", "destination": "https://example.com/stock", "priority": 5, "daily_cap": 1,
+                    "action": "Learn more", "destination": "https://example.com/stock.html", "priority": 5, "daily_cap": 1,
                     "province": "Gauteng", "group_id": "north", "state": "planned", "start": str(today),
                     "end": str(today + timedelta(days=1))}
         profile = {"name": "Transport", "kind": "partner", "domain": "example.com", "status": "approved"}
@@ -387,6 +403,8 @@ def test_booking_review_rotation_and_test_reports(monkeypatch):
             if key == "cover_inline":
                 rate_rev = rev
         await save(11, {"campaign": {**campaign, "destination": "https://other.example"}}, status=400)
+        await save(11, {"campaign": {**campaign, "destination": "https://example.com/stock?a=1"}}, status=422)
+        await save(11, {"campaign": {**campaign, "destination": "https://example.com/../stock"}}, status=422)
         rev = await save(11, {"campaign": campaign, "image_base64": AD})
         pending = await decide(11, rev, "submit")
         await decide(11, pending, "approve", status=403)
@@ -436,6 +454,14 @@ def test_booking_review_rotation_and_test_reports(monkeypatch):
             "impression": 1, "engagement": 1, "click": 1}
         paused = await decide(11, booked, "pause")
         resumed = await decide(11, paused, "resume")
+        # Today's final day still counts. Yesterday's peak must block neither a reduction nor a new approval.
+        for end, status in ((today, 409), (today - timedelta(days=1), 200)):
+            for number in (11, 12):
+                await db.advertising_slots.update_one({"slot_number": number}, {"$set": {
+                    "campaign.start": str(today - timedelta(days=2)), "campaign.end": str(end)}})
+            await save(165, {"rate": rate}, rate_rev, status)
+        fresh = await save(13, {"campaign": campaign})
+        await decide(13, await decide(13, fresh, "submit"), "approve", reviewer)
         released = await decide(11, resumed, "release")
         await save(11, {"campaign": campaign}, released)
 

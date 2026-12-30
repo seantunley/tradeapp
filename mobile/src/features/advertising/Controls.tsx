@@ -25,6 +25,15 @@ export type Studio = Catalogue & { plans: Plan[]; sites: Option[]; reload: () =>
 export const money = (cents: number) => "R " + (cents / 100).toFixed(2);
 export const days = (a: Campaign) => 1 + (Date.parse(a.end) - Date.parse(a.start)) / day;
 
+export function saveError(error: { data?: { detail?: unknown }; message?: string } | null) {
+  const detail = error?.data?.detail;
+  if (!Array.isArray(detail)) return error?.message || "Could not save changes.";
+  // The shared endpoint also lists missing fields for the other record types.
+  const prefix = "Value error, ";
+  const reason = detail.find(item => typeof item?.msg === "string" && item.msg.startsWith(prefix));
+  return reason?.msg.slice(prefix.length).trim() || "Check the details and try again.";
+}
+
 export async function pickCreative(maxBytes: number, reading: () => void) {
   const input = document.createElement("input");
   input.type = "file";

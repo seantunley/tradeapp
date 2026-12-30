@@ -6,7 +6,7 @@ import { AdminDialog } from "@/src/features/admin-shell/AdminDialog";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { Badge, Button, Card, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { sastDay } from "@/src/utils/sast";
-import { Choices, Field, Select, days, money, pickCreative, row, valid, type Plan, type Profile, type Studio } from "./Controls";
+import { Choices, Field, Select, days, money, pickCreative, row, saveError, valid, type Plan, type Profile, type Studio } from "./Controls";
 import { keys, placements, type Placement } from "./PlacementPreview";
 import { SavedPreview } from "./SavedPreview";
 
@@ -22,7 +22,7 @@ function useSave(reload: () => void) {
       await apiFetch("/api/admin/ads/" + path, { method, body: JSON.stringify(data) });
       if (generation === authGeneration()) reload();
     } catch (e: any) {
-      if (generation === authGeneration()) fail(e?.message || "Could not save changes.");
+      if (generation === authGeneration()) fail(saveError(e));
     } finally { wait(false); }
   }
   return { save, busy, wait, fail, message: error ? <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text> : null };

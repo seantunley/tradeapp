@@ -141,6 +141,46 @@ test("planning an advert previews the chosen location and never sends a publish 
   expect(screen.queryByText("Publish")).toBeNull();
 });
 
+const openStudio = async () => {
+  mockFetch.mockImplementation(async path => path.startsWith("/api/admin/dealerships")
+    ? { dealerships: [] } : { slots: [], campaign_limit: 50, campaigns: [], delivery_enabled: false });
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await screen.findByLabelText("New campaign");
+};
+
+const refused = (reason?: string) => Object.assign(new Error("[object Object]"), {
+  data: { detail: [{ msg: "Field required" }, ...(reason ? [{ msg: "Value error, " + reason }] : [])] },
+});
+
+test("a refused destination shows the campaign reason and keeps the editor open", async () => {
+  await openStudio();
+  await fireEvent.press(screen.getByLabelText("New campaign"));
+  await fireEvent.changeText(screen.getByLabelText("Advertiser"), "Test Motors");
+  await fireEvent.changeText(screen.getByLabelText("Headline"), "Move stock");
+  await fireEvent.press(screen.getByLabelText("Learn more"));
+  await fireEvent.changeText(screen.getByLabelText("HTTPS destination"), "example.com");
+  const reason = "Use a plain HTTPS destination on the advertiser's domain.";
+  mockFetch.mockRejectedValueOnce(refused(reason));
+  await fireEvent.press(screen.getByLabelText("Save campaign"));
+  expect(await screen.findByText(reason)).toBeTruthy();
+  expect(screen.getByDisplayValue("example.com")).toBeTruthy();
+});
+
+test("advertiser errors skip unrelated validation entries and provide a fallback", async () => {
+  await openStudio();
+  await fireEvent.press(screen.getByLabelText("Advertisers"));
+  await fireEvent.press(screen.getByLabelText("New advertiser"));
+  await fireEvent.changeText(screen.getByLabelText("Business name"), "Test Motors");
+  await fireEvent.changeText(screen.getByLabelText("Approved domain"), "https://example.com");
+  const reason = "Use a domain without a protocol, port or path.";
+  mockFetch.mockRejectedValueOnce(refused(reason)).mockRejectedValueOnce(refused());
+  await fireEvent.press(screen.getByLabelText("Save advertiser"));
+  expect(await screen.findByText(reason)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Save advertiser"));
+  expect(await screen.findByText("Check the details and try again.")).toBeTruthy();
+});
+
 test("two planned campaigns sharing a last day show a warning and a duplicate starts as a draft", async () => {
   const campaigns = [11, 12].map((slot_number, i) => ({ slot_number, updated_at: "rev", campaign: {
     advertiser: "Test Motors", headline: "Repair " + i, detail: "", action: "", state: "planned", placement: "recon_footer",

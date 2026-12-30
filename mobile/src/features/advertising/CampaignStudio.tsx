@@ -10,7 +10,7 @@ import { Badge, BetaBadge, Button, Card, useAdminUi, useNow } from "@/src/featur
 import { sastDay, sastLocaleDateString } from "@/src/utils/sast";
 import { keys, placements, PlacementPreview, sample, type Placement } from "./PlacementPreview";
 
-import { Choices, Field, Select, day, days, valid, money, pickCreative, row, names, keyFor,
+import { Choices, Field, Select, day, days, valid, money, pickCreative, row, saveError, names, keyFor,
   type Studio, type Campaign, type Asset, type Plan } from "./Controls";
 import { Directory, Rates, Bookings } from "./Commercial";
 import { Simulator, Reports } from "./Simulation";
@@ -185,7 +185,7 @@ function CampaignEditor({ studio, initial, plans, maxBytes, close, saved }: {
       toast.success(remove ? "Campaign moved to Trash" : "Campaign saved", "Dealer advertising stays off.");
       saved();
     } catch (e: any) {
-      if (generation === authGeneration()) setError(e?.message || "Cannot save campaign.");
+      if (generation === authGeneration()) setError(saveError(e));
     } finally {
       setBusy(false);
     }

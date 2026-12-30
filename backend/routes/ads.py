@@ -179,8 +179,8 @@ def _check_creative(data: bytes, content_type: str):
         with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
             if Image.MIME[image.format] != content_type.lower().replace("image/jpg", "image/jpeg"):
                 raise HTTPException(400, "The file does not match its image type.")
-            if image.width * image.height > 12_000_000 or getattr(image, "is_animated", False):
-                raise HTTPException(400, "Use a still image up to 12 megapixels.")
+            if image.width * image.height > photo_store.MAX_PIXELS or getattr(image, "is_animated", False):
+                raise HTTPException(400, f"Use a still image up to {photo_store.MAX_PIXELS / 1_000_000:g} megapixels.")
             image.load()
     except (Image.DecompressionBombError, OSError, ValueError, SyntaxError, KeyError):
         raise HTTPException(400, "Use a valid JPG, PNG or WebP image.")
