@@ -64,3 +64,58 @@ test("closing the file window without a file leaves the upload button ready", as
     delete (globalThis as any).document;
   }
 });
+
+test("planning an advert previews the chosen location and never sends a publish or tracking request", async () => {
+  mockFetch.mockImplementation(async (path, o) => {
+    if (path === "/api/admin/ads?light=1") return { slots: [], campaign_limit: 50, campaigns: [], delivery_enabled: false };
+    if (path.startsWith("/api/admin/dealerships")) return { dealerships: [] };
+    if (o?.method === "PUT") return {};
+    throw new Error("Unexpected request");
+  });
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await fireEvent.press(await screen.findByLabelText("Valuation History"));
+  expect(screen.getByText("Moving stock between branches?")).toBeTruthy();
+  expect(screen.getByText("Sponsored")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("New campaign"));
+  await fireEvent.press(screen.getByLabelText("Save campaign"));
+  expect(screen.getByText("Enter an advertiser and headline.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Advertiser"), "Test Motors");
+  await fireEvent.changeText(screen.getByLabelText("Headline"), "Move stock");
+  await fireEvent.changeText(screen.getByLabelText("Start (SAST)"), "2027-02-29");
+  await fireEvent.press(screen.getByLabelText("Save campaign"));
+  expect(screen.getByText(/Use YYYY-MM-DD/)).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Start (SAST)"), "2027-02-01");
+  await fireEvent.changeText(screen.getByLabelText("End (SAST)"), "2027-02-28");
+  await fireEvent.press(screen.getByLabelText("Planned"));
+  await fireEvent.press(screen.getByLabelText("Save campaign"));
+  await wait();
+  const writes = mockFetch.mock.calls.filter(([, o]) => o?.method);
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toBe("/api/admin/ads/11");
+  expect(JSON.parse(writes[0][1].body)).toEqual({ revision: null, campaign: {
+    advertiser: "Test Motors", headline: "Move stock", placement: "history_footer", state: "planned",
+    detail: "", action: "", start: "2027-02-01", end: "2027-02-28",
+  } });
+  expect(mockFetch.mock.calls.every(([path]) => path.startsWith("/api/admin/"))).toBe(true);
+  expect(screen.queryByText("Publish")).toBeNull();
+});
+
+test("two planned campaigns sharing a last day show a warning and a duplicate starts as a draft", async () => {
+  const campaigns = [11, 12].map((slot_number, i) => ({ slot_number, updated_at: "rev", campaign: {
+    advertiser: "Test Motors", headline: "Repair " + i, detail: "", action: "", state: "planned", placement: "recon_footer",
+    start: i ? "2099-01-31" : "2099-01-01", end: "2099-01-31",
+  } }));
+  mockFetch.mockImplementation(async (path) => path === "/api/admin/ads?light=1" ? { slots: [], campaign_limit: 50, campaigns } : {});
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  expect(await screen.findAllByText("Overlapping plans")).toHaveLength(2);
+  await fireEvent.changeText(screen.getByLabelText("Search campaigns"), "Repair 1");
+  expect(screen.queryByText("Repair 0")).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Duplicate"));
+  await fireEvent.press(screen.getByLabelText("Save campaign"));
+  await wait();
+  const [path, options] = mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
+  expect(path).toBe("/api/admin/ads/13");
+  expect(JSON.parse(options.body)).toMatchObject({ revision: null, campaign: { state: "draft", headline: "Repair 1" } });
+});

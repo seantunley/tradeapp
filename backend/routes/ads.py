@@ -1,29 +1,18 @@
-"""Home advertising slot routes.
-
-Extracted from `backend/server.py` on 2026-08-09 as the first
-proof-of-concept for splitting the monolithic route file into
-per-domain modules.
-
-Ten fixed slots (1..10). Admin uploads an image per slot, assigns a
-dealership and a duration in months. Slots aren't charged (billing was
-removed in Dec 2026).
-
-The module owns its own `APIRouter` (no prefix — matches the previous
-`@api_router.get("/admin/ads")` style routes). It's included in the
-parent `api_router` at the bottom of `server.py`.
-"""
+"""Admin advertising studio. Legacy bookings and beta plans are never delivered to dealers."""
 
 from __future__ import annotations
 
 import base64
+import io
 import re
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
-from pydantic import BaseModel, Field
+from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from core import ad_images, photo_store
+from core import ad_images, media_execution, photo_store
 from core.auth import current_session, get_user_flexible, require_admin, sign_photo_grant
 from core.db import db
 from core.util import parse_iso
@@ -33,7 +22,9 @@ router = APIRouter()
 
 
 # ---- Constants --------------------------------------------------------
-AD_SLOT_COUNT = 10
+AD_SLOT_COUNT = 10  # original bookings retain their numbers, dates and media
+PLAN_LIMIT = 50  # separate bounded planning inventory, never a Home position
+LAST_NUMBER = AD_SLOT_COUNT + PLAN_LIMIT
 AD_MAX_IMAGE_BYTES = 3 * 1024 * 1024
 AD_RECOMMENDED_WIDTH = 1600
 AD_RECOMMENDED_HEIGHT = 1000
@@ -41,7 +32,37 @@ AD_ASPECT_LABEL = "16:10 landscape"
 
 
 # ---- Request models ---------------------------------------------------
+class Campaign(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    advertiser: str = Field(min_length=1, max_length=50)
+    headline: str = Field(min_length=1, max_length=64)
+    detail: str = Field(default="", max_length=100)
+    placement: Literal["recon_footer", "history_footer", "reports_footer"]
+    action: Literal["", "Learn more", "View offer", "Get a quote"] = ""
+    state: Literal["draft", "planned", "paused"] = "draft"
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def check_window(self):
+        if self.end < self.start or self.end - self.start > timedelta(days=365):
+            raise ValueError("Choose an end date within 365 days of the start.")
+        return self
+
+
+class CampaignSave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    campaign: Campaign
+    # A null revision claims a free number. A stale tab cannot replace a different plan.
+    revision: str | None
+    image_base64: str = ""
+
+
 class AdvertisingSlotUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     dealership_id: str
     image_base64: str
     duration_months: int = Field(..., ge=1, le=60)
@@ -55,6 +76,7 @@ def _ad_public(slot: dict) -> dict:
     active = bool(slot.get("dealership_id")) and (ends_at is not None) and (ends_at > now)
     return {
         "slot_number": slot.get("slot_number"),
+        **({"campaign": slot["campaign"]} if slot.get("campaign") else {}),
         "dealership_id": slot.get("dealership_id"),
         "dealership_name": slot.get("dealership_name"),
         "duration_months": slot.get("duration_months"),
@@ -76,13 +98,7 @@ async def _ad_public_full(slot: dict) -> dict:
 
 
 # ---- Images (#592) ------------------------------------------------------
-# A list names each image by its own content-hashed route instead of carrying it (light=1, the current apps); an older
-# app's list (no light) still gets a data URL. The route's answer may be kept by the viewer's own browser (`private`,
-# never a shared cache) but is revalidated on every view (`no-cache`, as #561's car photos): each time the route checks
-# the sign-in (or grant) and that the ad is still running before answering 304 without the bytes. The list signs a
-# photo grant into each URL (an <img> can't send the sign-in header): #561's, stable for a 12-hour period and capped at
-# the session's end, so the same image keeps the same URL all period (the browser's copy is reused, revalidated) and
-# a home page left open keeps loading its rotating images; it ends at once on sign-out or a password change.
+# Only the admin cockpit receives grants. Recheck the role and reference before even a 304.
 AD_CACHE_CONTROL = "private, no-cache"
 AD_IMAGE_PATH = re.compile(r"/api/ads/images/[0-9a-f]{40}")
 LIGHT = {"_id": 0, "image_base64": 0}  # a light list reads the rows without the image bytes, trimmed in Postgres
@@ -108,25 +124,15 @@ async def _with_image(slot: dict, light: bool, session: tuple) -> dict:
     return {"image_base64": await ad_images.shown(slot)}
 
 
-def _active(slot: dict, now: datetime) -> bool:
-    ends_at = parse_iso(slot.get("ends_at"))
-    return bool(ends_at and ends_at > now)
-
-
 @router.get("/ads/images/{image_hash}")
 async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
                    if_none_match: Optional[str] = Header(None)):
-    """One advertising image's display copy (WebP), by its content hash: only an image a slot names (never any other
-    photo store bytes, nor one a slot names only by a stale reference), a running ad's to anyone signed in, as
-    /ads/active lists it, any slot's to an admin. The same image may be in several slots: allowed if any of them is.
-    The sign-in header or a download grant for this path, checked on every request, a revalidation too. ETag = the
-    hash: a revalidation answers 304 without the bytes."""
-    if not re.fullmatch(r"[0-9a-f]{40}", image_hash):
+    """Admin preview only. Recheck the signed-in admin or path grant and current image reference before a 304."""
+    if current.get("role") != "admin" or not re.fullmatch(r"[0-9a-f]{40}", image_hash):
         raise HTTPException(404, "Image not found")
-    now = datetime.now(timezone.utc)
-    fields = {"_id": 0, "ends_at": 1, **{f: 1 for f in ad_images.REF_FIELDS}}
-    slots = [s for s in await db.advertising_slots.find({}, fields).to_list(50) if ad_images.display_hash(s) == image_hash]
-    if not slots or not (current.get("role") == "admin" or any(_active(s, now) for s in slots)):
+    fields = {"_id": 0, **{f: 1 for f in ad_images.REF_FIELDS}}
+    slots = await db.advertising_slots.find({}, fields).to_list(LAST_NUMBER)
+    if not any(ad_images.display_hash(s) == image_hash for s in slots):
         raise HTTPException(404, "Image not found")
     headers = {"Cache-Control": AD_CACHE_CONTROL, "ETag": f'"{image_hash}"'}
     if if_none_match and headers["ETag"] in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]:
@@ -141,16 +147,23 @@ async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
 @router.get("/admin/ads")
 async def admin_list_ads(current: dict = Depends(require_admin), session: tuple = Depends(current_session),
                          light: bool = False):
-    """List all 10 advertising slots (fills in empty placeholders).
-
-    `light=1` (the current admin cockpit): each populated slot names its image by link (`image_url`), so the grid
-    carries no image bytes; the editor reads the slot itself (with the original) when it opens. Without it (older
-    apps), each slot carries `image_base64` as before. (`session`: the claims each link's grant is bound to.)
-    """
-    docs = {
-        d["slot_number"]: d
-        async for d in db.advertising_slots.find({}, LIGHT if light else {"_id": 0})
-    }
+    """List legacy bookings and beta campaign summaries. Dealer delivery is always off."""
+    rows = await db.advertising_slots.find({}, LIGHT).to_list(LAST_NUMBER)
+    if not light:
+        # A legacy client only needs the original ten. Never load all campaign images.
+        originals = await db.advertising_slots.find({"slot_number": {"$lte": AD_SLOT_COUNT}},
+                                                      {"_id": 0, "slot_number": 1, "image_base64": 1}).to_list(AD_SLOT_COUNT)
+        images = {s["slot_number"]: s.get("image_base64") for s in originals}
+        for slot in rows:
+            if slot["slot_number"] in images:
+                slot["image_base64"] = images[slot["slot_number"]]
+    docs = {d["slot_number"]: d for d in rows}
+    # No inline originals or per-plan fallback reads, including before the media cutover.
+    plans = []
+    for slot in rows:
+        if slot.get("campaign"):
+            link = await _with_image(slot, True, session) if ad_images.display_hash(slot) else {}
+            plans.append({**_ad_public(slot), **link})
     out = []
     for n in range(1, AD_SLOT_COUNT + 1):
         raw = docs.get(n)
@@ -158,6 +171,9 @@ async def admin_list_ads(current: dict = Depends(require_admin), session: tuple 
                    else _ad_public({"slot_number": n}))
     return {
         "slots": out,
+        "campaigns": plans,
+        "campaign_limit": PLAN_LIMIT,
+        "delivery_enabled": False,
         "total_slots": AD_SLOT_COUNT,
         "spec": {
             "aspect_ratio": AD_ASPECT_LABEL,
@@ -171,24 +187,38 @@ async def admin_list_ads(current: dict = Depends(require_admin), session: tuple 
 
 @router.get("/admin/ads/{slot_number}")
 async def admin_get_ad(slot_number: int, current: dict = Depends(require_admin)):
-    if slot_number < 1 or slot_number > AD_SLOT_COUNT:
-        raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
+    if slot_number < 1 or slot_number > LAST_NUMBER:
+        raise HTTPException(400, f"slot_number must be 1..{LAST_NUMBER}")
     d = await db.advertising_slots.find_one({"slot_number": slot_number}, {"_id": 0})
     return {"slot": await _ad_public_full(d) if d else _ad_public({"slot_number": slot_number})}
+
+
+def _check_creative(data: bytes, content_type: str):
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+            if Image.MIME[image.format] != content_type.lower().replace("image/jpg", "image/jpeg"):
+                raise HTTPException(400, "The file does not match its image type.")
+            if image.width * image.height > 12_000_000 or getattr(image, "is_animated", False):
+                raise HTTPException(400, "Use a still image up to 12 megapixels.")
+            image.load()
+    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError, KeyError):
+        raise HTTPException(400, "Use a valid JPG, PNG or WebP image.")
 
 
 @router.put("/admin/ads/{slot_number}")
 async def admin_upsert_ad(
     slot_number: int,
-    payload: AdvertisingSlotUpsert,
+    payload: AdvertisingSlotUpsert | CampaignSave,
     current: dict = Depends(require_admin),
 ):
-    """Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the
-    SAME dealership extends the run by the months given."""
-    if slot_number < 1 or slot_number > AD_SLOT_COUNT:
-        raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
+    """Save a beta campaign with revision checking, or maintain an original dealership booking."""
+    plan = isinstance(payload, CampaignSave)
+    if not 1 <= slot_number <= LAST_NUMBER or plan != (slot_number > AD_SLOT_COUNT):
+        raise HTTPException(400, "Choose a valid campaign or legacy booking number.")
 
     raw = (payload.image_base64 or "").strip()
+    if plan and not raw:
+        return await _save_plan(slot_number, payload, current, {})
     ctype = "image/jpeg"
     if raw.startswith("data:"):
         try:
@@ -199,7 +229,7 @@ async def admin_upsert_ad(
     else:
         b64 = raw
     try:
-        img_bytes = base64.b64decode(b64, validate=False)
+        img_bytes = base64.b64decode(b64, validate=True)
     except Exception:
         raise HTTPException(400, "Image is not valid base64")
     if not img_bytes:
@@ -215,19 +245,56 @@ async def admin_upsert_ad(
     # Canonical base64 of the bytes checked above, so the photo store keeps it as an image, not as text (#592).
     image_data_url = f"data:{ctype};base64,{base64.b64encode(img_bytes).decode('ascii')}"
 
-    dship = await db.dealerships.find_one({"id": payload.dealership_id}, {"_id": 0})
-    if not dship:
-        raise HTTPException(404, "Dealership not found")
+    await media_execution.images.run(_check_creative, img_bytes, ctype)
 
     # The image goes to the photo store with its display copy, made here, off the event loop (#592), once stage 2 is
     # recorded (photo_store.refs_on: every running sweep knows ad slots); before that the slot is saved as before.
     on = photo_store.refs_on()
     image = await ad_images.prepare(image_data_url) if on else {"ref": None, "blobs": {}}
 
-    now = datetime.now(timezone.utc)
-    existing = await db.advertising_slots.find_one({"slot_number": slot_number},
-                                                   {"_id": 0, "image_base64": 0, "image_ref": 0})
+    media = {"image_content_type": ctype, "image_bytes": len(img_bytes), "image": image,
+             "image_base64": image_data_url, "on": on}
+    if plan:
+        return await _save_plan(slot_number, payload, current, media)
 
+    dship = await db.dealerships.find_one({"id": payload.dealership_id}, {"_id": 0, "name": 1})
+    if not dship:
+        raise HTTPException(404, "Dealership not found")
+    import docstore
+    await docstore.prepare(db, ["advertising_slots"])
+    async with docstore.transaction(db):
+        await docstore.lock(f"ad-slot:{slot_number}")
+        existing = await db.advertising_slots.find_one({"slot_number": slot_number}, LIGHT)
+        return await _save_booking(slot_number, payload, current, media, existing, dship)
+
+
+async def _save_plan(number, payload: CampaignSave, current, media):
+    import docstore
+    import governance
+    await docstore.prepare(db, ["advertising_slots", governance.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        await docstore.lock(f"ad-slot:{number}")
+        prior = await db.advertising_slots.find_one({"slot_number": number}, LIGHT)
+        if (prior is None) != (payload.revision is None) or (prior or {}).get("updated_at") != payload.revision:
+            raise HTTPException(409, "This campaign changed. Close it and refresh before editing.")
+        now = datetime.now(timezone.utc).isoformat()
+        doc = {"slot_number": number, "campaign": payload.campaign.model_dump(mode="json"),
+               "created_at": (prior or {}).get("created_at", now), "updated_at": now, "updated_by": current["id"]}
+        if not media and prior:
+            if ad_images.ref(prior):
+                doc["image_ref_at"] = now
+            if prior.get("image_bytes"):
+                doc["image_bytes"] = prior["image_bytes"]
+        await _write(doc, media)
+        await governance.record("advertising.plan_saved", "Saved advertising plan", entity_type="advertising_slots",
+                                entity_id=str(number), details={"placement": payload.campaign.placement,
+                                                                "state": payload.campaign.state},
+                                db=db, must_commit_with_change=True)
+        return {"slot": _ad_public(doc)}
+
+
+async def _save_booking(slot_number, payload, current, media, existing, dship):
+    now = datetime.now(timezone.utc)
     prior_ends_at = parse_iso((existing or {}).get("ends_at"))
     same_active_dealer = bool(
         existing
@@ -251,8 +318,6 @@ async def admin_upsert_ad(
         "slot_number": slot_number,
         "dealership_id": payload.dealership_id,
         "dealership_name": dship.get("name"),
-        "image_content_type": ctype,
-        "image_bytes": len(img_bytes),
         "duration_months": new_total_months,
         "starts_at": starts_at.isoformat(),
         "ends_at": ends_at.isoformat(),
@@ -260,27 +325,7 @@ async def admin_upsert_ad(
         "updated_at": now.isoformat(),
         "updated_by": current["id"],
     }
-    # The reference is stamped with this save's updated_at (ad_images.ref). In the compatible phase the row keeps the
-    # image too, as older servers read it (photo_store.off_record); before stage 2 it keeps only the image.
-    off = on and photo_store.off_record()
-    unset = {"image_base64": ""} if off else {}
-    if on:
-        doc |= {"image_ref": image["ref"], "image_ref_at": doc["updated_at"]}
-    else:
-        unset = {"image_ref": "", "image_ref_at": ""}
-    if not off:
-        doc["image_base64"] = image_data_url
-    import docstore
-    await docstore.prepare(db, ["advertising_slots"])
-    async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
-        await docstore.lock(f"ad-slot:{slot_number}")  # an empty slot has no row to lock: a restore takes this too
-        await db.advertising_slots.update_one(
-            {"slot_number": slot_number},
-            {"$set": doc, **({"$unset": unset} if unset else {})},
-            upsert=True,
-        )
-        await photo_store.store_blobs(image["blobs"])
-
+    await _write(doc, media)
     return {
         "slot": _ad_public(doc),  # no image bytes back: the editor has them
         "added_months": delta_months,
@@ -288,38 +333,48 @@ async def admin_upsert_ad(
     }
 
 
+async def _write(doc, media):
+    """Caller holds the number lock. Save the row before the sweep lock, as in the media cutover."""
+    unset = {}
+    if media:
+        doc.update(image_content_type=media["image_content_type"], image_bytes=media["image_bytes"])
+        if media["on"]:
+            doc.update(image_ref=media["image"]["ref"], image_ref_at=doc["updated_at"])
+        else:
+            unset.update(image_ref="", image_ref_at="")
+        if media["on"] and photo_store.off_record():
+            unset["image_base64"] = ""
+        else:
+            doc["image_base64"] = media["image_base64"]
+    await db.advertising_slots.update_one(
+        {"slot_number": doc["slot_number"]},
+        {"$set": doc, **({"$unset": unset} if unset else {})}, upsert=True)
+    if media:
+        await photo_store.store_blobs(media["image"]["blobs"])
+
+
 @router.delete("/admin/ads/{slot_number}")
-async def admin_clear_ad(slot_number: int, current: dict = Depends(require_admin)):
-    """Clear a slot. Does NOT refund the dealer — advertising is a
-    pre-paid placement; the slot simply drops out of the home rotation."""
-    if slot_number < 1 or slot_number > AD_SLOT_COUNT:
-        raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
+async def admin_clear_ad(slot_number: int, current: dict = Depends(require_admin), revision: str | None = None):
+    """Move a campaign or legacy booking to recoverable trash."""
+    if slot_number < 1 or slot_number > LAST_NUMBER:
+        raise HTTPException(400, f"slot_number must be 1..{LAST_NUMBER}")
     import trash
-    await trash.move_to_trash(db, "advertising_slots", {"slot_number": slot_number},
-                              label=f"Advertising slot {slot_number}", reason="Cleared by an admin")
+    where = {"slot_number": slot_number}
+    if slot_number > AD_SLOT_COUNT:
+        if not revision:
+            raise HTTPException(409, "Refresh the campaign before moving it to Trash.")
+        where["updated_at"] = revision
+    moved = await trash.move_to_trash(db, "advertising_slots", where,
+                                      label=f"Advertising slot {slot_number}", reason="Cleared by an admin")
+    if slot_number > AD_SLOT_COUNT and not moved:
+        raise HTTPException(409, "This campaign changed. Refresh before moving it to Trash.")
     return {"ok": True, "slot_number": slot_number}
 
 
 @router.get("/ads/active")
 async def list_active_ads(session: tuple = Depends(current_session), light: bool = False):
-    """Currently-active ads for the Home advertising tile. Any logged-in user can call this. `light=1` (the current
-    app): each ad names its image by link (`image_url`), so the list carries no image bytes (#592); without it (older
-    apps) each carries `image_base64` as before."""
-    now = datetime.now(timezone.utc)
-    fields = {"_id": 0, "slot_number": 1, "dealership_name": 1, "ends_at": 1, "image_bytes": 1,
-              **{f: 1 for f in ad_images.REF_FIELDS}}
-    docs = await db.advertising_slots.find({}, fields if light else {"_id": 0}).sort("slot_number", 1).to_list(50)
-    out = []
-    for d in docs:
-        if not _has_image(d) or not _active(d, now):
-            continue
-        out.append({
-            "slot_number": d.get("slot_number"),
-            **await _with_image(d, light, session),
-            "dealership_name": d.get("dealership_name"),
-            "ends_at": d.get("ends_at"),
-        })
-    return {"ads": out}
+    """Compatibility endpoint. Advertising is off for every client, including older Home tiles."""
+    return {"ads": []}
 
 
 __all__ = ["router"]

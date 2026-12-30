@@ -185,6 +185,7 @@
       "globs": [
         "backend/core/ad_images.py",
         "backend/routes/ads.py",
+        "mobile/src/features/advertising/**",
         "mobile/src/components/AdminAdvertisingScreen.tsx"
       ]
     },

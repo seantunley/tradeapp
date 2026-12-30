@@ -1,9 +1,5 @@
-// -----------------------------------------------------------------------------
-// AdminAdvertisingScreen — admin module for managing the 10 Home advertising
-// slots. Admin picks a slot, uploads an image, selects a registered dealership
-// from a dropdown, sets duration in months, and saves. Slots aren't charged.
-// Only the web cockpit opens it (WebAdminDashboard).
-// -----------------------------------------------------------------------------
+// Admin-only campaign planning with access to the original bookings for continuity.
+import { CampaignStudio, pickCreative, type Plan } from "@/src/features/advertising/CampaignStudio";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
@@ -26,7 +22,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { BetaBadge, Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
+import { Tabs, BetaBadge, Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { sastLocaleDateString } from "@/src/utils/sast";
 
 // -----------------------------------------------------------------------------
@@ -79,6 +75,11 @@ export default function AdminAdvertisingScreen() {
   const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const { width: pageWidth } = useWindowDimensions();
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [limit, setLimit] = useState(0);
+  const [tab, setTab] = useState("campaigns");
+  const legacy = tab === "legacy" || !limit;
   const [refreshing, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slots, setSlots] = useState<AdSlot[]>([]);
@@ -90,6 +91,8 @@ export default function AdminAdvertisingScreen() {
     () => Promise.all([apiFetch("/api/admin/ads?light=1"), apiFetch("/api/admin/dealerships?brief=true")]), []);
   const apply = useCallback(([adsRes, dsRes]: any[]) => {
     setSlots(adsRes.slots || []);
+    setLimit(adsRes.campaign_limit || 0);
+    setPlans(adsRes.campaigns || []);
     setSpec(adsRes.spec || null);
     const list: Dealership[] = (dsRes.dealerships || []).map((d: any) => ({
       id: d.id, name: d.name, active: d.active !== false,
@@ -189,10 +192,10 @@ export default function AdminAdvertisingScreen() {
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, { padding: pageWidth < 700 ? 14 : 32 }]} showsVerticalScrollIndicator={false}>
         <PageHeader
           title="Advertising" beta
-          description="Prepare advert placements for dealerships."
+          description="Plan sponsored cards and check how they fit on each screen."
           actions={<>
             {spec && <Button icon={ImageIcon} label={guide ? "Hide requirements" : "Image requirements"} onPress={() => setGuide(!guide)} />}
             <Button icon={RefreshCw} label="Refresh" disabled={loading} onPress={load} />
@@ -203,10 +206,14 @@ export default function AdminAdvertisingScreen() {
           borderRadius: 10, marginBottom: 16 }}>
           <Text style={{ color: colors.warn, fontSize: 14, fontWeight: "700" }}>Dealers don&apos;t see adverts yet</Text>
           <Text style={{ color: colors.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>
-            No dealer screen shows these slots, on a phone or a computer. Don&apos;t promise a dealership a placement until adverts are switched on.
+            Delivery is off. Saving a campaign or booking a slot never shows it to dealers.
           </Text>
         </View>
-        {!loading && slots.length > 0 && (
+        {!!limit && <Tabs label="Advertising" value={tab} onChange={setTab} options={[
+          { value: "campaigns", label: "Campaigns", count: plans.length },
+          { value: "legacy", label: "Legacy slots" },
+        ]} />}
+        {legacy && !loading && slots.length > 0 && (
           <CountFilters<string> value={filter} onChange={setFilter} items={[
             { key: "All slots", label: "All slots", count: slots.length, tone: "neutral" },
             ...states.map((key, i) => ({
@@ -245,6 +252,8 @@ export default function AdminAdvertisingScreen() {
             <TradeAppLoading size="large" color={colors.primary} />
           </View>
         ) : (
+          !legacy ? <CampaignStudio plans={plans} limit={limit} legacy={slots} reload={load}
+            maxBytes={spec?.max_bytes ?? 3145728} /> :
           <Card title="Advert slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
             {!visible.length ? (
               <EmptyState icon={ImageIcon} title={error ? "Slots unavailable" : slots.length ? "No slots match this filter" : "No slots found"} />
@@ -324,29 +333,10 @@ function SlotEditorModal({
   const pickImage = useCallback(async () => {
     setError(null);
     try {
-      // A hidden <input type="file"> so we can hard-limit accepted formats.
-      const input: any = globalThis.document.createElement("input");
-      input.type = "file";
-      input.accept = "image/jpeg,image/png,image/webp";
-      const file: File | null = await new Promise((resolve) => {
-        input.onchange = () => resolve(input.files?.[0] || null);
-        input.oncancel = () => resolve(null);
-        input.click();
-      });
-      if (!file) return;
-      setPickingImage(true); // only once a file is chosen: an older browser says nothing when the window is closed
-      if (spec && file.size > spec.max_bytes) {
-        setError(`File is ${bytesToMB(file.size)} MB — max is ${bytesToMB(spec.max_bytes)} MB.`);
-        return;
-      }
-      const dataUrl: string = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      setImageDataUrl(dataUrl);
-      setImageBytes(file.size);
+      const picked = await pickCreative(spec?.max_bytes ?? 3145728, () => setPickingImage(true));
+      if (!picked) return;
+      setImageDataUrl(picked.url);
+      setImageBytes(picked.size);
     } catch (e: any) {
       setError(e?.message || "Could not read the selected image");
     } finally {
@@ -531,7 +521,7 @@ function SlotEditorModal({
                     </Text>
                     {isExtension ? (
                       <Text style={styles.costHint}>
-                        Slot is currently active for this dealer — this will extend the run.
+                        This extends the existing booking. Delivery stays off.
                       </Text>
                     ) : null}
                   </View>

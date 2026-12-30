@@ -1,122 +1,86 @@
-# Advertising placements and image lifecycle
+# Advertising beta and creative storage
 
-> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+**30 December 2026 · #216 · in review.** Source-verified against [the starting revision](https://github.com/seantunley/tradeapp/tree/be2c25e681126167bdc9c614b15c755273135bf4) and this change. This describes the branch. Hosted rollout and provider settings are unknown. [Technical library](technical-reference.md).
 
-**Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
+## Scope and architecture
 
-## 1. Module architecture and current commercial boundary
-
-[Advertising routes](../../backend/routes/ads.py), [ad image adapter](../../backend/core/ad_images.py), [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx), [media architecture](media-architecture.md). Ten fixed home advertising positions, assigned by an admin to a dealership, image and duration. No dealer screen shows them today: only the administrator's phone home reads the active list. A dealer-facing advert module is #216. Billing was removed in December 2026; no advertising charge, automatic refund or entitlement provider is implemented by these routes. Old clear-route comment about prepaid placement is historical, not an active payment policy. No click/impression attribution, auction or dynamic campaign engine established by this source.
+[Advertising](../../mobile/src/components/AdminAdvertisingScreen.tsx) remains in the web cockpit under Labs with the Beta badge. [CampaignStudio](../../mobile/src/features/advertising/CampaignStudio.tsx) is a planning tool. No publishing operation, environment switch, automatic launch, targeting, impression or click events, external URLs or payments exist in this workflow. Dates only organise the planner. Home no longer requests adverts or imports the bundled examples. The [active route](../../backend/routes/ads.py) returns an empty array even to old clients. An already installed build may have its own sample artwork.
 
 ```mermaid
 flowchart LR
- A[Admin cockpit] --> R[Slot write API]
- R --> D[(advertising_slots)]
- R --> M[Photo preparation and staged storage]
- M --> B[(Photo blobs or sealed R2)]
- D --> H[Signed-in home active list]
- H --> G[Path-bound photo grant]
- G --> I[Authorized image route]
- I --> B
- D --> T[Trash on clear]
- T --> B
+    A[Admin cockpit] --> P[CampaignStudio]
+    P --> V[PlacementPreview]
+    P --> R[Admin ads routes]
+    R --> S[(advertising_slots)]
+    R --> B[Ad image adapter]
+    B --> M[Photo store]
+    R --> T[Recoverable trash]
+    D[Older signed-in client] --> E[Empty active list]
 ```
 
-| Configuration | Source contract |
+## Placement proposals
+
+[PlacementPreview](../../mobile/src/features/advertising/PlacementPreview.tsx) uses synthetic context and dealer colours. Only the cockpit imports it. The preview has a small image or initials, a Sponsored label, the advertiser, a headline, optional detail and optional inactive action wording. A failed image falls back to initials. It stays still. No dealer page reserves space or loads a creative.
+
+| Key | Proposed location | Why it fits |
+| --- | --- | --- |
+| `recon_footer` | After [Recon suppliers](../../mobile/src/redesign/PhoneDirectory.tsx) | A workshop offer can sit apart from the dealer's own contacts. Start here. |
+| `history_footer` | Below [Valuation History](../../mobile/src/redesign/history/HistoryRedesign.tsx) pagination | Transport or stock preparation after browsing, away from valuations. |
+| `reports_footer` | Below the saved list in [Reports](../../mobile/src/redesign/vin/VinReportsRedesign.tsx) | Keep the offer clear of the order form, results and PDFs. |
+
+Before any delivery proposal, review these placements on actual dealer screens, including large text, keyboard navigation, and both mobile platforms. Prefer one static card at the end of a nonempty list, no repeat on refocus and a session dismissal. Keep Home, taking photos, submitting a car, offers, covers, payment, document content and sign-in clear. Delivery, audience policy, link review, privacy and measurement remain separate decisions under [#216](https://github.com/seantunley/tradeapp/issues/216).
+
+## Data model and API
+
+[Routes and validation](../../backend/routes/ads.py) retain the existing collection and six operations. No table, index, deployment variable or migration is added. All paths below are under `/api`.
+
+| Request | Contract |
 | --- | --- |
-| AD_SLOT_COUNT | 10, slot_number 1–10 |
-| AD_MAX_IMAGE_BYTES | 3 MiB decoded image |
-| AD_RECOMMENDED_WIDTH / HEIGHT | 1600 × 1000 |
-| AD_ASPECT_LABEL | 16:10 landscape; recommendation not proof enforced image dimensions |
-| duration_months | integer 1–60 per request; extension adds to previous total |
-| MEDIA_STORE / PHOTOS_OFF_RECORD | Shared storage flags and staged marker, see media reference |
-| PHOTO_GRANT_HOURS | shared photo grant default12h, capped by session |
-| AD_CACHE_CONTROL | origin private,no-cache; edge v12 currently forces API no-store |
+| GET /admin/ads?light=1 | Admin. Ten legacy rows including placeholders, image spec, up to 50 campaign summaries, campaign_limit and delivery_enabled false. No inline plan bytes. |
+| GET /admin/ads/{slot_number} | Admin. One slot including its original if available. |
+| PUT /admin/ads/{slot_number} | Admin. Numbers 1–10 maintain old bookings. Numbers 11–60 hold plans, independent of page position. Cross-use fails with 400. |
+| DELETE /admin/ads/{slot_number} | Admin. Plans require the URL-encoded updated_at as revision. A missing or stale plan revision returns 409. Move to [Trash](../../backend/trash.py) with media references intact. Restore refuses an occupied number. |
+| GET /ads/active | Signed in. Returns `{"ads":[]}` with or without light. No inventory lookup. |
+| GET /ads/images/{image_hash} | Current admin or valid grant for that admin and path. Dealer receives 404 even for a booked legacy image. Recheck role and current reference before 304. |
 
-## 2. Slot record and timing
+A plan PUT contains `revision` (null on create, the last updated_at on edit), `campaign` and optional `image_base64`. A campaign requires advertiser (1–50 characters), headline (1–64), placement, start and end. Detail is optional up to 100 characters. Action is blank, Learn more, View offer or Get a quote. Other fields and states are refused. Start and end are inclusive South African calendar dates, at most 365 days apart. The UI derives Ended after the last day. Draft, Planned and Paused are planning states. Overlapping planned dates at the same location show a warning, including a shared boundary day. The warning does not reserve inventory.
 
-advertising_slots record contains slot_number, dealership_id, dealership_name snapshot, image_content_type, image_bytes, duration_months, starts_at, ends_at, created_at, updated_at, updated_by, legacy image_base64 and/or image_ref, image_ref_at. No schema-level foreign key observed. Public list serialization includes slot identity, dealer label, times, active, has_image and content type, not editor's original bytes by default when light flag used. Active = assigned in serializer and valid future end; active route filters image presence and ends_at>UTC now. No separate start scheduler; writes start immediately. Month = fixed 30 days, not calendar months. End computed starts_at+30×total months. Same dealership on still-active slot extends from existing starts_at and adds duration; expired/different dealership starts anew. Slot replacement preserves original created_at when row already exists. Per-request 60-month limit does not bound cumulative extensions.
+Plans never set a top-level dealership or booking end. Duplicating a plan or using a legacy image creates a separate draft and leaves its source untouched. A stale save returns 409. The save records the actor, placement and state in the existing audit system. Search, date order, status filters and example previews use the loaded summaries locally.
 
-```mermaid
-stateDiagram-v2
- [*] --> Empty
- Empty --> Active: Admin assigns
- Active --> Active: Extend same advertiser
- Active --> Active: Replace advertiser and start
- Active --> Expired: Time reaches ends_at
- Expired --> Active: New placement
- Active --> Trash: Clear
- Expired --> Trash: Clear
- Trash --> Active: Restore if still within dates
- Trash --> Expired: Restore after expiry
-```
-
-Expired slots may remain in database; active list excludes them. Clearing moves complete record into shared trash, preserving media references; not a direct permanent deletion or refund. One advert a slot is not held by a unique index. [Restoring](../../backend/trash.py) a cleared advert into a slot that has been booked again is refused with 409, which says to clear that slot first, and the entry stays in the trash. A save and a restore of one slot both take the transaction lock `ad-slot:<number>`, so they wait for each other (#1499).
-
-## 3. API and media contracts
-
-| Method/path (under /api) | Authorization and result |
-| --- | --- |
-| GET /admin/ads?light=1 | Admin, 10 slots including empty placeholders, image URLs, recommended image spec |
-| GET /admin/ads/{slot_number} | Admin editor reads full original |
-| PUT /admin/ads/{slot_number} | Admin, dealership_id, image_base64, duration_months; returns slot metadata, added_months, extended_from_active |
-| DELETE /admin/ads/{slot_number} | Admin, trash move, returns ok and slot number |
-| GET /ads/active?light=1 | Signed-in user, active image/label/end list sorted by slot |
-| GET /ads/images/{image_hash} | Current session or exact path grant; admin any referenced slot, ordinary user only currently active slot; conditional image response |
-
-PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB else413, declared type JPEG/PNG/WebP else400, dealer exists else404. Base64 decoding permissive validate=False; normalization re-encodes canonical bytes. Actual image content validation depends on preparation phase; don't claim strict MIME authentication in all legacy cases. Image prep off event loop once refs_on (recorded sweep v2). Existing slot metadata read before write transaction; then transaction upserts row first, calls store_blobs with sweep lock. When refs_on, stamp image_ref_at=updated_at; stale ref not served. Compatible phase retains inline, off_record removes it. Before v2 marker keeps inline only and clears refs. External R2 writes not rolled back by database transaction, use orphan sweep. Same slot concurrent duration extensions can compute from stale prior read; do not assert serializable extension or PUT idempotency. Repeating a successful PUT for active same dealer adds months again.
+Legacy writes take a registered dealership_id, image_base64 and duration_months (1–60). A same-dealership booking still within its window adds 30 days per month to its original term. The update reads the old booking inside the number lock. A repeated legacy request can extend the booking twice. The active field still describes the booking window only.
 
 ```mermaid
 sequenceDiagram
- participant C as Signed-in home
- participant A as Ads list
- participant W as Edge
- participant I as Image route
- participant D as Current slot and auth
- C->>A: GET active light
- A-->>C: Image URL with scoped grant
- C->>W: GET image with optional If-None-Match
- W->>I: Forward without shared caching
- I->>D: Authenticate and find current authorized reference
- alt No current active ref
-   I-->>W: 404
- else ETag matches
-   I-->>W: 304
- else Authorized image
-   I-->>W: WebP bytes
- end
- W-->>C: Private revalidation if eligible, otherwise no-store
+    participant A as Admin
+    participant R as Ads API
+    participant S as Slot store
+    participant M as Photo store
+    A->>R: Save plan with revision
+    R->>R: Validate fields and optional still image
+    R->>S: Lock number and read revision
+    alt Revision differs
+        R-->>A: Conflict, reload
+    else Revision matches
+        R->>S: Write metadata and media reference
+        opt New creative
+            R->>M: Store bytes under sweep lock
+        end
+        R->>S: Write audit event and commit
+        R-->>A: Saved plan, delivery off
+    end
 ```
 
-Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
+## Media, cost and recovery
 
-In the admin screen a saved or cleared slot closes the editor and shows one message. A refusal keeps the editor open with the server's reason (#725).
+Uploaded JPG, PNG or WebP must decode, match the declared type and be still images up to 3 MiB and 12 megapixels. Pixel validation runs in the bounded image pool. The recommended size is 1600 × 1000. [Ad images](../../backend/core/ad_images.py) follow the existing [staged photo store](media-architecture.md). Before reference support the row holds inline bytes. During compatibility it can hold both. After cutover the store holds the original and WebP display copy. A metadata-only edit advances the stamp only on a valid reference. A grant is bound to the path and session. Private cache entries require revalidation.
 
-## 4. Observability, recovery and future work
+The cockpit fetches the summary and brief dealership directory. Plan rows add at most 50 small summaries. A light legacy list may still fall back to inline data for an unmigrated image. Editing with a current reference reuses its grant. Copying a creative fetches one original. No polling or paid call is needed. Disabled dealer delivery adds zero page requests. The old Home read and example carousel have been removed.
 
-Check active count, end timestamps, slot refs/image bytes, actor and audit history; use storage reference-aware sweep, not arbitrary deletes. Backup must cover slot and trash metadata plus encrypted images and keys. No dedicated campaign performance metrics or paid-placement reconciliation confirmed. If product introduces billing, scheduled starts, campaign targeting or impression analytics, define separate payment/entitlement state and privacy model, idempotent mutation key, unique campaign and slot overlap rules and explicit metric contracts; do not overload current duration logic.
+If a transaction fails, the previous plan remains. External objects may need the normal orphan sweep. Back up both records and media. Reverting only the cockpit leaves campaigns in storage. Retain the server denial when rolling back. An older API can expose legacy bookings and may omit later records from its bounded image lookup. No live rollback or recovery timing was measured.
 
-Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day calculation, expiry boundary, same image across active and expired slots, unauthorized hash and stale ref, conditional304 after session revoke, old/new storage flags, concurrent overwrite/extension, failed blob write, clear/restore and sweep race. [test_ad_images.py](../../backend/tests_docstore/test_ad_images.py) is inspected inventory evidence; tests not executed. Review all actual API paths and route guards before adding public advertising. See [audit](audit-and-logging.md), [data governance](data-governance.md), [billing](billing-architecture.md).
+## Verification
 
-## Dealership selection
-
-The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) uses the brief dealership list when targeting an advert. It needs names and identifiers. This avoids fetching payment details or counting valuation history for every dealership when the screen opens.
-
-## Ad image validators and browser reuse (#609)
-
-[The ad route](../../backend/routes/ads.py) already uses stable path grants for signed-in viewers. A conditional GET checks the current session and matching slot before comparing individual validators, including weak validators. A malformed partial match returns the image on an authorized request. An expired slot or a revoked session cannot get a 304. The [edge policy](../../infrastructure/cloudflare/worker.mjs) preserves private revalidation only on the exact 40-character lowercase hex image path and with the matching origin headers. Lists and rejected requests stay uncached.
-
-## Desktop placement management (#1193)
-
-Scoped source review on 16 December 2026 against main `50be7158` and #1193. [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx) appears in Labs with a Beta label. An admin can still update real placements. The label does not switch on a sandbox or change the server-side authorisation described above.
-
-Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /api/admin/dealerships?brief=true`. Counters and filters use this response locally. Unassigned slots are Free, assigned inactive slots have Ended, and active assignments split by image presence into Booked and Booked, no image. A notice at the top says that dealers don't see adverts yet, so no slot is called live (#1499). The upload guide reads the returned spec. Text uses the shared admin default, with the duration stepper retaining its numeric font. Filtering, sorting and opening the guide do not fetch image bytes. A failed initial read shows an error rather than an inventory of free slots.
-
-Only the web cockpit opens this screen. Selecting a slot still fetches its full record by number before editing. Of two quick presses only the last slot pressed opens, whichever answer comes first, and the editor starts afresh for each slot, so one slot's picture and advertiser can't be saved into another (#1499). Closing the file window without a picture leaves the upload button ready. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
-
-## After the UX check of 25 December 2026 (#1536)
-
-The advert editor opens in the cockpit's one pop-up, [AdminDialog](../../mobile/src/features/admin-shell/AdminDialog.tsx). Slots, bookings and the API are unchanged.
+[API tests](../../backend/tests_docstore/test_ad_images.py) exercise isolation, grants, media staging, stale edits, removal, restore and invalid requests. [Cockpit tests](../../mobile/__tests__/adminAdvertising.test.tsx) exercise creation, date validation, placement selection, duplication, overlap warnings and original editor races. Offline fixtures are independent of hosted provider state.
 
 ## Revision history
 

@@ -876,6 +876,12 @@ The step shows one block for each service the car should have had by its mileage
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
 
+## Advertising plan lifecycle (#216)
+
+An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. No dealer data, order, payment or impression is created.
+
+The [ads router](../../backend/routes/ads.py) locks the plan number and checks the revision before saving. A stale edit or removal requires refreshing. Moving a plan to Trash keeps its creative. Restoring requires an empty number. Original bookings keep their own duration rules and can supply an image to a separate draft without being extended.
+
 ## Revision history
 
 | Date | Version | Change |
