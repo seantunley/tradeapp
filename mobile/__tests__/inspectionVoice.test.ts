@@ -9,6 +9,9 @@ describe("inspection voice startup", () => {
     expect(voiceFailureMessage({ name: "NotAllowedError" })).toContain("Allow microphone access");
     expect(voiceFailureMessage({ name: "NotReadableError" })).toContain("microphone is busy");
     expect(voiceFailureMessage({ status: 429 })).toContain("usage limit");
+    const closing = "Your last inspection is closing. Try again shortly.";
+    expect(voiceFailureMessage({ status: 429, message: closing })).toBe(closing);
+    expect(voiceFailureMessage({ status: 429, message: "private provider detail" })).toContain("usage limit");
     expect(voiceFailureMessage({ status: 502, message: "private provider detail" })).not.toContain("private provider");
   });
   it("bounds an unresolved permission promise and gives a clear error", async () => {

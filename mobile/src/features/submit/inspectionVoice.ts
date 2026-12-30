@@ -18,13 +18,16 @@ class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
 export function voiceFailureMessage(error: unknown): string {
   if (error instanceof VoiceStartupError) return error.message;
-  const e = error as { name?: string; status?: number } | null;
+  const e = error as { name?: string; status?: number; message?: string } | null;
   if (e?.name === "NotAllowedError" || e?.name === "PermissionDeniedError" || e?.name === "SecurityError") return permissionError;
   if (e?.name === "NotFoundError" || e?.name === "DevicesNotFoundError") return "No microphone is available. Connect a microphone or continue manually.";
   if (e?.name === "NotReadableError" || e?.name === "TrackStartError") return "Your microphone is busy or unavailable. Close other recording apps and try again.";
   if (e?.status === 401 || e?.status === 403) return "Your inspection session or dealership access changed. Reopen the inspection.";
   if (e?.status === 404) return "Voice guidance is not available right now. Continue manually.";
-  if (e?.status === 429) return "Voice guidance is busy or has reached its usage limit. Try again shortly.";
+  if (e?.status === 429) {
+    if (e.message === "Your last inspection is closing. Try again shortly.") return e.message;
+    return "Voice guidance is busy or has reached its usage limit. Try again shortly.";
+  }
   if (e?.status === 502 || e?.status === 503) return "The voice service could not connect. Try again or continue manually.";
   return "Voice guidance could not connect. Check your connection and try again, or continue manually.";
 }

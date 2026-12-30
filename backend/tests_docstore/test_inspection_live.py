@@ -57,10 +57,16 @@ def test_pricing_questions_are_separate_from_dealer_observations():
     assert live.observations(conversation) == "Dealer: Bonnet scratched.\nDealer: Add the boot badge for 450 rand."
     assert live.observations("Dealer: Estimate 800 rand for the bonnet.") == "Dealer: Estimate 800 rand for the bonnet."
     assert live.observations("Dealer: How much for 2 tyres") == ""
+    assert live.observations("How much to respray the bonnet? Two thousand rand.") == "Two thousand rand."
+    assert live.observations("Estimate to respray the bonnet. Is it 2k?") == "Is it 2k?"
 
 
 @pytest.mark.parametrize("statement", [
     "Estimate for the bonnet is two thousand rand.",
+    "Estimate for the bonnet. Two thousand rand.",
+    "Estimate to respray the bonnet. Two thousand rand.",
+    "Estimate for the bonnet is 2k.",
+    "Estimate to respray the bonnet. 2 K.",
     "Estimate to respray the bonnet 2000 rand.",
     "Estimate to replace the windscreen is 1900 rand.",
     "The bonnet is dented. Estimate for the bonnet is two thousand rand.",

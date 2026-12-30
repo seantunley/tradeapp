@@ -1,0 +1,3 @@
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | A Police Assigned VIN badge and note on the car page, Give cover and a shared car (#1632). Only the changed section was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-30 | {version} | The Trust Report marks a VIN the police assigned (#1632). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | A car with a police assigned VIN follows the normal steps and carries a note (#1632). Only the changed section was checked. |

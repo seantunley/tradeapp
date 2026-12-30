@@ -288,13 +288,22 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     let closed = false;
     // Exclude advice only during the relevant reply or camera share. Retain
     // subsequent guided questions so a short dealer answer keeps its context.
-    let estimate = false, sharing = false, skippedGuide = false;
+    let estimate: { answering: boolean; startMs?: number } | undefined;
+    let sharing = false, skippedGuide = false;
     const valid = () => current() && !signal.aborted && voiceSequence.current === sequence;
     try {
       const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing, cues) => {
         if (!valid() || closed || overflow.current) return;
-        if (speaker === "dealer" && delta.trim()) estimate = false;
-        const advice = speaker === "guide" && (estimate || sharing);
+        // The last words of the price question may arrive after delegation.
+        if (estimate && delta.trim()) {
+          if (speaker === "guide" && !estimate.answering) {
+            estimate = { answering: true, startMs: timing?.startMs };
+          } else if (speaker === "dealer" && estimate.answering &&
+              (estimate.startMs === undefined || timing?.startMs === undefined || timing.startMs >= estimate.startMs)) {
+            estimate = undefined;
+          }
+        }
+        const advice = speaker === "guide" && (!!estimate || sharing);
         if (advice) skippedGuide = true;
         else {
           const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence, newTurn: skippedGuide };
@@ -344,7 +353,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           sharing = typeof state !== "string";
           if (valid() && !closed) setCamera(state);
         } : undefined,
-        onEstimate: () => { estimate = true; },
+        onEstimate: () => { estimate = { answering: false }; },
         reconVehicle: features.recon_voice && !vm.unseen && vm.make && vm.model ? {
           make: vm.make, model: vm.model, derivative: vm.derivative, body_type: vm.bodyType,
           year: vm.yearOfProduction ?? vm.yearRegistered, warranty: vm.factoryWarrantyStatus,

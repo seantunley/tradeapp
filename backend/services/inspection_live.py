@@ -68,7 +68,7 @@ _QUESTION = re.compile(
     r"|(?:give me an )?estimate (?:the cost of |for |to ))"
     r"(.+?)(?: please)?$"
 )
-_PRICE = re.compile(r"\d{2}|\br\s*\d|\b(?:rands?|hundred|thousand|grand|million)\b")
+_PRICE = re.compile(r"\d{2}|\d\s?k\b|\br\s*\d|\b(?:rands?|hundred|thousand|grand|million)\b")
 
 
 def _question(text):
@@ -87,7 +87,15 @@ def observations(text):
     for line in text.splitlines():
         prefix = "Dealer: " if line.startswith("Dealer: ") else ""
         parts = re.split(r"(?<=[.?!;])\s+", line[len(prefix):])
-        kept = [part for part in parts if not _question(part)]
+        kept = []
+        for index, part in enumerate(parts):
+            if _question(part):
+                # A speech pause can put the dealer's amount in the next sentence.
+                after = parts[index + 1] if index + 1 < len(parts) else ""
+                if (part.endswith("?") or after.endswith("?") or not _PRICE.search(after.lower())
+                        or _question(after)):
+                    continue
+            kept.append(part)
         if kept:
             lines.append(prefix + " ".join(kept))
     return "\n".join(lines).strip()

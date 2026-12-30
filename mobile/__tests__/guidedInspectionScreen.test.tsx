@@ -85,6 +85,26 @@ async function start(video = false) {
 }
 const press = (name: string) => fireEvent.press(screen.getByTestId("inspection-" + name));
 
+it("keeps late price-question fragments from admitting Ava's answer into the notes", async () => {
+  mockApi.mockResolvedValue({ marks: [] });
+  await start();
+  await act(async () => {
+    heard("dealer", " How much to respray");
+    mockConnect.mock.calls[0][8]!.onEstimate!();
+    heard("dealer", " the bonnet");
+    heard("guide", "The estimate is ", { startMs: 3000 });
+    heard("dealer", "?", { startMs: 2000 });
+    heard("guide", "1900 rand.", { startMs: 3200 });
+    heard("dealer", "Okay.", { startMs: 4000 });
+    heard("guide", "Is the left front door dented?", { startMs: 5000 });
+    heard("dealer", "Yes.", { startMs: 6000 });
+  });
+  await press("stop-voice");
+  const transcript = JSON.parse((mockApi.mock.calls[0][1] as { body: string }).body).transcript;
+  expect(transcript).not.toMatch(/estimate|1900/i);
+  expect(transcript).toContain("Guide: Is the left front door dented?\nDealer: Yes.");
+});
+
 it.each(["video", "estimate"])("keeps %s advice out of form extraction while retaining dealer observations", async kind => {
   mockApi.mockResolvedValue({ marks: [] });
   await start(kind === "video");

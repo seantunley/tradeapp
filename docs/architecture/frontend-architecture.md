@@ -1212,6 +1212,12 @@ The lazy [Advertising screen](../../mobile/src/components/AdminAdvertisingScreen
 
 [Home](../../mobile/src/features/home/useHomeScreen.tsx) no longer requests the active list and its [tile data](../../mobile/src/features/home/content.ts) no longer bundles sample adverts. The [remaining section](../../mobile/src/features/home/sections/HomeRewardsAndMore.tsx) has no rotating advertising panel. The proposed locations have no dealer-side component, reserved space or tracking.
 
+## A VIN the police assigned (#1632)
+
+A VIN that starts with AAPV was given to the car by the police, because its own was missing or had been tampered with. [PoliceVin](../../mobile/src/redesign/PoliceVin.tsx) shows an amber **Police Assigned VIN** badge and a note that reports on this VIN may miss history recorded under the original one. It draws nothing for any other VIN, and never says the car was stolen, because the VIN alone does not prove that. The rule is `policeVin` in [vin.ts](../../mobile/src/utils/vin.ts), read from the VIN already on the page, so there is no extra request.
+
+It is always in view: under the VIN on the owner's page (phone and computer), under Vehicle details on the desktop Give cover page, above the trade values on the phone's Give cover page, and at the top of a shared car's details. The help pages explain it.
+
 ## Revision history
 
 | Date | Version | Change |
