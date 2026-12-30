@@ -4,6 +4,7 @@ import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import LogOut from "lucide-react-native/icons/log-out";
 import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
 import PanelLeftOpen from "lucide-react-native/icons/panel-left-open";
+import Pencil from "lucide-react-native/icons/pencil";
 import { BetaBadge } from "./ui";
 import { BRAND } from "@/src/theme";
 import { useTheme } from "@/src/theme/ThemeContext";
@@ -189,6 +190,7 @@ export function AdminSidebar({
   findingsCount,
   user,
   onLogout,
+  onMyDetails,
 }: {
   active: AdminDestination;
   onNavigate: (to: AdminDestination) => void;
@@ -199,6 +201,8 @@ export function AdminSidebar({
   findingsCount?: number;
   user: { name?: string | null; email?: string | null; initials: string };
   onLogout: () => void;
+  /** The signed-in admin's name opens their own details (#1610). */
+  onMyDetails: () => void;
 }) {
   const c = useCockpitColors();
   const { mode } = useTheme();
@@ -282,7 +286,9 @@ export function AdminSidebar({
       </ScrollView>
 
       <View style={s.foot}>
-        <View style={[s.who, collapsed && { justifyContent: "center", paddingHorizontal: 0 }]}>
+        <Pressable testID="admin-my-details" accessibilityRole="button" accessibilityLabel="My details" onPress={onMyDetails}
+          style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [
+            s.who, { borderRadius: 8 }, collapsed && { justifyContent: "center", paddingHorizontal: 0 }, hovered && s.itemHover]}>
           <View style={s.avatar}>
             <Text style={s.avatarText}>{user.initials}</Text>
           </View>
@@ -298,7 +304,8 @@ export function AdminSidebar({
               ) : null}
             </View>
           ) : null}
-        </View>
+          {!collapsed ? <Pencil size={14} strokeWidth={STROKE} color={c.textSecondary} /> : null}
+        </Pressable>
         <NavRow
           item={{ label: "Sign out", icon: LogOut, testID: "admin-logout" }}
           collapsed={collapsed}

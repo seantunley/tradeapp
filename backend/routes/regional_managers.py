@@ -27,7 +27,7 @@ router = APIRouter()
 DEALER_FIELDS = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1,
                  "active": 1, "archived_at": 1, "deleted_at": 1}
 GROUP_FIELDS = {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "deleted_at": 1, "archived_at": 1}
-MANAGER_FIELDS = {"_id": 0, "id": 1, "email": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
+MANAGER_FIELDS = {"_id": 0, "id": 1, "email": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1,
                   "is_manager": 1, "is_cover_agent": 1, "is_pricing_agent": 1, "invitation_pending": 1,
                   "scope_version": 1, "reporting_group_id": 1, "reporting_mode": 1, "dealership_id": 1, "managed_dealership_ids": 1, "managed_provinces": 1, "active": 1}
 

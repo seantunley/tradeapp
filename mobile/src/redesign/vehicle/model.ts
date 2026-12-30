@@ -103,6 +103,9 @@ export function stripItems(specs: StripItem[], sub: any): StripItem[] {
 
 export const valuationOf = (sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
 
+/** My offer, as the car's page reads it: the deal's, else an older car's own field. */
+export const offerOf = (sub: any): number | null => sub?.deal?.dealer_offer_zar ?? sub?.dealer_offer_zar ?? null;
+
 /** Under the phone car page's title. Mileage and condition are in the four facts just below (#1220), so not here (#1242). */
 export const metaLine = (sub: any) =>
   [sub?.dealership_province,

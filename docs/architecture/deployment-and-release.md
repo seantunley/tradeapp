@@ -746,7 +746,7 @@ through this once.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
    that the 90 seconds and the change run again.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 Any order is safe: an older server ignores the field and an older app doesn't send it. The web headers and the web app must come from the same release, or the browser refuses every position without asking and cars are saved as "denied". A release is checked by loading a car and reading "Loaded from" on its admin page. iOS and Android need a new store build, because `expo-location` is native code; the store privacy forms must then declare precise location.
 
@@ -755,6 +755,10 @@ To stop collecting, set `geolocation=()` in the web policy and publish the web a
 ## The help desk's page in the web export (#1554)
 
 The export has a second page, `helpdesk.html`, written after preload-layouts.mjs. The [origin](../../infrastructure/cloudflare/web/origin.mjs) serves it for `/helpdesk`, always revalidated, and `/helpdesk.webmanifest` is kept for an hour like the root manifest. No new Worker, address or setting is needed. After a release, check that `/helpdesk` returns the title "TradeApp Helpdesk" and links `/helpdesk.webmanifest`. The recovery site serves only `index.html`; there the app itself switches the page's title, manifest and icons.
+
+## The BulkSMS token (#1610)
+
+Install the BulkSMS token in Cockpit > Notifications and switch SMS on there. The scan link uses it too, so `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` are only a fallback when no token is installed in the cockpit. `NOTIFICATIONS_ENABLED` must be `true`, as for email.
 
 ## Revision history
 

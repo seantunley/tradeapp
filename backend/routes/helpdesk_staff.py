@@ -62,6 +62,7 @@ def _confirm(request: Request, current: dict):
 async def list_staff(current: dict = Depends(_operator)):
     rows = await db.users.find(_STAFF, _FIELDS).sort("email", 1).limit(500).to_text_page()
     return {"staff": [{"id": u["id"], "email": u["email"], "name": _name(u), "role": u["role"],
+                       **{k: (u.get("dealer_info") or {}).get(k) or "" for k in ("first_name", "last_name", "phone")},
                        "active": u.get("active") is not False, "created_at": u.get("created_at"),
                        "version": u.get("helpdesk_version", 0)} for u in rows]}
 

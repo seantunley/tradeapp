@@ -87,13 +87,14 @@ _held: dict[str, tuple[float, dict[str, Any]]] = {}
 def configured() -> bool:
     return bool(OUTVIN_USERNAME and OUTVIN_PASSWORD)
 
-# The 30+ marques Outvin's homepage lists as "Active brands". Kept in
+# The 30+ marques Outvin's homepage lists as "Active brands" (read 29 December 2026: Volkswagen, Audi, Skoda and Seat
+# are gone from it, #1601). core/report_catalog.py and the app's useVehicleIdentity.ts hold the same list. Kept in
 # TITLE-case here so we can compare case-insensitively at the call
 # site. Keep this list broad; the make-guard is defensive.
 OUTVIN_SUPPORTED_MAKES: list[str] = [
     "Mercedes-Benz", "BMW", "Mini", "Lexus", "Toyota", "Volvo", "Opel",
-    "Audi", "Volkswagen", "Skoda", "Renault", "Dacia", "Lancia",
-    "Land Rover", "Jaguar", "Seat", "Polestar", "Peugeot", "Nissan",
+    "Renault", "Dacia", "Lancia",
+    "Land Rover", "Jaguar", "Polestar", "Peugeot", "Nissan",
     "Citroen", "Kia", "Hyundai", "Mazda", "DS", "Ford", "Chrysler",
     "Dodge", "Jeep", "Fiat", "Alfa Romeo", "Smart", "Chevrolet", "GMC",
     "Cadillac", "Buick", "Hummer", "Tesla",
@@ -123,7 +124,6 @@ _SUPPORTED_KEYS.update({
     _normalise_make_for_compare("ALFA"),          # short-form the trade often uses
     _normalise_make_for_compare("LANDROVER"),
     _normalise_make_for_compare("RANGE ROVER"),   # Range Rover models classified under Land Rover on Outvin
-    _normalise_make_for_compare("VW"),
     _normalise_make_for_compare("CHEVY"),
 })
 

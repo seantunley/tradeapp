@@ -706,7 +706,7 @@ The [condition route](../../backend/routes/submission_condition.py) takes the sa
 
 Passkeys and authenticator apps show "TradeApp" for new enrolments. The passkey domain and the secrets are unchanged, so existing ones keep working. After sign-in the [root layout](../../mobile/src/navigation/returnTo.ts) keeps an admin's open car or person from the address only as a plain id of up to 100 letters, digits, dashes and underscores. The server still checks access to it.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) now allows `geolocation=(self)`; frames and other origins stay refused, and the browser still asks the dealer. The separate recovery site keeps `geolocation=()`, so cars loaded there have the reason "denied".
 
@@ -719,6 +719,10 @@ The help desk's page draws the normal sign-in form, so passwords, passkeys, the 
 ## Help desk notifications (#1562)
 
 [The access list](../../backend/core/helpdesk_access.py) lets help desk accounts reach five more routes: registering and removing their own device, reading and changing their own notification switches, and opening one notification. Each works on the caller's own record, and a notification opens only for the people it was sent to. It holds a ticket number and an address, no ticket text; the ticket itself is still read through the ticket API with its role check and audit entry. Suspended or removed staff are left out when a notice is sent. Signing out, or being signed out remotely, removes the device as it does for dealers.
+
+## An admin's own details (#1610)
+
+`PATCH /api/auth/me` lets an admin change their own first name, last name and mobile number, on their own account only. The email address, role, password and permissions can't be changed there. It asks for no fresh passkey or code, because the mobile number is never used to sign in or reset a password: it only receives the cockpit's test messages, which do ask for one. The change is recorded with the names of the fields, never the number. `PATCH /api/admin/staff/{user_id}` changes the same three fields on another admin's, a help desk user's or a regional manager's account, and needs a passkey or code used in the last 10 minutes.
 
 ## Revision history
 

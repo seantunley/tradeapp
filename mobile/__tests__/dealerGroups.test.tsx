@@ -81,6 +81,25 @@ describe("User Manager: dealer groups panel", () => {
     jest.restoreAllMocks();
   });
 
+  test("a group is renamed in place, and Cancel sends nothing", async () => {
+    const writes: any[] = [];
+    jest.spyOn(api, "apiFetch").mockImplementation((async (path: string, options?: any) => {
+      if (options?.method) writes.push([options.method, path, JSON.parse(options.body)]);
+      return { groups: [{ id: "g1", name: "Nroth", dealership_ids: [], managers: [] }] };
+    }) as any);
+    const { DealerGroupsModal } = require("@/src/features/dealers/sections/DealerGroupsModal");
+    await render(<DealerGroupsModal visible onClose={() => {}} dealers={[]} dealerships={[]} />);
+    await fireEvent.press(await screen.findByTestId("group-g1-rename"));
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(writes).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("group-g1-rename"));
+    await fireEvent.changeText(screen.getByTestId("group-g1-name"), " North ");
+    await fireEvent.press(screen.getByTestId("group-g1-rename-save"));
+    await waitFor(() => expect(writes).toEqual([["PATCH", "/api/admin/dealer-groups/g1", { name: "North" }]]));
+    await waitFor(() => expect(screen.queryByTestId("group-g1-name")).toBeNull());
+    jest.restoreAllMocks();
+  });
+
   test("says what a change did to billing", async () => {
     const note = "A Motors: own billing stops, with a final invoice. North pays from now.";
     jest.spyOn(api, "apiFetch").mockImplementation((async (_path: string, options?: any) => options?.method

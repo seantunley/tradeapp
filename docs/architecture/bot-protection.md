@@ -276,6 +276,10 @@ Sign-in still does each step in the same order: the human check, the reservation
 
 Refusal messages from sign-in spell the brand "TradeApp". Limits, challenges and their order are unchanged.
 
+## Changing an admin's own details (#1610)
+
+`PATCH /api/auth/me` now saves an admin's own name and mobile number. It needs a signed-in admin, changes nothing used to sign in and has no limit of its own. Everyone else still gets 403.
+
 ## Revision history
 
 | Date | Change |
