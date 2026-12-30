@@ -57,6 +57,16 @@ async function open(listed: object, props: object = {}, waiting: object[] = []) 
   await fireEvent.press(await screen.findByTestId("save-search"));
 }
 
+it("suggests a name the server takes, however many filters are on (#1613)", async () => {
+  const f = { ...NO_FILTERS, make: ["Mercedes-Benz", "Volkswagen", "Land Rover", "Alfa Romeo", "Mitsubishi", "Haval", "Toyota"], q: "diesel automatic" };
+  const save = jest.fn(async () => true);
+  await render(<SaveSearch g={{ saved: { rows: [], save, preview: () => null, isCurrent: () => false }, res: [], f, flash: () => {}, setAll: () => {} }} />);
+  await fireEvent.press(await screen.findByTestId("save-search"));
+  const name = screen.getByDisplayValue(/^Mercedes-Benz/).props.value;
+  expect(name.length).toBeLessThanOrEqual(80);
+  expect(name).toBe(name.trim());
+});
+
 it("corrects the name and channels of a saved search (#1613)", async () => {
   await open({ saved_searches: [stored] });
   await fireEvent.press(await screen.findByLabelText("Edit Polos"));
