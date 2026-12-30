@@ -18,14 +18,16 @@ const open = async () => {
   await screen.findByTestId("ads-slot-3");
 };
 
+let bare = {};
 beforeEach(() => {
+  bare = {};
   Object.defineProperty(Platform, "OS", { value: "web", configurable: true, writable: true });
   mockFetch.mockReset().mockImplementation(async (path, o) => {
     if (path === "/api/admin/ads?light=1") return { slots: [slot(3, "d3"), slot(4, "d4")] };
     if (path.startsWith("/api/admin/dealerships")) return { dealerships: [{ id: "d3", name: "Three Motors" }, { id: "d4", name: "Four Motors" }] };
-    if (o?.method === "PUT") return {};
+    if (o?.method) return {};
     const n = Number(path.split("/").pop());
-    return new Promise((r) => { answers[n] = () => r({ slot: slot(n, "d" + n) }); });
+    return new Promise((r) => { answers[n] = () => r({ slot: { ...slot(n, "d" + n), ...bare } }); });
   });
 });
 afterEach(() => { Object.defineProperty(Platform, "OS", { value: before, configurable: true, writable: true }); });
@@ -44,6 +46,44 @@ test("two quick presses open the last slot pressed, whichever answer comes first
   const [path, options] = mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
   expect(path).toBe("/api/admin/ads/4");
   expect(JSON.parse(options.body)).toMatchObject({ dealership_id: "d4", image_base64: "data:image/png;base64,d4" });
+});
+
+const edit = async () => {
+  await open();
+  await fireEvent.press(screen.getByLabelText("Edit slot 3"));
+  await act(async () => { answers[3](); });
+  await wait();
+};
+const put = () => JSON.parse(mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")![1].body);
+
+test("a running booking adds no month on its own, and another dealership's replaces it openly (#1614)", async () => {
+  await edit();
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("0");
+  await fireEvent.press(screen.getByLabelText("Remove"));
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("0");
+  expect(screen.queryByTestId("ads-replaces")).toBeNull();
+  await fireEvent.press(screen.getByText("Save placement"));
+  await wait();
+  expect(put()).toMatchObject({ dealership_id: "d3", duration_months: 0 });
+});
+
+test("another dealership over a running booking needs its own month and says where the old one goes (#1614)", async () => {
+  await edit();
+  await fireEvent.press(screen.getByText("Three Motors"));
+  await fireEvent.press(screen.getByText("Four Motors"));
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("1");
+  expect(screen.getByTestId("ads-replaces")).toHaveTextContent(/moves to the trash and can be restored/);
+  await fireEvent.press(screen.getByText("Save placement"));
+  await wait();
+  expect(put()).toMatchObject({ dealership_id: "d4", duration_months: 1 });
+});
+
+test("a booking without an image can be cleared (#1614)", async () => {
+  bare = { has_image: false, image_base64: null };
+  await edit();
+  await fireEvent.press(await screen.findByText("Clear slot"));
+  await wait();
+  expect(mockFetch).toHaveBeenCalledWith("/api/admin/ads/3", { method: "DELETE" });
 });
 
 test("closing the file window without a file leaves the upload button ready", async () => {

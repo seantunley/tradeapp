@@ -29,7 +29,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/ads` | admin | List all 10 advertising slots (fills in empty placeholders). |
 | DELETE | `/api/admin/ads/{slot_number}` | admin | Clear a slot. Does NOT refund the dealer — advertising is a pre-paid placement; the slot simply drops out of the home rotation. |
 | GET | `/api/admin/ads/{slot_number}` | admin |  |
-| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given. |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given; with 0 |
 
 ## admin/ai
 
