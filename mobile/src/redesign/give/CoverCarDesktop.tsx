@@ -139,7 +139,7 @@ export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, on
           { label: "Registration", value: sub.license_number, code: true },
           { label: "Engine no.", value: sub.engine_number, code: true },
         ]} />
-        <PoliceVin vin={sub.vin} style={{ paddingTop: 12 }} />
+        <PoliceVin vin={sub.vin} style={{ paddingVertical: 12 }} />
         <MileageForAge brief sub={sub} now={now} />
       </Card>
       <Card title="Live listings" testID="cover-live-listings"><ListingLines sites={market} onOpen={onListings} /></Card>
