@@ -355,7 +355,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/logout` | no session | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in | Restore the session. With startup=1, omit dealer pictures unused by the dealer screens. |
-| PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| PATCH | `/api/auth/me` | signed in | An admin changes their own name and mobile number (#1610): nobody else can do it for them, and the cockpit's test SMS goes to that number. Everyone else's detai |
 | GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
 | POST | `/api/auth/mfa/enrol/confirm` | sign-in ticket | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
 | POST | `/api/auth/mfa/enrol/start` | sign-in ticket | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |

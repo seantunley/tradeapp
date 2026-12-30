@@ -756,6 +756,10 @@ To stop collecting, set `geolocation=()` in the web policy and publish the web a
 
 The export has a second page, `helpdesk.html`, written after preload-layouts.mjs. The [origin](../../infrastructure/cloudflare/web/origin.mjs) serves it for `/helpdesk`, always revalidated, and `/helpdesk.webmanifest` is kept for an hour like the root manifest. No new Worker, address or setting is needed. After a release, check that `/helpdesk` returns the title "TradeApp Helpdesk" and links `/helpdesk.webmanifest`. The recovery site serves only `index.html`; there the app itself switches the page's title, manifest and icons.
 
+## The BulkSMS token (#1610)
+
+Install the BulkSMS token in Cockpit > Notifications and switch SMS on there. The scan link uses it too, so `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` are only a fallback when no token is installed in the cockpit. `NOTIFICATIONS_ENABLED` must be `true`, as for email.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -380,6 +380,10 @@ A cover is stored with the dealership it was given for (`agent_dealership_id`). 
 
 `service_record` follows the service history (owner, 25 December 2026). It is on the allowlist in [cover_view.py](../../backend/core/cover_view.py) for a covering agent and for a shared link, and in the regional managers' list of fields. The allowlist rebuilds it from its known parts, the interval, the first service and up to 200 services, each a number, so nothing else can travel with it. It is left out when the history is "No Service History". Who may open the car doesn't change.
 
+## An admin's own details (#1610)
+
+`PATCH /api/auth/me` writes only the signed-in admin's own account and takes no id. A dealer, regional manager or help desk account gets 403: a TradeApp admin keeps their details.
+
 ## Revision history
 
 | Date | Version | Change |

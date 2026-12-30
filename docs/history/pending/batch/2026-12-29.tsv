@@ -30,4 +30,7 @@ docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-30 | {version}
 docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | The scan link SMS and an admin's own mobile number (#1610). Only the changed section was checked. |
 docs/architecture/api-architecture.md	| 2026-12-30 | {version} | An admin's own details (#1610). Only the changed section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | My details in the cockpit menu (#1610). Only the changed section was checked. |
-docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | The BulkSMS note in the example settings changed; nothing in this document did (#1610). Only the changed section was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | Where the BulkSMS token is installed (#1610). Only the changed section was checked. |
+docs/architecture/bot-protection.md	| 2026-12-30 | {version} | Self-edit of an admin's details (#1610). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-30 | {version} | What an admin may change on their own account (#1610). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Who may change their own details (#1610). Only the changed section was checked. |
