@@ -79,7 +79,7 @@ function ReverseDialog({ inv, undoes, pay, onClose, onDone }: { inv: Invoice; un
     <ActionDialog visible={!!pay} testPrefix="billing-reverse" title={`Reverse the payment of ${formatCents(pay?.amount_cents)}?`}
       confirmLabel="Reverse payment" confirmDisabled={reason.trim().length < 3} onClose={close}
       message={[`It is taken off invoice ${inv.number || inv.id}, and the client is told it was recorded by mistake.`,
-        undoes?.reopens ? "The invoice is owed again, here and in Lago." : inv.state === "paid" ? "The invoice stays paid, because Lago reported it paid." : "",
+        undoes?.reopens ? "The invoice is owed again in TradeApp. Lago may still show it as paid." : inv.state === "paid" ? "The invoice stays paid, because Lago reported it paid." : "",
         undoes?.credits ? "The credits it added are taken back, except any already used." : "",
         undoes?.hold ? "If the invoice is still unpaid at the next daily check, the account goes on hold." : "",
       ].filter(Boolean).join(" ")}

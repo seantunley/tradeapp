@@ -708,14 +708,14 @@ def test_a_payment_recorded_by_mistake_is_reversed_everywhere_and_can_be_recorde
     assert out["again"] != out["rest"] and out["stale"] == 404
     assert (out["still"]["invoice"]["state"], out["still"]["invoice"]["paid_cents"]) == ("paid", 11500)
     assert out["again"] in [p["id"] for p in out["still"]["payments"]]
-    assert fake.marked == [("inv-1", s) for s in ("succeeded", "pending", "succeeded", "pending")]
+    assert fake.marked == [("inv-1", s) for s in ("succeeded", "succeeded")]
     inv = out["row"]["invoice"]
-    assert (inv["state"], inv["paid_cents"], inv["paid_at"], inv["lago_mark"]) == ("open", 0, None, "done")
+    assert (inv["state"], inv["paid_cents"], inv["paid_at"], inv["lago_mark"]) == ("open", 0, None, None)
     assert out["row"]["payments"] == []
     assert [(p["amount_cents"], p["reason"], p["reversed_by"]) for p in inv["reversed_payments"]] == [
         (6500, "Wrong invoice", "adm"), (5000, "Typed twice", "adm"), (6500, "Wrong invoice", "adm")]
     for seen in (out["listed"], out["dealer"]):  # why, and by whom, is on the admin's invoice only
-        assert not {"reversed_payments", "reversals", "credits_back", "lago_unpaid_at", "chase_from"} & set(seen)
+        assert not {"reversed_payments", "reversals", "credits_back", "reopened_at", "chase_from"} & set(seen)
     client = [r["payload"] for r in out["mail"] if r["to"] == "pay@a.example"]
     subjects = Counter(p["subject"] for p in client)
     assert subjects == {"Payment received for TradeApp invoice TRA-inv-1": 3, "Payment reversed on TradeApp invoice TRA-inv-1": 3}
@@ -738,7 +738,7 @@ def test_the_next_daily_run_is_todays_until_eight(monkeypatch):
 
 @pytest.mark.parametrize("held_before", [True, False])
 def test_an_afternoon_reversal_is_not_chased_before_the_next_scheduled_run(monkeypatch, held_before):
-    """The jobs loop wakes at once to tell Lago, and runs the daily steps on every pass after 08:00."""
+    """The jobs loop runs the daily steps on every pass after 08:00."""
     async def scenario(api, tokens, db):
         await bill(db, billing_email="pay@a.example")
         await open_invoice(db)
@@ -820,124 +820,12 @@ def test_a_hold_the_reversed_payment_lifted_comes_back_at_the_next_daily_check(m
     assert with_app(monkeypatch, scenario) == ([True, False, False, True, False], 2)
 
 
-@pytest.mark.parametrize("told", ["before Lago is told", "while Lago refuses", "after Lago is told"])
-def test_a_late_paid_message_from_lago_never_undoes_a_reversal_but_a_new_payment_there_counts(monkeypatch, told):
-    fake = Lago()
-
-    async def scenario(api, tokens, db):
-        await bill(db, billing_email="pay@a.example")
-        await post(api, "invoice.created", lago_invoice())
-        a = auth(tokens["admin"])
-        pid = await _pay(api, a, 11500)
-        async with fake.lago() as lago:
-            await dunning.mark_paid(lago)
-            await _reverse(api, a, pid)
-
-            async def put(method, path, body=None, **kw):
-                if method == "GET":  # what it has after refusing: still paid
-                    return {"invoice": {"payment_status": "succeeded", "updated_at": "2026-12-10T07:00:00Z"}}
-                assert body["invoice"]["payment_status"] == "pending"
-                if told == "while Lago refuses":
-                    raise lago_client.LagoRefused("HTTP 405")
-                return {"invoice": {"updated_at": "2026-12-10T09:00:00Z"}}
-            if told != "before Lago is told":
-                lago.ok = put
-                await dunning.mark_paid(lago)
-        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-10T08:00:00Z"))
-        late = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
-        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-11T08:00:00Z"))
-        new = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
-        return late, new, sum(":unpaid-refused:" in r["id"] for r in await outbox(db))
-
-    late, new, owner = with_app(monkeypatch, scenario)
-    assert late == "open" and new == ("paid" if told == "after Lago is told" else "open")
-    assert owner == (1 if told == "while Lago refuses" else 0)
+async def _state(db, field="state"):
+    return (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, field: 1})).get(field)
 
 
-@pytest.mark.parametrize("acked, message", [("2026-12-10T09:00:00Z", "2026-12-10T09:00:00Z"), ("", "2026-12-10T09:00:00Z")])
-@pytest.mark.parametrize("lago_has", ["pending", "succeeded"])
-def test_a_paid_message_that_cant_be_dated_after_the_reversal_is_asked_of_lago(monkeypatch, acked, message, lago_has):
-    """The same time as Lago's answer to the reversal, or no time in that answer: nothing is paid until Lago says so."""
-    fake = Lago()
-
-    async def scenario(api, tokens, db):
-        await bill(db, billing_email="pay@a.example")
-        await post(api, "invoice.created", lago_invoice())
-        a, row = auth(tokens["admin"]), lambda: db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "lago_mark": 1})
-        pid = await _pay(api, a, 11500)
-        async with fake.lago() as lago:
-            await dunning.mark_paid(lago)
-            await _reverse(api, a, pid)
-            ok = lago.ok
-
-            async def put(*args, **kw):
-                await ok(*args, **kw)
-                return {"invoice": {"updated_at": acked} if acked else {}}
-            lago.ok = put
-            await dunning.mark_paid(lago)
-            lago.ok = ok
-            await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated=message))
-            out = [await row(), await dunning.pending_lago()]
-            fake.invoices["inv-1"] = lago_invoice(payment_status=lago_has, updated=message)
-            await db.billing_invoices.update_one({"id": "inv-1"}, {"$set": {"check": "done"}})
-            await dunning.verify(lago)
-        return [*out, await row(), await dunning.pending_lago()]
-
-    settled = {"state": "paid" if lago_has == "succeeded" else "open", "lago_mark": "done"}
-    assert with_app(monkeypatch, scenario) == [{"state": "open", "lago_mark": "verify"}, True, settled, False]
-
-
-@pytest.mark.parametrize("corrected", ["2026-12-11T08:00:00Z", "2026-12-10T07:00:00Z"])
-def test_after_a_correction_by_hand_in_lago_a_payment_there_counts_again(monkeypatch, corrected):
-    """Lago refused to show the invoice unpaid; the owner did it there, later or in the same second as the paid copy."""
-    fake = Lago()
-
-    async def scenario(api, tokens, db):
-        await bill(db, billing_email="pay@a.example")
-        await post(api, "invoice.created", lago_invoice())
-        a, out = auth(tokens["admin"]), []
-
-        async def row():
-            r = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "lago_mark": 1})
-            out.append((r["state"], r["lago_mark"]))
-
-        async def message(status, when):
-            await post(api, "invoice.payment_status_updated", _partial(payment_status=status, updated=when))
-            await row()
-        pid = await _pay(api, a, 11500)
-        async with fake.lago() as lago:
-            await dunning.mark_paid(lago)
-            await _reverse(api, a, pid)
-            ok = lago.ok
-
-            async def refuse(method, path, body=None, **kw):
-                if method == "PUT":
-                    raise lago_client.LagoRefused("HTTP 405")
-                return await ok(method, path, body, **kw)
-            lago.ok = refuse
-            fake.invoices["inv-1"] = lago_invoice(payment_status="succeeded", updated="2026-12-10T07:00:00Z")
-            await dunning.mark_paid(lago)
-            await row()
-            await message("pending", "2026-12-10T06:00:00Z")  # from before the payment: no correction
-            fake.invoices["inv-1"] = lago_invoice(updated=corrected)
-            await message("pending", corrected)
-            await dunning.verify(lago)
-            await row()
-        await message("succeeded", "2026-12-12T08:00:00Z")
-        return out
-
-    assert with_app(monkeypatch, scenario) == [("open", "refused"), ("open", "refused"), ("open", "verify"), ("open", "done"), ("paid", "done")]
-
-
-T9, T10, T11 = (f"2026-12-10T09:00:{s:02d}Z" for s in (9, 10, 11))
-
-
-def _timed(monkeypatch, steps, refuse=False):
-    """A credit invoice's payment (10 credits), told to Lago (09:00:09) and reversed; then `steps(ctx)`. Lago's own state is
-    `ctx.now`, `ctx.on["GET" | "PUT"]` runs once after Lago has worked out that answer and before TradeApp has it, and
-    ctx.message() delivers a webhook. It answers below the real client, so the client's own retries show in `ctx.calls`. Returns (state, mark, credits) and how many times the client was thanked."""
-    from types import SimpleNamespace
-
+def test_lago_never_pays_a_reopened_invoice_and_the_owner_is_told_once(monkeypatch):
+    """Whatever the time of Lago's "succeeded". Only a payment recorded here pays it, and adds the credits once more."""
     import docstore
     from billing import credits
     fake = Lago()
@@ -946,189 +834,127 @@ def _timed(monkeypatch, steps, refuse=False):
         await bill(db, billing_email="pay@a.example")
         await docstore.prepare(db, credits.TABLES)
         asked = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 10000}, "ua")
-        await open_invoice(db, credit_request=asked["id"], credits=10)
-        a = auth(tokens["admin"])
-        ctx = SimpleNamespace(now=("succeeded", T9), on={}, calls=[], db=db)
+        await open_invoice(db, credit_request=asked["id"], credits=10, lago_updated_at="2026-12-10T09:00:00Z")
+        a, out = auth(tokens["admin"]), []
 
-        async def message(status, at):
-            await post(api, "invoice.payment_status_updated", _partial(payment_status=status, updated=at))
-        ctx.message = message
+        async def paid_in_lago(when, kind="invoice.payment_status_updated"):
+            await post(api, kind, _partial(payment_status="succeeded", updated=when))
+            told = [r["payload"]["html"] for r in await outbox(db, "billing:owner:paid-in-lago:")]
+            assert all("record that payment in TradeApp" in t for t in told)
+            out.append((await _state(db), await credits.balance("dlr-DA"), len(told)))
 
-        async def answer(request):
-            method = request.method
-            ctx.calls.append(method)
-            if method == "PUT":
-                if refuse:
-                    return httpx.Response(405, json={"status": 405})
-                ctx.now = (json.loads(request.content)["invoice"]["payment_status"], T10)
-            got = {"invoice": lago_invoice(payment_status=ctx.now[0], updated=ctx.now[1])}
-            if method in ctx.on:
-                got = await ctx.on.pop(method)() or got
-            return got if isinstance(got, httpx.Response) else httpx.Response(200, json=got)
-        pid = await _pay(api, a, 11500)
         async with fake.lago() as lago:
+            pid = await _pay(api, a, 11500)
             await dunning.mark_paid(lago)
-            assert (await _reverse(api, a, pid)).json()["credits_taken"] == 10
-            lago._http._transport, ctx.lago = httpx.MockTransport(answer), lago
+            await _reverse(api, a, pid)
+            for when in ("2026-12-10T08:00:00Z", "", "2026-12-10T09:00:00Z", "2026-12-11T09:00:00Z"):  # older, none, equal, newer
+                await paid_in_lago(when)
+            await paid_in_lago("2026-12-11T09:00:00Z", "invoice.payment_overdue")  # the same copy again
+            assert not await dunning.pending_lago()
+            pid = await _pay(api, a, 11500)
+            await dunning.mark_paid(lago)
+            await paid_in_lago("2026-12-12T09:00:00Z")
+            await _reverse(api, a, pid)
+            await paid_in_lago("2026-12-13T09:00:00Z")
+        return out, [r["id"] for r in await outbox(db) if ":full:" in r["id"] and ":owner:" not in r["id"]], await outbox(db, "billing:owner:reversed:")
 
-            async def run():
-                await dunning.mark_paid(lago)
-                await dunning.verify(lago)
-            ctx.run = run
-            await steps(ctx)
-        r = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "lago_mark": 1})
-        thanks = [x["id"] for x in await outbox(db) if ":paid:" in x["id"] and ":r1:" in x["id"] and ":owner:" not in x["id"]]
-        return (r["state"], r["lago_mark"], await credits.balance("dlr-DA")), len(thanks)
-
-    return with_app(monkeypatch, scenario)
-
-
-@pytest.mark.parametrize("message_at", [T11, T10, ""])
-def test_an_answer_from_lago_that_a_payment_overtook_is_not_used(monkeypatch, message_at):
-    """Lago is asked and reads "pending"; the customer pays and that webhook lands before the answer does."""
-    async def steps(ctx):
-        async def undated():
-            return {"invoice": {}}
-        ctx.on["PUT"] = undated
-        await ctx.run()
-        await ctx.message("succeeded", T9)  # nothing says from when it is unpaid, so Lago is asked
-
-        async def paid():
-            ctx.now = ("succeeded", T11)
-            await ctx.message("succeeded", message_at)
-        ctx.on["GET"] = paid
-        await dunning.verify(ctx.lago)
-        assert (await ctx.db.billing_invoices.find_one({"id": "inv-1"}))["lago_mark"] == "verify"
-        await ctx.run()
-        await ctx.run()
-
-    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
+    out, thanks, reversed_mail = with_app(monkeypatch, scenario)
+    assert out == [("open", 0, 1), ("open", 0, 2), ("open", 0, 3), ("open", 0, 4), ("open", 0, 4), ("paid", 10, 4), ("open", 0, 5)]
+    assert fake.marked == [("inv-1", "succeeded")] * 2
+    assert len(thanks) == 2 and all("Lago may still show this invoice as paid" in r["payload"]["html"] for r in reversed_mail)
 
 
-@pytest.mark.parametrize("own_message_first", [True, False])
-def test_a_payment_arriving_while_lago_answers_the_reversal_is_kept(monkeypatch, own_message_first):
-    async def steps(ctx):
-        async def paid():
-            if own_message_first:
-                await ctx.message("pending", T10)
-            ctx.now = ("succeeded", T11)
-            await ctx.message("succeeded", T11)
-        ctx.on["PUT"] = paid
-        await ctx.run()
-
-    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
-
-
-def test_an_old_paid_message_arriving_while_lago_answers_the_reversal_pays_nothing(monkeypatch):
-    async def steps(ctx):
-        async def late():
-            await ctx.message("succeeded", T9)
-        ctx.on["PUT"] = late
-        await ctx.run()
-
-    assert _timed(monkeypatch, steps) == (("open", "done", 0), 0)
-
-
-async def _lose_the_answer(ctx, how=httpx.ReadTimeout):
-    """Lago takes the reversal, the customer pays there at once, and the answer to the reversal never arrives: the call
-    times out, or this worker dies (any other error) and its claim runs out."""
-    async def lost():
-        ctx.now = ("succeeded", T11)
-        raise how("lost")
-    ctx.on["PUT"] = lost
-    with pytest.raises(lago_client.LagoError if how is httpx.ReadTimeout else how):
-        await dunning.mark_paid(ctx.lago)
-    assert ctx.calls == ["GET", "PUT"]  # nothing is written again before a fresh read
-    await ctx.db.billing_invoices.update_one({"id": "inv-1", "lago_mark": "sending"}, {"$set": {"lago_mark_until": ""}})
-
-
-async def _asked_owner(ctx):
-    return sum(":unpaid-refused:" in r["id"] for r in await outbox(ctx.db))
-
-
-@pytest.mark.parametrize("how", [httpx.ReadTimeout, RuntimeError])
-@pytest.mark.parametrize("message_first", [True, False])
-def test_a_retry_after_a_lost_answer_never_takes_back_a_payment_made_since(monkeypatch, message_first, how):
-    """Telling Lago "pending" again would undo the new payment. Without its "pending" message yet, the owner is asked; when
-    it comes, the payment counts."""
-    async def steps(ctx):
-        await _lose_the_answer(ctx, how)
-        if message_first:
-            await ctx.message("pending", T10)
-        await ctx.run()
-        assert ctx.calls.count("PUT") == 1
-        assert await _asked_owner(ctx) == (0 if message_first else 1)
-        if not message_first:
-            await ctx.message("pending", T10)
-            await ctx.run()
-
-    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
-
-
-@pytest.mark.parametrize("message", [T10, T9, None])
-@pytest.mark.parametrize("read", ["no time", "same second", "refused"])
-def test_a_retry_that_cant_tell_never_sends_the_reversal_again(monkeypatch, read, message):
-    """After a lost answer Lago's copy may have no time, the time of the reversed payment, or not be readable. With proof
-    that Lago showed the invoice unpaid ("pending" from after the reversed payment) the new payment counts. Without it the
-    owner is asked. A copy that can't be read says nothing, so it is read again."""
-    async def steps(ctx):
-        await _lose_the_answer(ctx)
-        if message:
-            await ctx.message("pending", message)
-
-        async def inconclusive():
-            return httpx.Response(401, json={"status": 401}) if read == "refused" else {"invoice": {
-                "payment_status": "succeeded", **({"updated_at": T9} if read == "same second" else {})}}
-        ctx.on["GET"] = inconclusive
-        if read == "refused":
-            with pytest.raises(lago_client.LagoRefused):
-                await dunning.mark_paid(ctx.lago)
-            r = await ctx.db.billing_invoices.find_one({"id": "inv-1"})
-            assert (r["state"], r["lago_mark"], await _asked_owner(ctx)) == ("open", "pending", 0)
-        await ctx.run()
-        await ctx.run()
-        assert ctx.calls.count("PUT") == 1
-        assert await _asked_owner(ctx) == (0 if message == T10 else 1)
-
-    assert _timed(monkeypatch, steps) == ((("paid", "done", 10), 1) if message == T10 else (("open", "refused", 0), 0))
-
-
-def test_a_payment_told_to_lago_is_not_repeated_by_the_client_after_a_lost_answer(monkeypatch):
-    """It may be reversed here by then: the next pass reads what is true now."""
+def test_a_payment_reversed_before_lago_was_told_leaves_nothing_to_tell(monkeypatch):
     fake = Lago()
 
     async def scenario(api, tokens, db):
         await bill(db)
         await open_invoice(db)
-        await _pay(api, auth(tokens["admin"]), 11500)
-        calls = []
-
-        async def lost(request):
-            calls.append(request.method)
-            raise httpx.ReadTimeout("lost")
+        a = auth(tokens["admin"])
+        pid = await _pay(api, a, 11500)
+        waiting = [await dunning.pending_lago()]
+        await _reverse(api, a, pid)
+        waiting.append(await dunning.pending_lago())
         async with fake.lago() as lago:
-            lago._http._transport = httpx.MockTransport(lost)
-            with pytest.raises(lago_client.LagoError):
+            await dunning.mark_paid(lago)
+        return waiting, fake.marked
+
+    assert with_app(monkeypatch, scenario) == ([True, False], [])
+
+
+@pytest.mark.parametrize("paid_again", [False, True])
+@pytest.mark.parametrize("answer", ["ok", "outage", "refused"])
+def test_a_payment_reversed_while_lago_is_being_told_leaves_nothing_pending(monkeypatch, answer, paid_again):
+    """And one recorded again meanwhile, or later, is told to Lago. "pending" is never sent."""
+    fake, sent = Lago(), []
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await open_invoice(db)
+        a = auth(tokens["admin"])
+        pid = await _pay(api, a, 11500)
+
+        async def handler(request):
+            sent.append(json.loads(request.content)["invoice"]["payment_status"])
+            if len(sent) == 1:
+                assert (await _reverse(api, a, pid)).status_code == 200
+                if paid_again:
+                    await _pay(api, a, 11500)
+            if answer == "outage":
+                raise httpx.ReadTimeout("lost")
+            return httpx.Response(405 if answer == "refused" else 200, json={"invoice": {}})
+        async with fake.lago() as lago:
+            transport, lago._http._transport = lago._http._transport, httpx.MockTransport(handler)
+            try:
                 await dunning.mark_paid(lago)
-        return calls, (await db.billing_invoices.find_one({"id": "inv-1"}))["lago_mark"]
+                assert answer != "outage"
+            except lago_client.LagoError:
+                assert answer == "outage"
+            assert await dunning.pending_lago() is paid_again
+            lago._http._transport = transport
+            if not paid_again:
+                await dunning.mark_paid(lago)
+                assert fake.marked == [] and await _state(db) == "open"
+                await _pay(api, a, 11500)
+            await dunning.mark_paid(lago)
+        return await _state(db), await _state(db, "lago_mark"), await dunning.pending_lago()
 
-    assert with_app(monkeypatch, scenario) == (["PUT"], "pending")
+    assert with_app(monkeypatch, scenario) == ("paid", "done", False)
+    assert set(sent) == {"succeeded"} and fake.marked == [("inv-1", "succeeded")]
 
 
-@pytest.mark.parametrize("order", [("pending", "succeeded"), ("succeeded", "pending")])
-def test_a_correction_by_hand_and_the_payment_after_it_count_in_either_order(monkeypatch, order):
-    async def steps(ctx):
-        await ctx.run()
-        await ctx.message("succeeded", "2026-12-10T09:00:08Z")  # from before the reversal: never a payment
-        await ctx.run()
-        r = await ctx.db.billing_invoices.find_one({"id": "inv-1"})
-        assert (r["state"], r["lago_mark"]) == ("open", "refused")
-        ctx.now = ("succeeded", T11)
-        for status in order:
-            await ctx.message(status, {"pending": T10, "succeeded": T11}[status])
-        await ctx.run()
+def test_a_reopened_invoice_voided_in_lago_is_void_for_good_and_releases_the_hold(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await open_invoice(db)
+        a, out = auth(tokens["admin"]), []
+        _clock(monkeypatch, [sast("2026-12-21", 12)])
 
-    assert _timed(monkeypatch, steps, refuse=True) == (("paid", "done", 10), 1)
+        async def held():
+            suspension.forget()
+            out.append((await _state(db), await suspension.on_hold("DA")))
+        await _reverse(api, a, await _pay(api, a, 11500))
+        await dunning.daily(sast("2026-12-22"))
+        await held()
+        await post(api, "invoice.voided", lago_invoice(status="voided", updated="2026-12-22T10:00:00Z"))
+        await held()
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-22T10:00:00Z"))
+        await held()
+        return out
+
+    assert with_app(monkeypatch, scenario) == [("open", True), ("void", False), ("void", False)]
+
+
+def test_a_part_payment_reversed_on_an_open_invoice_leaves_it_to_lago_to_pay(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await open_invoice(db)
+        a = auth(tokens["admin"])
+        await _reverse(api, a, await _pay(api, a, 5000))
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-10T08:00:00Z"))
+        return await _state(db), await outbox(db, "billing:owner:paid-in-lago:")
+
+    assert with_app(monkeypatch, scenario) == ("paid", [])
 
 
 @pytest.mark.parametrize("waived", [True, False])
@@ -1150,55 +976,6 @@ def test_paying_the_invoice_that_caused_a_hold_lifts_it_unless_another_would_hol
         return held, await suspension.on_hold("DA")
 
     assert with_app(monkeypatch, scenario) == (True, not waived)
-
-
-def test_a_refusal_overtaken_by_a_new_payment_asks_the_owner_for_nothing(monkeypatch):
-    fake = Lago()
-
-    async def scenario(api, tokens, db):
-        await bill(db)
-        await open_invoice(db)
-        a = auth(tokens["admin"])
-        pid = await _pay(api, a, 11500)
-        async with fake.lago() as lago:
-            await dunning.mark_paid(lago)
-            await _reverse(api, a, pid)
-
-            async def refuse(method, path, body=None, **kw):
-                if method == "GET":
-                    return {"invoice": {"payment_status": "succeeded", "updated_at": "2026-12-10T07:00:00Z"}}
-                await _pay(api, a, 11500, "The right one")
-                raise lago_client.LagoRefused("HTTP 405")
-            lago.ok = refuse
-            await dunning.mark_paid(lago)
-        inv = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "lago_mark": 1})
-        return inv, sum(":unpaid-refused:" in r["id"] for r in await outbox(db))
-
-    assert with_app(monkeypatch, scenario) == ({"state": "paid", "lago_mark": "pending"}, 0)
-
-
-def test_a_payment_reversed_while_lago_is_being_told_is_still_told_to_lago(monkeypatch):
-    fake = Lago()
-
-    async def scenario(api, tokens, db):
-        await bill(db)
-        await open_invoice(db)
-        a = auth(tokens["admin"])
-        pid = await _pay(api, a, 11500)
-        async with fake.lago() as lago:
-            ok = lago.ok
-
-            async def meanwhile(*args, **kw):
-                lago.ok = ok
-                assert (await _reverse(api, a, pid)).status_code == 200
-                return await ok(*args, **kw)
-            lago.ok = meanwhile
-            await dunning.mark_paid(lago)
-            waiting = await dunning.pending_lago()
-            await dunning.mark_paid(lago)
-        return waiting, fake.marked
-
-    assert with_app(monkeypatch, scenario) == (True, [("inv-1", "succeeded"), ("inv-1", "pending")])
 
 
 def test_a_part_payment_taken_off_an_invoice_lago_reported_paid_leaves_it_paid(monkeypatch):
@@ -1304,6 +1081,19 @@ def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(m
     assert out["lift"] == 200 and out["after lift"] == [False, False, True]
     assert out["mail"] == ["Account on hold: dlr-DC", "Account on hold: grp-G1", "Your TradeApp account is active again",
                            "Your TradeApp account is on hold"]
+
+
+def test_a_paid_copy_from_the_same_second_as_the_void_leaves_the_invoice_void(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await post(api, "invoice.created", lago_invoice())
+        at = "2026-12-10T09:00:00Z"
+        await post(api, "invoice.voided", lago_invoice(status="voided", updated=at))
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated=at))
+        r = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "paid_at": 1})
+        return r["state"], r.get("paid_at"), [x["id"] for x in await outbox(db) if ":paid:" in x["id"]]
+
+    assert with_app(monkeypatch, scenario) == ("void", None, [])
 
 
 def test_voiding_the_overdue_invoice_lifts_its_hold(monkeypatch):

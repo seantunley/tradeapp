@@ -25,10 +25,10 @@ v1.57.0 can only mark an invoice paid, by `PUT /invoices/:id {payment_status: "s
 so a part payment lives in TradeAPP only. Xero matching later records payments through record_payment().
 
 **Reversals (#1615).** A payment recorded by mistake is taken off with reverse_payment(), which undoes all that recording
-it did: the amount, the paid state (here and in Lago, by the same PUT with "pending"), the credits and the lifted hold.
-It leaves `billing_payments` and is kept on its invoice (`reversed_payments`), so nothing that adds payments up has to
-know about reversals. Lago's messages arrive late, out of order and while it is being asked, so "paid" on an invoice
-reopened here counts only once Lago is known to have shown it unpaid (`lago_unpaid_at`) before that; see _settle()."""
+it did: the amount, the paid state, the credits and the lifted hold. It leaves `billing_payments` and is kept on its
+invoice (`reversed_payments`), so nothing that adds payments up has to know about reversals. Lago is not told, and may go
+on showing the invoice paid. So an invoice reopened here (`reopened_at`, kept for good) is paid only by a payment recorded
+here: "paid" from Lago changes nothing on it and the owner is told (apply)."""
 from __future__ import annotations
 
 import logging
@@ -57,8 +57,8 @@ TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.
 NOT_CREDITS = {"credit_request": None}
 WAKE = {"fn": None}  # set by the dunning loop: Lago has something to be told
 LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0,
-               "paid_by": 0, "reversed_payments": 0, "reversals": 0, "credits_back": 0, "lago_unpaid_at": 0, "lago_from": 0,
-               "lago_rev": 0, "chase_from": 0}
+               "paid_by": 0, "reversed_payments": 0, "reversals": 0, "credits_back": 0, "reopened_at": 0,
+               "chase_from": 0}
 
 
 def _wake() -> None:
@@ -119,42 +119,10 @@ def trim(inv: dict) -> dict:
     return row
 
 
-def _settle(old: dict, row: dict, sure: bool) -> tuple[bool, dict]:
-    """An open invoice whose payment was reversed here (#1615), and a copy of it from Lago: whether that copy pays it, and the
-    marks to keep. A "paid" copy may only be the payment that was taken back, so it counts only once Lago is known to have
-    shown the invoice unpaid after that payment, and later than then.
-    `lago_unpaid_at`: when Lago showed it unpaid; "" until that is known, "unknown" when it is but not from when.
-    `lago_from`: the time of Lago's copy that still had the reversed payment (dunning._tell_unpaid). Any later "unpaid" is
-    the reversal, or the owner's correction after Lago refused it, however late or out of order it arrives.
-    `lago_rev`: counts the copies seen, so an answer from Lago that a webhook overtook is not used.
-    What the times can't settle is asked of Lago (`lago_mark` "verify", dunning.verify). `sure`: this is its answer."""
-    told, since, at = old["lago_unpaid_at"], old.get("lago_from"), row["lago_updated_at"]
-    paid, mark, newest = row["lago_payment_status"] == "succeeded", old.get("lago_mark"), old.get("lago_updated_at", "")
-    marks: dict = {"lago_rev": int(old.get("lago_rev") or 0) + 1}
-    if sure:
-        if paid and not told:  # still the reversed payment, for all that is known: the owner has been asked to correct it
-            return False, {**marks, "lago_mark": "refused"}
-        return paid, {**marks, "lago_mark": "done", "lago_mark_error": None, **({} if paid else {"lago_unpaid_at": at or "unknown"})}
-    if not paid:
-        if not told and since and at > since:
-            marks["lago_unpaid_at"] = at
-        if not told and mark == "refused" and (not at or at >= (since or "")):
-            marks["lago_mark"] = "verify"  # corrected by hand, it seems, and perhaps paid since
-        return False, marks
-    dated = at and told != "unknown"
-    if not told or (dated and at < told):
-        return False, marks
-    if dated and at > told and at >= newest:
-        return True, {**marks, "lago_mark": "done"}
-    if mark in ("done", "verify"):  # else mark_paid is still asking, and sees that lago_rev moved
-        marks["lago_mark"] = "verify"
-    return False, marks
-
-
-async def apply(webhook_type: str, inv: dict, asked: int | None = None) -> None:
+async def apply(webhook_type: str, inv: dict) -> None:
     """One invoice webhook, inside the receiver's transaction: a small upsert, and its consequences (notices, a hold
-    lifted). Drafts and other customers' invoices are ignored; an older copy never overwrites a newer one. `asked`: the
-    invoice's `lago_rev` when the jobs loop asked Lago for this copy, to settle a doubt (_settle)."""
+    lifted). Drafts and other customers' invoices are ignored; an older copy never overwrites a newer one. An invoice
+    reopened here is no longer Lago's to pay (#1615); it can still be voided there."""
     if not isinstance(inv, dict) or not inv.get("lago_id"):
         return
     row = trim(inv)
@@ -163,28 +131,28 @@ async def apply(webhook_type: str, inv: dict, asked: int | None = None) -> None:
     await lock(row["id"])
     old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1, "check": 1,
                                                       "period_from": 1, "period_to": 1, "lines": 1, "credit_request": 1,
-                                                      "credits": 1, "credits_back": 1, "reversals": 1, "lago_mark": 1,
-                                                      "lago_unpaid_at": 1, "lago_from": 1, "lago_rev": 1})
-    reopened, sure = bool(old) and old.get("state") == "open" and old.get("lago_unpaid_at") is not None, asked is not None
-    if sure and not (reopened and old.get("lago_mark") == "verify" and int(old.get("lago_rev") or 0) == asked):
-        return  # settled, or overtaken by a webhook, while Lago answered: still marked, it is asked again
-    paid, marks = _settle(old, row, sure) if reopened else (row["lago_payment_status"] == "succeeded", {})
-    if marks.get("lago_mark") == "verify":
-        docstore.after_commit(_wake)
+                                                      "credits": 1, "reversals": 1, "reopened_at": 1})
+    reopened = bool(old and old.get("reopened_at"))
+    if reopened and old["state"] == "open" and row["lago_status"] != "voided" and row["lago_payment_status"] == "succeeded":
+        await notices.to_owner("paid-in-lago", f"{ref({**old, **row})}:{row['lago_updated_at']}",
+                               f"Lago shows invoice {row['number']} as paid", [
+            f"Lago shows invoice {row['number']} ({row['payer']}) as paid. TradeApp keeps it open, because a payment on it was "
+            "reversed. If the client has paid it, record that payment in TradeApp. Otherwise nothing needs doing."])
     # A payload without billing_periods (payment status) leaves the invoice incomplete: no month-end check or PDF until
     # the period arrives, from invoice.created (Lago may deliver it later) or a fetch by the jobs loop (dunning.py).
     complete = "period_from" in row
-    if old and not sure and old.get("lago_updated_at", "") > row["lago_updated_at"]:
-        await _backfill(old, row, marks)  # an older copy: its state is stale, but what the stored one lacks is still true
+    if old and old.get("lago_updated_at", "") > row["lago_updated_at"]:
+        await _backfill(old, row)  # an older copy: its state is stale, but what the stored one lacks is still true
         return
     now = now_utc()
     if row["lago_status"] == "voided":
-        row.update(state="void", voided_at=now, **({"lago_mark": "done"} if (old or {}).get("lago_mark") == "verify" else {}))  # nothing to settle
-    elif (old or {}).get("state") == "paid":
+        row.update(state="void", voided_at=now)
+    elif reopened or (old or {}).get("state") == "void":  # a void is final: a copy from the same second is from before it
+        row["state"] = old["state"]
+    elif row["lago_payment_status"] == "succeeded" or (old or {}).get("state") == "paid":
         row["state"] = "paid"
     else:
-        row.update(marks, state="paid" if paid else "open")
-    row["lago_updated_at"] = max(row["lago_updated_at"], (old or {}).get("lago_updated_at", ""))
+        row["state"] = "open"
     if webhook_type == "invoice.payment_overdue":
         row["overdue_at"] = now
     sets = {k: v for k, v in row.items()}
@@ -197,7 +165,7 @@ async def apply(webhook_type: str, inv: dict, asked: int | None = None) -> None:
     if row["state"] == "paid" and (old or {}).get("state") != "paid":
         await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now, "paid_by": "lago"}})
         inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0),
-                   **{k: (old or {}).get(k) for k in ("credit_request", "credits", "credits_back", "reversals")}}
+                   **{k: (old or {}).get(k) for k in ("credit_request", "credits", "reversals")}}
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
     elif row["state"] == "void":
         await _release(row, "lago")  # nothing is owed on it any more
@@ -205,11 +173,10 @@ async def apply(webhook_type: str, inv: dict, asked: int | None = None) -> None:
         await finalised(row)
 
 
-async def _backfill(old: dict, row: dict, marks: dict) -> None:
+async def _backfill(old: dict, row: dict) -> None:
     """Fields the stored invoice lacks, from a copy that is older but has them (invoice.created delivered after a
-    payment-status update), and what it settles about a reversal (_settle). Its state, amounts and dates are never taken:
-    the stored copy is newer."""
-    fills = {**marks, **{k: row[k] for k in ("period_from", "period_to", "lines") if k in row and not old.get(k)}}
+    payment-status update). Its state, amounts and dates are never taken: the stored copy is newer."""
+    fills = {k: row[k] for k in ("period_from", "period_to", "lines") if k in row and not old.get(k)}
     if not fills:
         return
     if "period_from" in fills and old.get("check") == "incomplete":
@@ -341,10 +308,10 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
 
 async def reverse_payment(invoice_id: str, payment_id: str, reason: str, by: dict) -> dict:
     """Take back a payment recorded by mistake (#1615), in one transaction under the invoice's lock. When it is what paid
-    the invoice in full, the invoice is open again, Lago is told (dunning.mark_paid), the credits it added are taken back
-    as far as they are still there (credits.take_back), and the daily run treats the invoice as unpaid again, its hold
-    included, but only from its next scheduled time (`chase_from`): the admin is usually about to record the right payment.
-    An invoice Lago itself reported paid stays paid. if_reversed() decides all of that.
+    the invoice in full, the invoice is open again and from then on only a payment recorded here pays it (`reopened_at`),
+    the credits it added are taken back as far as they are still there (credits.take_back), and the daily run treats the
+    invoice as unpaid again, its hold included, but only from its next scheduled time (`chase_from`): the admin is usually
+    about to record the right payment. An invoice Lago itself reported paid stays paid. if_reversed() decides all of that.
     The same payment can be recorded again afterwards."""
     await docstore.prepare(db, TABLES)
     async with docstore.transaction(db):
@@ -363,13 +330,12 @@ async def reverse_payment(invoice_id: str, payment_id: str, reason: str, by: dic
         taken, undo = None, await if_reversed(inv)
         if undo["reopens"]:
             from billing.dunning import next_daily
-            sets.update(state="open", paid_at=None, paid_by=None, lago_mark="pending", lago_unpaid_at="", lago_from=None,
-                        lago_rev=int(inv.get("lago_rev") or 0) + 1, chase_from=next_daily())
+            sets.update(state="open", paid_at=None, paid_by=None, lago_mark=None, reopened_at=now_utc(),
+                        chase_from=next_daily())
             await db["billing_state"].delete_one({"id": f"dun:hold:{invoice_id}", "waived": {"$ne": True}})
             taken = await credits.take_back(inv, f"reverse:{invoice_id}:{sets['reversals']}", who, reason)
             if taken is not None:
                 sets["credits_back"] = taken
-            docstore.after_commit(_wake)
         await db[COLL].update_one({"id": invoice_id}, {"$set": sets})
         inv.update(sets)
         await notices.to_client("reversed", inv["payer"], {**inv, "_payment": pay, "_credits": taken}, ref(inv))
@@ -381,6 +347,9 @@ async def reverse_payment(invoice_id: str, payment_id: str, reason: str, by: dic
             used = undo["credits"] - taken
             lines.append(f"{taken} of the {undo['credits']} credits it added were taken back."
                          + (f" The other {used} had been used or moved." if used else ""))
+        if undo["reopens"]:
+            lines.append("Lago may still show this invoice as paid. TradeApp decides from here: if the client also paid it "
+                         "through Lago, record that payment here.")
         await notices.to_owner("reversed", ref(inv), f"Payment reversed on invoice {inv.get('number')}", lines)
     return {"id": payment_id, "invoice": {k: inv.get(k) for k in ("id", "state", "paid_cents", "total_cents")},
             "credits_taken": taken}

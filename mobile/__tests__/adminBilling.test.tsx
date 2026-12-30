@@ -446,7 +446,7 @@ describe("cockpit Billing", () => {
     await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
     expect(await screen.findByTestId("billing-reversed-pay0")).toHaveTextContent(/R 70\.00, EFT 0\. Typed twice/);
     await fireEvent.press(screen.getByTestId("billing-payment-reverse-pay1"));
-    expect(screen.getByText(/owed again, here and in Lago\. The credits it added are taken back.*the account goes on hold\./)).toBeTruthy();
+    expect(screen.getByText(/owed again in TradeApp\. Lago may still show it as paid\. The credits it added are taken back.*the account goes on hold\./)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("billing-reverse-confirm")); // no reason yet
     expect(calls("POST", "/reverse")).toHaveLength(0);
     await fireEvent.changeText(screen.getByTestId("billing-reverse-reason"), " Wrong invoice ");
