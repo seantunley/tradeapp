@@ -83,11 +83,13 @@ export async function enableWebPush(): Promise<WebPushState> {
   const state = await webPushState();
   if (state !== "default" && state !== "off") return state;
   if ((await Notification.requestPermission()) !== "granted") return Notification.permission === "denied" ? "denied" : state;
-  await storage.secureRemove(PUSH_OFF_KEY);
+  // Storage answers false instead of throwing. Left behind, the mark would switch this device off again at the next start.
+  if (state === "off" && !(await storage.secureRemove(PUSH_OFF_KEY))) throw new Error("couldn't clear the turned-off mark");
   return (await subscribeAndRegister()) ? "on" : "unsupported";
 }
 
-/** Before the device is released: remember that it was turned off here, so a start or a sign-in leaves it off. */
+/** Before the device is released: remember that it was turned off here, so a start or a sign-in leaves it off. False when
+ *  this browser couldn't store that: the next start turns it on again, so the person has to be told. */
 export const keepWebPushOff = () => storage.secureSet(PUSH_OFF_KEY, "1");
 
 /** At sign-in or start-up: re-register silently if this browser already allowed notifications. Never prompts. */
