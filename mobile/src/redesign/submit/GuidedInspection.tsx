@@ -93,6 +93,12 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const isGuided = mode === "guided";
   const [kept] = useState(() => vm.inspectionNotes?.get() ?? null); // left on this step before, not in the form yet
   const [open, setOpen] = useState(!!kept);
+  // A retry or restored form can open the notice before a mode is available.
+  useEffect(() => {
+    if (open && sessionMode === null && availability === "enabled" && preference.ready) {
+      setSessionMode(preference.mode);
+    }
+  }, [open, sessionMode, availability, preference.ready, preference.mode]);
   const [stage, setStage] = useState(kept?.stage ?? 0);
   const [coverage, setCoverage] = useState<InspectionSectionState[]>(kept?.coverage ?? emptyInspectionCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -247,7 +253,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   };
   const startVoice = async () => {
     if (connecting.current || voice.current || extraction.current || !current() || overflow.current ||
-        availability !== "enabled" || !preference.ready || preference.saving || !audio.capture) return;
+        availability !== "enabled" || !preference.ready || !audio.capture) return;
     const selectedMode = mode;
     setSessionMode(selectedMode);
     connecting.current = true; setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
@@ -387,8 +393,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         <InspectionModeOptions mode={mode} onChange={preference.select} disabled={availability !== "enabled" || !preference.ready}
           saving={preference.saving} saveError={preference.saveError} />
       </>}
+      {availability === "loading" ? <Text accessibilityLiveRegion="polite" style={s.hint}>Checking availability…</Text> : null}
       <GuideButton primary={!applied} icon="chat" label={applied ? "Add more observations" : transcript ? "Resume inspection" : isGuided ? "Start guided inspection" : "Start note-taking"}
-        onPress={openAssistant} disabled={availability === "loading" || !preference.ready || preference.saving} testID="inspection-open" />
+        onPress={openAssistant} disabled={availability === "loading" || !preference.ready} testID="inspection-open" />
     </> : <>
       <Text style={s.badgeText}>AVA · {INSPECTION_MODE_LABELS[mode].toUpperCase()}</Text>
       {isGuided && live ? <>
@@ -416,7 +423,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           <Text style={s.hint}>Your greeting name and vehicle year, make and model may also be shared for this call. Change your name setting in Profile. Get everyone’s permission before recording. Keep personal details out of the conversation.</Text>
           {transcript.trim() ? <GuideButton primary label="Finish and fill form" onPress={finish} testID="inspection-finish-retained" /> : null}
           {!atLimit ? <GuideButton primary={!transcript.trim()} icon="chat" label={transcript.trim() ? "Agree and resume recording" : "Agree and start recording"}
-            onPress={() => { void startVoice(); }} disabled={!audio.capture || !preference.ready || preference.saving || audio.saving || !!audio.retry} testID="inspection-start-voice" /> : null}
+            onPress={() => { void startVoice(); }} disabled={!audio.capture || !preference.ready || audio.saving || !!audio.retry} testID="inspection-start-voice" /> : null}
         </> : null}
         {starting ? <GuideButton icon="x" label="Cancel connection" onPress={cancelConnection} testID="inspection-stop-voice" /> : null}
         {live ? <>

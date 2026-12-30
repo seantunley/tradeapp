@@ -10,8 +10,8 @@ export type AvaSettings = {
   address: "first" | "nickname" | "none"; nickname: string; language: typeof languages[number];
   pace: "slower" | "normal" | "faster"; detail: "brief" | "detailed";
 };
-type Preference = AvaSettings & { mode: InspectionMode; ready: boolean; refreshing: boolean; saving: boolean; saveError: boolean; loadError: boolean };
-const initial: Preference = { mode: "guided", ready: false, refreshing: false, saving: false, saveError: false, loadError: false,
+type Preference = AvaSettings & { mode: InspectionMode; savedMode: InspectionMode | null; ready: boolean; refreshing: boolean; saving: boolean; saveError: boolean; loadError: boolean };
+const initial: Preference = { mode: "guided", savedMode: null, ready: false, refreshing: false, saving: false, saveError: false, loadError: false,
   address: "first", nickname: "", language: "auto", pace: "normal", detail: "brief" };
 const noAccount = { ...initial, ready: true };
 const endpoint = "/api/inspection/preferences";
@@ -69,7 +69,7 @@ async function load(id: string) {
     if (!account.mode) await device;
     if (!current()) return;
     const mode = held.saveError ? held.mode : account.mode ?? held.mode;
-    publish(id, { ...initial, ...account, mode, ready: true, saveError: held.saveError });
+    publish(id, { ...initial, ...account, mode, savedMode: account.mode ?? null, ready: true, saveError: held.saveError });
     if (!held.saveError && account.mode && (!held.ready || account.mode !== held.mode)) void storage.setItem(modeKey(id), account.mode);
   } catch {
     await device;
@@ -79,6 +79,8 @@ async function load(id: string) {
 async function change(id: string, patch: { mode: InspectionMode } | AvaSettings) {
   const previous = snapshot(id);
   if (!previous.ready || previous.saving) return false;
+  // A device fallback still needs its first account save. Failed writes remain retryable.
+  if ("mode" in patch && !previous.saveError && patch.mode === previous.savedMode) return true;
   const generation = authGeneration();
   publish(id, { ...previous, ...patch, refreshing: false, saving: true, saveError: false });
   try {
@@ -87,7 +89,7 @@ async function change(id: string, patch: { mode: InspectionMode } | AvaSettings)
     if (generation !== authGeneration()) return false;
     const keepTemporary = previous.saveError && !("mode" in patch);
     const mode = keepTemporary ? previous.mode : account.mode ?? previous.mode;
-    publish(id, { ...initial, ...account, mode, ready: true, saveError: keepTemporary });
+    publish(id, { ...initial, ...account, mode, savedMode: account.mode ?? null, ready: true, saveError: keepTemporary });
     if ("mode" in patch) void storage.setItem(modeKey(id), mode);
     return true;
   } catch {

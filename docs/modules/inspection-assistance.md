@@ -16,6 +16,7 @@ flowchart TD
   P -->|Yes| Q[Read device mode and refresh account in parallel]
   Q --> B[Choose mode on closed card]
   B --> R[Keep chosen mode through recording notice]
+  B -->|New choice or retry| Y[Save mode in background]
   R --> T[Explicit start and voice ticket]
   P -->|No| S[Manual inspection]
   T --> U{Fresh session ready}
@@ -42,9 +43,9 @@ The development [inspection API](../../backend/routes/inspection.py) requires ac
 
 ## Dealer-led starts (#1634, in review)
 
-[Profile](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx) lets a dealer choose a first name, a one-word nickname or no spoken name, the starting language, pace and confirmation detail. Guided and Note-Taker modes share a [preference store](../../mobile/src/features/submit/inspectionModePreference.ts). Recon checks availability as the card appears. The dealer can choose a mode before opening the recording notice. Opening it keeps that mode for the session.
+[Profile](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx) lets a dealer choose a first name, a one-word nickname or no spoken name, the starting language, pace and confirmation detail. Guided and Note-Taker modes share a [preference store](../../mobile/src/features/submit/inspectionModePreference.ts). Recon reads the app configuration each time the card appears. The closed card shows “Checking availability…” while it waits. The dealer can choose a mode before opening the recording notice. Opening the notice keeps that mode for the session. If a retry or restored form opens it before settings are available, it keeps the first usable mode once voice is enabled.
 
-The device read allows up to 500 ms before falling back to Guided. A saved account mode takes precedence when it arrives, unless the dealer has already made a choice. The account read runs in parallel with a three-second timeout. Writes time out after eight seconds. A failed mode save leaves the choice available across form steps until a successful retry or an authentication change. Other edits require Save. If the account read fails, Profile keeps the mode selector and offers a separate retry for greeting and voice settings. [Screen tests](../../mobile/__tests__/inspectionPreferenceScreens.test.tsx) exercise both screens with the shared store, including delayed replies.
+The device read allows up to 500 ms before falling back to Guided. A saved account mode takes precedence when it arrives, unless the dealer has already made a choice. The account read runs in parallel with a three-second timeout. Writes time out after eight seconds. A mode save runs in the background and never blocks starting the session. Tapping the saved mode again skips the write. A device-only choice can still be saved. A failed mode save leaves the choice available across form steps until a successful retry or an authentication change. Other edits require Save. If the account read fails, Profile keeps the mode selector and offers a separate retry for greeting and voice settings. [Screen tests](../../mobile/__tests__/inspectionPreferenceScreens.test.tsx) exercise both screens with the shared store, including delayed replies.
 
 [Session settings](../../backend/services/inspection_preferences.py) use the authenticated dealer, never a name from the voice request. The voice service receives the selected greeting name and optional year registered, make and model as a separate user message. These labels carry no instruction authority. A spoken name can occur in the private recording and transcript. The notice explains this before recording. No derivative, registration, VIN or report lookup is needed. Dealer speech can still contain identifying details. The account retains choices and the last start date, without a vehicle or conversation history.
 

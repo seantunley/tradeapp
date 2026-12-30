@@ -8,3 +8,5 @@ docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | List o
 docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Explain initial mode selection, delayed reads and temporary choices (#1634). |
 docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Clarify access to personal settings in All dealerships (#1634). |
 docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Document Recon and Profile recovery when settings are unavailable (#1634). |
+docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Cover background saves and the first available mode after a retry (#1634). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Describe availability feedback and starting during a save (#1634). |

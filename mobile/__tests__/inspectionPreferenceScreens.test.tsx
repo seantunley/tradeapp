@@ -12,6 +12,7 @@ import { notesHolder } from "@/src/features/submit/guidedInspection";
 
 let mockUser = "u1";
 const mockApi = jest.fn<(path: string, options?: { method?: string; body?: string }) => Promise<unknown>>();
+const mockConfig = jest.fn<() => Promise<{ features: { guided_inspection: boolean } }>>();
 const mockStore = new Map<string, string>();
 const mockConnect = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: { method?: string; body?: string }) => mockApi(path, options) }));
@@ -20,7 +21,7 @@ jest.mock("@/src/utils/storage", () => ({ storage: {
   setItem: async (key: string, value: string) => { mockStore.set(key, value); return true; },
 } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: mockUser } }) }));
-jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: async () => ({ features: { guided_inspection: true } }) }));
+jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: () => mockConfig() }));
 jest.mock("@/src/features/submit/inspectionVoice", () => ({
   ...jest.requireActual<typeof import("@/src/features/submit/inspectionVoice")>("@/src/features/submit/inspectionVoice"),
   connectInspectionVoice: (...args: Parameters<typeof connectInspectionVoice>) => mockConnect(...args),
@@ -30,6 +31,7 @@ const os = Platform.OS;
 let documentBefore: PropertyDescriptor | undefined;
 const account: Record<string, unknown> = {};
 beforeEach(() => {
+  mockConfig.mockReset().mockResolvedValue({ features: { guided_inspection: true } });
   mockStore.clear(); mockApi.mockReset(); mockConnect.mockReset();
   for (const key of Object.keys(account)) delete account[key];
   Object.assign(account, { mode: null, address: "first", nickname: "", language: "auto", pace: "normal", detail: "brief" });
@@ -134,4 +136,58 @@ it("a slow read cannot undo a more recent mode selection", async () => {
   expect(checked("notes")).toBe(true);
   expect(account.mode).toBe("notes");
   expect(mockStore.get("tradeapp.inspection.mode.v1:race")).toBe("notes");
+});
+
+it("explains the pending availability check before opening the assistant", async () => {
+  mockUser = "config-slow";
+  let finish!: () => void;
+  mockConfig.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ features: { guided_inspection: true } });
+  }));
+  await render(<Form />);
+  expect(screen.getByText("Checking availability…")).toBeTruthy();
+  await act(async () => { finish(); });
+  expect(screen.queryByText("Checking availability…")).toBeNull();
+});
+
+it("starts the selected mode before the account save finishes", async () => {
+  mockUser = "save-slow";
+  await render(<Form />);
+  let finish!: (value: unknown) => void;
+  mockApi.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await fireEvent.press(screen.getByTestId("inspection-mode-notes"));
+  try {
+    await fireEvent.press(screen.getByTestId("inspection-open"));
+    await fireEvent.press(screen.getByTestId("inspection-start-voice"));
+    expect(mockConnect.mock.calls[0][6]).toBe("notes");
+  } finally {
+    await act(async () => { finish({ ...account, mode: "notes" }); });
+  }
+});
+
+it("keeps the first available mode on a notice opened during an availability retry", async () => {
+  mockUser = "config-retry";
+  mockConfig.mockRejectedValueOnce(new Error("offline"));
+  let finish!: (value: unknown) => void;
+  mockApi.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render(<Form />);
+  await fireEvent.press(screen.getByTestId("inspection-open"));
+  expect(screen.getByText("AVA · GUIDED INSPECTION")).toBeTruthy();
+  await act(async () => { finish({ ...account, mode: "notes" }); });
+  expect(screen.getByText("AVA · GUIDED INSPECTION")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("inspection-start-voice"));
+  expect(mockConnect.mock.calls[0][6]).toBe("guided");
+});
+
+it("skips repeat taps on the saved mode before and after a change", async () => {
+  mockUser = "saved-taps";
+  account.mode = "notes";
+  await render(<Form />);
+  const patches = () => mockApi.mock.calls.filter(([, options]) => options?.method === "PATCH");
+  await fireEvent.press(screen.getByTestId("inspection-mode-notes"));
+  await fireEvent.press(screen.getByTestId("inspection-mode-notes"));
+  expect(patches()).toHaveLength(0);
+  await fireEvent.press(screen.getByTestId("inspection-mode-guided"));
+  await fireEvent.press(screen.getByTestId("inspection-mode-guided"));
+  expect(patches()).toHaveLength(1);
 });

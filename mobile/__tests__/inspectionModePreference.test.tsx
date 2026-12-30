@@ -68,3 +68,11 @@ it("keeps a temporary mode when saving other Profile settings until the dealer r
   await act(async () => { view.result.current.select("notes"); });
   expect(view.result.current).toMatchObject({ pace: "slower", mode: "notes", saveError: false });
 });
+
+it("saves a displayed fallback once when the account has no mode", async () => {
+  request.mockResolvedValueOnce({ mode: null }).mockResolvedValue({ mode: "guided" });
+  const view = await renderHook(() => useInspectionMode("device-only"));
+  await act(async () => { view.result.current.select("guided"); });
+  await act(async () => { view.result.current.select("guided"); });
+  expect(request.mock.calls.filter(([, options]) => options?.method === "PATCH")).toHaveLength(1);
+});
