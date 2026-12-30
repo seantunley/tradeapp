@@ -178,6 +178,7 @@ export function Bookings(props: Studio) {
       footer={confirm ? <>
         <Button label="Back" disabled={busy} onPress={() => ask("")} />
         <Button label={"Confirm · " + titles[confirm]} variant="primary" loading={busy}
+          disabled={["approve","submit"].includes(confirm) && !ready}
           onPress={() => void save(plan.slot_number + "/review", { decision: confirm, revision: plan.updated_at, note }, "POST")} />
       </> : actions[plan.review?.status || "draft"].map(action => <Button key={action} label={titles[action]}
         disabled={(action === "submit" && !canSubmit) || (action === "return" && !note.trim()) || (["approve","submit"].includes(action) && !ready)}

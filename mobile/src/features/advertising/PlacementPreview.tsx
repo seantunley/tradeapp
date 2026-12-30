@@ -60,8 +60,9 @@ export function sample(key: Placement): Creative {
 }
 
 // A static, non-interactive mock of the end of a page. No dealer records, links or telemetry.
-export function PlacementPreview({ placement, creative, image, logo, cardRef }: {
+export function PlacementPreview({ placement, creative, image, logo, cardRef, onArtworkLoad, onArtworkError }: {
   placement: Placement; creative: Creative; image?: string | null; logo?: string | null; cardRef?: React.Ref<View>;
+  onArtworkLoad?: (part: "image" | "logo") => void; onArtworkError?: () => void;
 }) {
   const c = useCockpitColors();
   const [phone, setPhone] = useState(false);
@@ -86,14 +87,16 @@ export function PlacementPreview({ placement, creative, image, logo, cardRef }: 
       <View ref={cardRef} testID="sponsored-preview" style={{ backgroundColor: C.slate, borderColor: C.mist, borderWidth: 1,
         padding: 12, gap: 12, borderRadius: 12, flexDirection: "row", alignItems: "center" }}>
         {image && failed !== image
-          ? <Image source={{ uri: image }} accessible={false} resizeMode="cover" onError={() => setFailed(image)}
+          ? <Image testID="sponsored-image" source={{ uri: image }} accessible={false} resizeMode="cover"
+              onLoad={() => onArtworkLoad?.("image")} onError={() => { setFailed(image); onArtworkError?.(); }}
               style={{ width: compact ? 60 : 104, height: compact ? 50 : 65, borderRadius: 8 }} />
           : <View style={{ width: 44, height: 44, borderRadius: 10, backgroundColor: C.amberTint, justifyContent: "center", alignItems: "center" }}>
               <Text style={{ fontSize: 16, fontWeight: "700", color: C.amber }}>{initials || "•"}</Text>
             </View>}
         <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            {!!logo && <Image source={{ uri: logo }} resizeMode="contain" accessible={false} style={{ width: 34, height: 22 }} />}
+            {!!logo && <Image testID="sponsored-logo" source={{ uri: logo }} resizeMode="contain" accessible={false}
+              onLoad={() => onArtworkLoad?.("logo")} onError={onArtworkError} style={{ width: 34, height: 22 }} />}
             <Text style={{ color: C.amber, fontWeight: "600", fontSize: 12 }}>Sponsored</Text>
             <Text style={{ color: C.sand, fontSize: 12, flexShrink: 1 }}>{creative.advertiser || "Advertiser"}</Text>
           </View>

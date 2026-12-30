@@ -19,9 +19,9 @@ AD, AD2 = _img("orange"), _img("purple", (800, 500), "PNG")
 OLD = _img("teal", (400, 250))  # an image saved by a server from before the store
 
 
-async def _book(api, tokens, slot, image, dealership="DB"):
+async def _book(api, tokens, slot, image, dealership="DB", months=1):
     return await api.put(f"/api/admin/ads/{slot}", headers=auth(tokens["admin"]),
-                         json={"dealership_id": dealership, "image_base64": image, "duration_months": 1})
+                         json={"dealership_id": dealership, "image_base64": image, "duration_months": months})
 
 
 def test_lists_name_the_image_and_its_route_serves_it_cacheably(monkeypatch):
@@ -242,6 +242,40 @@ def test_one_cutover_and_one_way_back_for_every_holder(monkeypatch):
     assert after["car"] == before["car"] and after["ad"]["image_base64"] == AD and "image_ref" not in after["ad"]
     assert bundles["submission_drafts"]["data"] == before["draft"] and bundles["advertising_slots"]["image_base64"] == AD2
     assert broken["failed"] == ["ad:1"] and broken["uncovered"] == ["ad:1"]  # fails closed
+
+
+def test_a_running_booking_changes_its_picture_alone_and_survives_being_replaced(monkeypatch):
+    """#1614: 0 months changes the picture and keeps the dates; another dealership's booking moves the running one to
+    the trash, picture included, from where it is restored once the slot is cleared."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        assert (await _book(api, tokens, 3, AD, months=0)).status_code == 400  # nothing booked: no dates to keep
+        before = (await _book(api, tokens, 3, AD, months=2)).json()["slot"]
+        changed = (await _book(api, tokens, 3, AD2, months=0)).json()
+        dates = ("starts_at", "ends_at", "duration_months")
+        assert [changed["slot"][k] for k in dates] == [before[k] for k in dates] and changed["added_months"] == 0
+        assert (await api.get("/api/admin/ads/3", headers=adm)).json()["slot"]["image_base64"] == AD2
+        assert (await _book(api, tokens, 3, AD, "DA", months=0)).status_code == 400  # another dealership needs its own months
+        assert await db.trash.count_documents({}) == 0 and changed["replaced"] is False
+
+        assert (await _book(api, tokens, 3, AD, "DA")).json()["replaced"] is True
+        entry = await db.trash.find_one({"collection": "advertising_slots"}, {"_id": 0, "id": 1})
+        assert (await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)).status_code == 409
+        await api.delete("/api/admin/ads/3", headers=adm)
+        assert (await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)).status_code == 200
+        back = (await api.get("/api/admin/ads/3", headers=adm)).json()["slot"]
+        assert (back["dealership_id"], back["image_base64"]) == ("DB", AD2) and [back[k] for k in dates] == [before[k] for k in dates]
+
+        # An adjusted end date stays intact when the artwork changes.
+        adjusted = "2099-01-02T12:00:00+00:00"
+        await db.advertising_slots.update_one({"slot_number": 3}, {"$set": {"ends_at": adjusted}})
+        edit = await _book(api, tokens, 3, AD, months=0)
+        assert edit.json()["slot"]["ends_at"] == adjusted
+
+        # A booking that has ended is replaced as before.
+        await db.advertising_slots.update_one({"slot_number": 3}, {"$set": {"ends_at": "2020-01-01T00:00:00+00:00"}})
+        assert (await _book(api, tokens, 3, AD, "DA")).json()["replaced"] is False
+    run(monkeypatch, scenario)
 
 
 def test_a_cleared_advert_is_not_restored_into_a_slot_booked_again(monkeypatch):

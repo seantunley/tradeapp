@@ -322,15 +322,19 @@ function SlotEditorModal({
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(slot.image_base64 || null);
   const [imageBytes, setImageBytes] = useState<number>(0);
   const [dealershipId, setDealershipId] = useState<string>(slot.dealership_id || "");
-  const [months, setMonths] = useState<number>(1);
+  const running = !!slot.active && !!slot.dealership_id;
+  const [months, setMonths] = useState<number>(running ? 0 : 1);
   const [showDealerDropdown, setShowDealerDropdown] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickingImage, setPickingImage] = useState(false);
 
-  const isExtension =
-    slot.has_image && slot.active && slot.dealership_id && slot.dealership_id === dealershipId;
+  // A running booking of the same dealership keeps its dates unless months are added (#1614). Any other needs its own.
+  const isExtension = running && slot.dealership_id === dealershipId;
+  const least = isExtension ? 0 : 1;
+  const term = Math.max(least, months);
+  const replaces = running && !!dealershipId && !isExtension;
 
   const selectedDealer = dealerships.find((d) => d.id === dealershipId);
 
@@ -354,20 +358,19 @@ function SlotEditorModal({
     setError(null);
     if (!imageDataUrl) { setError("Please upload an image."); return; }
     if (!dealershipId) { setError("Please select an advertiser (dealership)."); return; }
-    if (!months || months < 1) { setError("Duration must be at least 1 month."); return; }
     setSaving(true);
     const asked = authGeneration();
     try {
-      await apiFetch(`/api/admin/ads/${slot.slot_number}`, {
+      const saved = await apiFetch(`/api/admin/ads/${slot.slot_number}`, {
         method: "PUT",
         body: JSON.stringify({
           image_base64: imageDataUrl,
           dealership_id: dealershipId,
-          duration_months: months,
+          duration_months: term,
         }),
       });
       if (asked !== authGeneration()) return; // signed out meanwhile: nothing to reload or say
-      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
+      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.${saved?.replaced ? " The earlier booking is in the trash and can be restored from Audit and logs." : ""}`);
       onSaved();
     } catch (e: any) {
       if (asked !== authGeneration()) return;
@@ -375,10 +378,10 @@ function SlotEditorModal({
     } finally {
       setSaving(false);
     }
-  }, [imageDataUrl, dealershipId, months, slot.slot_number, onSaved]);
+  }, [imageDataUrl, dealershipId, term, slot.slot_number, onSaved]);
 
+  const booked = !!slot.dealership_id || slot.has_image; // a booking without an image can be cleared too (#1614)
   const clear = useCallback(async () => {
-    if (!slot.has_image) { onClose(); return; }
     setError(null); setDeleting(true);
     const asked = authGeneration();
     try {
@@ -392,15 +395,15 @@ function SlotEditorModal({
     } finally {
       setDeleting(false);
     }
-  }, [slot.slot_number, slot.has_image, onSaved, onClose]);
+  }, [slot.slot_number, onSaved]);
 
   return (
     <AdminDialog size="wide" title={slot.dealership_id ? "Edit advertising placement" : "Book slot"} badge={<BetaBadge />}
       description={`Slot ${slot.slot_number}`} onClose={onClose} closeDisabled={saving || deleting}
       footer={<>
-        {slot.has_image ? <Button label="Clear slot" variant="danger" loading={deleting} disabled={saving} onPress={clear} /> : null}
+        {booked ? <Button label="Clear slot" variant="danger" loading={deleting} disabled={saving} onPress={clear} /> : null}
         <Button label="Cancel" onPress={onClose} disabled={saving} />
-        <Button label={isExtension ? "Extend placement" : "Save placement"} variant="primary" loading={saving}
+        <Button label={isExtension && term ? "Extend placement" : "Save placement"} variant="primary" loading={saving}
           disabled={!imageDataUrl || !dealershipId} onPress={save} />
       </>}>
             <View style={split && { flexDirection: "row", gap: 28 }}>
@@ -496,21 +499,21 @@ function SlotEditorModal({
 
                 {/* Duration & cost */}
                 <View style={styles.formSection}>
-                  <Text style={styles.label}>Duration (months)</Text>
+                  <Text style={styles.label}>{isExtension ? "Months to add" : "Duration (months)"}</Text>
                   <View style={styles.stepperRow}>
                     <TouchableOpacity
                       style={styles.stepperBtn}
-                      onPress={() => setMonths((m) => Math.max(1, m - 1))}
+                      onPress={() => setMonths(Math.max(least, term - 1))}
                      accessibilityRole="button" accessibilityLabel="Remove">
                       <Ionicons name="remove" size={16} color={colors.text} />
                     </TouchableOpacity>
                     <View style={styles.stepperValueWrap}>
-                      <Text style={styles.stepperValue}>{months}</Text>
-                      <Text style={styles.stepperLabel}>{months === 1 ? "month" : "months"}</Text>
+                      <Text testID="ads-months" style={styles.stepperValue}>{term}</Text>
+                      <Text style={styles.stepperLabel}>{term === 1 ? "month" : "months"}</Text>
                     </View>
                     <TouchableOpacity
                       style={styles.stepperBtn}
-                      onPress={() => setMonths((m) => Math.min(60, m + 1))}
+                      onPress={() => setMonths(Math.min(60, term + 1))}
                      accessibilityRole="button" accessibilityLabel="Add">
                       <Ionicons name="add" size={16} color={colors.text} />
                     </TouchableOpacity>
@@ -520,13 +523,19 @@ function SlotEditorModal({
                 {/* Run summary */}
                 <View style={styles.costCard}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.costLbl}>{isExtension ? "Extension" : "Run"}</Text>
+                    <Text style={styles.costLbl}>{isExtension && term ? "Extension" : "Run"}</Text>
                     <Text style={styles.costHint}>
-                      {`${months} month${months === 1 ? "" : "s"} for ${selectedDealer?.name || "the selected dealership"}`}
+                      {isExtension && !term ? `The booking keeps its dates, to ${fmtDate(slot.ends_at)}. Add months to extend it.`
+                        : `${term} month${term === 1 ? "" : "s"} for ${selectedDealer?.name || "the selected dealership"}`}
                     </Text>
-                    {isExtension ? (
+                    {isExtension && term ? (
                       <Text style={styles.costHint}>
                         This extends the existing booking. Delivery stays off.
+                      </Text>
+                    ) : null}
+                    {replaces ? (
+                      <Text testID="ads-replaces" style={styles.costHint}>
+                        {`This replaces the booking of ${slot.dealership_name || "another dealership"}, which runs to ${fmtDate(slot.ends_at)}. That booking moves to the trash and can be restored from Audit and logs.`}
                       </Text>
                     ) : null}
                   </View>

@@ -23,7 +23,7 @@ flowchart LR
 
 ## Placement proposals
 
-[PlacementPreview](../../mobile/src/features/advertising/PlacementPreview.tsx) uses synthetic context and dealer colours. Only the cockpit imports it. The preview has a small image or initials, a Sponsored label, the advertiser and optional logo, a headline, optional detail and optional inactive action wording. A failed image falls back to initials. It stays still. No dealer page reserves space or loads a creative.
+[PlacementPreview](../../mobile/src/features/advertising/PlacementPreview.tsx) uses synthetic context and dealer colours. Only the cockpit imports it. The preview has a small image or initials, a Sponsored label, the advertiser and optional logo, a headline, optional detail and optional inactive action wording. The editor can fall back to initials. [Saved previews](../../mobile/src/features/advertising/SavedPreview.tsx) wait for the browser to load both the campaign artwork and the advertiser logo when present. A failed asset blocks submission, approval and test impressions. Text-only cards need no image request. It stays still. No dealer page reserves space or loads a creative.
 
 | Key | Proposed location | Why it fits |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ A plan PUT contains `revision` (null on create, the last updated_at on edit), `c
 
 Plans never set a top-level dealership or booking end. Duplicating a plan or using a legacy image creates a separate draft and leaves its source untouched. A stale save returns 409. The save records the actor, placement and state in the existing audit system. Search, date order, status filters and example previews use the loaded summaries locally.
 
-Legacy writes take a registered dealership_id, image_base64 and duration_months (1–60). A same-dealership booking still within its window adds 30 days per month to its original term. The update reads the old booking inside the number lock. A repeated legacy request can extend the booking twice. The active field still describes the booking window only.
+Legacy writes take a registered dealership_id, image_base64 and duration_months. New bookings require 1–60 months. For a running booking of the same dealership, zero changes the picture and keeps the dates. Positive months each add 30 days to the stored end. A repeated positive request can extend the booking twice. A different dealership replacing a running booking moves the previous booking and picture to recoverable Trash under the same lock and transaction. The response includes a replaced flag. Clear the new booking before restoring the previous one. The active field still describes the booking window only.
 
 ```mermaid
 sequenceDiagram
@@ -115,7 +115,7 @@ If a transaction fails, the previous plan remains. External objects may need the
 
 ## Verification
 
-[API tests](../../backend/tests_docstore/test_ad_images.py) exercise isolation, grants, media staging, stale edits, removal, restore, invalid requests, separate reviewers, quote drift, capacity, geographic and group filters, rotation, ordered test events and deduplication. [Cockpit tests](../../mobile/__tests__/adminAdvertising.test.tsx) exercise creation, date validation, placement selection, duplication, overlap warnings, advertiser and rate saves, confirmation, CSV escaping and original editor races. Offline fixtures are independent of hosted provider state.
+[API tests](../../backend/tests_docstore/test_ad_images.py) exercise isolation, grants, media staging, stale edits, removal, restore, invalid requests, separate reviewers, quote drift, capacity, geographic and group filters, rotation, ordered test events and deduplication. [Cockpit tests](../../mobile/__tests__/adminAdvertising.test.tsx) exercise creation, date validation, placement selection, duplication, overlap warnings, advertiser and rate saves, confirmation, image and logo loading failures, CSV escaping and original editor races. Offline fixtures are independent of hosted provider state.
 
 ## Revision history
 

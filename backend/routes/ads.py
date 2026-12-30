@@ -39,7 +39,7 @@ class AdvertisingSlotUpsert(BaseModel):
 
     dealership_id: str
     image_base64: str
-    duration_months: int = Field(..., ge=1, le=60)
+    duration_months: int = Field(..., ge=0, le=60)  # 0: change a running booking's picture and keep its dates (#1614)
 
 
 # ---- Serializers ------------------------------------------------------
@@ -244,7 +244,8 @@ async def admin_upsert_ad(
     if not dship:
         raise HTTPException(404, "Dealership not found")
     import docstore
-    await docstore.prepare(db, ["advertising_slots"])
+    import trash
+    await docstore.prepare(db, ["advertising_slots", trash.TRASH, docstore.AUDIT_COLLECTION])
     async with docstore.transaction(db):
         await docstore.lock(f"ad-slot:{slot_number}")
         existing = await db.advertising_slots.find_one({"slot_number": slot_number}, LIGHT)
@@ -338,23 +339,26 @@ async def preview_reports(current: dict = Depends(require_admin)):
 async def _save_booking(slot_number, payload, current, media, existing, dship):
     now = datetime.now(timezone.utc)
     prior_ends_at = parse_iso((existing or {}).get("ends_at"))
-    same_active_dealer = bool(
-        existing
-        and existing.get("dealership_id") == payload.dealership_id
-        and prior_ends_at
-        and prior_ends_at > now
-    )
-    if same_active_dealer:
-        starts_at = parse_iso(existing["starts_at"]) or now
-        prior_months = int(existing.get("duration_months") or 0)
-        new_total_months = prior_months + payload.duration_months
-        delta_months = payload.duration_months
-    else:
-        starts_at = now
-        new_total_months = payload.duration_months
-        delta_months = payload.duration_months
+    running = bool(existing and existing.get("dealership_id") and prior_ends_at and prior_ends_at > now)
+    same_active_dealer = running and existing["dealership_id"] == payload.dealership_id
+    if not payload.duration_months and not same_active_dealer:
+        raise HTTPException(400, "This slot has no running booking for that dealership. Choose at least one month.")
+    replaced = None
+    if running and not same_active_dealer:
+        import trash
+        # The slot lock and transaction cover both the recoverable copy and its replacement (#1614).
+        replaced = await trash.move_to_trash(
+            db, "advertising_slots", {"slot_number": slot_number},
+            label=f"Advertising slot {slot_number} · {existing.get('dealership_name') or 'earlier booking'}",
+            reason="Replaced by another dealership's booking")
+        studio.require(replaced, "The previous booking changed. Refresh and try again.")
+        existing = None
 
-    ends_at = starts_at + timedelta(days=30 * new_total_months)
+    starts_at = (parse_iso(existing["starts_at"]) or now) if same_active_dealer else now
+    prior_months = int(existing.get("duration_months") or 0) if same_active_dealer else 0
+    new_total_months = prior_months + payload.duration_months
+    # Honour the stored end even for older bookings with adjusted dates.
+    ends_at = (prior_ends_at if same_active_dealer else now) + timedelta(days=30 * payload.duration_months)
 
     doc = {
         "slot_number": slot_number,
@@ -370,8 +374,9 @@ async def _save_booking(slot_number, payload, current, media, existing, dship):
     await _write(doc, media)
     return {
         "slot": _ad_public(doc),  # no image bytes back: the editor has them
-        "added_months": delta_months,
-        "extended_from_active": bool(same_active_dealer),
+        "added_months": payload.duration_months,
+        "replaced": bool(replaced),
+        "extended_from_active": same_active_dealer,
     }
 
 

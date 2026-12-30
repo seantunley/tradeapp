@@ -18,14 +18,16 @@ const open = async () => {
   await screen.findByTestId("ads-slot-3");
 };
 
+let bare = {};
 beforeEach(() => {
+  bare = {};
   Object.defineProperty(Platform, "OS", { value: "web", configurable: true, writable: true });
   mockFetch.mockReset().mockImplementation(async (path, o) => {
     if (path === "/api/admin/ads?light=1") return { slots: [slot(3, "d3"), slot(4, "d4")] };
     if (path.startsWith("/api/admin/dealerships")) return { dealerships: [{ id: "d3", name: "Three Motors" }, { id: "d4", name: "Four Motors" }] };
-    if (o?.method === "PUT") return {};
+    if (o?.method) return {};
     const n = Number(path.split("/").pop());
-    return new Promise((r) => { answers[n] = () => r({ slot: slot(n, "d" + n) }); });
+    return new Promise((r) => { answers[n] = () => r({ slot: { ...slot(n, "d" + n), ...bare } }); });
   });
 });
 afterEach(() => { Object.defineProperty(Platform, "OS", { value: before, configurable: true, writable: true }); });
@@ -44,6 +46,44 @@ test("two quick presses open the last slot pressed, whichever answer comes first
   const [path, options] = mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
   expect(path).toBe("/api/admin/ads/4");
   expect(JSON.parse(options.body)).toMatchObject({ dealership_id: "d4", image_base64: "data:image/png;base64,d4" });
+});
+
+const edit = async () => {
+  await open();
+  await fireEvent.press(screen.getByLabelText("Edit slot 3"));
+  await act(async () => { answers[3](); });
+  await wait();
+};
+const put = () => JSON.parse(mockFetch.mock.calls.find(([, o]) => o?.method === "PUT")![1].body);
+
+test("a running booking adds no month on its own, and another dealership's replaces it openly (#1614)", async () => {
+  await edit();
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("0");
+  await fireEvent.press(screen.getByLabelText("Remove"));
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("0");
+  expect(screen.queryByTestId("ads-replaces")).toBeNull();
+  await fireEvent.press(screen.getByText("Save placement"));
+  await wait();
+  expect(put()).toMatchObject({ dealership_id: "d3", duration_months: 0 });
+});
+
+test("another dealership over a running booking needs its own month and says where the old one goes (#1614)", async () => {
+  await edit();
+  await fireEvent.press(screen.getByText("Three Motors"));
+  await fireEvent.press(screen.getByText("Four Motors"));
+  expect(screen.getByTestId("ads-months")).toHaveTextContent("1");
+  expect(screen.getByTestId("ads-replaces")).toHaveTextContent(/moves to the trash and can be restored/);
+  await fireEvent.press(screen.getByText("Save placement"));
+  await wait();
+  expect(put()).toMatchObject({ dealership_id: "d4", duration_months: 1 });
+});
+
+test("a booking without an image can be cleared (#1614)", async () => {
+  bare = { has_image: false, image_base64: null };
+  await edit();
+  await fireEvent.press(await screen.findByText("Clear slot"));
+  await wait();
+  expect(mockFetch).toHaveBeenCalledWith("/api/admin/ads/3", { method: "DELETE" });
 });
 
 test("closing the file window without a file leaves the upload button ready", async () => {
@@ -173,4 +213,42 @@ test("saved campaigns need confirmation and reports label all exported traffic",
   expect(csv).toContain("Simulator only");
   expect(csv).toContain("'=example");
   expect(csv).toContain("50.0%");
+});
+
+test.each(["both load", "creative fails", "logo fails"])("review waits for artwork when %s", async scenario => {
+  const record = { has_image: true, updated_at: "sample" };
+  const campaign = { advertiser: "Test", profile_id: 61, placement: "home_partner", state: "planned",
+    start: "2099-01-01", end: "2099-01-03", headline: "Sample", action: "", detail: "" };
+  mockFetch.mockImplementation(async path => {
+    if (path === "/api/admin/ads?light=1") return {
+      slots: [], campaign_limit: 50,
+      campaigns: [{ ...record, slot_number: 11, campaign, review: { status: "pending" } }],
+      profiles: [{ ...record, slot_number: 61, profile: { status: "approved", name: "Test" } }],
+    };
+    if (path.startsWith("/api/admin/dealerships")) return { dealerships: [] };
+    return { slot: { ...record, image_base64: "data:image/png;base64,AAAA" } };
+  });
+  const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+  await render(<Screen />);
+  await fireEvent.press(await screen.findByLabelText("Review & bookings"));
+  await fireEvent.press(screen.getByLabelText("Review"));
+  const image = await screen.findByTestId("sponsored-image");
+  const logo = screen.getByTestId("sponsored-logo");
+  const approve = () => fireEvent.press(screen.getByLabelText("Approve & reserve"));
+  await approve();
+  expect(screen.queryByLabelText("Confirm · Approve & reserve")).toBeNull();
+  await fireEvent(scenario === "creative fails" ? logo : image, "load");
+  await approve();
+  expect(screen.queryByLabelText("Confirm · Approve & reserve")).toBeNull();
+  if (scenario === "both load") {
+    await fireEvent(logo, "load");
+    await approve();
+    expect(screen.getByLabelText("Confirm · Approve & reserve")).toBeTruthy();
+  } else {
+    await fireEvent(scenario === "creative fails" ? image : logo, "error");
+    expect(screen.getByText(/Artwork unavailable/)).toBeTruthy();
+    await approve();
+    expect(screen.queryByLabelText("Confirm · Approve & reserve")).toBeNull();
+  }
+  expect(mockFetch.mock.calls.every(([, opts]) => !opts?.method)).toBe(true);
 });
