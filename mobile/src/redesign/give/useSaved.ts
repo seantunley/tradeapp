@@ -74,6 +74,14 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
       toast.error("Couldn't delete the search", e);
     }
   };
+  /** A matching car for "Preview an alert": the first saved search with alerts on that matches one. */
+  const preview = () => {
+    for (const s of rows.filter((x) => x.alerts).concat(rows.filter((x) => !x.alerts))) {
+      const car = waiting.find((c) => matches(c, { ...NO_FILTERS, ...s.filters }, lastVisit));
+      if (car) return { s, car };
+    }
+    return null;
+  };
   return {
     rows, meta, save, saving, remove, whatsappOff,
     isCurrent: (s: Saved) => key({ ...NO_FILTERS, ...s.filters }) === cur,
@@ -82,14 +90,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     edit: (id: string, name: string, channels: Channel[]) => patch(id, { name, channels }),
     canSave: filtersOn(current) > 0 && !rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur),
     hint: filtersOn(current) === 0 ? "Set a filter or search first" : rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur) ? "This search is already saved" : "",
-    /** A matching car for "Preview an alert": the first saved search with alerts on that matches one. */
-    preview: () => {
-      for (const s of rows.filter((x) => x.alerts).concat(rows.filter((x) => !x.alerts))) {
-        const car = waiting.find((c) => matches(c, { ...NO_FILTERS, ...s.filters }, lastVisit));
-        if (car) return { s, car };
-      }
-      return null;
-    },
+    preview,
   };
 }
 

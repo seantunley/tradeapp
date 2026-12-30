@@ -81,6 +81,17 @@ it("offers WhatsApp only when it can be sent, and says why a saved WhatsApp choi
   expect(screen.queryByTestId("channel-WhatsApp")).toBeNull();
 });
 
+it("offers a preview only when a saved search matches a car (#1613)", async () => {
+  const onPing = jest.fn();
+  await open({ saved_searches: [stored] }, { onPing }, [{ id: "c1", make_name: "Ford", model_name: "Fiesta" }]);
+  expect(screen.queryByTestId("preview-alert")).toBeNull();
+  await screen.unmount();
+  const polo = { id: "c2", make_name: "Volkswagen", model_name: "Polo" };
+  await open({ saved_searches: [stored] }, { onPing }, [polo]);
+  await fireEvent.press(await screen.findByTestId("preview-alert"));
+  expect(onPing).toHaveBeenCalledWith({ s: stored, car: polo });
+});
+
 it("offers WhatsApp when it can reach the dealer", async () => {
   await open({ saved_searches: [], whatsapp_off: null });
   expect(screen.getByTestId("channel-WhatsApp")).toBeTruthy();

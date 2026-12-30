@@ -75,6 +75,8 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   const [form, setForm] = useState<{ name: string; channels: Channel[] } | null>(null);
   const [editing, setEditing] = useState<Saved | null>(null);
   const btn = desk ? { minWidth: 140 } : null;
+  // Only with a car to show: with no saved search matching one, the preview opened nothing (#1613).
+  const sample = form && onPing ? sv.preview() : null;
   const save = async () => {
     if (!form) return;
     // As chosen: no channel means a search saved without alerts, never a quiet fallback to Push (#235).
@@ -132,7 +134,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
                 </Rows>
               </View>
             ) : null}
-            {onPing ? <TextLink label="Preview an alert" onPress={() => { setForm(null); onPing(sv.preview()); }} testID="preview-alert" /> : null}
+            {onPing && sample ? <TextLink label="Preview an alert" onPress={() => { setForm(null); onPing(sample); }} testID="preview-alert" /> : null}
           </View>
         ) : null}
       </Sheet>
@@ -149,7 +151,7 @@ export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: Gi
     <View style={s.ping} role="status">
       <View style={s.pingIcon}><NavIcon name="bell" size={18} color={C.void} /></View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{`TradeApp · ${ping.s.channels.join(" · ")} · now`}</Text>
+        <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{["TradeApp", ...ping.s.channels, "now"].join(" · ")}</Text>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, marginTop: 2, color: C.white }]}>{`New match · ${ping.s.name}`}</Text>
         <Text style={[TYPE.textSm, { marginTop: 2, color: C.white }]}>{[car, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
