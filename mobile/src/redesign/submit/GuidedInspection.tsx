@@ -94,11 +94,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const [kept] = useState(() => vm.inspectionNotes?.get() ?? null); // left on this step before, not in the form yet
   const [open, setOpen] = useState(!!kept);
   // A retry or restored form can open the notice before a mode is available.
-  useEffect(() => {
-    if (open && sessionMode === null && availability === "enabled" && preference.ready) {
-      setSessionMode(preference.mode);
-    }
-  }, [open, sessionMode, availability, preference.ready, preference.mode]);
+  if (open && sessionMode === null && availability === "enabled" && preference.ready) {
+    setSessionMode(preference.mode);
+  }
   const [stage, setStage] = useState(kept?.stage ?? 0);
   const [coverage, setCoverage] = useState<InspectionSectionState[]>(kept?.coverage ?? emptyInspectionCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -156,7 +154,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         setStatus("ending"); voice.current.stop();
       } else if (connecting.current) {
         release(); abort.current = new AbortController(); connecting.current = false;
-        setStatus("idle"); setSessionMode(null); setMessage("Voice stopped when you left the app. Start again when ready.");
+        setStatus("idle"); setMessage("Voice stopped when you left the app. Start again when ready.");
       }
     };
     const unsub = subscribeAuthGeneration(release);
@@ -311,13 +309,13 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         if (intent.current === "finish") conn.stop();
       }
     } catch (error) {
-      if (valid() && !closed) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); setSessionMode(null); }
+      if (valid() && !closed) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); }
     } finally { if (valid()) connecting.current = false; }
   };
   const cancelConnection = () => {
     abort.current.abort(); abort.current = new AbortController();
     voice.current?.close(); voice.current = null; connecting.current = false;
-    setStatus("idle"); setPlaybackBlocked(false); setSessionMode(null); setMessage("Connection cancelled.");
+    setStatus("idle"); setPlaybackBlocked(false); setMessage("Connection cancelled.");
   };
   const pauseVoice = () => {
     if (!voice.current || !current()) return;
