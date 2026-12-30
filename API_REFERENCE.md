@@ -211,7 +211,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/recon-research` | admin |  |
 | POST | `/api/admin/recon-research/{item_id}/review` | admin |  |
-| POST | `/api/admin/recon-research/{item_id}/withdraw` | admin | Take back a decision (#1614): `decision` is the one being withdrawn, so a newer one is never undone unseen. The item goes back to the queue as it was researched |
+| POST | `/api/admin/recon-research/{item_id}/withdraw` | admin | Take back a decision (#1614): `decision` and `reviewed_at` are the one shown, so a newer one is never undone unseen. The item goes back to the queue as it was r |
 
 ## admin/regional-managers
 

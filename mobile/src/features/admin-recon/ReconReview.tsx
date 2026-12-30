@@ -138,7 +138,8 @@ function Queue({ generation }: { generation: number }) {
     try {
       const made = withdrawing ? (decision.item.status === "approved" ? "approve" : "reject") : action;
       const result = await apiFetch(`${BASE}/${encodeURIComponent(item.id)}/${withdrawing ? "withdraw" : "review"}`, {
-        generation, method: "POST", body: JSON.stringify({ decision: made, revision: item.revision }),
+        generation, method: "POST", body: JSON.stringify({ decision: made, revision: item.revision,
+          ...(decision.action === "withdraw" ? { reviewed_at: decision.item.reviewed_at } : {}) }),
       });
       const expected = withdrawing ? "review" : action === "approve" ? "approved" : "rejected";
       if (result?.status !== expected) throw new Error();
