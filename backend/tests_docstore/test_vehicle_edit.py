@@ -61,6 +61,26 @@ def test_editing_a_covered_car_confirms_then_cancels_its_covers_with_the_new_ver
     run(monkeypatch, scenario)
 
 
+def test_a_warranty_or_plan_cleared_in_an_edit_is_saved_as_not_answered(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        plans = ("factory_warranty_status", "maintenance_plan_status", "service_plan_status")
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True, "dealer_info": {
+            "first_name": "Ann", "last_name": "A", "phone": "0820000000"}, "company_info": {"company_name": "A Motors"}}})
+        first = await api.post("/api/submissions", headers=a, json={**CAR, **dict.fromkeys(plans, "active")})
+        assert first.status_code == 200, first.text
+        car = await db.submissions.find_one({"id": first.json()["id"]})
+        assert [car[k] for k in plans] == ["active"] * 3 and car["factory_warranty"] is True
+        edit = await api.post(f"/api/submissions/{car['id']}/resubmit", headers=a, json={**CAR, **dict.fromkeys(plans)})
+        assert edit.status_code == 200, edit.text
+        car = await db.submissions.find_one({"id": edit.json()["id"]})
+        # The old yes/no answer too: False would print the warranty as expired.
+        assert [car[k] for k in (*plans, "factory_warranty")] == [None] * 4
+        expired = await api.post(f"/api/submissions/{car['id']}/resubmit", headers=a, json={**CAR, plans[0]: "expired"})
+        assert (await db.submissions.find_one({"id": expired.json()["id"]}))["factory_warranty"] is False
+    run(monkeypatch, scenario)
+
+
 def test_a_car_with_an_outcome_or_another_dealerships_car_is_not_edited(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
