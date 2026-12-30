@@ -2,7 +2,7 @@
  * Users & permissions (#152): every admin, their two-factor set-up and security operator permission. A security
  * operator can add an admin; any admin can grant or remove the permission for another admin (never themselves).
  * Both need a reason and a passkey or authenticator code in the last 10 minutes (the server enforces it; the dialog
- * asks for it). Locking, unlocking or signing out another admin takes two security operators: ConfirmAction, the same
+ * asks for it). Locking, unlocking, signing out or resetting the two-factor of another admin takes two security operators: ConfirmAction, the same
  * dialog as in Operations > Security, where one approves it and the other does it (#1611).
  */
 import React, { useState } from "react";
@@ -27,7 +27,7 @@ const STATUS: Record<StaffRow["status"], [string, Tone]> = {
 /** What can be done to another admin in each state. The same actions as Operations > Security, so an approval given there
  *  counts here. */
 const SECURITY: Record<StaffRow["status"], [UserAction, string][]> = {
-  active: [["lock", "Lock"], ["sign-out", "Sign out"]], locked: [["unlock", "Unlock"]], held: [["release", "Release hold"]], inactive: [],
+  active: [["lock", "Lock"], ["sign-out", "Sign out"], ["reset-factors", "Reset two-factor"]], locked: [["unlock", "Unlock"]], held: [["release", "Release hold"]], inactive: [],
 };
 
 function twoFactor(r: StaffRow): [string, Tone] {
@@ -72,7 +72,7 @@ export default function PlatformAdmins() {
         ) : (
           <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
             variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />)}
-        {r.me ? null : SECURITY[r.status].map(([action, label]) => (
+        {r.me ? null : SECURITY[r.status].filter(([a]) => a !== "reset-factors" || r.two_factor.totp || r.two_factor.passkeys > 0).map(([action, label]) => (
           <Button key={action} size="small" testID={`staff-${action}-${r.id}`} label={label} accessibilityLabel={`${label}: ${r.name}`}
             onPress={() => setActing({ kind: "user", id: r.id, action, label: r.name, admin: true })} />))}
         <Button size="small" testID={`staff-edit-${r.id}`} label="Edit" accessibilityLabel={`Edit ${r.name}`} onPress={() => setEditing(r)} />

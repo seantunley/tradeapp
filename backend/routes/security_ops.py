@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 import docstore
 import governance
-from core import read_budget, threat
+from core import mfa, read_budget, threat
 from core.auth import end_sessions, require_admin
 from core.db import db
 from core.regional import instant_sql
@@ -154,9 +154,11 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
 async def security_user_action(user_id: str, action: UserAction, body: ActionBody, request: Request,
                                current: dict = Depends(require_admin)):
     """lock: block the account until unlocked. unlock: clear a lock and any hold. release: clear a hold.
-    sign-out: end every session now (the user signs in again, with their second factor where required)."""
-    if user_id == current["id"] and action == "lock":
-        raise HTTPException(400, "You can't lock your own account.")
+    sign-out: end every session now (the user signs in again, with their second factor where required).
+    reset-factors: remove their passkeys and authenticator app too; they set one up after their next password sign-in."""
+    if user_id == current["id"] and action in ("lock", "reset-factors"):
+        raise HTTPException(400, "You can't lock your own account." if action == "lock"
+                            else "Another security operator has to reset your own two-factor.")
     if (ask := step_up(request)) is not None:
         return ask
     now = datetime.now(timezone.utc).isoformat()
@@ -165,7 +167,9 @@ async def security_user_action(user_id: str, action: UserAction, body: ActionBod
         "unlock": {"$unset": {"security_locked_at": "", "security_hold_until": ""}},
         "release": {"$unset": {"security_hold_until": ""}},
         "sign-out": end_sessions(),
-    }[action]
+    }.get(action)
+    if action == "reset-factors":
+        await docstore.prepare(db, mfa.COLLECTIONS)
     async with operator_transaction(request, current):
         user = (await db.users.find_locked({"id": user_id}) or [None])[0]
         if not user:
@@ -173,7 +177,10 @@ async def security_user_action(user_id: str, action: UserAction, body: ActionBod
         approval = None
         if user.get("role") == "admin" and user_id != current["id"]:
             approval = await use_approval(current["id"], body.second_approver_id, user_id, action)
-        await db.users.update_one({"id": user_id}, update)
+        if action == "reset-factors":
+            await mfa.clear_factors(user)
+        else:
+            await db.users.update_one({"id": user_id}, update)
         await governance.record(f"security.{action}", f"Security: {action} {user.get('email')}", entity_type="users",
                                 entity_id=user_id, details={"reason": body.reason, "approval_id": approval,
                                                             "second_approver_id": approval and body.second_approver_id})
