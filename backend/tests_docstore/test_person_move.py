@@ -264,3 +264,38 @@ def test_a_draft_still_saving_when_its_owner_is_moved_is_refused(monkeypatch):
         return move.status_code, [(await s).status_code for s in saves], await db.submission_drafts.count_documents({})
 
     assert run(monkeypatch, scenario) == (200, [401, 401], 0)
+
+
+def test_a_draft_discarded_while_its_owner_is_moved_stays_with_the_old_dealership(monkeypatch):
+    """Review of #1624: a discard that landed after the move named the older trash entries, and before it swept the
+    drafts, left an entry without a dealership."""
+    async def scenario(api, tokens, db):
+        import trash
+        _audited(monkeypatch, db)
+        admin, b = auth(tokens["admin"]), auth(tokens["b"])
+        draft = (await api.post("/api/drafts", headers=b, json={"data": {"make_name": "Toyota"}})).json()["draft"]["id"]
+        discarding, sweeping, discarded = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        real = trash.move_to_trash
+
+        async def in_turn(*a, reason, **k):
+            if reason == "Discarded by the dealer":
+                discarding.set()
+                await asyncio.wait_for(sweeping.wait(), 20)
+                entry = await real(*a, reason=reason, **k)
+                discarded.set()
+                return entry
+            sweeping.set()
+            await asyncio.wait_for(discarded.wait(), 20)
+            return await real(*a, reason=reason, **k)
+        monkeypatch.setattr(trash, "move_to_trash", in_turn)
+        discard = asyncio.create_task(api.delete(f"/api/drafts/{draft}", headers=b))
+        await asyncio.wait_for(discarding.wait(), 20)
+        codes = [(await api.post(MOVE, headers=admin, json=TO_A)).status_code, (await discard).status_code]
+        [entry] = await db.trash.find({"collection": "submission_drafts"}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(None)
+        assert await trash.restore(db, entry["id"])
+        now = auth((await api.post("/api/auth/login", json={"email": "b@example.com", "password": "Correct-Horse-1"})).json()["token"])
+        return codes, entry["dealership_id"], (await api.get("/api/drafts", headers=now)).json()["drafts"], [
+            (await api.get(f"/api/drafts/{draft}", headers=now)).status_code,
+            (await api.post("/api/drafts", headers=now, json={"id": draft, "data": {"make_name": "BMW"}})).status_code]
+
+    assert run(monkeypatch, scenario) == ([200, 200], "DB", [], [404, 404])

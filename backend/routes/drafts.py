@@ -250,6 +250,7 @@ async def delete_draft(draft_id: str, current: dict = Depends(get_current_user),
         match["updated_at"] = draft.get("updated_at") if save_runs.continues(draft.get("save_mark"), save) else revision or ""
     moved = await trash.move_to_trash(db, "submission_drafts", match,
                                       label=f"Draft {draft_id}", reason="Discarded by the dealer",
+                                      dealership_id=current.get("dealership_id"),  # a restore opens it only there (#1612)
                                       drop=("loaded_location",))  # it goes with the draft: the trash is kept for good
     if not moved:
         raise HTTPException(409, "This draft changed. Refresh Saved drafts.")
