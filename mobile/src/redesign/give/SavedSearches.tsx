@@ -1,7 +1,8 @@
 /**
  * Saved Give cover searches (Car Feed #478, app.js gsave / `.gfilters`): Save this search opens a dialog to name it
  * and choose Push, Email or WhatsApp alerts (none means no alerts, #235), with the saved searches to turn alerts on or
- * off or delete; each saved search is a chip that applies it. Preview an alert shows what a ping looks like.
+ * off, edit or delete; each saved search is a chip that applies it. Preview an alert shows what a ping looks like.
+ * Edit (#1613) changes a saved search's name and channels, here and in the desktop's table of saved searches.
  */
 import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
@@ -18,13 +19,59 @@ import type { Give } from "./useGiveCover";
 import { autoName, type Channel, type Saved } from "./useSaved";
 
 const CHANNELS: Channel[] = ["Push", "Email", "WhatsApp"];
+const QUIET = "No messages: new matches only show in Alerts.";
 
 export type Ping = { s: Saved; car: GiveCar } | null;
+
+function PingBy({ channels, change }: { channels: Channel[]; change: (channels: Channel[]) => void }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text nativeID="ping-by" style={[TYPE.textSm, { color: C.sand }]}>Ping me by</Text>
+      <View role="group" aria-labelledby="ping-by">
+        <Chips>
+          {CHANNELS.map((c) => (
+            <Chip key={c} label={c} on={channels.includes(c)} testID={`channel-${c}`}
+              onPress={() => change(channels.includes(c) ? channels.filter((y) => y !== c) : [...channels, c])} />
+          ))}
+        </Chips>
+      </View>
+    </View>
+  );
+}
+
+/** A saved search's name and channels; its filters stay as saved. Mounted per search (`key`), so it opens as stored. */
+export function EditSearch({ g, search, onClose }: { g: Give; search: Saved; onClose: () => void }) {
+  const desk = useDesk();
+  const [name, setName] = useState(search.name);
+  const [channels, setChannels] = useState<Channel[]>(search.channels ?? []);
+  const [busy, setBusy] = useState(false);
+  const btn = desk ? { minWidth: 140 } : null;
+  const save = async () => {
+    setBusy(true);
+    const kept = await g.saved.edit(search.id, name.trim(), channels);
+    setBusy(false);
+    if (kept) onClose();
+  };
+  return (
+    <Sheet open onClose={onClose} title="Edit saved search" testID="edit-search" accent={C.sky} icon="bookmark"
+      actions={<>
+        <Btn kind="info" block={!desk} style={btn} label={busy ? "Saving…" : "Save"} onPress={save} disabled={busy || !name.trim()} testID="edit-search-save" />
+        <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
+      </>}>
+      <View style={{ gap: 14 }}>
+        <Labelled label="Name"><Field value={name} onChangeText={setName} maxLength={80} testID="edit-search-name" /></Labelled>
+        <PingBy channels={channels} change={setChannels} />
+        {channels.length ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{QUIET}</Text>}
+      </View>
+    </Sheet>
+  );
+}
 
 export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: (p: Ping) => void; showChips?: boolean }) {
   const desk = useDesk();
   const sv = g.saved;
   const [form, setForm] = useState<{ name: string; channels: Channel[] } | null>(null);
+  const [editing, setEditing] = useState<Saved | null>(null);
   const btn = desk ? { minWidth: 140 } : null;
   const save = async () => {
     if (!form) return;
@@ -42,11 +89,12 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
           {sv.rows.map((x) => (
-            <Chip key={x.id} label={`${x.name}${x.alerts && x.channels?.length ? "" : " · alerts off"}`} on={sv.isCurrent(x)}
+            <Chip key={x.id} label={`${x.name}${!x.alerts ? " · alerts off" : x.channels?.length ? "" : " · no messages"}`} on={sv.isCurrent(x)}
               onPress={() => g.setAll({ ...NO_FILTERS, ...x.filters })} testID={`saved-${x.name}`} />
           ))}
         </>
       ) : null}
+      {editing ? <EditSearch key={editing.id} g={g} search={editing} onClose={() => setEditing(null)} /> : null}
       <Sheet open={!!form} onClose={() => setForm(null)} title="Save this search" testID="save-sheet" accent={C.sky} icon="bookmark"
         actions={<>
           <Btn kind="info" block={!desk} style={btn} label={sv.saving ? "Saving…" : "Save"} onPress={save} disabled={!sv.canSave || sv.saving} testID="saved-save" />
@@ -55,21 +103,11 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
         {form ? (
           <View style={{ gap: 14 }}>
             {sv.hint ? <Text style={[TYPE.textSm, { color: C.amber }]}>{sv.hint}</Text> : null}
-            <Labelled label="Name"><Field value={form.name} onChangeText={(name) => setForm({ ...form, name })} testID="saved-name" /></Labelled>
+            <Labelled label="Name"><Field value={form.name} onChangeText={(name) => setForm({ ...form, name })} maxLength={80} testID="saved-name" /></Labelled>
             <Text style={[TYPE.textSm, { color: C.sand }]}>
-              {`${g.res.length} car${g.res.length === 1 ? "" : "s"} match today. ${form.channels.length ? "We'll ping you when a new one arrives." : "No alerts: pick how to be pinged, or save it without."}`}
+              {`${g.res.length} car${g.res.length === 1 ? "" : "s"} match today. ${form.channels.length ? "We'll ping you when a new one arrives." : QUIET}`}
             </Text>
-            <View style={{ gap: 6 }}>
-              <Text nativeID="ping-by" style={[TYPE.textSm, { color: C.sand }]}>Ping me by</Text>
-              <View role="group" aria-labelledby="ping-by">
-                <Chips>
-                  {CHANNELS.map((c) => (
-                    <Chip key={c} label={c} on={form.channels.includes(c)} testID={`channel-${c}`}
-                      onPress={() => setForm({ ...form, channels: form.channels.includes(c) ? form.channels.filter((y) => y !== c) : [...form.channels, c] })} />
-                  ))}
-                </Chips>
-              </View>
-            </View>
+            <PingBy channels={form.channels} change={(channels) => setForm({ ...form, channels })} />
             {sv.rows?.length ? (
               <View>
                 <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>Your saved searches</Text>
@@ -81,6 +119,9 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
                         <Text style={[TYPE.textSm, { color: C.sand }]}>{sv.meta(x)}</Text>
                       </View>
                       <Toggle value={x.alerts} onChange={() => sv.toggle(x)} label={`Alerts for ${x.name}`} />
+                      <Pressable onPress={() => { setForm(null); setEditing(x); }} accessibilityRole="button" accessibilityLabel={`Edit ${x.name}`} style={s.del}>
+                        <NavIcon name="edit" size={16} color={C.sand} />
+                      </Pressable>
                       <Pressable onPress={() => sv.remove(x.id)} accessibilityRole="button" accessibilityLabel={`Delete ${x.name}`} style={s.del}>
                         <NavIcon name="x" size={16} color={C.sand} />
                       </Pressable>

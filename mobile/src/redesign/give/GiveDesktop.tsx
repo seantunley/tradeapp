@@ -17,13 +17,13 @@ import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { alertsLabel, BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
 import { CoverPicture } from "./CoverPicture";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
-import { SaveSearch } from "./SavedSearches";
+import { EditSearch, SaveSearch } from "./SavedSearches";
 import { SelectBox } from "./SelectBox";
 import { TABS, type GiveScreenProps } from "./shared";
 import { rowTag } from "./view";
@@ -38,6 +38,7 @@ const sorts: Record<GiveSortKey, string> = {
 export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProps) {
   const now = useNow();
   const [searches, setSearches] = useState(false);
+  const [editing, setEditing] = useState<Saved | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
@@ -51,11 +52,17 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
   const savedColumns: Col<Saved>[] = [
     { key: "name", label: "Search", sortValue: search => search.name, render: search => search.name },
     { key: "filters", label: "Filters", flex: 1.5, sortValue: search => autoName({ ...NO_FILTERS, ...search.filters }), render: search => autoName({ ...NO_FILTERS, ...search.filters }) },
-    { key: "alerts", label: "Alerts", width: 78, sortValue: search => search.alerts, render: search => (
-      <Toggle value={search.alerts} onChange={() => g.saved.toggle(search)} label={`Alerts for ${search.name}`} />
+    { key: "alerts", label: "Alerts", minWidth: 200, sortValue: search => search.alerts, render: search => (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Toggle value={search.alerts} onChange={() => g.saved.toggle(search)} label={`Alerts for ${search.name}`} />
+        <Text style={[TYPE.textSm, { flex: 1, color: C.sand }]}>{alertsLabel(search.alerts, search.channels ?? [])}</Text>
+      </View>
     ) },
-    { key: "run", label: "Action", width: 108, align: "right", render: search => (
-      <Btn small label="Run search" onPress={() => showSearch(search)} />
+    { key: "run", label: "Action", width: 172, align: "right", render: search => (
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Btn small label="Edit" onPress={() => setEditing(search)} accessibilityLabel={`Edit ${search.name}`} testID={`edit-search-${search.id}`} />
+        <Btn small label="Run search" onPress={() => showSearch(search)} />
+      </View>
     ) },
   ];
   const newN = g.remote ? g.freshTotal ?? "–" : g.f.newOnly ? g.res.length : g.fresh.length;
@@ -159,6 +166,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
           </>
         )}
       </PageControls>
+      {editing ? <EditSearch key={editing.id} g={g} search={editing} onClose={() => setEditing(null)} /> : null}
       {searches ? (
         <DTable label="Saved searches" testID="saved-searches-table" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
           empty={<Empty text="No saved searches. Set filters in Give cover and save your search." />} />

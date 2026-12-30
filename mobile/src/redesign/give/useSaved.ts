@@ -55,8 +55,10 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     try {
       const r = await apiFetch(`/api/cover/saved-searches/${id}`, { method: "PATCH", body: JSON.stringify(body) });
       setRows((x) => x.map((s) => (s.id === id ? r.saved_search : s)));
+      return true;
     } catch (e: any) {
       toast.error("Couldn't change the search", e);
+      return false;
     }
   };
   const remove = async (id: string) => {
@@ -71,6 +73,8 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     rows, meta, save, saving, remove,
     isCurrent: (s: Saved) => key({ ...NO_FILTERS, ...s.filters }) === cur,
     toggle: (s: Saved) => patch(s.id, { alerts: !s.alerts }),
+    /** A saved search's name and channels, corrected (#1613). True once saved. */
+    edit: (id: string, name: string, channels: Channel[]) => patch(id, { name, channels }),
     canSave: filtersOn(current) > 0 && !rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur),
     hint: filtersOn(current) === 0 ? "Set a filter or search first" : rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur) ? "This search is already saved" : "",
     /** A matching car for "Preview an alert": the first saved search with alerts on that matches one. */

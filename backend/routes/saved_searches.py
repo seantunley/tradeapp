@@ -2,19 +2,20 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 import docstore
 from core.db import db
-from core.saved_searches import MAX_PER_USER
+from core.saved_searches import MAX_PER_USER, channels_of
 from core.util import now_utc
 from routes.cover import require_pricing_agent
 
 router = APIRouter()
 Channel = Literal["Push", "Email", "WhatsApp"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class Filters(BaseModel):
@@ -33,13 +34,13 @@ class Filters(BaseModel):
 
 
 class SavedIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+    name: Name
     filters: Filters
     channels: list[Channel] = Field(default_factory=lambda: ["Push"], max_length=3)
 
 
 class SavedPatch(BaseModel):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    name: Optional[Name] = None
     alerts: Optional[bool] = None
     channels: Optional[list[Channel]] = Field(default=None, max_length=3)
 
@@ -47,7 +48,8 @@ class SavedPatch(BaseModel):
 @router.get("/cover/saved-searches")
 async def list_saved(current: dict = Depends(require_pricing_agent)):
     rows = await db.saved_searches.find({"user_id": current["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", 1).to_list(MAX_PER_USER)
-    return {"saved_searches": rows}
+    # A search saved before channels existed goes by Push (channels_of), so the app shows and edits it as that (#1613).
+    return {"saved_searches": [{**row, "channels": channels_of(row)} for row in rows]}
 
 
 def _same(filters: dict) -> dict:
@@ -58,7 +60,7 @@ def _same(filters: dict) -> dict:
 
 @router.post("/cover/saved-searches")
 async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent)):
-    chosen = {"name": payload.name.strip(), "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
+    chosen = {"name": payload.name, "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
               "alerts": True}
     row = {"id": str(uuid.uuid4()), "user_id": current["id"], "filters": payload.filters.model_dump(), **chosen, "created_at": now_utc()}
     # The read and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235) or store
@@ -86,6 +88,8 @@ async def update(sid: str, payload: SavedPatch, current: dict = Depends(require_
     changes = payload.model_dump(exclude_none=True)
     if not changes:
         raise HTTPException(400, "Nothing to change")
+    if "channels" in changes:
+        changes["channels"] = list(dict.fromkeys(changes["channels"]))
     res = await db.saved_searches.update_one({"id": sid, "user_id": current["id"]}, {"$set": changes})
     if not res.matched_count:
         raise HTTPException(404, "Saved search not found")

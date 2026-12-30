@@ -171,11 +171,12 @@ export const countLine = (n: number, on: number, tab: string) =>
 
 export const kmText = (c: GiveCar) => km(c.mileage);
 
-/** A saved search's alert wording (#235): an empty channel choice means no alerts, never a quiet fallback to Push. */
+/** A saved search's alert wording (#235): an empty channel choice is never a quiet fallback to Push. Its matches still
+ *  show in the alert centre while its switch is on (#1613). */
 export const alertsLabel = (alerts: boolean, channels: string[]) =>
-  alerts && channels.length ? `Alerts: ${channels.join(", ")}` : "Alerts off";
+  !alerts ? "Alerts off" : channels.length ? `Alerts: ${channels.join(", ")}` : "No messages, only shown in Alerts";
 
 export const savedMessage = (channels: string[]) =>
   channels.length
     ? `Search saved. We'll ping you by ${channels.join(" and ")} when a matching car arrives.`
-    : "Search saved without alerts.";
+    : "Search saved. New matches show in Alerts, with no messages.";

@@ -1,13 +1,16 @@
 /** Saving a Give cover search (#1499): a double tap saves it once, and the search the server already had is listed once. */
 import { beforeEach, expect, it, jest } from "@jest/globals";
-import { act, renderHook } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
+import React from "react";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockFetch(path, init) }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn() } }));
+jest.mock("@/src/components/feedback/toast", () => ({ ...jest.requireActual<object>("@/src/components/feedback/toast"), toast: { error: jest.fn() } }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 
 const { NO_FILTERS } = require("@/src/redesign/give/filters");
 const { useSaved } = require("@/src/redesign/give/useSaved");
+const { SaveSearch } = require("@/src/redesign/give/SavedSearches");
 
 const filters = { ...NO_FILTERS, q: "polo" };
 const stored = { id: "s1", name: "Polos", filters: { q: "polo" }, channels: ["Push"], alerts: true };
@@ -40,4 +43,29 @@ it("lists a search once when the server answers with the one it already had", as
     await act(async () => { answer({ saved_search: { ...stored, name } }); await done; });
   }
   expect((result.current as any).rows.map((s: any) => s.name)).toEqual(["My Polos"]);
+});
+
+/** Save this search, over the real hook: its saved searches come from `listed`. */
+async function open(listed: object, props: object = {}, waiting: object[] = []) {
+  mockFetch.mockImplementation((_path, init) => Promise.resolve(init?.method === "PATCH"
+    ? { saved_search: { ...stored, ...JSON.parse(init.body) } } : listed));
+  const Host = () => {
+    const saved = useSaved({ ...NO_FILTERS, q: "golf" }, waiting, null);
+    return <SaveSearch g={{ saved, res: [], f: NO_FILTERS, flash: () => {}, setAll: () => {} }} {...props} />;
+  };
+  await render(<Host />);
+  await fireEvent.press(await screen.findByTestId("save-search"));
+}
+
+it("corrects the name and channels of a saved search (#1613)", async () => {
+  await open({ saved_searches: [stored] });
+  await fireEvent.press(await screen.findByLabelText("Edit Polos"));
+  await fireEvent.changeText(screen.getByTestId("edit-search-name"), " My Polos ");
+  await fireEvent.press(screen.getByTestId("channel-Push"));
+  expect(screen.getByText("No messages: new matches only show in Alerts.")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("channel-Email"));
+  await fireEvent.press(screen.getByTestId("edit-search-save"));
+  const [path, init] = mockFetch.mock.calls.find(([, i]) => i?.method === "PATCH")!;
+  expect([path, JSON.parse(init.body)]).toEqual(["/api/cover/saved-searches/s1", { name: "My Polos", channels: ["Email"] }]);
+  expect(screen.queryByTestId("edit-search")).toBeNull();
 });
