@@ -573,6 +573,7 @@ ACCESS = {
         POST /api/operations/ownership/orders/release
         POST /api/operations/ownership/reports/{report_id}/attach
         POST /api/operations/ownership/reports/{report_id}/dismiss
+        POST /api/operations/ownership/reports/{report_id}/put-back
         POST /api/operations/queries/{pid}/stop
         POST /api/operations/security/addresses/{ip}/block
         POST /api/operations/security/addresses/{ip}/release

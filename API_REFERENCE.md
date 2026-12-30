@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+435 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -553,7 +553,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/operations/ownership/orders/release` | security operator, recent step-up | The supplier has no such order: it failed, so the dealer may order again. Only an unconfirmed one. It keeps its reference, so a report that arrives for it after |
 | POST | `/api/operations/ownership/reports/{report_id}/attach` | security operator, recent step-up | Put a kept report on the order it belongs to: only an order for the report's own VIN that still lacks its report. The order completes and is charged as by its o |
 | POST | `/api/operations/ownership/reports/{report_id}/dismiss` | security operator, recent step-up | A kept report that belongs to no order here: taken off the list. Its record stays. |
-| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on. Metadata only: never a report's content. Read when t |
+| POST | `/api/operations/ownership/reports/{report_id}/put-back` | security operator, recent step-up | A report dismissed by mistake (#1614): on the list again, to attach or dismiss. Never one that was attached. |
+| GET | `/api/operations/ownership/unresolved` | admin | The unconfirmed orders and the unmatched reports, each report with the orders for its VIN it may be put on, and the newest dismissed reports, which can be put b |
 | GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
 | POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
