@@ -935,7 +935,7 @@ T9, T10, T11 = (f"2026-12-10T09:00:{s:02d}Z" for s in (9, 10, 11))
 def _timed(monkeypatch, steps, refuse=False):
     """A credit invoice's payment (10 credits), told to Lago (09:00:09) and reversed; then `steps(ctx)`. Lago's own state is
     `ctx.now`, `ctx.on["GET" | "PUT"]` runs once after Lago has worked out that answer and before TradeApp has it, and
-    ctx.message() delivers a webhook. Returns (state, mark, credits) and how many times the client was thanked."""
+    ctx.message() delivers a webhook. It answers below the real client, so the client's own retries show in `ctx.calls`. Returns (state, mark, credits) and how many times the client was thanked."""
     from types import SimpleNamespace
 
     import docstore
@@ -948,27 +948,28 @@ def _timed(monkeypatch, steps, refuse=False):
         asked = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 10000}, "ua")
         await open_invoice(db, credit_request=asked["id"], credits=10)
         a = auth(tokens["admin"])
-        ctx = SimpleNamespace(now=("succeeded", T9), on={}, puts=0, db=db)
+        ctx = SimpleNamespace(now=("succeeded", T9), on={}, calls=[], db=db)
 
         async def message(status, at):
             await post(api, "invoice.payment_status_updated", _partial(payment_status=status, updated=at))
         ctx.message = message
 
-        async def answer(method, path, body=None, **kw):
+        async def answer(request):
+            method = request.method
+            ctx.calls.append(method)
             if method == "PUT":
-                ctx.puts += 1
                 if refuse:
-                    raise lago_client.LagoRefused("HTTP 405")
-                ctx.now = (body["invoice"]["payment_status"], T10)
+                    return httpx.Response(405, json={"status": 405})
+                ctx.now = (json.loads(request.content)["invoice"]["payment_status"], T10)
             got = {"invoice": lago_invoice(payment_status=ctx.now[0], updated=ctx.now[1])}
             if method in ctx.on:
                 got = await ctx.on.pop(method)() or got
-            return got
+            return got if isinstance(got, httpx.Response) else httpx.Response(200, json=got)
         pid = await _pay(api, a, 11500)
         async with fake.lago() as lago:
             await dunning.mark_paid(lago)
             assert (await _reverse(api, a, pid)).json()["credits_taken"] == 10
-            lago.ok, ctx.lago = answer, lago
+            lago._http._transport, ctx.lago = httpx.MockTransport(answer), lago
 
             async def run():
                 await dunning.mark_paid(lago)
@@ -1028,27 +1029,90 @@ def test_an_old_paid_message_arriving_while_lago_answers_the_reversal_pays_nothi
     assert _timed(monkeypatch, steps) == (("open", "done", 0), 0)
 
 
-@pytest.mark.parametrize("message_first", [True, False])
-def test_a_retry_after_a_lost_answer_never_takes_back_a_payment_made_since(monkeypatch, message_first):
-    """Lago took the reversal but its answer was lost, and the customer paid before the retry. Telling Lago "pending" again
-    would undo that payment. Without its "pending" message yet, the owner is asked; when it comes, the payment counts."""
-    async def steps(ctx):
-        async def lost():
-            raise lago_client.LagoError("timeout")
-        ctx.on["PUT"] = lost
-        with pytest.raises(lago_client.LagoError):
-            await dunning.mark_paid(ctx.lago)
+async def _lose_the_answer(ctx, how=httpx.ReadTimeout):
+    """Lago takes the reversal, the customer pays there at once, and the answer to the reversal never arrives: the call
+    times out, or this worker dies (any other error) and its claim runs out."""
+    async def lost():
         ctx.now = ("succeeded", T11)
+        raise how("lost")
+    ctx.on["PUT"] = lost
+    with pytest.raises(lago_client.LagoError if how is httpx.ReadTimeout else how):
+        await dunning.mark_paid(ctx.lago)
+    assert ctx.calls == ["GET", "PUT"]  # nothing is written again before a fresh read
+    await ctx.db.billing_invoices.update_one({"id": "inv-1", "lago_mark": "sending"}, {"$set": {"lago_mark_until": ""}})
+
+
+async def _asked_owner(ctx):
+    return sum(":unpaid-refused:" in r["id"] for r in await outbox(ctx.db))
+
+
+@pytest.mark.parametrize("how", [httpx.ReadTimeout, RuntimeError])
+@pytest.mark.parametrize("message_first", [True, False])
+def test_a_retry_after_a_lost_answer_never_takes_back_a_payment_made_since(monkeypatch, message_first, how):
+    """Telling Lago "pending" again would undo the new payment. Without its "pending" message yet, the owner is asked; when
+    it comes, the payment counts."""
+    async def steps(ctx):
+        await _lose_the_answer(ctx, how)
         if message_first:
             await ctx.message("pending", T10)
         await ctx.run()
-        assert ctx.puts == 1
-        assert sum(":unpaid-refused:" in r["id"] for r in await outbox(ctx.db)) == (0 if message_first else 1)
+        assert ctx.calls.count("PUT") == 1
+        assert await _asked_owner(ctx) == (0 if message_first else 1)
         if not message_first:
             await ctx.message("pending", T10)
             await ctx.run()
 
     assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
+
+
+@pytest.mark.parametrize("message", [T10, T9, None])
+@pytest.mark.parametrize("read", ["no time", "same second", "refused"])
+def test_a_retry_that_cant_tell_never_sends_the_reversal_again(monkeypatch, read, message):
+    """After a lost answer Lago's copy may have no time, the time of the reversed payment, or not be readable. With proof
+    that Lago showed the invoice unpaid ("pending" from after the reversed payment) the new payment counts. Without it the
+    owner is asked. A copy that can't be read says nothing, so it is read again."""
+    async def steps(ctx):
+        await _lose_the_answer(ctx)
+        if message:
+            await ctx.message("pending", message)
+
+        async def inconclusive():
+            return httpx.Response(401, json={"status": 401}) if read == "refused" else {"invoice": {
+                "payment_status": "succeeded", **({"updated_at": T9} if read == "same second" else {})}}
+        ctx.on["GET"] = inconclusive
+        if read == "refused":
+            with pytest.raises(lago_client.LagoRefused):
+                await dunning.mark_paid(ctx.lago)
+            r = await ctx.db.billing_invoices.find_one({"id": "inv-1"})
+            assert (r["state"], r["lago_mark"], await _asked_owner(ctx)) == ("open", "pending", 0)
+        await ctx.run()
+        await ctx.run()
+        assert ctx.calls.count("PUT") == 1
+        assert await _asked_owner(ctx) == (0 if message == T10 else 1)
+
+    assert _timed(monkeypatch, steps) == ((("paid", "done", 10), 1) if message == T10 else (("open", "refused", 0), 0))
+
+
+def test_a_payment_told_to_lago_is_not_repeated_by_the_client_after_a_lost_answer(monkeypatch):
+    """It may be reversed here by then: the next pass reads what is true now."""
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await open_invoice(db)
+        await _pay(api, auth(tokens["admin"]), 11500)
+        calls = []
+
+        async def lost(request):
+            calls.append(request.method)
+            raise httpx.ReadTimeout("lost")
+        async with fake.lago() as lago:
+            lago._http._transport = httpx.MockTransport(lost)
+            with pytest.raises(lago_client.LagoError):
+                await dunning.mark_paid(lago)
+        return calls, (await db.billing_invoices.find_one({"id": "inv-1"}))["lago_mark"]
+
+    assert with_app(monkeypatch, scenario) == (["PUT"], "pending")
 
 
 @pytest.mark.parametrize("order", [("pending", "succeeded"), ("succeeded", "pending")])

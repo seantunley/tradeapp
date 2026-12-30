@@ -105,7 +105,7 @@ async def register_webhook(lago: Lago) -> None:
 async def mark_paid(lago: Lago) -> None:
     """Tell Lago whether each changed invoice is paid now, or owed again after a reversal. The invoice can change while
     Lago answers, so only the claim this pass took is closed: a change made meanwhile stays pending."""
-    now = now_utc()
+    now, unread = now_utc(), None
     rows = await db[invoices.COLL].find({"lago_mark": {"$in": ["pending", "sending"]}}, {"_id": 0, "id": 1, "lago_mark": 1,
                                                                                          "lago_mark_until": 1}).to_list(200)
     for r in rows:
@@ -123,15 +123,21 @@ async def mark_paid(lago: Lago) -> None:
                 await _tell_paid(lago, inv, mine)
             else:
                 await _tell_unpaid(lago, inv, mine)
-        except LagoError:
+        except LagoError as e:
             await db[invoices.COLL].update_one(mine, {"$set": {"lago_mark": "pending"}})
-            raise
+            if not isinstance(e, LagoRefused):
+                raise
+            unread = e  # this invoice only: the others are still told, then it is reported
+    if unread:
+        raise unread
 
 
 async def _put_status(lago: Lago, invoice_id: str, status: str) -> tuple[dict, str | None]:
-    """(Lago's copy, None), or ({}, why) when it refused."""
+    """(Lago's copy, None), or ({}, why) when it refused. Sent once: when the answer is lost Lago may have done it, and the
+    invoice may have changed since, there or here. The client's own retry would write over that."""
     try:
-        return (await lago.ok("PUT", f"/invoices/{invoice_id}", {"invoice": {"payment_status": status}})).get("invoice") or {}, None
+        return (await lago.ok("PUT", f"/invoices/{invoice_id}", {"invoice": {"payment_status": status}},
+                              attempts=1)).get("invoice") or {}, None
     except LagoRefused as e:
         logger.warning("billing: Lago refused to mark invoice %s %s (%s)", invoice_id, status, e)
         return {}, str(e)
@@ -165,18 +171,24 @@ async def _tell_paid(lago: Lago, inv: dict, mine: dict) -> None:
 
 async def _tell_unpaid(lago: Lago, inv: dict, mine: dict) -> None:
     """A payment was reversed (#1615): Lago should show the invoice unpaid. Its copy is read first. Its time is kept
-    (`lago_from`), so "unpaid" after it is known to be the reversal (invoices._settle), and a retry whose first answer was
-    lost never takes back a payment made in Lago since. A webhook handled while Lago answered (`lago_rev` moved) may say
-    more than the answer does, so then Lago is asked again."""
+    (`lago_from`), so "unpaid" after it is known to be the reversal (invoices._settle). A webhook handled while Lago answered
+    (`lago_rev` moved) may say more than the answer does, so then Lago is asked again.
+    The reversal is sent once. `lago_from` is None until just before that, and "" when Lago's copy had no time, so any other
+    value means it was sent, whatever became of the answer. From then on Lago is only read: "paid" there may be a new
+    payment, which a second "unpaid" would take back."""
     copy, refused = await _read(lago, inv["id"]), None
-    status, at, since = copy.get("payment_status"), str(copy.get("updated_at") or ""), inv.get("lago_from")
+    status, at = copy.get("payment_status"), str(copy.get("updated_at") or "")
+    sent, told = inv.get("lago_from") is not None, bool(inv.get("lago_unpaid_at"))
+    if status is None and (sent or told):
+        raise LagoRefused("a reversed invoice could not be read")  # nothing is known: read again on the next pass
     problem = "Lago refused to show it as unpaid again: {}. TradeApp has it right. Change its payment status in Lago by hand."
-    again = status == "succeeded" and bool(inv.get("lago_unpaid_at"))  # it was unpaid there since: this is a new payment
-    if status == "succeeded" and not again and since and at > since:
-        refused, problem = "changed there since", ("Lago shows it paid, with a change since the reversal. If that isn't a new "
-                                                   "payment, change its payment status in Lago to pending by hand.")
+    again = status == "succeeded" and told  # it was unpaid there since: this is a new payment
+    if status == "succeeded" and sent and not told:
+        refused, problem = "paid there, perhaps again", (
+            "Lago still shows it paid, and TradeApp can't tell whether that is the reversed payment or a new one. If it is a "
+            "new payment, record it in TradeApp. If not, change its payment status in Lago to pending by hand.")
     elif not again and status in (None, "succeeded"):
-        if not since and not (await db[invoices.COLL].update_one(mine, {"$set": {"lago_from": at}})).matched_count:
+        if not (await db[invoices.COLL].update_one(mine, {"$set": {"lago_from": at}})).matched_count:
             return
         put, refused = await _put_status(lago, inv["id"], "pending")
         copy = copy if refused else put
