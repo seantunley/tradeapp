@@ -94,7 +94,7 @@ export const GUIDES: readonly Guide[] = [
     "Open Give cover and filter the vehicles.",
     "Open a vehicle to see its details, photos and Trust Report.",
     "Enter your price to place a cover. You can change it while the vehicle is open for covers.",
-    "Save a search and switch on alerts to hear about new matches by push, email or WhatsApp.",
+    "Save a search and choose Push or Email to hear about new matches. WhatsApp is offered too when it can reach you. Select Edit on a saved search to change its name or alerts.",
     "To change which vehicles come first, select My picks on Waiting.",
   ] },
   { topic: "Covers", title: "Follow covers on the Trading desk", icon: "tradingDesk", summary: "On a computer: watch covers move as they happen, if your dealership has it.", steps: [
@@ -147,7 +147,7 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "Where do I see the covers I gave?", "On a computer, select My Covers in the menu. It lists every cover you gave and what became of it. On a phone, open More, then History, then Covers given."],
   ["Covers", "What is a Cover Certificate?", "A private PDF of the cover you gave, with your name, your dealership and the amount. It unlocks on the vehicle once you give a cover, and is available while your cover is active. If you change the amount, download it again."],
   ["Covers", "Why was the amount I typed cleared?", "The vehicle changed while you were typing, and you saw Vehicle updated. Review the vehicle, then enter your amount again."],
-  ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and switch on its alerts. Choose push, email or WhatsApp."],
+  ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and choose Push or Email. WhatsApp is offered too when it can reach you. When it can't, the search says why. To change a search's name or alerts later, select Edit on it. With nothing chosen, new matches only show in Alerts."],
   ["Covers", "What does Viewed before mean?", "It marks a vehicle in Give cover that you have already opened."],
   ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose what to include and select Generate PDF. Covering dealers open it from the vehicle in Give cover."],
   ["Reports & values", "Which Trust Report do I give the customer?", "Use the Customer copy with or without Purchase Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],

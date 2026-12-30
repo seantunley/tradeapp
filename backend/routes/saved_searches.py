@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 import docstore
 from core.db import db
-from core.saved_searches import MAX_PER_USER, channels_of
+from core.saved_searches import MAX_PER_USER, channels_of, whatsapp_off
 from core.util import now_utc
 from routes.cover import require_pricing_agent
 
@@ -49,7 +49,8 @@ class SavedPatch(BaseModel):
 async def list_saved(current: dict = Depends(require_pricing_agent)):
     rows = await db.saved_searches.find({"user_id": current["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", 1).to_list(MAX_PER_USER)
     # A search saved before channels existed goes by Push (channels_of), so the app shows and edits it as that (#1613).
-    return {"saved_searches": [{**row, "channels": channels_of(row)} for row in rows]}
+    return {"saved_searches": [{**row, "channels": channels_of(row)} for row in rows],
+            "whatsapp_off": whatsapp_off(current)}  # null: it can be chosen. Otherwise why not, for the dealer to read.
 
 
 def _same(filters: dict) -> dict:

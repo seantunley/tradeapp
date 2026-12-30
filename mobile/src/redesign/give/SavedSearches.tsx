@@ -14,7 +14,7 @@ import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Field, Labelled, Row, Rows, TextLink, Toggle } from "../ui";
-import { NO_FILTERS, savedMessage, yearOf, type GiveCar } from "./filters";
+import { NO_FILTERS, reaching, savedMessage, yearOf, type GiveCar } from "./filters";
 import type { Give } from "./useGiveCover";
 import { autoName, type Channel, type Saved } from "./useSaved";
 
@@ -23,18 +23,20 @@ const QUIET = "No messages: new matches only show in Alerts.";
 
 export type Ping = { s: Saved; car: GiveCar } | null;
 
-function PingBy({ channels, change }: { channels: Channel[]; change: (channels: Channel[]) => void }) {
+/** WhatsApp is offered only when it can reach the dealer (#1613); one already chosen stays in view, to take off. */
+function PingBy({ channels, change, whatsappOff }: { channels: Channel[]; change: (channels: Channel[]) => void; whatsappOff?: string | null }) {
   return (
     <View style={{ gap: 6 }}>
       <Text nativeID="ping-by" style={[TYPE.textSm, { color: C.sand }]}>Ping me by</Text>
       <View role="group" aria-labelledby="ping-by">
         <Chips>
-          {CHANNELS.map((c) => (
+          {CHANNELS.filter((c) => c !== "WhatsApp" || whatsappOff === null || channels.includes(c)).map((c) => (
             <Chip key={c} label={c} on={channels.includes(c)} testID={`channel-${c}`}
               onPress={() => change(channels.includes(c) ? channels.filter((y) => y !== c) : [...channels, c])} />
           ))}
         </Chips>
       </View>
+      {whatsappOff ? <Text testID="whatsapp-off" style={[TYPE.textSm, { color: C.sand }]}>{whatsappOff}</Text> : null}
     </View>
   );
 }
@@ -60,8 +62,8 @@ export function EditSearch({ g, search, onClose }: { g: Give; search: Saved; onC
       </>}>
       <View style={{ gap: 14 }}>
         <Labelled label="Name"><Field value={name} onChangeText={setName} maxLength={80} testID="edit-search-name" /></Labelled>
-        <PingBy channels={channels} change={setChannels} />
-        {channels.length ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{QUIET}</Text>}
+        <PingBy channels={channels} change={setChannels} whatsappOff={g.saved.whatsappOff} />
+        {reaching(channels, g.saved.whatsappOff).length ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{QUIET}</Text>}
       </View>
     </Sheet>
   );
@@ -89,7 +91,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
           {sv.rows.map((x) => (
-            <Chip key={x.id} label={`${x.name}${!x.alerts ? " · alerts off" : x.channels?.length ? "" : " · no messages"}`} on={sv.isCurrent(x)}
+            <Chip key={x.id} label={`${x.name}${!x.alerts ? " · alerts off" : reaching(x.channels, sv.whatsappOff).length ? "" : " · no messages"}`} on={sv.isCurrent(x)}
               onPress={() => g.setAll({ ...NO_FILTERS, ...x.filters })} testID={`saved-${x.name}`} />
           ))}
         </>
@@ -107,7 +109,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
             <Text style={[TYPE.textSm, { color: C.sand }]}>
               {`${g.res.length} car${g.res.length === 1 ? "" : "s"} match today. ${form.channels.length ? "We'll ping you when a new one arrives." : QUIET}`}
             </Text>
-            <PingBy channels={form.channels} change={(channels) => setForm({ ...form, channels })} />
+            <PingBy channels={form.channels} change={(channels) => setForm({ ...form, channels })} whatsappOff={sv.whatsappOff} />
             {sv.rows?.length ? (
               <View>
                 <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>Your saved searches</Text>

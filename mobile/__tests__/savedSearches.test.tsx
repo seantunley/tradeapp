@@ -69,3 +69,20 @@ it("corrects the name and channels of a saved search (#1613)", async () => {
   expect([path, JSON.parse(init.body)]).toEqual(["/api/cover/saved-searches/s1", { name: "My Polos", channels: ["Email"] }]);
   expect(screen.queryByTestId("edit-search")).toBeNull();
 });
+
+it("offers WhatsApp only when it can be sent, and says why a saved WhatsApp choice isn't (#1613)", async () => {
+  const why = "WhatsApp alerts aren't available yet.";
+  await open({ saved_searches: [{ ...stored, channels: ["WhatsApp"] }], whatsapp_off: why });
+  expect(screen.queryByTestId("channel-WhatsApp")).toBeNull();
+  expect(screen.getByText(why)).toBeTruthy();
+  expect(screen.getByText(/No messages, only shown in Alerts · WhatsApp isn't sent/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Edit Polos"));
+  await fireEvent.press(screen.getByTestId("channel-WhatsApp")); // still there to take off, and then gone
+  expect(screen.queryByTestId("channel-WhatsApp")).toBeNull();
+});
+
+it("offers WhatsApp when it can reach the dealer", async () => {
+  await open({ saved_searches: [], whatsapp_off: null });
+  expect(screen.getByTestId("channel-WhatsApp")).toBeTruthy();
+  expect(screen.queryByTestId("whatsapp-off")).toBeNull();
+});

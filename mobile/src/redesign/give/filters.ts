@@ -171,10 +171,18 @@ export const countLine = (n: number, on: number, tab: string) =>
 
 export const kmText = (c: GiveCar) => km(c.mileage);
 
+/** The channels that reach the dealer. `whatsappOff`: why WhatsApp doesn't, or null when it does (#1613). */
+export const reaching = <T extends string>(channels: T[] | undefined, whatsappOff?: string | null) =>
+  (channels ?? []).filter((c) => c !== "WhatsApp" || !whatsappOff);
+
 /** A saved search's alert wording (#235): an empty channel choice is never a quiet fallback to Push. Its matches still
- *  show in the alert centre while its switch is on (#1613). */
-export const alertsLabel = (alerts: boolean, channels: string[]) =>
-  !alerts ? "Alerts off" : channels.length ? `Alerts: ${channels.join(", ")}` : "No messages, only shown in Alerts";
+ *  show in the alert centre while its switch is on, and a WhatsApp choice that can't be sent says so (#1613). */
+export function alertsLabel(alerts: boolean, channels: string[] | undefined, whatsappOff?: string | null) {
+  if (!alerts) return "Alerts off";
+  const sent = reaching(channels, whatsappOff);
+  return (sent.length ? `Alerts: ${sent.join(", ")}` : "No messages, only shown in Alerts")
+    + (sent.length < (channels?.length ?? 0) ? " · WhatsApp isn't sent" : "");
+}
 
 export const savedMessage = (channels: string[]) =>
   channels.length

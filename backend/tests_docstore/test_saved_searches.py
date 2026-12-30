@@ -4,6 +4,32 @@ from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip
 URL = "/api/cover/saved-searches"
 
 
+def test_the_list_says_whether_whatsapp_can_reach_this_dealer(monkeypatch):
+    """Not set up, or no usable number: an alert is skipped, so the list says why, without naming a setting."""
+    async def scenario(api, tokens, db):
+        from core import saved_searches
+        async def off():
+            return (await api.get(URL, headers=auth(tokens["a"]))).json()["whatsapp_off"]
+
+        async def phone(value):
+            await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_info": {"phone": value}}})
+        await phone("082 555 0101")
+        monkeypatch.delenv("WHATSAPP_TOKEN", raising=False)
+        monkeypatch.delenv("WHATSAPP_PHONE_NUMBER_ID", raising=False)
+        out = {"not set up": await off(), "skipped": await saved_searches._whatsapp({"dealer_info": {"phone": "0825550101"}}, "s", "c")}
+        monkeypatch.setenv("WHATSAPP_TOKEN", "x")
+        monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "y")
+        out["ready"] = await off()
+        await phone("12345")
+        out["no number"] = await off()
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["ready"] is None and out["skipped"] is True
+    assert out["not set up"] == "WhatsApp alerts aren't available yet."
+    assert out["no number"].startswith("WhatsApp needs a mobile number on your account.")
+
+
 def test_the_name_and_channels_can_be_corrected(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})

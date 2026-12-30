@@ -55,7 +55,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
     { key: "alerts", label: "Alerts", minWidth: 200, sortValue: search => search.alerts, render: search => (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Toggle value={search.alerts} onChange={() => g.saved.toggle(search)} label={`Alerts for ${search.name}`} />
-        <Text style={[TYPE.textSm, { flex: 1, color: C.sand }]}>{alertsLabel(search.alerts, search.channels ?? [])}</Text>
+        <Text style={[TYPE.textSm, { flex: 1, color: C.sand }]}>{alertsLabel(search.alerts, search.channels, g.saved.whatsappOff)}</Text>
       </View>
     ) },
     { key: "run", label: "Action", width: 172, align: "right", render: search => (

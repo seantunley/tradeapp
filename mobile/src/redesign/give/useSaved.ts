@@ -19,18 +19,23 @@ export const autoName = (f: Filters) =>
 
 export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string | null, partial = false) {
   const [rows, setRows] = useState<Saved[]>([]);
+  /** Why WhatsApp can't reach this dealer; null: it can. Undefined until the server says, and not offered till then. */
+  const [whatsappOff, setWhatsappOff] = useState<string | null>();
   useEffect(() => {
     let live = true;
-    apiFetch("/api/cover/saved-searches").then((r: any) => live && setRows(r?.saved_searches ?? [])).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list stays empty
+    apiFetch("/api/cover/saved-searches").then((r: any) => {
+      if (live) { setRows(r?.saved_searches ?? []); setWhatsappOff(r?.whatsapp_off); }
+    }).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list stays empty
     return () => { live = false; };
   }, []);
   const cur = key(current);
   const meta = (s: Saved) => {
-    if (partial) return alertsLabel(s.alerts, s.channels ?? []);
+    const alerts = alertsLabel(s.alerts, s.channels, whatsappOff);
+    if (partial) return alerts;
     const f = { ...NO_FILTERS, ...s.filters };
     const hits = waiting.filter((c) => matches(c, f, lastVisit));
     const fresh = hits.filter((c) => isNew(c, lastVisit)).length;
-    return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${alertsLabel(s.alerts, s.channels ?? [])}`;
+    return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${alerts}`;
   };
   // One save at a time: a second tap lands before the button re-renders off (#1499).
   const flight = useRef(false);
@@ -70,7 +75,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     }
   };
   return {
-    rows, meta, save, saving, remove,
+    rows, meta, save, saving, remove, whatsappOff,
     isCurrent: (s: Saved) => key({ ...NO_FILTERS, ...s.filters }) === cur,
     toggle: (s: Saved) => patch(s.id, { alerts: !s.alerts }),
     /** A saved search's name and channels, corrected (#1613). True once saved. */
