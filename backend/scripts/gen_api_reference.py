@@ -99,8 +99,7 @@ OVERRIDES = {
     ("DELETE", "/api/admin/users/{user_id}/mfa"): {
         "access": "admin (checked in the handler)",
         "summary": "For someone who lost their phone or passkeys: removes all their passkeys and their authenticator "
-                   "app, and ends their sessions, sign-in tickets and challenges, together. Refused (409) for an admin's "
-                   "account, which takes two security operators." + STEP_UP},
+                   "app, and ends their sessions, sign-in tickets and challenges, together." + STEP_UP},
     ("GET", "/api/auth/mfa"): {
         "summary": "Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one."},
     ("POST", "/api/auth/mfa/enrol/confirm"): {

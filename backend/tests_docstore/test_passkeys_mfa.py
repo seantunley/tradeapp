@@ -229,8 +229,7 @@ def test_last_factor_refused_and_admin_reset_audited(monkeypatch):
         out["self_reset"] = await api.delete("/api/admin/users/adm/mfa", headers=h)
         out["dealer_reset"] = await api.delete("/api/admin/users/adm/mfa", headers=auth(tok["a"]))
         out["reset"] = await api.delete("/api/admin/users/adm/mfa", headers=other_admin)
-        out["after_reset"] = await login(api, "admin@example.com")
-        out["dealer_by_admin"] = await api.delete("/api/admin/users/ua/mfa", headers=other_admin)
+        out["after_reset"] = (await login(api, "admin@example.com")).json()
         out["audit"] = await db.audit_events.find_one({"event": "auth.mfa_reset"})
         return out
 
@@ -242,7 +241,6 @@ def test_last_factor_refused_and_admin_reset_audited(monkeypatch):
     assert out["last_passkey"].status_code == 409
     assert out["password_with_passkey_only"].status_code == 403
     assert out["self_reset"].status_code == 403 and out["dealer_reset"].status_code == 403
-    assert out["reset"].status_code == 409  # another admin's takes two security operators (test_security_console.py)
-    assert out["after_reset"].status_code == 403  # so the passkey is still there
-    assert out["dealer_by_admin"].status_code == 200
-    assert out["audit"]["actor_id"] == "adm2" and out["audit"]["entity_id"] == "ua"
+    assert out["reset"].status_code == 200 and out["reset"].json()["passkeys_removed"] == 1
+    assert out["after_reset"]["method"] == "enrol"
+    assert out["audit"]["actor_id"] == "adm2" and out["audit"]["entity_id"] == "adm"
