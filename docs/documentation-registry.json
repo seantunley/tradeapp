@@ -184,7 +184,9 @@
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
         "backend/core/ad_images.py",
+        "backend/core/ad_campaigns.py",
         "backend/routes/ads.py",
+        "mobile/src/features/advertising/**",
         "mobile/src/components/AdminAdvertisingScreen.tsx"
       ]
     },
