@@ -101,6 +101,23 @@ def test_valuation_pdf_matches_golden(monkeypatch, case):
     assert got == path.read_text(encoding="utf-8")
 
 
+def test_an_unanswered_warranty_never_prints_as_expired(monkeypatch):
+    """Cars saved without an answer hold factory_warranty False beside an empty status (#1613)."""
+    from services.market_analysis_context import _warranty_label
+    unanswered = {**BASE, "factory_warranty": False, "factory_warranty_status": None}
+    older = {k: v for k, v in {**BASE, "factory_warranty": False}.items() if k != "factory_warranty_status"}
+
+    async def scenario(api, tokens, db):
+        import server
+        return [await server._build_valuation_pdf(dict(s), reports=[], expired=False, cover_offers=None)
+                for s in (unanswered, older)]
+
+    now, before = [_text(pdf) for pdf in run(monkeypatch, scenario)]
+    assert "Factory warranty Not answered" in now and "Expired / None" not in now
+    assert "Factory warranty Expired / None" in before
+    assert _warranty_label(None, None) == "Not answered"
+
+
 def test_shared_header_keeps_full_colour_and_alpha_across_documents(tmp_path):
     from PIL import Image
     import pypdfium2 as pdfium

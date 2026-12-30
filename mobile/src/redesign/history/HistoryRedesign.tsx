@@ -18,7 +18,6 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListPhoto, listPicture, type ListPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
-import { VALUATION_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
 import { C, HOME, radius, useDesk } from "../tokens";
@@ -27,7 +26,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useNow } from "../useNow";
 import { useScopeKey } from "../useScopeKey";
-import { titleOf } from "../vehicle/model";
+import { offerOf, titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleListName, type VehicleListIdentity } from "../VehicleListName";
@@ -54,7 +53,7 @@ function Thumb({ photo, w, h, r }: { photo: ListPicture; w: number; h: number; r
 }
 
 const description = (car: Record<string, any>) => [car.reference, car.mileage != null ? km(car.mileage) : null].filter(Boolean).join(" · ");
-const valuation = (car: Mine) => car.raw.status === "priced" ? car.raw.price : null;
+const offer = (car: Mine) => offerOf(car.raw);
 
 function Timeframe({ h }: { h: Pick<History, "tf" | "setTf"> }) {
   return (
@@ -187,7 +186,7 @@ function Desktop({ h }: { h: History }) {
     ) },
     { key: "submitted", label: "Submitted", minWidth: 94, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
     { key: "closed", label: "Closed", minWidth: 94, sortValue: ({ raw }) => sortDate(closedAt(raw)), render: ({ raw }) => dayMonthYear(closedAt(raw)) },
-    { key: "val", label: "Recorded value", tip: VALUATION_TIP, minWidth: 134, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
+    { key: "val", label: "My offer", minWidth: 96, align: "right", sortValue: offer, render: r => <Text style={row.amount}>{rand(offer(r))}</Text> },
     { key: "top", label: "Highest cover", minWidth: 96, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => <Text style={row.amount}>{rand(raw.highest_cover_zar || null)}</Text> },
     { key: "status", label: "Status", minWidth: 104, align: "center", sortValue: ({ status }) => status, render: ({ status }) => <CoverStatus label={status} tone={TONE[status]} /> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
@@ -208,7 +207,7 @@ function Desktop({ h }: { h: History }) {
             titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
             <VehicleBlockStats items={[
               { label: "Highest cover", value: rand(r.raw.highest_cover_zar || null) },
-              { label: "Recorded value", value: rand(valuation(r)) },
+              { label: "My offer", value: rand(offer(r)) },
               { label: "Closed", value: dayMonthYear(closedAt(r.raw)) },
             ]} />
             {r.needsCheck ? <SubmissionAttention /> : null}

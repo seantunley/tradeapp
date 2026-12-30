@@ -193,7 +193,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   }, [sub?.make_name]);
   // Outvin multi-make VIN datacard — 30+ marques covered. Row is
   // labelled dynamically as "<Make> Factory Options" (e.g.
-  // "Volkswagen Factory Options"). Mirrors backend
+  // "Toyota Factory Options"). Mirrors backend
   // `is_outvin_supported_make()`; comparison is punctuation & case
   // insensitive so "Alfa Romeo" / "ALFA" / "Land Rover" / "LANDROVER"
   // all resolve correctly.
@@ -203,9 +203,9 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
     const norm = raw.toUpperCase().replace(/[\s\-_]+/g, "");
     const OUTVIN_MAKES = new Set([
       "MERCEDESBENZ","MERCEDES","MERCEDESAMG","MERCEDESMAYBACH","MAYBACH",
-      "BMW","MINI","LEXUS","TOYOTA","VOLVO","OPEL","AUDI","VOLKSWAGEN","VW",
-      "SKODA","RENAULT","DACIA","LANCIA","LANDROVER","RANGEROVER","JAGUAR",
-      "SEAT","POLESTAR","PEUGEOT","NISSAN","CITROEN","KIA","HYUNDAI","MAZDA",
+      "BMW","MINI","LEXUS","TOYOTA","VOLVO","OPEL",
+      "RENAULT","DACIA","LANCIA","LANDROVER","RANGEROVER","JAGUAR",
+      "POLESTAR","PEUGEOT","NISSAN","CITROEN","KIA","HYUNDAI","MAZDA",
       "DS","FORD","CHRYSLER","DODGE","JEEP","FIAT","ALFA","ALFAROMEO","SMART",
       "CHEVROLET","CHEVY","GMC","CADILLAC","BUICK","HUMMER","TESLA",
     ]);

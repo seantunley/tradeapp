@@ -380,6 +380,16 @@ A cover is stored with the dealership it was given for (`agent_dealership_id`). 
 
 `service_record` follows the service history (owner, 25 December 2026). It is on the allowlist in [cover_view.py](../../backend/core/cover_view.py) for a covering agent and for a shared link, and in the regional managers' list of fields. The allowlist rebuilds it from its known parts, the interval, the first service and up to 200 services, each a number, so nothing else can travel with it. It is left out when the history is "No Service History". Who may open the car doesn't change.
 
+## Restoring a recon supplier (#1613)
+
+A restore follows the rule of a delete: a manager of the dealership that owns the supplier, or an admin. The list of deleted suppliers uses the same dealership filter as the active list and is refused to anyone who isn't a manager. An invoice accepts a deleted workshop only from its own dealership, and only when it already names it. The shared refusal text in [auth.py](../../backend/core/auth.py) and the device release in [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) change no scope.
+
+## An admin's own details (#1610)
+
+`PATCH /api/auth/me` writes only the signed-in admin's own account and takes no id. A dealer, regional manager or help desk account gets 403: a TradeApp admin keeps their details. `PATCH /api/admin/staff/{user_id}` is for admins and changes only an admin's, a help desk user's or a regional manager's account: a dealer's id, or a deleted account's, gets 404.
+
+The [regional manager routes](../../backend/routes/regional_managers.py) for a new sign-in email and for sending the invitation again are for admins, and answer 404 for any account that isn't a live regional manager's (#1611). Neither changes the manager's group, dealerships or provinces.
+
 ## Revision history
 
 | Date | Version | Change |

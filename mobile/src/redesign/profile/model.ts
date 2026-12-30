@@ -7,14 +7,24 @@ export type Row = { k: string; v: string; wide?: boolean };
 
 const val = (v?: string | null) => (v && v.trim()) || NOT_SET;
 
+/** What only TradeApp changes on each card (#1613): an admin does, so the dealer is sent to Support. */
+export const BY_SUPPORT = { contact: "your name, mobile number or email", invoice: "the company name or VAT number" };
+
 export const initials = (u: User) =>
   ((u.dealer_info?.first_name?.[0] ?? "") + (u.dealer_info?.last_name?.[0] ?? "")).toUpperCase() || u.email[0].toUpperCase();
 
 export const fullName = (u: User) => `${u.dealer_info?.first_name ?? ""} ${u.dealer_info?.last_name ?? ""}`.trim() || u.email;
 
+/** Managerial rights at their dealership (the server's is_manager). */
+export const isManager = (u: User | null | undefined) => !!(u?.is_manager ?? u?.is_pricing_agent);
+
+/** The company details only a manager saves (the server's rule, routes/account.py): bank details, address, email, notes. */
+export const managerOnly = (key: string) => key.startsWith("bank_") || ["address", "contact_email", "invoice_notes"].includes(key);
+export const MANAGER_NOTE = "Only a manager at your dealership can change the greyed-out fields.";
+
 /** "Manager · gives cover": the user's rights at their dealership. */
 export function roleLine(u: User) {
-  const manager = u.is_manager ?? u.is_pricing_agent;
+  const manager = isManager(u);
   const gives = u.is_cover_agent ?? u.is_pricing_agent;
   return `${manager ? "Manager" : "Dealer"}${gives ? " · gives cover" : ""}`;
 }

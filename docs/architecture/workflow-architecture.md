@@ -401,7 +401,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. No buyer is chosen for the dealer: the covers page also opens with nobody picked, even from a link to one cover, and Accept waits for a pick (#1499). Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
 
-The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows each car's recorded value. Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
+The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows My Offer for each car (#1609, in review). Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
 
 ### Vehicle and price changes
 
@@ -856,7 +856,7 @@ flowchart LR
 
 ## After the UX check of 25 December 2026 (#1536)
 
-My Valuations holds the cars still being worked on. Valuation History holds the ones that have left it: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
+My Valuations opens on the cars still being worked on. Its dropdown also shows recent cars with a deal done or no deal, until they are archived (#1606). Valuation History holds every finished car: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
 
 On the desktop Give cover page, declining a car opens the next one in the queue. Without a queue it returns to the list. A declined car is left out of Previous and Next. The queue answer carries `saved_ids`, so Save for later works on the page as it does in the list.
 
@@ -866,7 +866,7 @@ Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Tradi
 
 The step shows one block for each service the car should have had by its mileage. How often it is serviced comes from a list by make, model and engine. The dealer can change it, and is asked when the car isn't in the list. Ticking is optional: Skip, no tick, an unseen car or "No Service History" stores nothing. Changing a submitted car's history to "No Service History" clears what was ticked. The ticks don't change the ratings, the weighted condition or the valuation. A car loaded unseen gets the same blocks when its details are added after the deal.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 1. The vehicle step of a new car says that the device's location is saved with it. A saved draft says so on the step it opens at.
 2. The next Continue, or Submit on the last step, asks the device once. The dealer keeps working while it answers.
@@ -875,6 +875,12 @@ The step shows one block for each service the car should have had by its mileage
 5. The car gets the position its draft kept, else the one sent. A car started in one place and finished in another shows the first. This also covers a saved draft opened on its last step and sent at once.
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
+
+## Taking an answer or a buyer back (#1613)
+
+- **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.
+- **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
+- **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
 
 ## Revision history
 
@@ -968,3 +974,7 @@ The certificate unlock follows a successful server-side cover placement, not a p
 ### Ordering a report never records its cost (#1500)
 
 The report catalogue (`core/report_catalog.py`) holds each report's name and the makes it supports. It has no prices: what a dealer is charged is set in Billing (`billing/items.py`), and what TradeAPP pays its supplier isn't written on the car's report order.
+
+### A make the supplier no longer covers (#1601)
+
+An order for a make that isn't in the report's list is refused before the supplier is called, and nothing is charged. Factory options left the list for Volkswagen, Audi, Skoda and Seat on 29 December 2026, and VIN Reports no longer offers them Spec Decode or Service History. A report the car already has stays on its page and in its Trust Report. To bring a make back, add it to the three lists: `services/outvin_client.py`, `core/report_catalog.py` and the app's `useVehicleIdentity.ts`.

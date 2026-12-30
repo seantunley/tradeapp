@@ -785,7 +785,8 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
               and not payload.offset and not payload.q and payload.outcome == "progress" and len(ids) <= 2)
     if payload.history and payload.export:
         fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",
-                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done",
+                                "make_name", "model_name", "derivative_name", "status", "price", "dealer_offer_zar",
+                                "deal.done", "deal.dealer_offer_zar",
                                 "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)
     else:
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}

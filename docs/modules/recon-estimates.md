@@ -10,7 +10,7 @@ A dealer can estimate the cost of preparing a vehicle for sale. A manager can co
 
 In the Get cover wizard, [Recon](../../mobile/src/redesign/submit/StepRecon.tsx) is its own step after Photos (#1476). It holds the inspection, the panel editor and the repair cost lines. The overall condition, ratings, paint and accident answers are on the later [Condition](../../mobile/src/redesign/submit/StepCondition.tsx) step. The estimate and its sources are unchanged.
 
-On a saved vehicle, [recon sections](../../mobile/src/redesign/ReconSections.tsx) (#1589, in review) group the saved lines under Bodywork, Mechanical, Tyres, Detailing and so on, each with its own total. A section starts closed and opens its lines when it is pressed. The vehicle page, Give cover, the shared page and the regional view use the same list. The grouping is done on the screen from the lines already loaded: it adds no request and changes no saved amount.
+On a saved vehicle, [recon sections](../../mobile/src/redesign/ReconSections.tsx) (#1589) group the saved lines under Bodywork, Mechanical, Tyres, Detailing and so on, each with its own total. A section starts closed and opens its lines when it is pressed. The vehicle page, Give cover, the shared page and the regional view use the same list. The grouping is done on the screen from the lines already loaded: it adds no request and changes no saved amount.
 
 ```mermaid
 flowchart TD
@@ -118,7 +118,7 @@ Paths below include the API prefix. Requests require authentication and the appr
 | GET, POST `/api/recon/rates` | Managers list or add prices in whole rand. A supplier quote needs a supplier and reference. |
 | PUT, DELETE `/api/recon/rates/{rate_id}` | Managers replace or retire a rate using its revision. |
 | GET `/api/recon/actuals/{submission_id}` | Managers load completed condition lines and any saved actuals. |
-| PUT, DELETE `/api/recon/actuals/{submission_id}/{index}` | Save or remove an invoice line with the cost and condition revisions. |
+| PUT, DELETE `/api/recon/actuals/{submission_id}/{index}` | Save or remove an invoice line with the cost and condition revisions. A deleted workshop is accepted only on the invoice that already names it, so correcting an amount keeps the name (#1613). |
 | GET `/api/recon/summary` | Managers compare actuals and estimates by vehicle, agent and supplier. Variance equals actual less estimated. Margin impact reverses that sign. |
 | GET `/api/admin/recon-research` | Administrators list outstanding reviews using offset and limit, default 20 and maximum 50. The first page also carries `decided`: at most the 20 newest decisions still in force (#1614). |
 | POST `/api/admin/recon-research/{item_id}/review` | Submit revision and decision. The transaction records `recon.research.approved` or `recon.research.rejected`. |

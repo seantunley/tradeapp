@@ -262,8 +262,10 @@ def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
         lines.append(f"- Condition: {sub.get('condition')}/10")
 
     # -- Warranty & Maintenance Plan -------------------------------------
+    # Beside an empty status the old yes/no answer means nothing was answered (#1613).
+    legacy = None if "factory_warranty_status" in sub else sub.get("factory_warranty")
     lines.append(
-        f"- Factory warranty: {_warranty_label(sub.get('factory_warranty_status'), sub.get('factory_warranty'))}"
+        f"- Factory warranty: {_warranty_label(sub.get('factory_warranty_status'), legacy)}"
     )
     lines.append(
         f"- Maintenance plan: {_warranty_label(sub.get('maintenance_plan_status'), None)}"

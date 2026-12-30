@@ -15,7 +15,8 @@ import { NotificationsCard, SecurityCard } from "./cards";
 import { InspectionAssistantSetting } from "./InspectionAssistantSetting";
 import { ReconPreference } from "../recon/preference";
 import { ListingRating } from "./ListingRating";
-import { cards, fullName, initials, NOT_SET, roleLine, type Row } from "./model";
+import { BY_SUPPORT, cards, fullName, initials, isManager, NOT_SET, roleLine, type Row } from "./model";
+import { SupportNote } from "./SupportNote";
 import type { ProfileView } from "./ProfileRedesign";
 
 type Section = {
@@ -65,10 +66,11 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
   const name = fullName(user);
   const c = cards(user, v.dealership);
   const edit = v.canEdit ? () => v.setInvoiceOpen(true) : undefined;
+  const managed = isManager(user) ? edit : undefined; // nothing in these two is staff's to change (#1613)
   const groups = [
-    { id: "invoice", title: "Company invoice details", Icon: Building, rows: c.invoice },
-    { id: "address", title: "Business address", Icon: MapPin, rows: c.address },
-    { id: "banking", title: "Banking", Icon: Landmark, rows: c.banking },
+    { id: "invoice", title: "Company invoice details", Icon: Building, rows: c.invoice, edit },
+    { id: "address", title: "Business address", Icon: MapPin, rows: c.address, edit: managed },
+    { id: "banking", title: "Banking", Icon: Landmark, rows: c.banking, edit: managed },
   ];
   return (
     <Page testID="profile-phone" style={p.page}>
@@ -96,6 +98,7 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
           <NavIcon name="phone" color={C.green} size={18} />
           <Text selectable style={[p.small, p.grow]}>{user.dealer_info.phone}</Text>
         </View> : null}
+        <SupportNote what={BY_SUPPORT.contact} />
       </PhoneCard>
       {reporting}
       <View style={p.row}>
@@ -110,13 +113,14 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
             <Text role="alert" style={[p.small, p.grow]}>Couldn’t load dealership details.</Text>
             <Btn small label="Retry" onPress={v.retryDetails} testID="profile-details-retry" />
           </View>
-          : groups.map(({ id, title, Icon, rows }) => {
+          : groups.map(({ id, title, Icon, rows, edit }) => {
             const empty = rows.every(row => row.v === NOT_SET);
             const summary = id === "banking" ? rows[0].v : rows.find(row => row.v !== NOT_SET)?.v;
             return (
               <SectionRow key={id} id={`profile-${id}`} title={title} icon={<Icon color={C.paper} size={19} />}
                 summary={summary === NOT_SET ? undefined : summary} onAdd={empty ? edit : undefined} last={id === "banking"}>
                 <Details title={title} rows={rows} edit={edit} />
+                {id === "invoice" ? <SupportNote what={BY_SUPPORT.invoice} /> : null}
               </SectionRow>
             );
           })}

@@ -1,8 +1,8 @@
 """SMS through BulkSMS (JSON API v1). Stage 1 of #866; design in docs/architecture/notifications-architecture.md.
 
 One message per request, no `deduplication-id` yet (the design needs an account-level contract test first), so a
-request that may have reached BulkSMS is Uncertain and never repeated automatically. The scan-link SMS in
-routes/scan_links.py keeps its own inline call until stage 4 moves it here.
+request that may have reached BulkSMS is Uncertain and never repeated automatically. The scan-link SMS
+(routes/scan_links.py) is sent at once through this adapter too, outside the queue (#1610).
 """
 from __future__ import annotations
 

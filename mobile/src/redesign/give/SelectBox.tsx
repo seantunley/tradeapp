@@ -7,12 +7,12 @@ import { NavIcon } from "../NavIcon";
 import { Select } from "../submit/controls";
 import { C } from "../tokens";
 
-export function SelectBox({ label, value, options, onChange, testID }: {
-  /** The first option and the select's name ("All provinces"). */
-  label: string; value: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void; testID?: string;
+export function SelectBox({ label, name = label, value, options, onChange, testID, style }: {
+  /** The first option and, without a `name`, the select's name ("All provinces"). */
+  label: string; name?: string; style?: React.CSSProperties; value: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void; testID?: string;
 }) {
   if (Platform.OS !== "web") {
-    return <Select title={label} value={value} options={["", ...options.map((o) => o.value)]} placeholder={label}
+    return <Select title={name} value={value} options={["", ...options.map((o) => o.value)]} placeholder={label}
       onChange={(v) => onChange(v || null)} testID={testID} />;
   }
   return (
@@ -20,11 +20,11 @@ export function SelectBox({ label, value, options, onChange, testID }: {
       {React.createElement(
         "select",
         {
-          value: value ?? "", "aria-label": label, "data-testid": testID,
+          value: value ?? "", "aria-label": name, "data-testid": testID,
           onChange: (e: { target: { value: string } }) => onChange(e.target.value || null),
           style: {
             height: 32, borderRadius: 7, border: `1px solid ${C.fog}`, backgroundColor: C.ink, color: C.white, cursor: "pointer",
-            fontFamily: TYPE.textSm.fontFamily, fontSize: 13, padding: "0 34px 0 12px", appearance: "none", WebkitAppearance: "none", colorScheme: "dark",
+            fontFamily: TYPE.textSm.fontFamily, fontSize: 13, padding: "0 34px 0 12px", appearance: "none", WebkitAppearance: "none", colorScheme: "dark", ...style,
           },
         },
         <option value="">{label}</option>,

@@ -1,10 +1,11 @@
-/** Whether this browser or Home Screen app gets push, and turning it on (#1386). Used by the dealer's Notifications card
+/** Whether this browser or Home Screen app gets push, and turning it on (#1386) or off (#1613). Used by the dealer's Notifications card
  *  and the admin's NOC status page. Web only: the phone apps ask at sign-in. */
 import { useEffect, useState } from "react";
 
 import { toast } from "@/src/components/feedback/toast";
+import { releaseThisDevice } from "@/src/context/AuthContext";
 import { reportCaught } from "@/src/utils/reportError";
-import { enableWebPush, webPushState, type WebPushState } from "./webPush";
+import { enableWebPush, keepWebPushOff, webPushState, type WebPushState } from "./webPush";
 
 const isApple = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent || "");
 
@@ -12,6 +13,7 @@ export function deviceLine(state: WebPushState): string {
   switch (state) {
     case "on": return "Push notifications are on for this device.";
     case "default": return "This device doesn't get push notifications yet.";
+    case "off": return "Push notifications are off for this device.";
     case "denied": return "Notifications are blocked for TradeApp on this device. Allow them in this browser's site settings, then come back here.";
     default: return isApple()
       ? "On an iPhone or iPad, add TradeApp to your Home Screen first, then open it from there to turn on notifications."
@@ -49,5 +51,14 @@ export function useDevicePush() {
     setBusy(false);
     if (next) setState(next);
   };
-  return { state, busy, turnOn };
+  /** The same release as at sign-out: the browser drops its subscription, so nothing arrives even while offline. */
+  const turnOff = async () => {
+    setBusy(true);
+    await keepWebPushOff();
+    await releaseThisDevice();
+    setBusy(false);
+    setState("off");
+    toast.success("Notifications are off for this device");
+  };
+  return { state, busy, turnOn, turnOff };
 }

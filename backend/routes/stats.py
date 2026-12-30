@@ -243,7 +243,8 @@ def _outcome_row(s: dict, pictures: bool) -> dict:
         "colour": s.get("colour"),
         "price": s.get("price"),
         "priced_at": s.get("priced_at"),
-        "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
+        # My offer as the car's page reads it: the deal's, else an older car's own field.
+        "dealer_offer_zar": s.get("dealer_offer_zar") if deal.get("dealer_offer_zar") is None else deal["dealer_offer_zar"],
         "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
         "sold": deal.get("sold") is True,
         "recon_cost_zar": deal.get("recon_cost_zar"),
