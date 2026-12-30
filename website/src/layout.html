@@ -26,7 +26,7 @@
 <script src="/assets/site.js" defer></script>
 {{facts}}
 </head>
-<body>
+<body id="page-top">
 <a class="skip" href="#main">Skip to the page</a>
 <header class="bar" id="bar">
   <a class="logo" href="/" aria-label="TradeApp. Get Cover, Give Cover. Home">
@@ -52,23 +52,43 @@
   <a href="/#price">Pricing</a>
   <a href="/support/">Support</a>
   <a href="/contact/">Contact</a>
+  <a href="#talk-trade">Book a demo</a>
   <a href="{{app}}/register">Request access</a>
 </nav>
 <main id="main" tabindex="-1">
 {{body}}
 </main>
-<footer class="foot">
+<footer class="foot night">
+  <section class="forecourt" id="talk-trade">
+    <img src="/assets/seaside-900.webp" srcset="/assets/seaside-900.webp 900w, /assets/seaside-1600.webp 1600w" sizes="(max-width: 700px) 100vw, 68vw" width="900" height="600" loading="lazy" alt="">
+    <div>
+      <span class="kicker">Dealer support</span>
+      <h2>Let’s talk <em>trade.</em></h2>
+      <p>Want a look around TradeApp? Book a demo with our team or give us a call.</p>
+      <div class="actions">
+        <a class="btn main big" href="https://wa.me/{{whatsapp}}?text=Hi%20TradeApp%2C%20can%20we%20book%20a%20demo%3F">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 17a9.5 9.5 0 1 1 3 3l-5 2z"/><path d="M8 6.7c.9-.2 1.1.2 1.3.8l.9 2c.2.5-.6 1.3-1 1.6.8 1.8 2 2.8 3.8 3.5l1.3-1.4 2.8 1.3c.4.3.1 1.7-.5 2.2-1.3 1.1-3 .7-4.6-.1-3.1-1.5-5.7-4.6-5.7-7.2 0-1.2.8-2.5 1.7-2.7z"/></svg>
+          Demo on WhatsApp
+        </a>
+        <a class="btn big" href="tel:{{phoneLink}}">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 3h4l2 5-2 2a14 14 0 0 0 6 6l2-2 5 2v4c-1 3-8 1-13-4S1 4 4 3Z"/></svg>
+          {{phone}}
+        </a>
+      </div>
+    </div>
+  </section>
   <div class="foot-brand">
     <a href="/" aria-label="TradeApp home"><img src="/assets/logo.svg" width="239" height="60" alt="TradeApp. Get Cover, Give Cover." loading="lazy"></a>
     <p>For verified motor dealers in South Africa.</p>
+    <a class="email" href="mailto:{{email}}">{{email}} ↗</a>
   </div>
   <nav aria-label="TradeApp">
     <h2>TradeApp</h2>
     <a href="/what-is-cover/">What is cover?</a>
-    <a href="/#price">Price</a>
+    <a href="/#price">Pricing</a>
     <a href="/features/#trust-report">Trust Report</a>
-    <a href="/features/#trading-desk">Trading desk</a>
-    <a href="/features/">Everything it does</a>
+    <a href="/#trading-desk">Trading desk</a>
+    <a href="/features/">All features</a>
   </nav>
   <nav aria-label="Dealers">
     <h2>Dealers</h2>
@@ -86,14 +106,16 @@
     <a href="/access-to-information/">Access to information</a>
     <a href="/credits/">Photo and font credits</a>
   </nav>
-  <div>
-    <h2>Talk to us</h2>
-    <a href="tel:{{phoneLink}}">{{phone}}</a>
-    <a href="https://wa.me/{{whatsapp}}">WhatsApp</a>
-    <a href="mailto:{{email}}">{{email}}</a>
+  <div class="hours">
+    <h2>Trading hours</h2>
     <p>{{hoursLines}}</p>
+    <a href="https://wa.me/{{whatsapp}}">WhatsApp us ↗</a>
   </div>
-  <p class="small">© {{year}} TradeApp. Cover is the price another dealer will pay for a car. It isn’t insurance. TradeApp doesn’t buy cars or set their prices.</p>
+  <div class="colophon">
+    <span>© {{year}} TradeApp</span>
+    <p>Cover is the price another dealer will pay for a car. It isn’t insurance. TradeApp doesn’t buy cars or set their prices.</p>
+    <a href="#page-top">Back to top <span aria-hidden="true">↑</span></a>
+  </div>
 </footer>
 </body>
 </html>

@@ -73,7 +73,7 @@ The page scrolls normally. Mobile uses shorter messages and a closer crop of the
 - **What is cover** (`/what-is-cover/`): the word explained, with an example and the questions dealers ask. Its answers repeat the app's rules by hand (14 days or 1 to 30, any cover can be accepted, who sees a cover, the languages Ava speaks). When one of those rules changes, change this page too.
 - Support, Contact, Privacy policy, Terms and conditions, Trust Report terms, Cookies, Access to information, Photo and font credits, and a not-found page.
 
-Every page has Sign in at the top and the legal links in its footer.
+Every page has Sign in at the top. The shared footer offers a WhatsApp demo request and a phone link over a lazy-loaded coastal photograph. Trading hours, email, legal links and a return link follow. Book a demo in the mobile menu jumps directly to the contact area.
 
 Terms and conditions, Cookies and Access to information are new wording. Each has a `draft:` line at the top of its source file. When the owner approves a page, delete that line. Still missing: the registered name, registration number and physical address, and the PAIA manual.
 
@@ -118,8 +118,8 @@ Measured on 30 December 2026 in Chromium against the local server, uncompressed:
 
 | | Before pictures | On opening | Whole home page |
 | --- | ---: | ---: | ---: |
-| Computer, 1440 × 900 | 149 kB | 807 kB | 917 kB |
-| Phone, 390 × 844 at 3× | 149 kB | 558 kB | 966 kB |
+| Computer, 1440 × 900 | 153 kB | 811 kB | 998 kB |
+| Phone, 390 × 844 at 3× | 153 kB | 563 kB | 1 047 kB |
 
 These totals use decoded document and resource sizes, excluding audio. The static check counts only assets directly linked in HTML and omits the marker font referenced by CSS. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
 
