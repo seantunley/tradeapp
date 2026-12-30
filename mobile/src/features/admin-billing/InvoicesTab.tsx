@@ -12,7 +12,7 @@ import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdmin
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
-import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState, type Payment } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState, type Payment, type Reversal } from "./api";
 import { day, formatCents, paymentProblem, randsToCents, todaySast, when } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -72,16 +72,16 @@ function PaymentDialog({ inv, visible, onClose, onPaid }: { inv: Invoice; visibl
   );
 }
 
-function ReverseDialog({ inv, pay, onClose, onDone }: { inv: Invoice; pay: Payment | null; onClose: () => void; onDone: () => Promise<unknown> }) {
+function ReverseDialog({ inv, undoes, pay, onClose, onDone }: { inv: Invoice; undoes?: Reversal; pay: Payment | null; onClose: () => void; onDone: () => Promise<unknown> }) {
   const [reason, setReason] = useState("");
   const close = () => { setReason(""); onClose(); };
   return (
     <ActionDialog visible={!!pay} testPrefix="billing-reverse" title={`Reverse the payment of ${formatCents(pay?.amount_cents)}?`}
       confirmLabel="Reverse payment" confirmDisabled={reason.trim().length < 3} onClose={close}
       message={[`It is taken off invoice ${inv.number || inv.id}, and the client is told it was recorded by mistake.`,
-        inv.state === "paid" ? "The invoice is owed again, here and in Lago." : "",
-        inv.state === "paid" && inv.credits ? "Its credits are taken back, except any already used." : "",
-        inv.state === "paid" && inv.lifted_hold ? "This payment took the account off hold. If the invoice is still unpaid at the next daily check, it goes on hold again." : "",
+        undoes?.reopens ? "The invoice is owed again, here and in Lago." : inv.state === "paid" ? "The invoice stays paid, because Lago reported it paid." : "",
+        undoes?.credits ? "The credits it added are taken back, except any already used." : "",
+        undoes?.hold ? "If the invoice is still unpaid at the next daily check, the account goes on hold." : "",
       ].filter(Boolean).join(" ")}
       run={async () => {
         if (!pay) return;
@@ -185,7 +185,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
       </View>
       <PaymentDialog inv={inv} visible={paying} onClose={() => setPaying(false)}
         onPaid={async () => { await Promise.all([reload(), onChanged()]); }} />
-      <ReverseDialog inv={inv} pay={reversing} onClose={() => setReversing(null)}
+      <ReverseDialog inv={inv} undoes={data.reversal} pay={reversing} onClose={() => setReversing(null)}
         onDone={async () => { await Promise.all([reload(), onChanged()]); }} />
     </Card>
   );

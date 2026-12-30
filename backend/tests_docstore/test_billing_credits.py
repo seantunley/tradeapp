@@ -495,10 +495,10 @@ def test_reversing_a_credit_invoices_payment_takes_its_credits_back_and_paying_a
         for n in range(used):
             async with docstore.transaction(db):
                 assert await credits.use("dlr-DA", 1, f"charge-{n}", "vin_report", "ua")
-        out.append(await reverse(pid))
-        out.append((await pay())[2])
-        out.append(await reverse(pid))
-        out.append((await pay())[2])
+        for _ in range(2):
+            out.append(await reverse(pid))
+            _, pid, held = await pay()
+            out.append(held)
         ledger = await db[credits.LEDGER].find({"payer": "dlr-DA"}, {"_id": 0, "delta": 1}).to_list(None)
         out.append(sum(x["delta"] for x in ledger))
         mail = [x["payload"]["html"] for x in await outbox(db) if ":reversed:" in x["id"] and ":owner:" not in x["id"]]
@@ -510,7 +510,30 @@ def test_reversing_a_credit_invoices_payment_takes_its_credits_back_and_paying_a
     assert len(mail) == 2 and ("off your balance" in mail[0]) is bool(first_back)
 
 
-def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch):
+def test_reversing_the_payment_made_again_never_takes_credits_bought_since(monkeypatch):
+    """10 bought, 8 used, reversed (2 back) and paid again (2 added): with 10 more since, a reversal takes 2, not 10."""
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 10000}, "ua")
+        await open_invoice(db, credit_request=r["id"], credits=10)
+        pay = lambda: invoices.record_payment("inv-1", 11500, "2026-12-10", "EFT 1", {"id": "adm"})  # noqa: E731
+        first = (await pay())["id"]
+        async with docstore.transaction(db):
+            assert await credits.use("dlr-DA", 8, "charges", "vin_report", "ua")
+        taken = [(await invoices.reverse_payment("inv-1", first, "Wrong", {"id": "adm"}))["credits_taken"]]
+        again = (await pay())["id"]
+        async with docstore.transaction(db):
+            await credits.add("dlr-DA", 10, "adjust:top-up", "adjust", "adm")
+        told = (await api.get("/api/admin/billing/invoices/inv-1", headers=auth(tokens["admin"]))).json()["reversal"]
+        taken.append((await invoices.reverse_payment("inv-1", again, "Wrong", {"id": "adm"}))["credits_taken"])
+        return taken, told, await credits.balance("dlr-DA")
+
+    assert with_app(monkeypatch, scenario) == ([2, 2], {"reopens": True, "credits": 2, "hold": False}, 10)
+
+
+@pytest.mark.parametrize("lookup", ["answers", "is refused"])
+def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch, lookup):
     fake = CreditLago()
 
     async def scenario(api, tokens, db):
@@ -522,13 +545,15 @@ def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch):
 
             async def cancelled_meanwhile(*args):
                 assert await credits.cancel(r, "adm")
+                if lookup == "is refused":
+                    raise lago_client.LagoRefused("HTTP 403")
                 return await find(*args)
             lago.find = cancelled_meanwhile
             await dunning.issue_credit_invoices(lago)
-        return (await rows(db, credits.REQUESTS))[r["id"]]
+        return (await rows(db, credits.REQUESTS))[r["id"]], [x for x in await outbox(db) if ":credit-refused:" in x["id"]]
 
-    req = with_app(monkeypatch, scenario)
-    assert req["state"] == "cancelled" and "attempted_at" not in req and fake.invoices == {}
+    req, owner = with_app(monkeypatch, scenario)
+    assert req["state"] == "cancelled" and "attempted_at" not in req and fake.invoices == {} and owner == []
 
 
 def test_a_refused_credit_invoice_is_kept_and_the_owner_told(monkeypatch):

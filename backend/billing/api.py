@@ -130,7 +130,8 @@ async def get_invoice(invoice_id: str, response: Response, current: dict = Depen
         raise HTTPException(404, "Invoice not found")
     await _named([inv])
     pays = await db[invoices.PAYMENTS].find({"invoice_id": invoice_id}, {"_id": 0}).sort("at", 1).to_list(200)
-    return {"invoice": invoices.dated(inv), "payments": pays, "hold": await suspension.state(inv["payer"])}
+    return {"invoice": invoices.dated(inv), "payments": pays, "hold": await suspension.state(inv["payer"]),
+            "reversal": await invoices.if_reversed(inv)}
 
 
 def _pdf(found: tuple[bytes, str] | None) -> Response:
@@ -211,9 +212,11 @@ async def reinstate(payer: str, response: Response, current: dict = Depends(requ
         raise HTTPException(400, "A payer is grp-<group id> or dlr-<dealership id>.")
     await docstore.prepare(db, invoices.TABLES)
     async with docstore.transaction(db):
+        await invoices.lock_payer(payer)
         hold = await suspension.state(payer)
         if not hold or not await suspension.lift(payer, current.get("id") or "admin"):
             raise HTTPException(409, "This account is not on hold.")
+        await invoices.waive_holds(payer)
         await notices.to_client("reinstated", payer, None, hold["since"])
     return {"ok": True}
 

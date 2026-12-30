@@ -45,6 +45,7 @@ let mockDeleted = false; // the invoice and the hold are a deleted group's, on n
 let mockNotes: string[] = [];
 let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
+let mockReversal: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
 const mockCalls: { path: string; method: string; body?: any }[] = [];
@@ -78,7 +79,7 @@ jest.mock("@/src/api", () => ({
     const gone = mockDeleted ? { payer: "grp-gone", payer_name: "Old Motors" } : {};
     if (p.startsWith("/invoices?")) return { invoices: [{ ...INVOICE, ...gone }] };
     if (p === "/invoices/inv1") {
-      return { invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+      return { reversal: mockReversal, invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
     if (p === "/balances?defer=true" && mockPending) {
@@ -170,6 +171,7 @@ describe("cockpit Billing", () => {
     mockFail = [];
     mockNotes = [];
     mockInvoiceExtra = {};
+    mockReversal = { reopens: false, credits: null, hold: false };
     mockCalls.length = 0;
   });
   afterEach(() => {
@@ -436,14 +438,15 @@ describe("cockpit Billing", () => {
   });
 
   test("invoices: a payment is reversed with a reason, after saying what it undoes; a reversed one stays listed (#1615)", async () => {
-    mockInvoiceExtra = { state: "paid", paid_cents: 115000, credits: 10, lifted_hold: true, reversed_payments: [
+    mockInvoiceExtra = { state: "paid", paid_cents: 115000, reversed_payments: [
       { id: "pay0", amount_cents: 7000, paid_on: "2026-12-02", reference: "EFT 0", reversed_at: "2026-12-04T10:00:00Z", reason: "Typed twice" }] };
+    mockReversal = { reopens: true, credits: 10, hold: true };
     await open();
     await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
     await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
     expect(await screen.findByTestId("billing-reversed-pay0")).toHaveTextContent(/R 70\.00, EFT 0\. Typed twice/);
     await fireEvent.press(screen.getByTestId("billing-payment-reverse-pay1"));
-    expect(screen.getByText(/owed again, here and in Lago\. Its credits are taken back.*goes on hold again/)).toBeTruthy();
+    expect(screen.getByText(/owed again, here and in Lago\. The credits it added are taken back.*the account goes on hold\./)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("billing-reverse-confirm")); // no reason yet
     expect(calls("POST", "/reverse")).toHaveLength(0);
     await fireEvent.changeText(screen.getByTestId("billing-reverse-reason"), " Wrong invoice ");
@@ -451,6 +454,16 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("POST", "/invoices/inv1/payments/pay1/reverse")).toHaveLength(1));
     expect(calls("POST", "/reverse")[0].body).toEqual({ reason: "Wrong invoice" });
     await waitFor(() => expect(calls("GET", "/invoices/inv1").length).toBeGreaterThan(1)); // read again
+  });
+
+  test("invoices: a part payment taken off an invoice Lago reported paid promises nothing it doesn't undo (#1615)", async () => {
+    mockInvoiceExtra = { state: "paid", paid_cents: 5000 };
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    await fireEvent.press(await screen.findByTestId("billing-payment-reverse-pay1"));
+    expect(screen.getByText(/recorded by mistake\. The invoice stays paid, because Lago reported it paid\.$/)).toBeTruthy();
+    expect(screen.queryByText(/owed again|credits it added|next daily check/)).toBeNull();
   });
 
   test("invoices: the stored tax invoice PDF opens in a new tab", async () => {

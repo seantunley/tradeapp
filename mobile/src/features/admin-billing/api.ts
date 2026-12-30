@@ -44,14 +44,17 @@ export type Invoice = {
   paid_cents?: number; state: InvoiceState; currency?: string; paid_at?: string | null;
   /** The sealed tax invoice PDF (#864): when it was stored, or why it couldn't be built. */
   pdf_at?: string | null; pdf_error?: string | null;
-  /** Credits a paid credit invoice added, whether paying it lifted a hold, and payments taken back (#1615). */
-  credits?: number; lifted_hold?: boolean; reversed_payments?: ReversedPayment[];
+  /** Payments taken back (#1615). */
+  reversed_payments?: ReversedPayment[];
 };
 export type InvoiceLine = { name: string; units: number; amount_cents: number; vat_cents: number };
 export type Payment = { id: string; amount_cents: number; paid_on: string; reference: string; by?: string | null; at?: string | null };
 export type ReversedPayment = Payment & { reversed_at: string; reason: string };
 export type Hold = { id: string; payer_name?: string; active: boolean; reason?: string; invoice_id?: string | null; since?: string | null; by?: string | null };
-export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null };
+export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null;
+  /** What reversing a payment undoes besides its amount, as the server decides it (invoices.if_reversed). */
+  reversal?: Reversal };
+export type Reversal = { reopens: boolean; credits: number | null; hold: boolean };
 export type OverdueRow = Invoice & { days_overdue: number; hold_on?: string | null; on_hold: boolean };
 export type Overdue = { invoices: OverdueRow[]; holds: Hold[] };
 export type SyncStatus = {
