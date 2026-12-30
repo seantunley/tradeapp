@@ -541,9 +541,10 @@ async def review(item_id: str, decision: Decision, current: dict = Depends(requi
         await tenancy.recheck_admin(current)
         now = _now().isoformat()
         status = "approved" if decision.decision == "approve" else "rejected"
+        publication = uuid.uuid4().hex  # on the decision and the copy it publishes, so a withdrawal takes only its own
         row = await db.recon_research.find_one_and_update({"id": item_id, "revision": decision.revision,
             "status": "review", "expires_at": {"$gt": now}}, {"$set": {"status": status,
-            "reviewed_at": now, "reviewed_by": current["id"]}}, projection={"_id": 0, "dealership_id": 1,
+            "reviewed_at": now, "reviewed_by": current["id"], "publication": publication}}, projection={"_id": 0, "dealership_id": 1,
             "publish_id": 1, "operation": 1, "prices": 1, "expires_at": 1})
         if not row:
             raise HTTPException(409, "This review has changed or expired. Reload the queue.")
@@ -553,7 +554,7 @@ async def review(item_id: str, decision: Decision, current: dict = Depends(requi
             public_id = row["publish_id"]
             await docstore.lock("recon-public:" + public_id)
             await db.recon_research.replace_one({"id": public_id}, {
-                "id": public_id, "kind": "published", "status": "approved",
+                "id": public_id, "kind": "published", "status": "approved", "publication": publication,
                 "operation": row["operation"], "prices": row["prices"],
                 **_expires(datetime.fromisoformat(row["expires_at"]))}, upsert=True)
         await governance.record("recon.research." + status, "Recon evidence " + status, entity_type="recon_research",
@@ -562,9 +563,13 @@ async def review(item_id: str, decision: Decision, current: dict = Depends(requi
         return {"status": status}
 
 
+class Withdrawal(Decision):
+    reviewed_at: str = Field(min_length=1, max_length=40)
+
+
 @router.post("/{item_id}/withdraw")
-async def withdraw(item_id: str, decision: Decision, current: dict = Depends(require_admin)):
-    """Take back a decision (#1614): `decision` is the one being withdrawn, so a newer one is never undone unseen. The
+async def withdraw(item_id: str, decision: Withdrawal, current: dict = Depends(require_admin)):
+    """Take back a decision (#1614): `decision` and `reviewed_at` are the one shown, so a newer one is never undone unseen. The
     item goes back to the queue as it was researched. Nothing is looked up again: the item itself still answers for its
     dealership. A withdrawn approval is no longer used, not even as a provisional price, until it is decided again."""
     await docstore.prepare(db, ["users", "recon_research", docstore.AUDIT_COLLECTION])
@@ -572,15 +577,18 @@ async def withdraw(item_id: str, decision: Decision, current: dict = Depends(req
         await tenancy.recheck_admin(current)
         status = "approved" if decision.decision == "approve" else "rejected"
         row = await db.recon_research.find_one_and_update({"id": item_id, "revision": decision.revision,
-            "status": status, "reviewed_at": {"$exists": True}, "expires_at": {"$gt": _now().isoformat()}},
+            "status": status, "reviewed_at": decision.reviewed_at, "expires_at": {"$gt": _now().isoformat()}},
             {"$set": {"status": "review", "withdrawn": status == "approved"}, "$unset": {"reviewed_at": "", "reviewed_by": ""}},
-            projection={"_id": 0, "dealership_id": 1, "publish_id": 1, "prices": 1})
+            projection={"_id": 0, "dealership_id": 1, "publish_id": 1, "publication": 1, "prices": 1, "expires_at": 1})
         if not row:
             raise HTTPException(409, "This decision has changed or expired. Reload the queue.")
         if status == "approved" and row.get("publish_id"):
             await docstore.lock("recon-public:" + row["publish_id"])
-            # Only the copy of these prices: another dealership's approval for the same work may have replaced it since.
-            await db.recon_research.delete_one({"id": row["publish_id"], "kind": "published", "prices": row.get("prices", [])})
+            # Only the copy this decision published: another dealership's approval for the same work may have replaced it
+            # since, even at the same prices. A decision from before publications goes by its prices and expiry.
+            own = {"publication": row["publication"]} if row.get("publication") else {
+                "publication": None, "prices": row.get("prices", []), "expires_at": row["expires_at"]}
+            await db.recon_research.delete_one({"id": row["publish_id"], "kind": "published", **own})
         await governance.record("recon.research.withdrawn", f"Recon evidence decision withdrawn ({status})",
                                 entity_type="recon_research", entity_id=item_id, dealership_id=row["dealership_id"],
                                 details={"revision": decision.revision, "decision": status},

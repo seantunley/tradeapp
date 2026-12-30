@@ -54,11 +54,13 @@ export function useDevicePush() {
   /** The same release as at sign-out: the browser drops its subscription, so nothing arrives even while offline. */
   const turnOff = async () => {
     setBusy(true);
-    await keepWebPushOff();
+    const kept = await keepWebPushOff();
     await releaseThisDevice();
     setBusy(false);
     setState("off");
-    toast.success("Notifications are off for this device");
+    if (kept) toast.success("Notifications are off for this device");
+    else toast.error("Notifications are off for now", undefined,
+      "This browser couldn't save your choice, so they may come back when TradeApp next opens. To keep them off, block them in this browser's site settings.");
   };
   return { state, busy, turnOn, turnOff };
 }

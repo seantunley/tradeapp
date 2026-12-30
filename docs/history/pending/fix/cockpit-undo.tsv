@@ -13,3 +13,4 @@ docs/architecture/data-governance.md	| 2026-12-30 | {version} | A replaced runni
 docs/architecture/disaster-recovery.md	| 2026-12-30 | {version} | A restore can bring back a withdrawn recon approval (#1614). Only the changed section was checked. |
 docs/architecture/ha-slo-and-operations.md	| 2026-12-30 | {version} | The ownership panel's dismissed list is bounded and not polled (#1614). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | The guards on Put back and Withdraw (#1614). Only the changed section was checked. |
+docs/modules/recon-estimates.md	| 2026-12-30 | {version} | Withdraw takes back one exact decision and only the copy it published (#1614). Only the changed section was checked. |

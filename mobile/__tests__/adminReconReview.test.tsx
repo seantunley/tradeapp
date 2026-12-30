@@ -80,7 +80,7 @@ test("a recent decision can be withdrawn: it says what it does and names the dec
   await press("recon-review-confirm");
   expect(await screen.findByText("Respray is back for review.")).toBeTruthy();
   expect(mockFetch.mock.calls[1][0]).toBe("/api/admin/recon-research/one/withdraw");
-  expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string)).toEqual({ decision: "approve", revision: row.revision });
+  expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string)).toEqual({ decision: "approve", revision: row.revision, reviewed_at: "2026-12-19T09:00:00Z" });
   expect(screen.getByTestId("approve-one")).toBeTruthy();
   expect(screen.queryByTestId("recon-decided")).toBeNull();
 });

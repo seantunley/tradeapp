@@ -38,13 +38,18 @@ def test_the_name_and_channels_can_be_corrected(monkeypatch):
         await db.saved_searches.insert_one({"id": "old", "user_id": "ua", "name": "Before channels", "filters": {}, "alerts": True,
                                             "created_at": "2026-01-01T00:00:00+00:00"})
         change = lambda body, h=a: api.patch(f"{URL}/{sid}", headers=h, json=body)  # noqa: E731
-        return {"changed": (await change({"name": "  Polos  ", "channels": ["Email", "Push", "Email"]})).json()["saved_search"],
+        old = lambda body: api.patch(f"{URL}/old", headers=a, json=body)  # noqa: E731
+        # Every answer reads as the list does: an older search goes by Push, and one with no channels chosen keeps none.
+        answers = {"older": [(await old(body)).json()["saved_search"].get("channels") for body in ({"alerts": False}, {"name": "Before channels"})],
+                   "none": (await change({"alerts": False})).json()["saved_search"]["channels"]}
+        return {**answers, "changed": (await change({"name": "  Polos  ", "channels": ["Email", "Push", "Email"]})).json()["saved_search"],
                 "blank": (await change({"name": "   "})).status_code,
                 "someone else": (await change({"name": "Mine"}, b)).status_code,
                 "listed": {s["id"]: (s["name"], s["channels"]) for s in (await api.get(URL, headers=a)).json()["saved_searches"]},
                 "sid": sid}
 
     out = run(monkeypatch, scenario)
+    assert out["older"] == [["Push"], ["Push"]] and out["none"] == []
     assert (out["changed"]["name"], out["changed"]["channels"], out["changed"]["filters"]["q"]) == ("Polos", ["Email", "Push"], "polo")
     assert out["blank"] == 422 and out["someone else"] == 404
     assert out["listed"] == {"old": ("Before channels", ["Push"]), out["sid"]: ("Polos", ["Email", "Push"])}

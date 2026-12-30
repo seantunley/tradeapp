@@ -15,3 +15,4 @@ docs/modules/noc-status.md	| 2026-12-30 | {version} | Turn on offered where push
 docs/modules/outside-sales.md	| 2026-12-30 | {version} | Removing a linked buyer (#1613). Only the changed section was checked. |
 docs/modules/recon-estimates.md	| 2026-12-30 | {version} | A deleted workshop stays on the invoice that names it (#1613). Only the changed section was checked. |
 docs/architecture/reporting-architecture.md	| 2026-12-30 | {version} | An unanswered factory warranty never prints as expired (#1613). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | When a browser can't store that notifications are off (#1613). Only the changed section was checked. |

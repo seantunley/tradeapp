@@ -595,8 +595,13 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
     return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": await _send_invitation(base, email, token)}
 
 
+class InvitationAgain(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_version: int = Field(ge=0, strict=True)
+
+
 @router.post("/admin/regional-managers/{user_id}/invitation")
-async def resend_invitation(user_id: str, request: Request, current: dict = Depends(require_admin)):
+async def resend_invitation(user_id: str, payload: InvitationAgain, request: Request, current: dict = Depends(require_admin)):
     """Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611)."""
     from routes.auth import cancel_password_links, issue_password_link, too_many_links
 
@@ -606,6 +611,8 @@ async def resend_invitation(user_id: str, request: Request, current: dict = Depe
     await docstore.prepare(db, ["users", "audit_events", "password_resets"])
     async with docstore.transaction(db):
         target = await _lock_manager(user_id, request, current)
+        if target.get("scope_version", 0) != payload.scope_version:  # the address may have changed since it was confirmed
+            raise HTTPException(409, "Access has changed. Reopen the user and try again.")
         if target.get("active") is not True:
             raise HTTPException(409, "Restore this account before sending the link.")
         if target.get("invitation_pending") is not True:
