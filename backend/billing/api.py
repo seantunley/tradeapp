@@ -53,6 +53,10 @@ class PaymentIn(BaseModel):
     reference: str = Field(min_length=1, max_length=120)
 
 
+class ReverseIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=200)
+
+
 class HoldIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
 
@@ -155,6 +159,16 @@ async def add_payment(invoice_id: str, payload: PaymentIn, response: Response, c
     return await invoices.record_payment(invoice_id, payload.amount_cents, paid_on.isoformat(), payload.reference.strip(), current)
 
 
+@router.post("/admin/billing/invoices/{invoice_id}/payments/{payment_id}/reverse")
+async def reverse_payment(invoice_id: str, payment_id: str, payload: ReverseIn, response: Response,
+                          current: dict = Depends(require_admin)):
+    """Take back a payment recorded by mistake, with a reason. Kept on the invoice and on the audit trail."""
+    _no_store(response)
+    if len(payload.reason.strip()) < 3:
+        raise HTTPException(400, "Say why the payment is reversed.")
+    return await invoices.reverse_payment(invoice_id, payment_id, payload.reason.strip(), current)
+
+
 @router.get("/admin/billing/overdue")
 async def overdue(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
@@ -191,8 +205,10 @@ async def suspend(payer: str, response: Response, payload: Optional[HoldIn] = No
 
 @router.post("/admin/billing/payers/{payer}/reinstate")
 async def reinstate(payer: str, response: Response, current: dict = Depends(require_admin)):
+    """Also for a payer whose group or dealership was deleted while on hold (#1615)."""
     _no_store(response)
-    await _payer_known(payer)
+    if not PAYER.match(payer):
+        raise HTTPException(400, "A payer is grp-<group id> or dlr-<dealership id>.")
     await docstore.prepare(db, invoices.TABLES)
     async with docstore.transaction(db):
         hold = await suspension.state(payer)
@@ -227,7 +243,7 @@ async def admin_credits(response: Response, current: dict = Depends(require_admi
                                             {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
                                              "state": 1, "error": 1, "attempted_at": 1}).sort("at", -1).to_list(200)
     for r in asked:
-        r["cancellable"] = await credits.cancellable(r)
+        r["cancellable"] = credits.cancellable(r)
         r.pop("attempted_at", None)
     left = {r["payer"]: {"name": r["name"], "move_to": r["move_to"]} for r in await credits.left_behind()}
     return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
@@ -266,15 +282,15 @@ async def adjust_credits(payer: str, payload: AdjustIn, response: Response, curr
 
 @router.post("/admin/billing/credits/requests/{request_id}/cancel")
 async def cancel_credit_request(request_id: str, response: Response, current: dict = Depends(require_admin)):
-    """A credit request nothing will invoice any more, because its client was stopped before that. On the audit trail."""
+    """A credit request that was refused, or that has not been sent to Lago yet. On the audit trail."""
     _no_store(response)
     await docstore.prepare(db, credits.TABLES)
     async with clients.changing():  # billing can't be started for it meanwhile
         r = await db[credits.REQUESTS].find_one({"id": request_id}, {"_id": 0})
         if not r:
             raise HTTPException(404, "Request not found")
-        if not await credits.cancellable(r) or not await credits.cancel(r, current.get("id") or "admin"):
-            raise HTTPException(409, "This request can't be cancelled: it is still going to be invoiced, or it may already have an invoice.")
+        if not credits.cancellable(r) or not await credits.cancel(r, current.get("id") or "admin"):
+            raise HTTPException(409, "This request can't be cancelled: it was already sent to Lago, so it may have an invoice.")
     return {"ok": True}
 
 

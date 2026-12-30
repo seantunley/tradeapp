@@ -1,0 +1,1 @@
+docs/architecture/billing.md	| 2026-12-30 | {version} | A payment recorded by mistake can be reversed, any payer can be put on hold or reinstated from its client, the hold of a deleted client can be lifted, and a refused or unsent credit request can be cancelled (#1615). Only the changed sections were checked. |

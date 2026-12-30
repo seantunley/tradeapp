@@ -1,16 +1,18 @@
 /** Billing > Invoices: the list (by payer, state and issue date, newest first, a page at a time), one invoice with its
- *  lines, VAT, totals and part payments, and recording a payment made outside Lago (an EFT, say). */
+ *  lines, VAT, totals and part payments, recording a payment made outside Lago (an EFT, say), and reversing one that
+ *  was recorded by mistake (#1615). */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import FileText from "lucide-react-native/icons/file-text";
 import Plus from "lucide-react-native/icons/plus";
+import Undo2 from "lucide-react-native/icons/undo-2";
 import X from "lucide-react-native/icons/x";
 import { toast } from "@/src/components/feedback/toast";
 import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
-import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState, type Payment } from "./api";
 import { day, formatCents, paymentProblem, randsToCents, todaySast, when } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -70,11 +72,35 @@ function PaymentDialog({ inv, visible, onClose, onPaid }: { inv: Invoice; visibl
   );
 }
 
+function ReverseDialog({ inv, pay, onClose, onDone }: { inv: Invoice; pay: Payment | null; onClose: () => void; onDone: () => Promise<unknown> }) {
+  const [reason, setReason] = useState("");
+  const close = () => { setReason(""); onClose(); };
+  return (
+    <ActionDialog visible={!!pay} testPrefix="billing-reverse" title={`Reverse the payment of ${formatCents(pay?.amount_cents)}?`}
+      confirmLabel="Reverse payment" confirmDisabled={reason.trim().length < 3} onClose={close}
+      message={[`It is taken off invoice ${inv.number || inv.id}, and the client is told it was recorded by mistake.`,
+        inv.state === "paid" ? "The invoice is owed again, here and in Lago." : "",
+        inv.state === "paid" && inv.credits ? "Its credits are taken back, except any already used." : "",
+        inv.state === "paid" && inv.lifted_hold ? "This payment took the account off hold. If the invoice is still unpaid at the next daily check, it goes on hold again." : "",
+      ].filter(Boolean).join(" ")}
+      run={async () => {
+        if (!pay) return;
+        await send(`/invoices/${encodeURIComponent(inv.id)}/payments/${encodeURIComponent(pay.id)}/reverse`, "POST", { reason: reason.trim() });
+        toast.success("Payment reversed", `${formatCents(pay.amount_cents)} on ${inv.number || inv.id}`);
+        await onDone();
+      }}>
+      <Field label="Reason" value={reason} onChangeText={setReason} placeholder="Recorded on the wrong invoice" maxLength={200}
+        hint="Kept with the payment. The client doesn't see it." testID="billing-reverse-reason" />
+    </ActionDialog>
+  );
+}
+
 function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<string, string>; onChanged: () => Promise<unknown> }) {
   const { c, s } = useAdminUi();
   const read = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
   const { data, error, reload } = read;
   const [paying, setPaying] = useState(false);
+  const [reversing, setReversing] = useState<Payment | null>(null);
   const pdf = useAdminPdfOpener(id);
   if (!data) {
     return <Card><EmptyState icon={FileText} title={error ? "Couldn't load the invoice" : "Loading invoice…"} detail={error?.message} /></Card>;
@@ -143,12 +169,23 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
               <Text style={[s.td, { flex: 2 }]} numberOfLines={1}>{p.reference}</Text>
               <Text style={[s.td, { flex: 1.4, textAlign: "right" }]}>{formatCents(p.amount_cents)}</Text>
               <Text style={{ flex: 1.6, color: c.textSecondary, fontSize: 12, textAlign: "right" }}>Recorded {when(p.at)}</Text>
+              <View style={{ marginLeft: 10 }}>
+                <Button testID={`billing-payment-reverse-${p.id}`} icon={Undo2} size="small" label="Reverse"
+                  accessibilityLabel={`Reverse the payment of ${formatCents(p.amount_cents)}`} onPress={() => setReversing(p)} />
+              </View>
             </View>
           )) : <Text style={{ color: c.textSecondary, fontSize: 13 }}>No payments recorded.</Text>}
+          {(inv.reversed_payments ?? []).map((p) => (
+            <Text key={p.id + p.reversed_at} testID={`billing-reversed-${p.id}`} style={{ color: c.textSecondary, fontSize: 13 }}>
+              {`Reversed ${when(p.reversed_at)}: ${formatCents(p.amount_cents)}, ${p.reference}. ${p.reason}`}
+            </Text>
+          ))}
         </View>
       </View>
       <PaymentDialog inv={inv} visible={paying} onClose={() => setPaying(false)}
         onPaid={async () => { await Promise.all([reload(), onChanged()]); }} />
+      <ReverseDialog inv={inv} pay={reversing} onClose={() => setReversing(null)}
+        onDone={async () => { await Promise.all([reload(), onChanged()]); }} />
     </Card>
   );
 }

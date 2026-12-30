@@ -15,6 +15,8 @@ Report fee, never the subscription, and never expire.
   the admin is told as it happens and under Billing, Credits (left_behind), and moves them to who pays now (move).
   Nothing is ever moved by itself.
 - **Bundles.** An admin's list (name, credits, rand price excluding VAT, on or off) in `billing_settings` ("credit_bundles").
+- **Reversed payments (#1615).** Credits a reversed payment added are taken back as far as the balance still has them
+  (take_back). Those already used stay used: the invoice is owed again, and paying it adds only what was taken back.
 - **Requests.** A manager asks for a bundle: one `billing_credit_requests` row. The billing jobs loop turns it into a Lago
   one-off invoice off the request path (dunning.issue_credit_invoices); the invoice is then kept, drawn, sealed and
   emailed like every other invoice. Credits are added only when that invoice is paid in full, once: as it is paid
@@ -116,12 +118,29 @@ async def move(payer: str, to: str, n: int, key: str, by: str) -> tuple | None:
 
 
 async def purchased(inv: dict, by: str) -> int | None:
-    """A credit invoice has just been paid in full: its credits are added, once (`purchase:<invoice id>`)."""
+    """A credit invoice has just been paid in full: its credits are added, once (`purchase:<invoice id>`). Paid again
+    after a reversal, it adds what the reversal took back, once per reversal."""
     if not inv.get("credit_request") or not int(inv.get("credits") or 0):
         return None
-    got = await add(inv["payer"], int(inv["credits"]), f"purchase:{inv['id']}", "purchase", by, ref=inv["id"])
+    again, n = int(inv.get("reversals") or 0), inv.get("credits_back")
+    n = int(inv["credits"] if n is None else n)
+    got = await add(inv["payer"], n, f"purchase:{inv['id']}" + (f":{again}" if again else ""), "purchase", by,
+                    ref=inv["id"]) if n else None
     await db[REQUESTS].update_one({"id": inv["credit_request"]}, {"$set": {"state": "paid", "paid_at": now_utc()}})
     return got
+
+
+async def take_back(inv: dict, key: str, by: str, reason: str) -> int | None:
+    """The payment that added this credit invoice's credits was reversed (#1615): take them back, as many as the balance
+    still has, and wait for its payment again. Returns how many, or None when it is not a credit invoice."""
+    if not inv.get("credit_request") or not int(inv.get("credits") or 0):
+        return None
+    row = (await db[BALANCES].find_locked({"id": inv["payer"]}) or [{}])[0]  # locked: a charge can't use them meanwhile
+    n = min(int(row.get("balance") or 0), int(inv["credits"]))
+    if n:
+        await add(inv["payer"], -n, key, "adjust", by, ref=inv["id"], reason=reason)
+    await db[REQUESTS].update_one({"id": inv["credit_request"]}, {"$set": {"state": "invoiced", "paid_at": None}})
+    return n
 
 
 async def history(payer: str, limit: int = 20) -> list[dict]:
@@ -177,16 +196,14 @@ async def request(payer: str, bundle: dict, by: str | None, rid: str | None = No
     return public(row)
 
 
-async def cancellable(r: dict) -> bool:
-    """Nothing will ever invoice this request: it was never sent to Lago, Lago doesn't know its payer, and no started
-    client bills through it (the client was stopped before the request's invoice, #1499)."""
-    return r["state"] == "requested" and not r.get("attempted_at") and not await clients.billed_by(r["payer"]) \
-        and not await db[clients.COLL].find_one({"synced": r["payer"]}, {"_id": 0, "id": 1})
+def cancellable(r: dict) -> bool:
+    """A request that was never sent to Lago, or that was refused, so nothing will invoice it any more (#1615)."""
+    return r["state"] == "refused" or (r["state"] == "requested" and not r.get("attempted_at"))
 
 
 async def cancel(r: dict, by: str) -> bool:
     """False when the billing jobs took it to Lago meanwhile (dunning._credit_invoice): only one of the two can happen."""
-    done = await db[REQUESTS].update_one({"id": r["id"], "state": "requested", "attempted_at": None},
+    done = await db[REQUESTS].update_one({"id": r["id"], "$or": [{"state": "requested", "attempted_at": None}, {"state": "refused"}]},
                                          {"$set": {"state": "cancelled", "cancelled_at": now_utc(), "cancelled_by": by}})
     return bool(done.matched_count)
 

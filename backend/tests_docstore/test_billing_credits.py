@@ -428,8 +428,8 @@ def test_requests_that_cannot_go_ahead_never_hold_up_a_later_one(monkeypatch):
     assert len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")]) == 1  # Lago isn't asked for the others
 
 
-def test_only_a_request_nothing_will_invoice_can_be_cancelled(monkeypatch):
-    """Its client was stopped before Lago knew the payer. One still to be invoiced, or perhaps invoiced, stays."""
+def test_a_request_can_be_cancelled_until_it_is_sent_to_lago_or_once_it_was_refused(monkeypatch):
+    """One that Lago was asked for may have an invoice, so it stays, unless Lago refused it (#1499, #1615)."""
     fake = CreditLago()
 
     async def scenario(api, tokens, db):
@@ -441,11 +441,14 @@ def test_only_a_request_nothing_will_invoice_can_be_cancelled(monkeypatch):
         await docstore.prepare(db, credits.TABLES)
         bundle = {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}
         ask = {k: (await credits.request(p, bundle, "u"))["id"] for k, p in
-               (("stopped", "dlr-DA"), ("asked Lago", "dlr-DA"), ("in Lago", "dlr-DB"), ("starting", "dlr-DC"))}
+               (("stopped", "dlr-DA"), ("asked Lago", "dlr-DA"), ("in Lago", "dlr-DB"), ("starting", "dlr-DC"),
+                ("refused", "dlr-DB"))}
         await db[credits.REQUESTS].update_one({"id": ask["asked Lago"]}, {"$set": {"attempted_at": "2026-12-20T10:00:00+00:00"}})
+        await db[credits.REQUESTS].update_one({"id": ask["refused"]}, {"$set": {"attempted_at": "2026-12-20T10:00:00+00:00",
+                                                                                "state": "refused", "error": "HTTP 422"}})
         listed = (await api.get("/api/admin/billing/credits", headers=a)).json()["requests"]
         cancel = lambda rid, h=a: api.post(f"/api/admin/billing/credits/requests/{rid}/cancel", headers=h)  # noqa: E731
-        got = {k: (await cancel(ask[k])).status_code for k in ("asked Lago", "in Lago", "starting")}
+        got = {k: (await cancel(ask[k])).status_code for k in ("asked Lago", "in Lago", "starting", "refused")}
         got["dealer"] = (await cancel(ask["stopped"], auth(tokens["a"]))).status_code
         got["stopped"], got["twice"], got["unknown"] = [(await cancel(r)).status_code for r in (ask["stopped"], ask["stopped"], "cr-none")]
         await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": True, "synced": ["dlr-DA"]}})  # started again
@@ -456,12 +459,55 @@ def test_only_a_request_nothing_will_invoice_can_be_cancelled(monkeypatch):
         return ask, {r["id"]: (r["cancellable"], "attempted_at" in r) for r in listed}, got, reqs[ask["stopped"]], left
 
     ask, listed, got, req, left = with_app(monkeypatch, scenario)
-    assert listed == {ask["stopped"]: (True, False), ask["asked Lago"]: (False, False), ask["in Lago"]: (False, False),
-                      ask["starting"]: (False, False)}
-    assert got == {"asked Lago": 409, "in Lago": 409, "starting": 409, "dealer": 403, "stopped": 200, "twice": 409, "unknown": 404}
+    assert listed == {ask["stopped"]: (True, False), ask["asked Lago"]: (False, False), ask["in Lago"]: (True, False),
+                      ask["starting"]: (True, False), ask["refused"]: (True, False)}
+    assert got == {"asked Lago": 409, "in Lago": 200, "starting": 200, "refused": 200, "dealer": 403, "stopped": 200, "twice": 409,
+                   "unknown": 404}
+    assert left == []  # Lago was asked for the last one again, and it is invoiced now
     assert (req["state"], req["cancelled_by"], "invoice_id" in req) == ("cancelled", "adm", False) and ask["stopped"] not in left
-    assert ask["stopped"] not in {i.get("purchase_order_number") for i in fake.invoices.values()}
+    assert {i.get("purchase_order_number") for i in fake.invoices.values()} <= {ask["asked Lago"]}
     assert credits.REQUESTS not in governance.NOT_AUDITED  # so the change, and who made it, is on the audit trail
+
+
+@pytest.mark.parametrize("used, first_back", [(0, 10), (4, 6), (10, 0)])
+def test_reversing_a_credit_invoices_payment_takes_its_credits_back_and_paying_again_adds_only_those(monkeypatch, used, first_back):
+    """The credits already used stay used. However often it is paid and reversed, the client ends with what it paid for."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 10000}, "ua")
+        await open_invoice(db, credit_request=r["id"], credits=10)
+        a = auth(tokens["admin"])
+        base = "/api/admin/billing/invoices/inv-1/payments"
+        body = {"amount_cents": 11500, "paid_on": "2026-12-10", "reference": "EFT 1"}
+        out = []
+
+        async def pay():
+            got = await api.post(base, headers=a, json=body)
+            return got.status_code, got.json()["id"], await credits.balance("dlr-DA")
+
+        async def reverse(pid):
+            got = await api.post(f"{base}/{pid}/reverse", headers=a, json={"reason": "Wrong client"})
+            return got.json()["credits_taken"], await credits.balance("dlr-DA"), (await rows(db, credits.REQUESTS))[r["id"]]["state"]
+
+        code, pid, held = await pay()
+        out.append((code, held))
+        for n in range(used):
+            async with docstore.transaction(db):
+                assert await credits.use("dlr-DA", 1, f"charge-{n}", "vin_report", "ua")
+        out.append(await reverse(pid))
+        out.append((await pay())[2])
+        out.append(await reverse(pid))
+        out.append((await pay())[2])
+        ledger = await db[credits.LEDGER].find({"payer": "dlr-DA"}, {"_id": 0, "delta": 1}).to_list(None)
+        out.append(sum(x["delta"] for x in ledger))
+        mail = [x["payload"]["html"] for x in await outbox(db) if ":reversed:" in x["id"] and ":owner:" not in x["id"]]
+        return out, (await rows(db, credits.REQUESTS))[r["id"]]["state"], mail
+
+    out, state, mail = with_app(monkeypatch, scenario)
+    left = 10 - used
+    assert out == [(200, 10), (first_back, 0, "invoiced"), left, (left, 0, "invoiced"), left, left] and state == "paid"
+    assert len(mail) == 2 and ("off your balance" in mail[0]) is bool(first_back)
 
 
 def test_a_request_cancelled_as_the_jobs_take_it_is_never_invoiced(monkeypatch):

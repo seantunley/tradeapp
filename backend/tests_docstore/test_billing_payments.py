@@ -655,6 +655,168 @@ def test_a_manual_payment_marks_the_invoice_paid_reinstates_and_tells_lago(monke
     assert "R50.00" in html and "R115.00 (including VAT of R15.00)" in html and "Lago" not in html
 
 
+# ---------------------------------------------------------------- a payment reversed (#1615)
+
+BASE = "/api/admin/billing/invoices/inv-1/payments"
+
+
+async def _pay(api, a, amount, reference="EFT 1"):
+    got = await api.post(BASE, headers=a, json={"amount_cents": amount, "paid_on": "2026-12-10", "reference": reference})
+    assert got.status_code == 200, got.text
+    return got.json()["id"]
+
+
+async def _reverse(api, a, pid, reason="Wrong invoice"):
+    return await api.post(f"{BASE}/{pid}/reverse", headers=a, json={"reason": reason})
+
+
+def test_a_payment_recorded_by_mistake_is_reversed_everywhere_and_can_be_recorded_again(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        a, out = auth(tokens["admin"]), {}
+        part, rest = await _pay(api, a, 5000), await _pay(api, a, 6500, "EFT 2")
+        out["bad"] = [(await _reverse(api, a, rest, r)).status_code for r in ("", "   ")]
+        out["wrong"] = [(await _reverse(api, a, "pay-none")).status_code,
+                        (await api.post(f"/api/admin/billing/invoices/inv-9/payments/{rest}/reverse", headers=a,
+                                        json={"reason": "Wrong"})).status_code]
+        async with fake.lago() as lago:
+            await dunning.mark_paid(lago)
+            out["first"] = (await _reverse(api, a, rest)).json()
+            out["twice"] = (await _reverse(api, a, rest)).status_code
+            await dunning.mark_paid(lago)
+            out["again"] = await _pay(api, a, 6500, "EFT 2")  # the same details: not taken for a repeat
+            await dunning.mark_paid(lago)
+            await _reverse(api, a, part, "Typed twice")
+            await _reverse(api, a, out["again"])
+            await dunning.mark_paid(lago)
+        out["rest"] = rest
+        out["row"] = (await api.get("/api/admin/billing/invoices/inv-1", headers=a)).json()
+        out["listed"] = (await api.get("/api/admin/billing/invoices", headers=a)).json()["invoices"][0]
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        out["dealer"] = (await api.get("/api/billing/invoices/inv-1", headers=auth(tokens["a"]))).json()["invoice"]
+        out["mail"] = await outbox(db)
+        return out
+
+    out = with_app(monkeypatch, scenario)
+    assert out["bad"] == [422, 400] and out["wrong"] == [404, 404] and out["twice"] == 404
+    assert out["first"]["invoice"] == {"id": "inv-1", "state": "open", "paid_cents": 5000, "total_cents": 11500}
+    assert out["again"] == out["rest"]
+    assert fake.marked == [("inv-1", s) for s in ("succeeded", "pending", "succeeded", "pending")]
+    inv = out["row"]["invoice"]
+    assert (inv["state"], inv["paid_cents"], inv["paid_at"], inv["lago_mark"]) == ("open", 0, None, "done")
+    assert out["row"]["payments"] == []
+    assert [(p["amount_cents"], p["reason"], p["reversed_by"]) for p in inv["reversed_payments"]] == [
+        (6500, "Wrong invoice", "adm"), (5000, "Typed twice", "adm"), (6500, "Wrong invoice", "adm")]
+    for seen in (out["listed"], out["dealer"]):  # why, and by whom, is on the admin's invoice only
+        assert not {"reversed_payments", "reversals", "credits_back", "lifted_hold"} & set(seen)
+    client = [r["payload"] for r in out["mail"] if r["to"] == "pay@a.example"]
+    subjects = Counter(p["subject"] for p in client)
+    assert subjects == {"Payment received for TradeApp invoice TRA-inv-1": 3, "Payment reversed on TradeApp invoice TRA-inv-1": 3}
+    html = " ".join(p["html"] for p in client if "reversed" in p["subject"])
+    assert "R65.00" in html and "recorded by mistake" in html and "R115.00 is due on this invoice." in html
+    assert "Wrong invoice" not in html and "Lago" not in html
+    assert sum("Payment reversed on invoice" in r["payload"]["subject"] for r in out["mail"]) == 3  # the owner's
+
+
+def test_a_hold_the_reversed_payment_lifted_comes_back_at_the_next_daily_check(monkeypatch):
+    """And the client is told again. One an admin lifted stays off, whatever is paid and reversed later."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        a, out = auth(tokens["admin"]), []
+
+        async def held():
+            suspension.forget()
+            out.append(await suspension.on_hold("DA"))
+
+        await dunning.daily(sast("2026-12-21"))
+        await held()
+        pid = await _pay(api, a, 11500)
+        await held()
+        await _reverse(api, a, pid)
+        await held()  # not at once: the right payment is usually recorded next
+        await dunning.daily(sast("2026-12-22"))
+        await held()
+        assert (await api.post("/api/admin/billing/payers/dlr-DA/reinstate", headers=a)).status_code == 200
+        await _reverse(api, a, await _pay(api, a, 11500))
+        await dunning.daily(sast("2026-12-23"))
+        await held()
+        return out, sum("is on hold" in r["payload"]["subject"] and r["to"] == "pay@a.example" for r in await outbox(db))
+
+    assert with_app(monkeypatch, scenario) == ([True, False, False, True, False], 2)
+
+
+@pytest.mark.parametrize("told", ["before Lago is told", "while Lago refuses", "after Lago is told"])
+def test_a_late_paid_message_from_lago_never_undoes_a_reversal_but_a_new_payment_there_counts(monkeypatch, told):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await post(api, "invoice.created", lago_invoice())
+        a = auth(tokens["admin"])
+        pid = await _pay(api, a, 11500)
+        async with fake.lago() as lago:
+            await dunning.mark_paid(lago)
+            await _reverse(api, a, pid)
+
+            async def put(method, path, body=None, **kw):
+                assert body["invoice"]["payment_status"] == "pending"
+                if told == "while Lago refuses":
+                    raise lago_client.LagoRefused("HTTP 405")
+                return {"invoice": {"updated_at": "2026-12-10T09:00:00Z"}}
+            if told != "before Lago is told":
+                lago.ok = put
+                await dunning.mark_paid(lago)
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-10T08:00:00Z"))
+        late = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-11T08:00:00Z"))
+        new = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
+        return late, new, sum(":unpaid-refused:" in r["id"] for r in await outbox(db))
+
+    late, new, owner = with_app(monkeypatch, scenario)
+    assert late == "open" and new == ("paid" if told == "after Lago is told" else "open")
+    assert owner == (1 if told == "while Lago refuses" else 0)
+
+
+def test_a_payment_reversed_while_lago_is_being_told_is_still_told_to_lago(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await open_invoice(db)
+        a = auth(tokens["admin"])
+        pid = await _pay(api, a, 11500)
+        async with fake.lago() as lago:
+            ok = lago.ok
+
+            async def meanwhile(*args, **kw):
+                lago.ok = ok
+                assert (await _reverse(api, a, pid)).status_code == 200
+                return await ok(*args, **kw)
+            lago.ok = meanwhile
+            await dunning.mark_paid(lago)
+            waiting = await dunning.pending_lago()
+            await dunning.mark_paid(lago)
+        return waiting, fake.marked
+
+    assert with_app(monkeypatch, scenario) == (True, [("inv-1", "succeeded"), ("inv-1", "pending")])
+
+
+def test_a_part_payment_taken_off_an_invoice_lago_reported_paid_leaves_it_paid(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await post(api, "invoice.created", lago_invoice())
+        a = auth(tokens["admin"])
+        pid = await _pay(api, a, 5000)
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-10T08:00:00Z"))
+        return (await _reverse(api, a, pid)).json()["invoice"]
+
+    assert with_app(monkeypatch, scenario) == {"id": "inv-1", "state": "paid", "paid_cents": 0, "total_cents": 11500}
+
+
 # ---------------------------------------------------------------- reminders and holds
 
 def test_reminders_go_on_the_7th_and_the_14th_once_each(monkeypatch):
@@ -882,6 +1044,24 @@ def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):
     assert with_app(monkeypatch, scenario) == [200, 409, True, 404, 400, 200, False, 409]
 
 
+def test_a_client_says_who_is_on_hold_and_a_deleted_ones_hold_can_be_lifted(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA"]})
+        for p in ("grp-G1", "dlr-DA", "dlr-DB"):
+            assert (await api.post(f"/api/admin/billing/payers/{p}/suspend", headers=a)).status_code == 200
+        held = {c["id"]: c["on_hold"] for c in (await api.get("/api/admin/billing/clients", headers=a)).json()["clients"]}
+        await db.dealer_groups.delete_one({"id": "G1"})
+        await db.dealerships.delete_one({"id": "DB"})
+        gone = [(await api.post(f"/api/admin/billing/payers/{p}/reinstate", headers=a)).status_code
+                for p in ("grp-G1", "dlr-DB", "dlr-DB", "bogus")]
+        return held, gone, [h["id"] async for h in db.billing_holds.find({"active": True}, {"_id": 0, "id": 1})]
+
+    held, gone, left = with_app(monkeypatch, scenario)
+    assert held == {"grp-G1": ["grp-G1", "dlr-DA"], "dlr-DB": ["dlr-DB"]}
+    assert gone == [200, 200, 409, 400] and left == ["dlr-DA"]
+
+
 # ---------------------------------------------------------------- what a held dealership can do
 
 def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monkeypatch):
@@ -958,7 +1138,8 @@ def test_billing_off_changes_nothing(monkeypatch):
 ADMIN_ROUTES = [("get", "/api/admin/billing/invoices", None), ("get", "/api/admin/billing/invoices/inv-1", None),
                 ("post", "/api/admin/billing/invoices/inv-1/payments", {"amount_cents": 1, "paid_on": "2026-12-01", "reference": "x"}),
                 ("get", "/api/admin/billing/overdue", None), ("post", "/api/admin/billing/payers/dlr-DA/suspend", None),
-                ("post", "/api/admin/billing/payers/dlr-DA/reinstate", None)]
+                ("post", "/api/admin/billing/payers/dlr-DA/reinstate", None),
+                ("post", "/api/admin/billing/invoices/inv-1/payments/pay-none/reverse", {"reason": "Wrong invoice"})]
 
 
 def test_invoice_payment_and_hold_routes_are_for_admins_only(monkeypatch):
@@ -973,7 +1154,7 @@ def test_invoice_payment_and_hold_routes_are_for_admins_only(monkeypatch):
 
     out = with_app(monkeypatch, scenario)
     assert {v for k, v in out.items() if isinstance(k, tuple)} == {403} and set(out["anonymous"]) <= {401, 403}
-    assert out["admin"] == [200, 200, 200, 200, 200, 200] and out["payments"] == 1  # the admin's only
+    assert out["admin"] == [200, 200, 200, 200, 200, 200, 404] and out["payments"] == 1  # the admin's only
 
 
 def test_the_admin_list_is_the_newest_invoices_up_to_the_limit(monkeypatch):
