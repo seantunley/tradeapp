@@ -68,6 +68,28 @@ def test_an_admin_changes_their_own_name_and_mobile_and_a_dealer_cannot(monkeypa
     assert cleared == 200 and after["phone"] == "" and after["first_name"] == "Nia"
 
 
+def test_an_admin_edits_another_admins_name_and_mobile_after_a_fresh_second_factor(monkeypatch):
+    async def scenario(api, tokens, db):
+        await add_admin(db, "adm2", operator=False)
+        body = {"first_name": "Sam", "last_name": "Naidoo", "phone": "+27 82 555 0143"}
+        weak = (await api.patch(f"{STAFF}/adm2", headers=strong(age=3600), json=body)).status_code
+        dealer = (await api.patch(f"{STAFF}/adm2", headers=as_dealer(tokens), json=body)).status_code
+        saved = (await api.patch(f"{STAFF}/adm2", headers=strong(), json=body)).status_code
+        not_admin = (await api.patch(f"{STAFF}/ua", headers=strong(), json=body)).status_code
+        ignored = (await api.patch(f"{STAFF}/adm2", headers=strong(), json={"first_name": "Sam", "email": "x@example.com",
+                                                                          "role": "dealer"})).status_code
+        row = {r["id"]: r for r in (await api.get(STAFF, headers=strong())).json()["admins"]}["adm2"]
+        user = await db.users.find_one({"id": "adm2"}, {"_id": 0})
+        dealer_row = await db.users.find_one({"id": "ua"}, {"_id": 0, "dealer_info": 1})
+        return weak, dealer, saved, not_admin, ignored, row, user, dealer_row
+
+    weak, dealer, saved, not_admin, ignored, row, user, dealer_row = with_governance(monkeypatch, scenario)
+    assert weak == dealer == 403 and saved == ignored == 200 and not_admin == 404
+    assert (row["first_name"], row["last_name"], row["phone"]) == ("Sam", "Naidoo", "+27 82 555 0143")
+    assert user["role"] == "admin" and user["email"] != "x@example.com"
+    assert "0143" not in str(dealer_row)
+
+
 def test_the_last_security_operator_cannot_be_removed(monkeypatch):
     async def scenario(api, tokens, db):
         await add_admin(db, "adm2", operator=False)

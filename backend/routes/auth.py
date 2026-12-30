@@ -885,20 +885,15 @@ class SelfProfileUpdate(BaseModel):
     job_title: Optional[str] = None  # sent by older apps; never changed here
 
 
-@router.patch("/auth/me")
-async def update_me(payload: SelfProfileUpdate, current: dict = Depends(get_current_user)):
-    """An admin changes their own name and mobile number (#1610): nobody else can do it for them, and the cockpit's
-    test SMS goes to that number. Everyone else's details are kept by a TradeApp admin, so role, job title and contact
-    details stay auditable: they get 403."""
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Profile edits are managed by TradeApp administrators. "
-                                 "Please contact your TradeApp admin to update your details.")
+def admin_details(payload: SelfProfileUpdate) -> dict:
+    """The name and mobile number an admin's account may be given, as the fields to set (#1610). 422 when a name is
+    empty or the number can't be dialled, 400 when nothing was sent."""
     from notifications.channels.sms.bulksms import e164
     updates = {}
     for key in ("first_name", "last_name"):
         if (value := getattr(payload, key)) is not None:
             if not value.strip():
-                raise HTTPException(422, "Enter your first and last name.")
+                raise HTTPException(422, "Enter a first and last name.")
             updates[f"dealer_info.{key}"] = value.strip()
     if payload.phone is not None:
         phone = payload.phone.strip()
@@ -907,6 +902,17 @@ async def update_me(payload: SelfProfileUpdate, current: dict = Depends(get_curr
         updates["dealer_info.phone"] = phone
     if not updates:
         raise HTTPException(400, "No fields provided to update")
+    return updates
+
+
+@router.patch("/auth/me")
+async def update_me(payload: SelfProfileUpdate, current: dict = Depends(get_current_user)):
+    """An admin changes their own name and mobile number (#1610); the cockpit's test SMS goes to that number. Everyone
+    else's details are kept by a TradeApp admin, so role, job title and contact details stay auditable: they get 403."""
+    if current.get("role") != "admin":
+        raise HTTPException(403, "Profile edits are managed by TradeApp administrators. "
+                                 "Please contact your TradeApp admin to update your details.")
+    updates = admin_details(payload)
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": current["id"]}, {"$set": updates})
         await business_events.emit("user.changed", "An admin changed their own details: " + ", ".join(sorted(updates)),

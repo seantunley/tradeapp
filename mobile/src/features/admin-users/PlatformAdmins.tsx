@@ -12,6 +12,7 @@ import {
   Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
 } from "@/src/features/admin-shell/ui";
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
+import { AdminDetailsDialog } from "./AdminDetailsDialog";
 import { DeskStaff } from "./DeskStaff";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
 import { adminDay } from "@/src/features/admin-shell/dates";
@@ -29,11 +30,12 @@ function twoFactor(r: StaffRow): [string, Tone] {
 
 export default function PlatformAdmins() {
   const { c } = useAdminUi();
-  const { staff, loading, error, addAdmin, setOperator } = useAdminStaff();
+  const { staff, loading, error, reload, addAdmin, setOperator } = useAdminStaff();
   const [sort, setSort] = useState<Sort | null>(null);
   const [adding, setAdding] = useState(false);
   const [desk, setDesk] = useState(false);
   const [target, setTarget] = useState<StaffRow | null>(null);
+  const [editing, setEditing] = useState<StaffRow | null>(null);
 
   const columns: Column<StaffRow>[] = [
     { key: "name", label: "Admin", flex: 2, sortValue: (r) => r.name.toLowerCase(), render: (r) => (
@@ -50,11 +52,15 @@ export default function PlatformAdmins() {
         ) : null}
       </View>) },
     { key: "status", label: "Status", flex: 1, sortValue: (r) => r.status, render: (r) => <Badge label={STATUS[r.status][0]} tone={STATUS[r.status][1]} /> },
-    { key: "action", label: "", flex: 1.2, align: "right", render: (r) => r.me ? (
-      <Text style={{ color: c.textSecondary, fontSize: 12 }}>Another admin changes yours</Text>
-    ) : (
-      <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
-        variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />) },
+    { key: "action", label: "", flex: 2, align: "right", render: (r) => (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
+        {r.me ? (
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>Another admin changes your permission</Text>
+        ) : (
+          <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
+            variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />)}
+        <Button size="small" testID={`staff-edit-${r.id}`} label="Edit" accessibilityLabel={`Edit ${r.name}`} onPress={() => setEditing(r)} />
+      </View>) },
   ];
 
   const few = staff && staff.usable_operators < 2;
@@ -85,6 +91,7 @@ export default function PlatformAdmins() {
           {desk && <DeskStaff />}
         </View>}
       <AddAdminDialog visible={adding} onClose={() => setAdding(false)} onAdd={addAdmin} />
+      {editing ? <AdminDetailsDialog target={editing} onClose={() => setEditing(null)} onSaved={() => void reload()} /> : null}
       <OperatorDialog target={target} onClose={() => setTarget(null)} onChange={setOperator} />
     </View>
   );

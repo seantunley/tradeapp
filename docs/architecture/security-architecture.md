@@ -722,7 +722,7 @@ The help desk's page draws the normal sign-in form, so passwords, passkeys, the 
 
 ## An admin's own details (#1610)
 
-`PATCH /api/auth/me` lets an admin change their own first name, last name and mobile number, on their own account only. The email address, role, password and permissions can't be changed there. It asks for no fresh passkey or code, because the mobile number is never used to sign in or reset a password: it only receives the cockpit's test messages, which do ask for one. The change is recorded with the names of the fields, never the number.
+`PATCH /api/auth/me` lets an admin change their own first name, last name and mobile number, on their own account only. The email address, role, password and permissions can't be changed there. It asks for no fresh passkey or code, because the mobile number is never used to sign in or reset a password: it only receives the cockpit's test messages, which do ask for one. The change is recorded with the names of the fields, never the number. `PATCH /api/admin/staff/{user_id}` changes the same three fields on another admin's account, and needs a passkey or code used in the last 10 minutes.
 
 ## Revision history
 

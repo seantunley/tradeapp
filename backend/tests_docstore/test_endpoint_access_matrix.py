@@ -561,6 +561,7 @@ ACCESS = {
         POST /api/admin/ai/chatgpt/start
         PUT /api/admin/ai/settings
         POST /api/admin/staff
+        PATCH /api/admin/staff/{user_id}
         POST /api/backups/controls
         POST /api/helpdesk/staff
         PUT /api/helpdesk/staff/{user_id}

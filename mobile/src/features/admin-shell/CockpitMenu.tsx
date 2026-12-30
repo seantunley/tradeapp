@@ -8,7 +8,7 @@ import { storage } from "@/src/utils/storage";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { startVisibleRefresh } from "./visibleRefresh";
 import { AdminSidebar } from "./AdminSidebar";
-import { MyDetailsDialog } from "./MyDetailsDialog";
+import { AdminDetailsDialog } from "@/src/features/admin-users/AdminDetailsDialog";
 import type { AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
@@ -105,6 +105,6 @@ export function CockpitMenu({ active, navigate, attention = 0, rail = false, idl
       onLogout={onLogout}
       onMyDetails={() => setEditing(true)}
     />
-    {editing ? <MyDetailsDialog onClose={() => setEditing(false)} /> : null}
+    {editing ? <AdminDetailsDialog onClose={() => setEditing(false)} /> : null}
   </>);
 }

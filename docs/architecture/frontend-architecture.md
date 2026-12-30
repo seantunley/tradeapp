@@ -827,7 +827,7 @@ The gateway supplies only public headers to the [web origin](../../infrastructur
 
 [CockpitMenu](../../mobile/src/features/admin-shell/CockpitMenu.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
 
-The admin's name at the foot of the menu opens [MyDetailsDialog](../../mobile/src/features/admin-shell/MyDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. It is on the computer cockpit only.
+The admin's name at the foot of the menu opens [AdminDetailsDialog](../../mobile/src/features/admin-users/AdminDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. Edit beside an admin in Accounts > Platform admins opens the same dialog for that admin. Both are on the computer cockpit only.
 
 ```mermaid
 flowchart TD
