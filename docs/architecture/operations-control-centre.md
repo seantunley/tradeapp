@@ -713,6 +713,10 @@ The [isolated confirmation page](../../backend/routes/outside_guest.html) serves
 
 For [purchase requests](../modules/outside-sales.md), distinguish email delivery from a buyer decision. The manager report resolves terminal failures in the outside_purchase outbox channel even when the sale still says queued. Provider acceptance does not prove the buyer opened the message. Direct the manager to the sale for a controlled correction or replacement. Keep contact details, signed fragments, cookies, codes and submitted prices out of operational incident notes.
 
+## Two operators for an admin's account (#1611)
+
+In [Security](../../mobile/src/features/operations/views/ConfirmAction.tsx), an action on another admin's account asks which part you are doing. **I am approving it** records your approval of that one action for the operator you name, with a reason. **I am doing it** asks who approved it, then acts. The server checks the approval and lets it lapse after ten minutes. The same dialog opens from Lock, Sign out, Unlock and Release hold beside an admin in Accounts > Admins and platform users. With no other operator to ask it says so, and nothing can be sent. The list of admins is read once, when the dialog opens.
+
 ## Development inspection assistance · #1350 (PR #1349)
 
 Running costs now distinguishes inspection condition extraction, still-photo analysis and confirmed voice duration. The voice group records terminal provider counters and missing final readings; USD audio estimates are separate from token pricing and included in the current and production estimates. Unclassified voice time is priced conservatively. Cross-worker and crash reconciliation, per-vehicle attribution and provider/device testing are outstanding; do not infer invoice completeness from these figures. See [Inspection assistance](../modules/inspection-assistance.md) and [Running costs](../modules/running-costs.md).
