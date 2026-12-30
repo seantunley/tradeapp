@@ -45,7 +45,7 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
       ) : null}
       {tu.state !== "found" ? (
         <Callout tone="warn" title="No current TransUnion value">
-          {(tu.note ?? (tu.noCarForVin ? "TransUnion has no car for this VIN. Look the car up by its M&M code." : "TransUnion has not returned a trade value for this car."))
+          {(tu.note ?? (tu.noCarForVin ? "TransUnion has no car for this VIN." : "TransUnion has not returned a trade value for this car."))
             + (tu.state === "estimate" ? " Dealers see an estimate from the M&M code, year and model instead." : "")}
         </Callout>
       ) : null}
