@@ -270,7 +270,7 @@ function Screen() {
           style={({ pressed }) => [p.row, st.archive, pressed && { backgroundColor: HOME.base }]}>
           {deleted ? <NavIcon name="back" color={mint} size={18} /> : <Archive color={mint} size={18} />}
           <Text style={[p.label, p.grow]}>{deleted ? "Show active" : "Show deleted"}</Text>
-          <NavIcon name="chevron" color={HOME.hint} size={17} />
+          {deleted ? null : <NavIcon name="chevron" color={HOME.hint} size={17} />}
         </Pressable> : null}
         {canEdit && !deleted && list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
           <NavIcon name="info" color={HOME.hint} size={16} />
