@@ -226,7 +226,7 @@ Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../
 | service_record | Optional (#1569): `interval_km`, `done` (the services in the service book) and, when the first service isn't at the interval, `first_km`, all in km. Null when skipped. No table, index or migration |
 | paint_evidence, paint_quality, accident_damage, accident_damage_types, rim_size | Conditional damage attributes |
 | reconditioning_items, reconditioning_total_zar | Embedded lines, category/label, amount_zar, photo references; rounded sum |
-| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state; legacy boolean mirrors active |
+| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state, null when not answered; the legacy boolean is true for active, false for expired and null when not answered (#1613). Cars saved before that can hold false for a warranty nobody answered |
 | mileage, body_type, extras_fitted, extras_other, marked_panels | Validated extras and panel data; unseen excludes panels |
 | photos, thumbnail | Original/display manifest or legacy inline; lists must use small thumbnail |
 | status, price, price_notes, priced_at, market_analysis, market_analysis_at, tyre_estimate, tyre_estimate_at | Pricing and analysis, initially pending/null in builder; valuation adapter applies final fields |

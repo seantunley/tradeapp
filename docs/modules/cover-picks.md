@@ -221,6 +221,10 @@ Two rules changed before ranking starts; the ranking itself didn't. A car whose 
 
 The queue read on the cover page (`GET /api/cover/submissions?queue_only=1`) also returns the cars this agent saved for later. The desktop page can then show and change that mark, at the cost of one more small read per opening. My picks and its ranking are unchanged.
 
+## Saved search channels (#1613)
+
+Give cover's saved searches show their channels as they really work: a search with none reads "No messages, only shown in Alerts", and WhatsApp that can't be sent isn't counted ([filters.ts](../../mobile/src/redesign/give/filters.ts)). Matching, ranking and My picks are unchanged. Declining a cover without manager access is refused with who to ask.
+
 ## Revision history
 
 | Date | Change |

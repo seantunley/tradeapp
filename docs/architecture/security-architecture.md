@@ -720,6 +720,10 @@ The help desk's page draws the normal sign-in form, so passwords, passkeys, the 
 
 [The access list](../../backend/core/helpdesk_access.py) lets help desk accounts reach five more routes: registering and removing their own device, reading and changing their own notification switches, and opening one notification. Each works on the caller's own record, and a notification opens only for the people it was sent to. It holds a ticket number and an address, no ticket text; the ticket itself is still read through the ticket API with its role check and audit entry. Suspended or removed staff are left out when a notice is sent. Signing out, or being signed out remotely, removes the device as it does for dealers.
 
+## Who changes what, said on screen (#1613)
+
+No permission changed. The screens and refusals now name who can help: a manager at the dealership for what a manager may do, TradeApp support for manager access and for a dealer's own name, mobile number, email and VAT number. [Account routes](../../backend/routes/account.py) still refuse a manager-only change from other staff with 403. The app no longer offers it.
+
 ## An admin's own details (#1610)
 
 `PATCH /api/auth/me` lets an admin change their own first name, last name and mobile number, on their own account only. The email address, role, password and permissions can't be changed there. It asks for no fresh passkey or code, because the mobile number is never used to sign in or reset a password: it only receives the cockpit's test messages, which do ask for one. The change is recorded with the names of the fields, never the number. `PATCH /api/admin/staff/{user_id}` changes the same three fields on another admin's, a help desk user's or a regional manager's account, and needs a passkey or code used in the last 10 minutes.
@@ -813,4 +817,4 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ## Push turned on per device by the dealer (#1386)
 
-A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.
+A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before, unless push was turned off on it (**Turn off** in Profile, #1613). Turn off releases the device with its own token and secret, exactly as sign-out does. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.

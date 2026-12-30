@@ -599,6 +599,10 @@ How often a car is serviced is a list in the app, [serviceIntervals.ts](../../mo
 
 No environment setting. The permission lives in two committed files: `geolocation=(self)` in the [web policy](../../infrastructure/cloudflare/web/policy.json), and the `expo-location` entry in [app.json](../../mobile/app.json) with the sentence iOS shows. Background location and motion access are off.
 
+## Corrections to entered details have no setting (#1613)
+
+No setting, secret or switch is added. A factory warranty that wasn't answered is stored as not answered in both of its fields ([submission builder](../../backend/services/submission_builder.py)). `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` now also decide whether the app offers WhatsApp for a saved search. The dealer reads that it isn't available, never a setting's name.
+
 ## Revision history
 
 | Date | Version | Change |

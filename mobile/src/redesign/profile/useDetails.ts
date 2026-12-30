@@ -10,13 +10,15 @@ import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import type { DealershipInvoiceFields } from "@/src/features/profile/useProfile";
+import { managerOnly } from "./model";
 
 type Details = DealershipInvoiceFields & { vat_no?: string | null; province?: string | null };
 
 const FORM_KEYS = ["address", "contact_person", "contact_email", "contact_phone", "website", "bank_name",
   "bank_account_holder", "bank_account_no", "bank_branch_code", "bank_account_type", "bank_swift", "invoice_notes"] as const;
 
-export function useDetails(acting: string | null) {
+/** `manages`: false for staff, who save only the fields that are theirs (#1613). */
+export function useDetails(acting: string | null, manages = true) {
   const [dealership, setDealership] = useState<Details | null>(null);
   const [invoiceForm, setInvoiceForm] = useState<DealershipInvoiceFields>({});
   const [loaded, setLoaded] = useState<"loading" | "ok" | "failed">("loading");
@@ -50,8 +52,9 @@ export function useDetails(acting: string | null) {
   const saveInvoiceDetails = async () => {
     if (!canEdit || invoiceSaving) return;
     setInvoiceSaving(true);
+    const fields = manages ? invoiceForm : Object.fromEntries(Object.entries(invoiceForm).filter(([k]) => !managerOnly(k)));
     try {
-      const r: any = await apiFetch("/api/my-dealership", { method: "PATCH", headers, body: JSON.stringify(invoiceForm) });
+      const r: any = await apiFetch("/api/my-dealership", { method: "PATCH", headers, body: JSON.stringify(fields) });
       if (!mounted.current) return;
       show(r?.dealership ?? null);
       setInvoiceOpen(false);

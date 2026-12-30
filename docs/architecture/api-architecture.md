@@ -148,7 +148,7 @@ The vehicle report route still rejects an accident and claim history request wit
 | stats | 3 |
 | stock | 4 |
 | submissions | 28 |
-| suppliers | 4 |
+| suppliers | 5 |
 | support | 1 |
 | unregister-push | 1 |
 | vehicles | 2 |
@@ -495,7 +495,7 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 ### Saving a Give Cover search (#1499)
 
-`POST /api/cover/saved-searches` keeps one row per search. When the agent already has a search with the same filters, [the route](../../backend/routes/saved_searches.py) returns that row with its own id, gives it the name and channels just sent and turns its alerts on. The order the makes were picked in doesn't make a different search. The read, the comparison and the write share one lock per person, so a double tap or a second try after a lost answer can't store the search twice. Saving the same search again never meets the limit on saved searches; a new one still does. The request and response shapes are unchanged.
+`POST /api/cover/saved-searches` keeps one row per search. When the agent already has a search with the same filters, [the route](../../backend/routes/saved_searches.py) returns that row with its own id, gives it the name and channels just sent and turns its alerts on. The order the makes were picked in doesn't make a different search. The read, the comparison and the write share one lock per person, so a double tap or a second try after a lost answer can't store the search twice. Saving the same search again never meets the limit on saved searches; a new one still does. The request and response shapes are unchanged. `GET` also answers `whatsapp_off`: null when a WhatsApp alert can reach this person, otherwise one sentence for them to read (#1613). It names no setting. `PATCH` changes the name and the channels; a blank name is refused.
 
 ### Private vehicle search (#1385)
 
@@ -1315,6 +1315,14 @@ Everyone who sees a car's service history gets `service_record` with it: the own
 
 `GET /api/submissions/{id}` returns it to admins only. No answer to a dealer holds it, not even to the one who loaded the car: [`ADMIN_ONLY`](../../backend/core/cover_view.py) is removed from the owner's view, and the covering dealer's view is an allowlist without it.
 
+## Correcting what was entered (#1613)
+
+- **`POST /api/suppliers/{sid}/restore`** brings a deleted recon supplier back, for the managers who may delete it. `GET /api/suppliers?deleted=true` lists the deleted ones, for managers only. The plain list is unchanged.
+- **`PUT /api/recon/actuals/{submission_id}/{index}`** accepts a deleted workshop only when that invoice already names it. The answer's saved lines carry `supplier_name`.
+- **`POST /api/submissions/{id}/outside-confirmation`** takes the action `remove`. It answers 409, with what to do, while a request waits or after the buyer replied.
+- **`POST /api/helpdesk/tickets/{id}`** takes `category` from staff.
+- **A refusal for a missing manager right** says "Ask a manager at your dealership, or contact TradeApp support if you need manager access." (`ASK_MANAGER` in [auth.py](../../backend/core/auth.py)). Only TradeApp switches that access on.
+
 ## Advertising delivery stays off (#216)
 
 The [ads router](../../backend/routes/ads.py) has nine operations in the [endpoint inventory](../../API_REFERENCE.md). A signed-in request to `GET /api/ads/active` returns an empty list before reading inventory, including when light is omitted. Only an admin session or its valid image-specific grant can read the display image. Dealer requests receive 404 before conditional cache handling.
@@ -1442,7 +1450,7 @@ Numbers 61–160 hold advertiser profiles and 161–168 hold placement rates. Th
 
 ## External dealer confirmations (#991)
 
-The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal. The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
+The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal and for `remove`, which unlinks the buyer (#1613). The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
 
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 

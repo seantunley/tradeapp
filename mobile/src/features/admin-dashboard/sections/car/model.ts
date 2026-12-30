@@ -405,9 +405,11 @@ export function reconLines(s: Car): { lines: ReconLine[]; total: number } {
 
 export const planWord = (v: unknown) => (v === "active" ? "Active" : v === "expired" ? "Expired" : "Not recorded");
 
-/** Factory warranty from its status, or from the older yes/no answer. */
+/** Factory warranty from its status. The older yes/no answer counts only for a car from before the status:
+ *  beside an empty status it means nothing was answered (#1613). */
 export const warrantyStatus = (s: Car) =>
-  s.factory_warranty_status ?? (s.factory_warranty === true ? "active" : s.factory_warranty === false ? "expired" : null);
+  s.factory_warranty_status !== undefined ? s.factory_warranty_status
+    : (s.factory_warranty === true ? "active" : s.factory_warranty === false ? "expired" : null);
 
 // ---- Reports -----------------------------------------------------------------------------------------------------
 

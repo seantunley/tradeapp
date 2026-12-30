@@ -69,7 +69,7 @@ All paths below are relative to `/api/helpdesk`. The [request models](../../back
 | POST /tickets | Dealer ticket creation. An optional `Idempotency-Key` header (up to 100 characters) makes a repeat safe: the ticket's id is made from the dealer, the key and the message, so the same message sent again returns the ticket already opened, also at the daily limit (#1499). The app keeps one key per draft until it gets an answer. Send text as JSON. With an image, both creation and replies use multipart fields named `fields` (JSON) and `screenshot` (binary). |
 | GET /tickets | Own branch and requester, or staff queue. View filter, offset and 30 rows per page with counts. |
 | GET /updates and /agents | Staff receive a last-change timestamp or available assignees. |
-| GET or POST /tickets/{id} | Authorised thread read or versioned change. A conflict returns 409. A different dealer sees 404. |
+| GET or POST /tickets/{id} | Authorised thread read or versioned change. Staff can correct the category with the priority (#1613). A conflict returns 409. A different dealer sees 404. |
 | GET /tickets/{id}/attachments/{event} | Private JPEG with a fresh scope check and an audit entry. |
 | POST /tickets/{id}/issue, /preview, /link, /unlink or /sync | Managers create, preview the number and title, assign or replace a link, remove a link or check status. Link changes are internal events. Removing a link leaves the issue intact. |
 | GET or POST /staff and PUT /staff/{id} | Security operators list, create or change dedicated users. Writes require recent strong authentication and a reason. |
@@ -123,6 +123,12 @@ The desk's own wording spells the brand "TradeApp". Queues, replies and permissi
 ## Installed as its own app (#1554)
 
 In a browser the help desk installs separately from TradeApp, as "TradeApp Helpdesk" with a headset icon, and opens straight on the queue. Staff sign in and out at `/helpdesk`. Someone signed in with a dealer or admin account is told which account it is and can switch or open TradeApp. Roles, the second step, queues and the API are unchanged. See [the web app's architecture](../architecture/pwa-architecture.md) for how one site offers two apps, and why they share one sign-in on a device.
+
+## Correcting a ticket's category (#1613)
+
+Category sits beside Priority in the staff reply form. A change uses the same version check and adds a staff-only line to the ticket's history, such as "Category changed from general to bug". The dealer sees the corrected category, with no notice. A dealer can't change it.
+
+Only a bug or a feature request can hold an engineering issue. While one is linked, or its creation is not settled, the ticket can move between those two and nowhere else: any other category would leave a link that nobody could check, replace or remove. A manager removes the link first. The label on the GitHub issue is not changed. An unverified request never offers an engineering issue, whatever its category.
 
 ## Notifications for staff (#1562)
 

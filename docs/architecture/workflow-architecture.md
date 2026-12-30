@@ -876,6 +876,12 @@ The step shows one block for each service the car should have had by its mileage
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
 
+## Taking an answer or a buyer back (#1613)
+
+- **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.
+- **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
+- **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
+
 ## Advertising plan lifecycle (#216)
 
 An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. A second admin may approve a submitted campaign and reserve inventory at a frozen daily price. Pausing holds inventory and releasing frees it. The simulator uses current group membership and province to rotate eligible offers. Only explicit simulator sessions can create test impressions, engagements and clicks. No charge or order is created.

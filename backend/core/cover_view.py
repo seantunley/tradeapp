@@ -276,7 +276,10 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # dc9c53b88cbceffd: #1499 puts the market estimate behind the same claim; its prompt is now built in _market_analysis,
 # which the hash now covers too. Checked against main: only the function's name, its docstring and the claim changed, no
 # prompt text, field or vehicle data, so vehicle-only-9 still describes it.
-AI_PROMPT_SOURCE = "dc9c53b88cbceffd"
+# 57ae7df5a5773e16: #1613 writes "Not answered" on the factory warranty line of a car nobody answered it for, where it said
+# "Expired / None". Checked against main: that line's value only, from the app's fixed words; no field added, vehicle data
+# only, so vehicle-only-9 still describes it. A new version would only have stored estimates bought again.
+AI_PROMPT_SOURCE = "57ae7df5a5773e16"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).

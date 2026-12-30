@@ -18,7 +18,12 @@ import { reportCaught } from "@/src/utils/reportError";
 export const PUSH_DEVICE_KEY = "app.push.device_token";
 export const PUSH_SECRET_KEY = "app.push.device_secret";
 
-export type WebPushState = "unsupported" | "off-on-server" | "default" | "denied" | "on";
+/** Kept once push is turned off here (#1613). The browser still allows it, so without this the next start would turn it
+ *  on again. It is the device's, so it holds for whoever signs in here, until someone selects Turn on. */
+const PUSH_OFF_KEY = "app.push.turned_off";
+
+/** "off": turned off here in Profile. "default": never turned on, or lost. Both offer Turn on. */
+export type WebPushState = "unsupported" | "off-on-server" | "default" | "off" | "denied" | "on";
 
 const isWeb = Platform.OS === "web" && typeof window !== "undefined";
 
@@ -43,6 +48,7 @@ export async function webPushState(): Promise<WebPushState> {
   if (!reg) return "unsupported";
   if (!(await publicKey())) return "off-on-server";
   if (Notification.permission === "denied") return "denied";
+  if (await storage.secureGet<string>(PUSH_OFF_KEY, "")) return "off";
   if (Notification.permission !== "granted") return "default";
   if (!(await storage.secureGet<string>(PUSH_DEVICE_KEY, ""))) return "default";
   // A stored device token with no live subscription (the browser dropped it) is not "on": Turn on subscribes again (#1386).
@@ -75,14 +81,21 @@ async function subscribeAndRegister(): Promise<boolean> {
 /** From a tap: ask the browser, then subscribe. */
 export async function enableWebPush(): Promise<WebPushState> {
   const state = await webPushState();
-  if (state !== "default") return state;
-  if ((await Notification.requestPermission()) !== "granted") return Notification.permission === "denied" ? "denied" : "default";
+  if (state !== "default" && state !== "off") return state;
+  if ((await Notification.requestPermission()) !== "granted") return Notification.permission === "denied" ? "denied" : state;
+  // Storage answers false instead of throwing. Left behind, the mark would switch this device off again at the next start.
+  if (state === "off" && !(await storage.secureRemove(PUSH_OFF_KEY))) throw new Error("couldn't clear the turned-off mark");
   return (await subscribeAndRegister()) ? "on" : "unsupported";
 }
+
+/** Before the device is released: remember that it was turned off here, so a start or a sign-in leaves it off. False when
+ *  this browser couldn't store that: the next start turns it on again, so the person has to be told. */
+export const keepWebPushOff = () => storage.secureSet(PUSH_OFF_KEY, "1");
 
 /** At sign-in or start-up: re-register silently if this browser already allowed notifications. Never prompts. */
 export async function syncWebPush(): Promise<void> {
   if (!webPushSupported() || Notification.permission !== "granted") return;
+  if (await storage.secureGet<string>(PUSH_OFF_KEY, "")) return;
   try { await subscribeAndRegister(); } catch (caught) { reportCaught("register web push again")(caught); }
 }
 

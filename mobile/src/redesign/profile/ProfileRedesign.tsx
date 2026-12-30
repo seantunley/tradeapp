@@ -14,7 +14,8 @@ import { BillingPanel, HoldBanner } from "../billing/Billing";
 import { outstandingStamp, type Account } from "../billing/model";
 import { useBillingAccount, useInvoices, type Invoices } from "../billing/useBilling";
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
-import { cards, fullName } from "./model";
+import { BY_SUPPORT, cards, fullName, isManager } from "./model";
+import { SupportNote } from "./SupportNote";
 import { useDetails } from "./useDetails";
 import { PhoneProfile } from "./PhoneProfile";
 import { ReconPreference } from "../recon/preference";
@@ -28,12 +29,13 @@ function sections(v: ProfileView) {
   const c = cards(v.user!, v.dealership);
   // Only after a fresh load for this dealership, and never in a group's "all" view (useDetails).
   const edit = v.canEdit ? [{ label: "Edit", onPress: () => v.setInvoiceOpen(true) }] : [];
+  const managed = isManager(v.user) ? edit : []; // nothing on these cards is staff's to change (#1613)
   return [
-    <DetailCard key="c" title="Contact" rows={c.contact} testID="profile-contact" />,
-    <DetailCard key="i" title="Company invoice details" rows={c.invoice} testID="profile-invoice"
+    <DetailCard key="c" title="Contact" rows={c.contact} note={<SupportNote what={BY_SUPPORT.contact} />} testID="profile-contact" />,
+    <DetailCard key="i" title="Company invoice details" rows={c.invoice} note={<SupportNote what={BY_SUPPORT.invoice} />} testID="profile-invoice"
       actions={[{ label: v.invoiceDownloading ? "Preparing…" : "PDF", onPress: v.downloadInvoicePdf, disabled: v.invoiceDownloading }, ...edit]} />,
-    <DetailCard key="a" title="Business address" rows={c.address} actions={edit} testID="profile-address" />,
-    <DetailCard key="b" title="Banking" rows={c.banking} actions={edit} testID="profile-banking" />,
+    <DetailCard key="a" title="Business address" rows={c.address} actions={managed} testID="profile-address" />,
+    <DetailCard key="b" title="Banking" rows={c.banking} actions={managed} testID="profile-banking" />,
     <SecurityCard key="s" />,
     <NotificationsCard key="n" />,
     <Panel key="r" testID="profile-referral" style={{ flexGrow: 1 }}>
@@ -113,9 +115,10 @@ export function ProfileRedesign({ embedded = false, onLeave }: { embedded?: bool
 }
 
 function Screen({ acting, embedded, onLeave }: { acting: string | null; embedded: boolean; onLeave?: () => void }) {
+  const { user } = useAuth();
   const account = useBillingAccount().data;
   const invoices = useInvoices(outstandingStamp(account));
-  const v: ProfileView = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
+  const v: ProfileView = { ...useProfile({ details: false }), ...useDetails(acting, isManager(user)), account, invoices };
   const desk = useDesk();
   const router = useRouter();
   if (!v.user) return null;
