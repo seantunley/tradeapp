@@ -760,6 +760,12 @@ The export has a second page, `helpdesk.html`, written after preload-layouts.mjs
 
 Install the BulkSMS token in Cockpit > Notifications and switch SMS on there. The scan link uses it too, so `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` are only a fallback when no token is installed in the cockpit. `NOTIFICATIONS_ENABLED` must be `true`, as for email.
 
+## Two security operators for an admin's two-factor (#1611)
+
+- Before this release, check in Accounts, under Admins and platform users, that two admins are security operators and can sign in. With fewer, an admin who loses their phone or passkey can't have it reset in the cockpit.
+- Release the API first. A newer web app on an older API gets a validation error when an operator approves or does the reset, and nothing changes. An older web app never offered it for an admin.
+- Rolling the API back lets one admin reset another admin's two-factor again. Unused approvals lapse after ten minutes.
+
 ## Revision history
 
 | Date | Version | Change |

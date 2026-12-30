@@ -275,6 +275,10 @@ The [NOC overview](noc-status.md) counts open critical and high findings with on
 
 The board's labels spell the brand "TradeApp". The board fills the window, and the cockpit frame steps aside while it is open.
 
+## Resetting an admin's two-factor (#1611)
+
+An admin's two-factor is reset by two security operators, as Lock and Sign out are. It leaves three audit entries: `security.approval` from the operator who approved it, `security.reset-factors` with the reason, the approval's id and who gave it, and `auth.mfa_reset` with the number of passkeys removed. An `auth.mfa_reset` for an admin without the other two, after this release, needs investigating. For a dealer, a help desk user or a regional manager one admin does it, and only `auth.mfa_reset` is written.
+
 ## Revision history
 
 | Date | Version | Change |
