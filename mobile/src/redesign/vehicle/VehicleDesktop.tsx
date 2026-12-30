@@ -14,6 +14,7 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
+import { PoliceVin } from "../PoliceVin";
 import { Btn, Tag } from "../ui";
 import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
@@ -74,6 +75,7 @@ function Details({ x, now }: { x: VehicleScreen; now: number }) {
         ...(vin ? [{ label: "VIN", value: vin, code: true, span: 2 as const }] : []),
         ...(code ? [{ label: "M&M code", value: code, code: true }] : []),
       ]} />
+      <PoliceVin vin={x.sub?.vin} style={{ paddingTop: 12 }} />
       <MileageForAge sub={x.sub} now={now} />
     </Card>
     <Card title="Valuation timeline">

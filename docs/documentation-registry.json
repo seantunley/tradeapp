@@ -489,6 +489,7 @@
       "id": "frontend-architecture",
       "doc": "docs/architecture/frontend-architecture.md",
       "globs": [
+        "mobile/src/redesign/PoliceVin.tsx",
         "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",

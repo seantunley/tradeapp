@@ -23,6 +23,7 @@ import { sastLocaleString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
 import { km, reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { PoliceVin } from "../PoliceVin";
 import { Sheet } from "../Sheet";
 import { PublicBar } from "../support/PublicBar";
 import { C, HOME, LAYOUT, useDesk, vehicleColors as V } from "../tokens";
@@ -318,6 +319,7 @@ function Valuation({ data, now, active }: { data: Shared; now: number; active: b
             {!desk ? <><View style={[s.card, { padding: 11 }]}>{contact}</View>{video}</> : null}
             <Summary car={car} desk={desk} />
             <FoldDetails.Provider value>
+              <PoliceVin vin={car.vin} style={s.card} />
               <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
               <MileageIndicator sub={car} />
               <ConditionService sub={car} />
