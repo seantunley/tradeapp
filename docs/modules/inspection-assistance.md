@@ -12,9 +12,16 @@ An explicit [repair hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) s
 
 ```mermaid
 flowchart TD
-  A[Condition form] --> B{Voice mode}
-  B --> C[Guided walkthrough]
-  B --> D[Note-Taker]
+  A[Recon form] --> P[Load dealer preferences]
+  P --> B{Voice mode}
+  B --> T[Explicit start and voice ticket]
+  T --> U{Fresh session ready}
+  U -->|Yes| V[Claim daily greeting on account]
+  U -->|Resume| W[Keep current section]
+  V --> X[Wait for speech]
+  W --> X
+  X --> C[Guided walkthrough]
+  X --> D[Note-Taker]
   C --> M[Follow dealer language and switches]
   D --> M
   M --> E[Explicit finish]
@@ -30,6 +37,16 @@ flowchart TD
 
 The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
 
+## Dealer-led starts (#1634, in review)
+
+[Profile](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx) lets a dealer choose a first name, a one-word nickname or no spoken name, the starting language, pace and confirmation detail. Guided and Note-Taker modes share a [preference store](../../mobile/src/features/submit/inspectionModePreference.ts). The account mode takes precedence over a previous device choice. A failed mode write is temporary. Other edits require Save and show a retry message on failure. Auth changes invalidate pending results.
+
+[Session settings](../../backend/services/inspection_preferences.py) use the authenticated dealer, never a name from the voice request. The voice service receives the selected greeting name and optional year registered, make and model as a separate user message. These labels carry no instruction authority. A spoken name can occur in the private recording and transcript. The notice explains this before recording. No derivative, registration, VIN or report lookup is needed. Dealer speech can still contain identifying details. The account retains choices and the last start date, without a vehicle or conversation history.
+
+A fresh personalised session claims the local date at ticket acknowledgement. The conditional user update covers concurrent devices and dealerships. Before 12:00 in South Africa the salutation is “Good morning”, from 12:00 “Good afternoon” and from 18:00 “Good evening”. Later starts use “Hi”. A failed date write or two-second timeout also falls back to “Hi” and logs a generic warning. The browser sends the time-specific variation silently before enabling audio input. The day counts even if the dealer dictates immediately or disconnects after acknowledgement. Reopening retained notes supplies bounded history and skips the claim.
+
+Test a greeting, then a second start on another device with the same account. Test immediate dictation, a missing first name and the no-name choice. In guided mode ask what remains, correct a side, quote “two and a half grand” for a repair and request a read-back. Check for one R2,500 line on the corrected part. A noisy or conflicting statement can prompt one short question. Note-Taker leaves dictation uninterrupted. These are model instructions, so check spoken behaviour on real phones before rollout. The existing validation and dealer review remain necessary.
+
 ## Language and report checks (#1556)
 
 Submit and the API reject a remaining “Check description” number in any description or detailing note, including a panel-prefixed accessory. Drafts preserve these entries. Correct the wording in the form before submitting. An Other finding on a tyre exposes the description field without changing the tread or cost. A second dictation that cannot identify an existing named item keeps the first entry intact and shows the proposed amount under Captured observations for review.
@@ -38,7 +55,7 @@ Common workshop terms are checked first. The API also uses a [local word index](
 
 Shared English and Afrikaans words such as “glad” in “Band is glad” can hide untranslated text. The API asks the dealer to check these descriptions and keeps the price. Ordinary English such as “Bull bars bent” stays intact. The vocabulary check recognises doesn’t, won’t, isn’t, don’t, can’t and hasn’t with straight or curly apostrophes. It preserves the original English wording and still checks the rest of the description. It cannot distinguish every word shared between languages or verify the meaning of a translation.
 
-Both modes ask Ava to follow the dealer's last clear language or mix. The targets are English, Afrikaans, isiZulu, isiXhosa, isiNdebele, Sepedi, Sesotho, Setswana, siSwati, Tshivenda and Xitsonga. A borrowed car part name or a short answer need not change the conversation. Before the dealer speaks, a new session defaults to English. Resume uses the form's recent turns. There is no stored language profile. The recording and transcript stay in the original languages.
+Both modes ask Ava to follow the dealer's last clear language or mix. The targets are English, Afrikaans, isiZulu, isiXhosa, isiNdebele, Sepedi, Sesotho, Setswana, siSwati, Tshivenda and Xitsonga. A borrowed car part name or a short answer need not change the conversation. Automatic mode starts in English without language evidence. An explicit starting language applies to an ambiguous opening. Resume uses the form's recent turns. The recording and transcript stay in the original languages.
 
 The [language rules](../../backend/services/inspection_languages.py) supply the same short section and finish phrases to the session and browser. Only complete guide statements can trigger these controls. If a paraphrase is missed, select the section or tap Finish. Live finding previews still depend on recognised English confirmations. Final extraction uses the conversation even if a preview was missed.
 
@@ -48,7 +65,7 @@ Before rollout, have fluent speakers test each language in both modes on a phone
 
 ## One finish, one editable form (#1450)
 
-The [voice connection](../../mobile/src/features/submit/inspectionVoice.ts) uses the selected mode for the session. A new guided introduction or Note-Taker readiness greeting identifies Ava. The guided sequence has five sections – bodywork, interior, tyres and rims, mechanical and detailing. Skipping a section records progress only. The guide never certifies an untested section. Note-Taker leaves the order to the dealer. A pause in speech is not a finish instruction. The optional acknowledgment after a long silence is prompt guidance, with no guaranteed timing.
+The [voice connection](../../mobile/src/features/submit/inspectionVoice.ts) uses the selected mode for the session. Both modes wait for the dealer to greet Ava or begin observations. The guided sequence has five sections – bodywork, interior, tyres and rims, mechanical and detailing. Skipping a section records progress only. The guide never certifies an untested section. Note-Taker leaves the order to the dealer. A pause in speech is not a finish instruction. The optional acknowledgment after a long silence is prompt guidance, with no guaranteed timing.
 
 A tap on Finish or the closing cue after an explicit request to end the inspection stops the session. Both modes skip the spoken recap, approval of the transcript and separate Apply step. Guide replies provide context for short answers. They cannot create findings on their own. The transcript is limited to 12,000 characters. A reconnect can supply up to 80 recent turns and the current coverage, without a photo task. Hiding the page stops listening. The voice connection asks the browser to keep the screen on while a session is open (#1486), because a locked phone hides the page. It asks again after the camera or gallery closes and lets go when the session ends. A phone that refuses may still lock: an iPhone needs iOS 18.4 or later when TradeAPP runs from the home screen. The power button always locks the phone and ends the session. After an interrupted connection, the dealer can return to the notes still held by the form. Never treat a paused conversation as a completed inspection.
 

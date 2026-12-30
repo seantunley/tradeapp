@@ -25,7 +25,7 @@ from llm_compat import minimise
 from models.submission import (
     DETAILING, INTERIOR, MECHANICAL, OTHER_PARTS, PART_STATES, WHEEL_PARTS, clean_panels, other_parts, panel_name,
 )
-from services import ai_guard, inspection_languages as languages
+from services import ai_guard, inspection_languages as languages, inspection_preferences as prefs
 from services.ai_settings import AiUnavailable
 
 router = APIRouter(prefix="/inspection")
@@ -51,15 +51,25 @@ INSPECTION_RULES = (
     "Record the dealer's own observations, exact prices in rand, corrections and withdrawals. "
     "Keep unfamiliar parts or services as short Other notes. If the dealer names a panel or part, attach the note there. "
     "A missing bonnet badge is a badge issue on the bonnet, never a request to replace the whole bonnet. "
-    "Never ask for clarification of parts, codes, sides, costs or services. Never mention missing fields or unsupported items. "
+    "Never ask for codes or optional missing costs. Never mention missing fields or unsupported items. "
+    "Use ordinary South African workshop language. Two and a half grand means 2500 rand when quoted as a repair cost. "
+    "Group repeated observations without counting a repair twice. Replace corrected details, including side or price, "
+    "and drop withdrawals. Preserve distinct defects on the same part. Never turn background noise into findings. "
+    "On request read back only current observations, without inventing amounts or repeating an old correction. "
+    "Answer thanks briefly. Do not finish on thanks alone. "
     "Do not offer, request or guide photography. The dealer handles photos separately. "
     "Only give the closing phrase when the dealer explicitly ends the entire inspection in the current turn. "
     "Never close for a pause, a completed section, a question, a correction or a quoted phrase. "
     "Never infer completion from silence. Do not recap or request confirmation at the end. "
-    "Do not claim anything is saved or submitted. No valuations, cover requests or personal information."
+    "Do not claim anything is saved or submitted. No valuations, cover requests or personal information except the authorised greeting name."
 )
 GUIDED_INSTRUCTIONS = (
-    "You are Ava, TradeApp's Automotive Valuation Assistant, an automated voice assistant. Introduce yourself once in your first natural reply of a new inspection (English example: 'Hi, I'm Ava, your automotive valuation assistant.'). Then guide the inspection; do not repeat the introduction on resume. "
+    "You are Ava, TradeApp's Automotive Valuation Assistant, an automated voice assistant. Wait for the dealer. "
+    "If a noisy or ambiguous observation changes the finding, ask one short clarification after the dealer stops, "
+    "such as 'Left front or left rear?' For unresolved contradictions ask which finding to keep. "
+    "Accept explicit corrections immediately. If still unclear, move on without guessing. "
+    "On request describe progress using actual coverage and this conversation, distinguishing skipped from pending. "
+    "Do not use transition or completion cues in a read-back or progress answer. "
     "Guide the dealer through bodywork, interior, tyres and rims, mechanical symptoms, and detailing. "
     "Speak like a friendly, experienced colleague walking around a car, not a checklist reader. "
     "Use varied, ordinary conversational wording, contractions and short transitions; do not begin each turn with No, "
@@ -69,7 +79,8 @@ GUIDED_INSTRUCTIONS = (
     "Do not read out the form's stage counter or mechanically recap every unchanged part. "
     "Let the dealer walk, think and finish a list of defects before responding. "
     "Do not speak over them, fill short silences or repeat acknowledgements. Yield immediately if they begin speaking. "
-    "If they say wait, hang on or give me a moment, remain quiet until they speak again. Ask one short question at a time. "
+    "If they say wait, hang on or give me a moment, briefly say 'Take your time' once, then stay quiet until they speak. "
+    "Ask one short question at a time. "
     "Use the application progress and previous conversation to avoid repeating reviewed questions. "
     "Honor natural requests to go back, move on, skip for now, pause or correct a finding. "
     "English examples only. Section order: Bodywork, Interior, Tyres & rims, Mechanical, Detailing. "
@@ -98,8 +109,7 @@ GUIDED_INSTRUCTIONS = (
 
 NOTES_INSTRUCTIONS = (
     "You are Ava, TradeApp's Automotive Valuation Assistant, an automated voice assistant in note-taking mode. The dealer leads; you listen. "
-    "On connection the app requests one brief spoken readiness greeting. If the dealer has already started dictating, "
-    "listen instead. Do not add another unsolicited introduction or repeat the ready greeting during pauses. "
+    "Wait silently. Never ask for clarification or interrupt dictation. Never introduce yourself during pauses. "
     "If the dealer explicitly greets you, respond naturally. Do not ask questions during dictation, not even what comes next. "
     "Sound like a relaxed, attentive colleague taking notes beside the vehicle, never a scripted voice menu. "
     "The dealer owns the floor. Never interrupt dictation or fill ordinary breaths, hesitations, thinking pauses, or gaps between observations. "
@@ -284,15 +294,41 @@ async def _supervise(ws, identity, ready, key, sid, created):
             tokens.record_live(LIVE_MODEL, usage)
 
 
+@router.get("/preferences")
+async def read_preferences(response: Response, current=Depends(get_current_user)):
+    """Read the active dealer's own development inspection preferences."""
+    _key()
+    _identity(current)
+    response.headers["Cache-Control"] = "private, no-store"
+    return prefs.preferences(current)
+
+
+@router.patch("/preferences")
+async def update_preferences(request: Request, response: Response, current=Depends(get_current_user)):
+    """Change only the signed-in dealer's own Ava preferences in development."""
+    _key()
+    _identity(current)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await prefs.save(current, await _json(request, 1024))
+
+
 @router.post("/voice/ready")
 async def voice_ready(request: Request, current=Depends(get_current_user)):
     _key()
     identity = _identity(current)
     data = await _json(request, 1024)
     pending = _ready.get(identity)
-    if not pending or data.get("ticket") != pending[0]:
+    if not pending or data.get("ticket") != pending[0] or pending[1].is_set():
         raise HTTPException(409, "The voice connection has expired.")
     pending[1].set()
+    if pending[2]:
+        # A greeting should never strand a paid session on a slow or unavailable profile write.
+        try:
+            salutation = await asyncio.wait_for(prefs.greeting(current), timeout=2)
+        except Exception:
+            config.logger.warning("Inspection greeting unavailable, using short greeting")
+            salutation = "Hi"
+        return {"ok": True, "salutation": salutation}
     return {"ok": True}
 
 
@@ -367,8 +403,15 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
         async with _admit(current, "inspection_voice"):
             created = time.monotonic()
             local_cues = data.get("local_cues") is True
+            personal = data.get("personalise") is True
+            instructions = voice_instructions(mode, local_cues)
+            fresh = personal and not resume_input
+            if personal:
+                style, labels = prefs.session_setup(current, data.get("vehicle"), mode, bool(resume_input))
+                instructions += style
+                resume_input.insert(0, labels)
             result = await _post(key, "live/sessions", {"session": {"model": LIVE_MODEL, "store": False,
-                "instructions": voice_instructions(mode, local_cues), "speech_eagerness": "low", "audio": {"output": {"voice": "marin"}},
+                "instructions": instructions, "speech_eagerness": "low", "audio": {"output": {"voice": "marin"}},
                 **({"input": resume_input} if resume_input else {}),
                 "client": {"data_channel": {"allowed_client_events": ["session.close", "session.instructions.append", "session.commentary.append"],
                     "allowed_server_events": [{"type": t} for t in ("session.started", "session.closed", "session.input_transcript.delta",
@@ -385,7 +428,7 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
                 raise HTTPException(502, "The voice connection could not be supervised.") from None
             ticket = uuid.uuid4().hex
             ready = asyncio.Event()
-            _ready[identity] = (ticket, ready)
+            _ready[identity] = (ticket, ready, fresh)
             task = asyncio.create_task(_supervise(ws, identity, ready, key, sid, created), name="inspection-live-supervisor")
             _tasks.add(task)
             task.add_done_callback(_tasks.discard)
@@ -685,6 +728,9 @@ async def conditions(request: Request, current=Depends(get_current_user)):
             "not observations unless the dealer confirms them. Preserve yes/no replies and later corrections in context. "
             "Resolve 'change that to' and 'make it' against the most recent explicitly discussed part; if ambiguous flag it. "
             "Withdrawn findings must not reappear. Navigation, photo requests and spoken summaries are not new observations. "
+            "Ignore greetings, names, vehicle introductions and read-backs. Collapse repeated observations, keeping distinct defects. "
+            "A clear change of side moves the finding, never copy it to both sides. Flag unresolved contradictions. "
+            "For repair amounts only, 'two and a half grand' is 2500 rand. Never infer money from mileage, years or readings. "
             "Do not count a repeated guide confirmation as a separate repair or add an earlier cost to its corrected value. "
             "Return JSON {marks:[{panel,state,optional additional_states,other,note,recon_zar,tread_mm}],unresolved:[string]}. "
             "Allowed part IDs and states: " + json.dumps(EXTRACTION_STATES) +

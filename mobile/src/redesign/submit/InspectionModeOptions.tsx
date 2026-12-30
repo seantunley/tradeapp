@@ -29,7 +29,7 @@ export function InspectionModeOptions({ mode, onChange, disabled, saving, saveEr
       </View>
       {mode === item.mode ? <NavIcon name="check" size={18} color={HOME.surfaces.mint[0]} /> : null}
     </Pressable>)}
-    {saveError ? <Text style={[s.hint, { color: C.amber }]}>Choice active for now. Could not remember it on this device; tap again to retry.</Text> : null}
+    {saveError ? <Text style={[s.hint, { color: C.amber }]}>Choice active for now. Couldn’t save it to your account. Tap again to retry.</Text> : null}
   </View>;
 }
 const s = StyleSheet.create({

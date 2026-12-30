@@ -86,7 +86,8 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
 
 function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation: number }) {
   const { user } = useAuth();
-  const preference = useInspectionMode(user?.id);
+  const [availability, setAvailability] = useState<"loading" | "enabled" | "unavailable">("loading");
+  const preference = useInspectionMode(availability === "enabled" ? user?.id : undefined);
   const [sessionMode, setSessionMode] = useState<InspectionMode | null>(null);
   const mode = sessionMode ?? preference.mode;
   const isGuided = mode === "guided";
@@ -97,7 +98,6 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [spokenMarks, setSpokenMarks] = useState<MarkedPanel[]>(kept?.marks ?? []);
   const [findingsOpen, setFindingsOpen] = useState(false);
-  const [availability, setAvailability] = useState<"loading" | "enabled" | "unavailable">("loading");
   const [status, setStatus] = useState<Status>("idle");
   const [transcript, setTranscript] = useState(kept?.text ?? "");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
@@ -296,7 +296,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         else if (!detail && transcriptRef.current.trim()) setMessage(NOTES_HERE);
       }, blocked => { if (valid() && !closed) setPlaybackBlocked(blocked); },
       transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current) : undefined,
-      selectedMode, audio.capture);
+      selectedMode, audio.capture, { year: vm.yearRegistered, make: vm.make, model: vm.model });
       if (!valid() || closed) conn.close();
       else if (!conn.isClosed()) {
         voice.current = conn;
@@ -381,6 +381,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
             <Text style={s.sub}>Describe the vehicle’s condition and any repair costs. Ava fills in the form when you finish.</Text>
           </View>
         </View>
+        {preference.loadError ? <Text style={s.hint}>Couldn’t load your usual mode. Choose one below for this inspection.</Text> : null}
         <InspectionModeOptions mode={mode} onChange={preference.select} disabled={!preference.ready}
           saving={preference.saving} saveError={preference.saveError} />
       </>}
@@ -407,9 +408,10 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
               : preparing ? "Filling in the form…" : status === "listening" && audio.recording ? "Recording · Ava is listening" : STATUS_TEXT[status]}
           </Text>
         </View>
+        {status === "listening" && !transcript.trim() ? <Text style={s.sub}>Say “Hi” to Ava or start describing the vehicle.</Text> : null}
         {ready ? <>
           <Text style={s.sub}>Your voice and Ava’s are recorded and saved privately with this vehicle. Audio is processed externally for up to five minutes.</Text>
-          <Text style={s.hint}>Get everyone’s permission before recording. Keep personal details out of the conversation.</Text>
+          <Text style={s.hint}>Your greeting name and vehicle year, make and model may also be shared for this call. Change your name setting in Profile. Get everyone’s permission before recording. Keep personal details out of the conversation.</Text>
           {transcript.trim() ? <GuideButton primary label="Finish and fill form" onPress={finish} testID="inspection-finish-retained" /> : null}
           {!atLimit ? <GuideButton primary={!transcript.trim()} icon="chat" label={transcript.trim() ? "Agree and resume recording" : "Agree and start recording"}
             onPress={() => { void startVoice(); }} disabled={!audio.capture || !preference.ready || preference.saving || audio.saving || !!audio.retry} testID="inspection-start-voice" /> : null}
