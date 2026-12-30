@@ -1,0 +1,64 @@
+// node website/check.mjs: builds the website and fails on anything a visitor would trip over, or that our rules forbid.
+import { spawnSync } from "node:child_process";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { dirname, extname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dist = join(here, "dist");
+const problems = [];
+const say = (page, text) => problems.push(`${page}: ${text}`);
+const build = (args, env) => spawnSync(process.execPath, [join(here, "build.mjs"), ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+const all = (text, pattern) => [...text.matchAll(pattern)].map(match => match[1]);
+
+// A production build needs a sign-in address, and refuses while any legal page is still a draft.
+const sources = await Promise.all((await readdir(join(here, "src/pages"))).map(name => readFile(join(here, "src/pages", name), "utf8")));
+const drafts = sources.filter(text => /^draft: /m.test(text)).length;
+if (build(["--production"], { APP_URL: "" }).status === 0) say("build", "--production worked without APP_URL");
+const live = build(["--production"], { APP_URL: "https://app.example" });
+if ((live.status === 0) !== (drafts === 0)) say("build", `--production ${live.status === 0 ? "worked" : "failed"} with ${drafts} draft pages. ${live.stderr}`);
+
+const preview = build([], { APP_URL: "https://app.example" });
+if (preview.status !== 0) { console.error(preview.stderr); process.exit(1); }
+
+const files = (await readdir(dist, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
+  .map(entry => "/" + relative(dist, join(entry.parentPath, entry.name)).replaceAll("\\", "/"));
+const pages = new Map();
+for (const file of files.filter(name => extname(name) === ".html")) pages.set(file.replace(/index\.html$/, ""), await readFile(join(dist, file), "utf8"));
+const ids = new Map([...pages].map(([path, html]) => [path, all(html, /\sid="([^"]+)"/g)]));
+
+const legal = ["/privacy/", "/terms/", "/trust-report-terms/", "/cookies/", "/access-to-information/"];
+// Dealers and customers never read these words (CLAUDE.md). The privacy policy is the app's own text, so it is left out.
+const banned = /\b(AI|ChatGPT|OpenAI|Gemini|artificial intelligence|language model|Kredo|OutVIN|CarTrust|Bimmervin|mbtools|Vincario|submissions?|buy-in)\b/gi;
+
+for (const [path, html] of pages) {
+  const once = (pattern, name) => { const n = html.match(pattern)?.length ?? 0; if (n !== 1) say(path, `${n} ${name}, not 1`); };
+  once(/<h1[\s>]/g, "main headings");
+  if (!/<title>[^<]+<\/title>/.test(html.split("</head>")[0])) say(path, "no title");
+  once(/<meta name="description" content="[^"]+"/g, "descriptions");
+  for (const id of new Set(ids.get(path).filter((id, i, list) => list.indexOf(id) !== i))) say(path, `two elements share the id "${id}"`);
+  if (/\sstyle="|<style|\son[a-z]+="|<script(?![^>]*\ssrc=)(?![^>]*ld\+json)/.test(html)) say(path, "inline style or script, which the security policy blocks");
+  for (const tag of html.match(/<img\b[^>]*>/g) ?? []) if (!/\salt="/.test(tag) || !/\swidth="/.test(tag) || !/\sheight="/.test(tag)) say(path, `picture without alt, width or height: ${tag.slice(0, 90)}`);
+  for (const link of [...all(html, /\s(?:href|src|poster)="(\/[^"]*)"/g), ...all(html, /\ssrcset="([^"]+)"/g).flatMap(set => set.split(",").map(part => part.trim().split(" ")[0]))]) {
+    const [target, anchor] = link.split("#");
+    if (!pages.has(target) && !files.includes(target)) say(path, `link to nothing: ${link}`);
+    else if (anchor && !ids.get(target)?.includes(anchor)) say(path, `no "${anchor}" on ${target}`);
+  }
+  for (const anchor of all(html, /\shref="#([^"]+)"/g)) if (!ids.get(path).includes(anchor)) say(path, `no "${anchor}" on this page`);
+  for (const outside of all(html, /<(?:script|img|source|audio|video|iframe|link rel="(?:stylesheet|preload)")[^>]*\s(?:src|href)="(https?:[^"]+)"/g)) say(path, `loads ${outside} from another site`);
+  if (!html.includes('href="https://app.example/login"')) say(path, "no Sign in link");
+  const footer = html.slice(html.indexOf("<footer"));
+  for (const page of legal) if (!footer.includes(`href="${page}"`)) say(path, `${page} is not in the footer`);
+  if (path !== "/privacy/") {
+    const words = html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ");
+    for (const word of new Set(words.match(banned) ?? [])) say(path, `says "${word}"`);
+  }
+}
+
+// What a first visit to the home page downloads before any picture.
+let first = Buffer.byteLength(pages.get("/"));
+for (const name of new Set([...pages.get("/").matchAll(/"(\/assets\/[^"]+\.(?:css|js|woff2))"/g)].map(match => match[1]))) first += (await stat(join(dist, name))).size;
+if (first > 200_000) say("/", `${first} bytes of page, style, script and fonts; keep it under 200 000`);
+
+if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
+console.log(`${pages.size} pages checked, ${drafts} still drafts. First visit, before pictures: ${Math.round(first / 1000)} kB uncompressed.`);
