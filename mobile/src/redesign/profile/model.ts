@@ -15,9 +15,16 @@ export const initials = (u: User) =>
 
 export const fullName = (u: User) => `${u.dealer_info?.first_name ?? ""} ${u.dealer_info?.last_name ?? ""}`.trim() || u.email;
 
+/** Managerial rights at their dealership (the server's is_manager). */
+export const isManager = (u: User | null | undefined) => !!(u?.is_manager ?? u?.is_pricing_agent);
+
+/** The company details only a manager saves (the server's rule, routes/account.py): bank details, address, email, notes. */
+export const managerOnly = (key: string) => key.startsWith("bank_") || ["address", "contact_email", "invoice_notes"].includes(key);
+export const MANAGER_NOTE = "Only a manager at your dealership can change the greyed-out fields.";
+
 /** "Manager · gives cover": the user's rights at their dealership. */
 export function roleLine(u: User) {
-  const manager = u.is_manager ?? u.is_pricing_agent;
+  const manager = isManager(u);
   const gives = u.is_cover_agent ?? u.is_pricing_agent;
   return `${manager ? "Manager" : "Dealer"}${gives ? " · gives cover" : ""}`;
 }

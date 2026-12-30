@@ -15,7 +15,7 @@ import { NotificationsCard, SecurityCard } from "./cards";
 import { InspectionAssistantSetting } from "./InspectionAssistantSetting";
 import { ReconPreference } from "../recon/preference";
 import { ListingRating } from "./ListingRating";
-import { BY_SUPPORT, cards, fullName, initials, NOT_SET, roleLine, type Row } from "./model";
+import { BY_SUPPORT, cards, fullName, initials, isManager, NOT_SET, roleLine, type Row } from "./model";
 import { SupportNote } from "./SupportNote";
 import type { ProfileView } from "./ProfileRedesign";
 
@@ -66,10 +66,11 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
   const name = fullName(user);
   const c = cards(user, v.dealership);
   const edit = v.canEdit ? () => v.setInvoiceOpen(true) : undefined;
+  const managed = isManager(user) ? edit : undefined; // nothing in these two is staff's to change (#1613)
   const groups = [
-    { id: "invoice", title: "Company invoice details", Icon: Building, rows: c.invoice },
-    { id: "address", title: "Business address", Icon: MapPin, rows: c.address },
-    { id: "banking", title: "Banking", Icon: Landmark, rows: c.banking },
+    { id: "invoice", title: "Company invoice details", Icon: Building, rows: c.invoice, edit },
+    { id: "address", title: "Business address", Icon: MapPin, rows: c.address, edit: managed },
+    { id: "banking", title: "Banking", Icon: Landmark, rows: c.banking, edit: managed },
   ];
   return (
     <Page testID="profile-phone" style={p.page}>
@@ -112,7 +113,7 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
             <Text role="alert" style={[p.small, p.grow]}>Couldn’t load dealership details.</Text>
             <Btn small label="Retry" onPress={v.retryDetails} testID="profile-details-retry" />
           </View>
-          : groups.map(({ id, title, Icon, rows }) => {
+          : groups.map(({ id, title, Icon, rows, edit }) => {
             const empty = rows.every(row => row.v === NOT_SET);
             const summary = id === "banking" ? rows[0].v : rows.find(row => row.v !== NOT_SET)?.v;
             return (
