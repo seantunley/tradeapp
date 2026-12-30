@@ -14,7 +14,8 @@ import { BillingPanel, HoldBanner } from "../billing/Billing";
 import { outstandingStamp, type Account } from "../billing/model";
 import { useBillingAccount, useInvoices, type Invoices } from "../billing/useBilling";
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
-import { cards, fullName } from "./model";
+import { BY_SUPPORT, cards, fullName } from "./model";
+import { SupportNote } from "./SupportNote";
 import { useDetails } from "./useDetails";
 import { PhoneProfile } from "./PhoneProfile";
 import { ReconPreference } from "../recon/preference";
@@ -29,8 +30,8 @@ function sections(v: ProfileView) {
   // Only after a fresh load for this dealership, and never in a group's "all" view (useDetails).
   const edit = v.canEdit ? [{ label: "Edit", onPress: () => v.setInvoiceOpen(true) }] : [];
   return [
-    <DetailCard key="c" title="Contact" rows={c.contact} testID="profile-contact" />,
-    <DetailCard key="i" title="Company invoice details" rows={c.invoice} testID="profile-invoice"
+    <DetailCard key="c" title="Contact" rows={c.contact} note={<SupportNote what={BY_SUPPORT.contact} />} testID="profile-contact" />,
+    <DetailCard key="i" title="Company invoice details" rows={c.invoice} note={<SupportNote what={BY_SUPPORT.invoice} />} testID="profile-invoice"
       actions={[{ label: v.invoiceDownloading ? "Preparing…" : "PDF", onPress: v.downloadInvoicePdf, disabled: v.invoiceDownloading }, ...edit]} />,
     <DetailCard key="a" title="Business address" rows={c.address} actions={edit} testID="profile-address" />,
     <DetailCard key="b" title="Banking" rows={c.banking} actions={edit} testID="profile-banking" />,

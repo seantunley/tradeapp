@@ -15,7 +15,8 @@ import { NotificationsCard, SecurityCard } from "./cards";
 import { InspectionAssistantSetting } from "./InspectionAssistantSetting";
 import { ReconPreference } from "../recon/preference";
 import { ListingRating } from "./ListingRating";
-import { cards, fullName, initials, NOT_SET, roleLine, type Row } from "./model";
+import { BY_SUPPORT, cards, fullName, initials, NOT_SET, roleLine, type Row } from "./model";
+import { SupportNote } from "./SupportNote";
 import type { ProfileView } from "./ProfileRedesign";
 
 type Section = {
@@ -96,6 +97,7 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
           <NavIcon name="phone" color={C.green} size={18} />
           <Text selectable style={[p.small, p.grow]}>{user.dealer_info.phone}</Text>
         </View> : null}
+        <SupportNote what={BY_SUPPORT.contact} />
       </PhoneCard>
       {reporting}
       <View style={p.row}>
@@ -117,6 +119,7 @@ export function PhoneProfile({ v, reporting, danger }: { v: ProfileView; reporti
               <SectionRow key={id} id={`profile-${id}`} title={title} icon={<Icon color={C.paper} size={19} />}
                 summary={summary === NOT_SET ? undefined : summary} onAdd={empty ? edit : undefined} last={id === "banking"}>
                 <Details title={title} rows={rows} edit={edit} />
+                {id === "invoice" ? <SupportNote what={BY_SUPPORT.invoice} /> : null}
               </SectionRow>
             );
           })}
