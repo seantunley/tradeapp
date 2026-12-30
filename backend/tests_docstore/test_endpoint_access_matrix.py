@@ -301,6 +301,7 @@ ACCESS = {
         POST /api/submissions/{sub_id}/reconditioning/{index}/supplier
         DELETE /api/suppliers/{sid}
         PUT /api/suppliers/{sid}
+        POST /api/suppliers/{sid}/restore
         """),
     "the person whose it is": (("dealer",), """
         DELETE /api/drafts/{draft_id}
