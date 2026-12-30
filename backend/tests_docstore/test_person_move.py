@@ -204,3 +204,63 @@ def test_a_move_racing_another_move_or_a_switch_off(monkeypatch):
     two, moved, switched, active = run(monkeypatch, scenario)
     assert two == [200, 409]
     assert switched == 200 and moved in (200, 409) and active == 0
+
+
+def test_restored_drafts_open_only_at_the_dealership_they_were_made_at(monkeypatch):
+    """Review of #1624: a restore put the old dealership's drafts back under the person's new one."""
+    async def scenario(api, tokens, db):
+        import trash
+        _audited(monkeypatch, db)
+        admin, b = auth(tokens["admin"]), auth(tokens["b"])
+        made = [(await api.post("/api/drafts", headers=b, json={"label": n, "data": {"make_name": "Toyota"}})).json()["draft"]["id"]
+                for n in ("kept", "discarded")]
+        assert (await api.delete(f"/api/drafts/{made[1]}", headers=b)).status_code == 200  # before the move, by the dealer
+        assert (await api.post(MOVE, headers=admin, json=TO_A)).status_code == 200
+        entries = await db.trash.find({"collection": "submission_drafts"}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(None)
+        for e in entries:
+            assert await trash.restore(db, e["id"])
+
+        async def session():
+            return auth((await api.post("/api/auth/login", json={"email": "b@example.com", "password": "Correct-Horse-1"})).json()["token"])
+
+        async def seen(h):
+            listed = {d["id"] for d in (await api.get("/api/drafts", headers=h)).json()["drafts"]}
+            opened = [(await api.get(f"/api/drafts/{i}", headers=h)).status_code for i in made]
+            edited = [(await api.post("/api/drafts", headers=h, json={"id": i, "data": {"make_name": "BMW"}})).status_code for i in made]
+            return listed, opened, edited
+        away = await seen(await session())
+        gone = (await api.delete(f"/api/drafts/{made[0]}", headers=await session())).status_code
+        assert (await api.post(MOVE, headers=admin, json={"dealership_id": "DB", "from_dealership_id": "DA"})).status_code == 200
+        # The move back took nothing of DB's: both drafts were swept with them, and a restore gives them back here.
+        for e in await db.trash.find({"collection": "submission_drafts"}, {"_id": 0, "id": 1}).to_list(None):
+            assert await trash.restore(db, e["id"])
+        return made, [e["dealership_id"] for e in entries], away, gone, await seen(await session())
+
+    made, sites, away, gone, home = run(monkeypatch, scenario)
+    assert sites == ["DB", "DB"]
+    assert away == (set(), [404, 404], [404, 404]) and gone == 404
+    assert home == (set(made), [200, 200], [200, 200])
+
+
+def test_a_draft_still_saving_when_its_owner_is_moved_is_refused(monkeypatch):
+    """Review of #1624: its photos are stored before the save's own transaction, and the move finishes in between."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        _audited(monkeypatch, db)
+        admin, b = auth(tokens["admin"]), auth(tokens["b"])
+        staged, moved = asyncio.Event(), asyncio.Event()
+        stage = photo_store.stage
+
+        async def slow(prepared, *a, **k):
+            await stage(prepared, *a, **k)
+            staged.set()
+            await moved.wait()
+        monkeypatch.setattr(photo_store, "stage", slow)
+        saves = [asyncio.create_task(api.post("/api/drafts", headers=b, json={"data": {"make_name": "Toyota"}})),
+                 asyncio.create_task(api.post("/api/drafts/checkpoint", headers=b, json={"data": {}, "create_key": "first-save-1"}))]
+        await asyncio.wait_for(staged.wait(), 20)
+        move = await api.post(MOVE, headers=admin, json=TO_A)
+        moved.set()
+        return move.status_code, [(await s).status_code for s in saves], await db.submission_drafts.count_documents({})
+
+    assert run(monkeypatch, scenario) == (200, [401, 401], 0)

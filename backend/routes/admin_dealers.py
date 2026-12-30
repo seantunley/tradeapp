@@ -821,6 +821,9 @@ async def admin_move_dealer(dealer_id: str, payload: DealerMove, request: Reques
         if old:  # rows from before dealerships belong to whoever made them (tenancy.owns): name the dealership they were made at
             for coll, owner in (("submissions", "dealer_id"), ("stock_items", "dealer_id"), ("vin_report_orders", "user_id")):
                 await db[coll].update_many({owner: dealer_id, "dealership_id": {"$in": [None, ""]}}, {"$set": {"dealership_id": old}})
+            # A draft they discarded there names no dealership in the trash: now it does, for a restore (trash.restore).
+            await db[trash.TRASH].update_many({"collection": "submission_drafts", "deleted_by.id": dealer_id,
+                                               "dealership_id": {"$in": [None, ""]}}, {"$set": {"dealership_id": old}})
         drafts = await trash.move_to_trash(db, "submission_drafts", {"dealer_id": dealer_id}, dealership_id=old,
                                            label="Saved drafts of a person who changed dealership",
                                            reason="Moved to another dealership by an admin", drop=("loaded_location",))
