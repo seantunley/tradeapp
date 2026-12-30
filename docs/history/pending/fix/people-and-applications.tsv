@@ -14,3 +14,4 @@ docs/architecture/reporting-architecture.md	| 2026-12-30 | {version} | Whose car
 docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Moving a person and reopening an application (#1612). Only the changed section was checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-30 | {version} | The move and application checks (#1612). Only the changed section was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Drafts stay with the dealership they were made at (#1612). Only the changed section was checked. |
+docs/modules/inspection-recordings.md	| 2026-12-30 | {version} | Restored drafts follow the dealership rule of recorded ones (#1612). Only that sentence was checked. |
