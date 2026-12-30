@@ -1,4 +1,5 @@
 /** #1601: a factory options report already ordered stays on the car's page when its make is no longer offered. */
+import { expect, test } from "@jest/globals";
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 
 const none = { isBimmerSupported: false, isMbSupported: false, isOutvinSupported: false, isLandroverSupported: false,
