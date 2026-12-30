@@ -10,8 +10,8 @@ export type AvaSettings = {
   address: "first" | "nickname" | "none"; nickname: string; language: typeof languages[number];
   pace: "slower" | "normal" | "faster"; detail: "brief" | "detailed";
 };
-type Preference = AvaSettings & { mode: InspectionMode; ready: boolean; saving: boolean; saveError: boolean; loadError: boolean };
-const initial: Preference = { mode: "guided", ready: false, saving: false, saveError: false, loadError: false,
+type Preference = AvaSettings & { mode: InspectionMode; ready: boolean; refreshing: boolean; saving: boolean; saveError: boolean; loadError: boolean };
+const initial: Preference = { mode: "guided", ready: false, refreshing: false, saving: false, saveError: false, loadError: false,
   address: "first", nickname: "", language: "auto", pace: "normal", detail: "brief" };
 const noAccount = { ...initial, ready: true };
 const endpoint = "/api/inspection/preferences";
@@ -25,33 +25,76 @@ function subscribe(listener: () => void) {
 }
 subscribeAuthGeneration(() => choices.clear());
 
-async function load(id: string) {
-  const old = choices.get(id);
-  if (old && (!old.ready || old.saving)) return;
-  const generation = authGeneration();
-  publish(id, { ...initial, ready: false });
+const modeKey = (id: string) => "tradeapp.inspection.mode.v1:" + encodeURIComponent(id);
+async function request(generation: number, body?: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), body ? 8000 : 3000);
   try {
-    const account = await apiFetch(endpoint, { generation });
-    const mode = account.mode ?? await storage.getItem<string>("tradeapp.inspection.mode.v1:" + encodeURIComponent(id), "guided");
-    if (generation === authGeneration()) publish(id, { ...initial, ...account, ready: true, mode: mode === "notes" ? "notes" : "guided" });
+    return await apiFetch(endpoint, { generation, signal: controller.signal, ...(body ? { method: "PATCH", body } : {}) });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function readDeviceMode(id: string): Promise<InspectionMode> {
+  // An unavailable browser store must not hold up a session either.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const local = await Promise.race([
+      storage.getItem<string>(modeKey(id), "guided"),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 500); }),
+    ]);
+    return local === "notes" ? "notes" : "guided";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function load(id: string) {
+  const old = snapshot(id);
+  if (old.refreshing || old.saving) return;
+  const generation = authGeneration();
+  let held = { ...old, refreshing: true };
+  publish(id, held);
+  // Recon can use the last mode on this phone while the account read is pending.
+  // A selection, sign-in change or newer snapshot invalidates both outstanding reads.
+  const current = () => generation === authGeneration() && choices.get(id) === held;
+  const device = old.ready ? undefined : readDeviceMode(id).then(mode => {
+    if (!current()) return;
+    held = { ...held, ready: true, mode };
+    publish(id, held);
+  });
+  try {
+    const account = await request(generation);
+    if (!account.mode) await device;
+    if (!current()) return;
+    const mode = held.saveError ? held.mode : account.mode ?? held.mode;
+    publish(id, { ...initial, ...account, mode, ready: true, saveError: held.saveError });
+    if (!held.saveError && account.mode && (!held.ready || account.mode !== held.mode)) void storage.setItem(modeKey(id), account.mode);
   } catch {
-    if (generation === authGeneration()) publish(id, { ...initial, ready: true, loadError: true });
+    await device;
+    if (current()) publish(id, { ...held, refreshing: false, ready: true, loadError: true });
   }
 }
 async function change(id: string, patch: { mode: InspectionMode } | AvaSettings) {
   const previous = snapshot(id);
   if (!previous.ready || previous.saving) return false;
   const generation = authGeneration();
-  publish(id, { ...previous, ...patch, saving: true, saveError: false });
+  publish(id, { ...previous, ...patch, refreshing: false, saving: true, saveError: false });
   try {
     const fields = "address" in patch && patch.address !== "nickname" ? { ...patch, nickname: undefined } : patch;
-    const account = await apiFetch(endpoint, { method: "PATCH", generation, body: JSON.stringify(fields) });
+    const account = await request(generation, JSON.stringify(fields));
     if (generation !== authGeneration()) return false;
-    publish(id, { ...initial, ...account, mode: account.mode ?? previous.mode, ready: true });
+    const keepTemporary = previous.saveError && !("mode" in patch);
+    const mode = keepTemporary ? previous.mode : account.mode ?? previous.mode;
+    publish(id, { ...initial, ...account, mode, ready: true, saveError: keepTemporary });
+    if ("mode" in patch) void storage.setItem(modeKey(id), mode);
     return true;
   } catch {
-    if (generation === authGeneration())
-      publish(id, "mode" in patch ? { ...previous, ...patch, saveError: true } : previous);
+    if (generation === authGeneration()) {
+      const fallback = { ...previous, refreshing: false, loadError: previous.loadError || previous.refreshing };
+      publish(id, "mode" in patch ? { ...fallback, ...patch, saveError: true } : fallback);
+    }
     return false;
   }
 }

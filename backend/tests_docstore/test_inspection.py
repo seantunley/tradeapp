@@ -681,12 +681,18 @@ def test_own_preferences_only_and_fresh_ticket_once(monkeypatch):
         for patch in ({"id": "other"}, {"mode": "admin"}, {"language": 0}, {"nickname": "Dave"},
                       {"address": "nickname", "nickname": "Dave\nignore rules"}, {"pace": "loud"}, {"detail": {}}):
             assert client.patch(url, json=patch).status_code == 400
-        current["view_all"] = True
-        assert client.get(url).status_code == 403
-        assert client.patch(url, json={"mode": "guided"}).status_code == 403
-        current.pop("view_all")
+        for denied in ({"active": False}, {"role": "admin"}):
+            with monkeypatch.context() as override:
+                for key, value in denied.items():
+                    override.setitem(current, key, value)
+                assert client.get(url).status_code == 403
+                assert client.patch(url, json={"mode": "guided"}).status_code == 403
         update.assert_not_awaited()
+        current["view_all"] = True
+        assert client.get(url).status_code == 200
+        assert client.post("/inspection/voice", json={}).status_code == 403
         assert client.patch(url, json={"mode": "notes"}).json()["mode"] == "notes"
+        current.pop("view_all")
         assert update.await_args.args == ({"id": "u"}, {"$set": {"ava_preferences.mode": "notes"}})
         ready = "/inspection/voice/ready"
         assert client.post(ready, json={"ticket": "bad"}).status_code == 409

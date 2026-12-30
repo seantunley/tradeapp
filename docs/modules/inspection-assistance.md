@@ -12,9 +12,12 @@ An explicit [repair hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) s
 
 ```mermaid
 flowchart TD
-  A[Recon form] --> P[Load dealer preferences]
-  P --> B{Voice mode}
-  B --> T[Explicit start and voice ticket]
+  A[Recon form] --> P{Voice enabled}
+  P -->|Yes| Q[Read device mode and refresh account in parallel]
+  Q --> B[Choose mode on closed card]
+  B --> R[Keep chosen mode through recording notice]
+  R --> T[Explicit start and voice ticket]
+  P -->|No| S[Manual inspection]
   T --> U{Fresh session ready}
   U -->|Yes| V[Claim daily greeting on account]
   U -->|Resume| W[Keep current section]
@@ -35,11 +38,13 @@ flowchart TD
   K --> L[Normal photo workflow]
 ```
 
-The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
+The development [inspection API](../../backend/routes/inspection.py) requires active dealers to select one dealership for voice, photos and extraction. Account preferences also work in All dealerships and apply only to the signed-in dealer. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
 
 ## Dealer-led starts (#1634, in review)
 
-[Profile](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx) lets a dealer choose a first name, a one-word nickname or no spoken name, the starting language, pace and confirmation detail. Guided and Note-Taker modes share a [preference store](../../mobile/src/features/submit/inspectionModePreference.ts). The account mode takes precedence over a previous device choice. A failed mode write is temporary. Other edits require Save and show a retry message on failure. Auth changes invalidate pending results.
+[Profile](../../mobile/src/redesign/profile/InspectionAssistantSetting.tsx) lets a dealer choose a first name, a one-word nickname or no spoken name, the starting language, pace and confirmation detail. Guided and Note-Taker modes share a [preference store](../../mobile/src/features/submit/inspectionModePreference.ts). Recon checks availability as the card appears. The dealer can choose a mode before opening the recording notice. Opening it keeps that mode for the session.
+
+The device read allows up to 500 ms before falling back to Guided. A saved account mode takes precedence when it arrives, unless the dealer has already made a choice. The account read runs in parallel with a three-second timeout. Writes time out after eight seconds. A failed mode save leaves the choice available across form steps until a successful retry or an authentication change. Other edits require Save. If the account read fails, Profile keeps the mode selector and offers a separate retry for greeting and voice settings. [Screen tests](../../mobile/__tests__/inspectionPreferenceScreens.test.tsx) exercise both screens with the shared store, including delayed replies.
 
 [Session settings](../../backend/services/inspection_preferences.py) use the authenticated dealer, never a name from the voice request. The voice service receives the selected greeting name and optional year registered, make and model as a separate user message. These labels carry no instruction authority. A spoken name can occur in the private recording and transcript. The notice explains this before recording. No derivative, registration, VIN or report lookup is needed. Dealer speech can still contain identifying details. The account retains choices and the last start date, without a vehicle or conversation history.
 

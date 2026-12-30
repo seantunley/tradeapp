@@ -6,6 +6,7 @@ import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/src/utils/storage", () => ({ storage: {
+  setItem: async () => true,
   getItem: async (key: string, fallback: string) => key.endsWith(":old") ? "notes" : fallback,
 } }));
 const request = jest.mocked(apiFetch);
@@ -54,4 +55,16 @@ it("discards late results across sign-ins and omits an unused nickname", async (
 it("does not fetch preferences without an enabled account", async () => {
   await renderHook(() => useInspectionMode(undefined));
   expect(request).not.toHaveBeenCalled();
+});
+it("keeps a temporary mode when saving other Profile settings until the dealer retries", async () => {
+  request.mockResolvedValueOnce({ mode: "guided" }).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ mode: "guided", pace: "slower" }).mockResolvedValueOnce({ mode: "notes", pace: "slower" });
+  const view = await renderHook(() => useInspectionMode("edit-pace"));
+  await act(async () => { view.result.current.select("notes"); });
+  await act(async () => {
+    await view.result.current.save({ address: "first", nickname: "", language: "auto", detail: "brief", pace: "slower" });
+  });
+  expect(view.result.current).toMatchObject({ pace: "slower", mode: "notes", saveError: true });
+  await act(async () => { view.result.current.select("notes"); });
+  expect(view.result.current).toMatchObject({ pace: "slower", mode: "notes", saveError: false });
 });

@@ -161,8 +161,14 @@ def _key():
     return os.environ["OPENAI_INSPECTION_API_KEY"].strip()
 
 
+def _active_dealer(current):
+    if current.get("role") != "dealer" or current.get("active") is False:
+        raise HTTPException(403, "An active dealer account is required.")
+
+
 def _identity(current):
-    if current.get("role") != "dealer" or current.get("active") is False or current.get("view_all") or not current.get("dealership_id"):
+    _active_dealer(current)
+    if current.get("view_all") or not current.get("dealership_id"):
         raise HTTPException(403, "Choose an active dealership to use the inspection guide.")
     return current["id"], current["dealership_id"]
 
@@ -298,7 +304,7 @@ async def _supervise(ws, identity, ready, key, sid, created):
 async def read_preferences(response: Response, current=Depends(get_current_user)):
     """Read the active dealer's own development inspection preferences."""
     _key()
-    _identity(current)
+    _active_dealer(current)
     response.headers["Cache-Control"] = "private, no-store"
     return prefs.preferences(current)
 
@@ -307,7 +313,7 @@ async def read_preferences(response: Response, current=Depends(get_current_user)
 async def update_preferences(request: Request, response: Response, current=Depends(get_current_user)):
     """Change only the signed-in dealer's own Ava preferences in development."""
     _key()
-    _identity(current)
+    _active_dealer(current)
     response.headers["Cache-Control"] = "private, no-store"
     return await prefs.save(current, await _json(request, 1024))
 

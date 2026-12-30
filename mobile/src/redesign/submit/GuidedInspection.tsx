@@ -172,8 +172,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     });
   };
   const checkAvailability = () => { setAvailability("loading"); askAvailability(); };
-  const askFirst = useRef(kept ? askAvailability : null); // opened with notes on it: no tap asks for it
-  useEffect(() => { askFirst.current?.(); }, []);
+  // The closed card already offers a mode choice. Check the feature before enabling those controls.
+  const askFirst = useRef(askAvailability);
+  useEffect(() => { askFirst.current(); }, []);
   const noteCoverage = (index: number, outcome: InspectionSectionState) => {
     const updated = coverageRef.current.map((item, i) => i === index ? outcome : item);
     coverageRef.current = updated; setCoverage(updated);
@@ -198,8 +199,9 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
       coverageRef.current = emptyInspectionCoverage(); setCoverage(coverageRef.current);
       setCoverageOpen(false); setFindingsOpen(false);
     }
-    setOpen(true); setStatus("idle"); setSessionMode(null); setMessage(""); setTranscriptOpen(false);
-    checkAvailability();
+    // A late refresh must not change the mode named on the button the dealer tapped.
+    setOpen(true); setStatus("idle"); setSessionMode(availability === "enabled" ? mode : null); setMessage(""); setTranscriptOpen(false);
+    if (availability === "unavailable") checkAvailability();
   };
 
   // One extraction per finish. Always merge against current form values, including
@@ -382,11 +384,11 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           </View>
         </View>
         {preference.loadError ? <Text style={s.hint}>Couldn’t load your usual mode. Choose one below for this inspection.</Text> : null}
-        <InspectionModeOptions mode={mode} onChange={preference.select} disabled={!preference.ready}
+        <InspectionModeOptions mode={mode} onChange={preference.select} disabled={availability !== "enabled" || !preference.ready}
           saving={preference.saving} saveError={preference.saveError} />
       </>}
       <GuideButton primary={!applied} icon="chat" label={applied ? "Add more observations" : transcript ? "Resume inspection" : isGuided ? "Start guided inspection" : "Start note-taking"}
-        onPress={openAssistant} disabled={!preference.ready || preference.saving} testID="inspection-open" />
+        onPress={openAssistant} disabled={availability === "loading" || !preference.ready || preference.saving} testID="inspection-open" />
     </> : <>
       <Text style={s.badgeText}>AVA · {INSPECTION_MODE_LABELS[mode].toUpperCase()}</Text>
       {isGuided && live ? <>

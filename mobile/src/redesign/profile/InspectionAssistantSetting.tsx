@@ -27,13 +27,14 @@ function Preference({ userId }: { userId: string }) {
   return <View style={[p.edge, { gap: 9, paddingBottom: 12 }]} testID="profile-inspection-assistant">
     <Text style={p.label}>Ava · Automotive Valuation Assistant</Text>
     <Text style={[TYPE.textXs, { color: C.sand }]}>Choose how Ava helps with inspections on your account.</Text>
-    {preference.loadError ? <Pressable accessibilityRole="button" onPress={preference.reload} style={s.button}>
-      <Text style={s.buttonText}>Couldn’t load your settings. Try again</Text>
+    <InspectionModeOptions mode={preference.mode} onChange={preference.select} disabled={!preference.ready || editing}
+      saving={preference.saving} saveError={!editing && preference.saveError} testID="profile-inspection-mode" />
+    {preference.loadError && !editing ? <Pressable accessibilityRole="button" onPress={preference.reload}
+      disabled={preference.refreshing || preference.saving} style={s.button}>
+      <Text style={s.buttonText}>Retry loading greeting and voice settings</Text>
     </Pressable> : <>
-      <InspectionModeOptions mode={preference.mode} onChange={preference.select} disabled={!preference.ready || editing}
-        saving={preference.saving} saveError={!editing && preference.saveError} testID="profile-inspection-mode" />
       {editing ? <VoiceSettings preference={preference} close={ok => { setSaved(ok); setEditing(false); }} /> :
-        <Pressable style={s.button} accessibilityRole="button" testID="ava-settings" disabled={!preference.ready || preference.saving}
+        <Pressable style={s.button} accessibilityRole="button" testID="ava-settings" disabled={!preference.ready || preference.refreshing || preference.saving}
           onPress={() => { setSaved(false); setEditing(true); }}>
           <Text style={s.buttonText}>Greeting and voice settings</Text>
         </Pressable>}
