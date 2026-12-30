@@ -54,6 +54,22 @@ def test_one_line_address_update_replaces_the_lines(monkeypatch):
     assert unrelated == 200 and kept["address"] == long_address and len(long_address) > 120
 
 
+def test_the_province_can_be_cleared(monkeypatch):
+    """#1612: choosing the picked province again sends "", which refused the whole form."""
+    async def scenario(api, tokens, db):
+        adm, url = auth(tokens["admin"]), "/api/admin/dealerships/DA"
+        assert (await api.patch(url, headers=adm, json={"province": "Gauteng"})).status_code == 200
+        untouched = (await api.patch(url, headers=adm, json={"province": None, "vat_no": "1"})).json()["dealership"]["province"]
+        cleared = await api.patch(url, headers=adm, json={"province": "", "name": "A Motors"})
+        made = await api.post("/api/admin/dealerships", headers=adm, json={"name": "No Province Motors", "province": ""})
+        wrong = await api.patch(url, headers=adm, json={"province": "Atlantis"})
+        return untouched, cleared, await db.dealerships.find_one({"id": "DA"}, {"_id": 0}), made, wrong.status_code
+
+    untouched, cleared, saved, made, wrong = run(monkeypatch, scenario)
+    assert untouched == "Gauteng" and cleared.status_code == 200 and saved["province"] is None
+    assert made.status_code == 200 and "province" not in made.json()["dealership"] and wrong == 422
+
+
 def test_an_emptied_box_clears_the_vat_number_registration_and_accounts_contact(monkeypatch):
     """#1499: an emptied box ("") clears what was saved, so invoices stop using it. A null still changes nothing: an
     older form sends null for every box its read left blank."""

@@ -203,7 +203,7 @@ async def admin_update_dealership(
         updates["address_lines"], updates["address"] = payload.address_lines.cleaned(), payload.address_lines.joined()
     # An older caller's one-line address replaces the lines too: lines kept beside it would be stale (#837 review).
     stale_lines = {"address_lines": ""} if payload.address is not None and payload.address_lines is None else {}
-    for field in ("company_reg_no", "vat_no"):  # an emptied box ("") clears it; null still means "not changed" (#1499)
+    for field in ("company_reg_no", "vat_no", "province"):  # emptied ("") clears it; null still means "not changed" (#1499)
         if field in updates:
             updates[field] = updates[field].strip() or None
     # Fold accounts_contact_* fields into a nested `accounts_contact`
