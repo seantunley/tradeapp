@@ -889,7 +889,7 @@ def test_a_paid_message_that_cant_be_dated_after_the_reversal_is_asked_of_lago(m
 
 @pytest.mark.parametrize("corrected", ["2026-12-11T08:00:00Z", "2026-12-10T07:00:00Z"])
 def test_after_a_correction_by_hand_in_lago_a_payment_there_counts_again(monkeypatch, corrected):
-    """Lago refused to show the invoice unpaid; the owner did it there. At the same second as the paid copy, Lago is asked."""
+    """Lago refused to show the invoice unpaid; the owner did it there, later or in the same second as the paid copy."""
     fake = Lago()
 
     async def scenario(api, tokens, db):
@@ -926,8 +926,166 @@ def test_after_a_correction_by_hand_in_lago_a_payment_there_counts_again(monkeyp
         await message("succeeded", "2026-12-12T08:00:00Z")
         return out
 
-    first = ("open", "done" if corrected > "2026-12-11" else "verify")
-    assert with_app(monkeypatch, scenario) == [("open", "refused"), ("open", "refused"), first, ("open", "done"), ("paid", "done")]
+    assert with_app(monkeypatch, scenario) == [("open", "refused"), ("open", "refused"), ("open", "verify"), ("open", "done"), ("paid", "done")]
+
+
+T9, T10, T11 = (f"2026-12-10T09:00:{s:02d}Z" for s in (9, 10, 11))
+
+
+def _timed(monkeypatch, steps, refuse=False):
+    """A credit invoice's payment (10 credits), told to Lago (09:00:09) and reversed; then `steps(ctx)`. Lago's own state is
+    `ctx.now`, `ctx.on["GET" | "PUT"]` runs once after Lago has worked out that answer and before TradeApp has it, and
+    ctx.message() delivers a webhook. Returns (state, mark, credits) and how many times the client was thanked."""
+    from types import SimpleNamespace
+
+    import docstore
+    from billing import credits
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await docstore.prepare(db, credits.TABLES)
+        asked = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 10000}, "ua")
+        await open_invoice(db, credit_request=asked["id"], credits=10)
+        a = auth(tokens["admin"])
+        ctx = SimpleNamespace(now=("succeeded", T9), on={}, puts=0, db=db)
+
+        async def message(status, at):
+            await post(api, "invoice.payment_status_updated", _partial(payment_status=status, updated=at))
+        ctx.message = message
+
+        async def answer(method, path, body=None, **kw):
+            if method == "PUT":
+                ctx.puts += 1
+                if refuse:
+                    raise lago_client.LagoRefused("HTTP 405")
+                ctx.now = (body["invoice"]["payment_status"], T10)
+            got = {"invoice": lago_invoice(payment_status=ctx.now[0], updated=ctx.now[1])}
+            if method in ctx.on:
+                got = await ctx.on.pop(method)() or got
+            return got
+        pid = await _pay(api, a, 11500)
+        async with fake.lago() as lago:
+            await dunning.mark_paid(lago)
+            assert (await _reverse(api, a, pid)).json()["credits_taken"] == 10
+            lago.ok, ctx.lago = answer, lago
+
+            async def run():
+                await dunning.mark_paid(lago)
+                await dunning.verify(lago)
+            ctx.run = run
+            await steps(ctx)
+        r = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "lago_mark": 1})
+        thanks = [x["id"] for x in await outbox(db) if ":paid:" in x["id"] and ":r1:" in x["id"] and ":owner:" not in x["id"]]
+        return (r["state"], r["lago_mark"], await credits.balance("dlr-DA")), len(thanks)
+
+    return with_app(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("message_at", [T11, T10, ""])
+def test_an_answer_from_lago_that_a_payment_overtook_is_not_used(monkeypatch, message_at):
+    """Lago is asked and reads "pending"; the customer pays and that webhook lands before the answer does."""
+    async def steps(ctx):
+        async def undated():
+            return {"invoice": {}}
+        ctx.on["PUT"] = undated
+        await ctx.run()
+        await ctx.message("succeeded", T9)  # nothing says from when it is unpaid, so Lago is asked
+
+        async def paid():
+            ctx.now = ("succeeded", T11)
+            await ctx.message("succeeded", message_at)
+        ctx.on["GET"] = paid
+        await dunning.verify(ctx.lago)
+        assert (await ctx.db.billing_invoices.find_one({"id": "inv-1"}))["lago_mark"] == "verify"
+        await ctx.run()
+        await ctx.run()
+
+    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
+
+
+@pytest.mark.parametrize("own_message_first", [True, False])
+def test_a_payment_arriving_while_lago_answers_the_reversal_is_kept(monkeypatch, own_message_first):
+    async def steps(ctx):
+        async def paid():
+            if own_message_first:
+                await ctx.message("pending", T10)
+            ctx.now = ("succeeded", T11)
+            await ctx.message("succeeded", T11)
+        ctx.on["PUT"] = paid
+        await ctx.run()
+
+    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
+
+
+def test_an_old_paid_message_arriving_while_lago_answers_the_reversal_pays_nothing(monkeypatch):
+    async def steps(ctx):
+        async def late():
+            await ctx.message("succeeded", T9)
+        ctx.on["PUT"] = late
+        await ctx.run()
+
+    assert _timed(monkeypatch, steps) == (("open", "done", 0), 0)
+
+
+@pytest.mark.parametrize("message_first", [True, False])
+def test_a_retry_after_a_lost_answer_never_takes_back_a_payment_made_since(monkeypatch, message_first):
+    """Lago took the reversal but its answer was lost, and the customer paid before the retry. Telling Lago "pending" again
+    would undo that payment. Without its "pending" message yet, the owner is asked; when it comes, the payment counts."""
+    async def steps(ctx):
+        async def lost():
+            raise lago_client.LagoError("timeout")
+        ctx.on["PUT"] = lost
+        with pytest.raises(lago_client.LagoError):
+            await dunning.mark_paid(ctx.lago)
+        ctx.now = ("succeeded", T11)
+        if message_first:
+            await ctx.message("pending", T10)
+        await ctx.run()
+        assert ctx.puts == 1
+        assert sum(":unpaid-refused:" in r["id"] for r in await outbox(ctx.db)) == (0 if message_first else 1)
+        if not message_first:
+            await ctx.message("pending", T10)
+            await ctx.run()
+
+    assert _timed(monkeypatch, steps) == (("paid", "done", 10), 1)
+
+
+@pytest.mark.parametrize("order", [("pending", "succeeded"), ("succeeded", "pending")])
+def test_a_correction_by_hand_and_the_payment_after_it_count_in_either_order(monkeypatch, order):
+    async def steps(ctx):
+        await ctx.run()
+        await ctx.message("succeeded", "2026-12-10T09:00:08Z")  # from before the reversal: never a payment
+        await ctx.run()
+        r = await ctx.db.billing_invoices.find_one({"id": "inv-1"})
+        assert (r["state"], r["lago_mark"]) == ("open", "refused")
+        ctx.now = ("succeeded", T11)
+        for status in order:
+            await ctx.message(status, {"pending": T10, "succeeded": T11}[status])
+        await ctx.run()
+
+    assert _timed(monkeypatch, steps, refuse=True) == (("paid", "done", 10), 1)
+
+
+@pytest.mark.parametrize("waived", [True, False])
+def test_paying_the_invoice_that_caused_a_hold_lifts_it_unless_another_would_hold_too(monkeypatch, waived):
+    """An invoice whose hold an admin lifted never causes one again, so it doesn't keep the next one either."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        a = auth(tokens["admin"])
+        await dunning.daily(sast("2026-12-21"))
+        if waived:
+            assert (await api.post("/api/admin/billing/payers/dlr-DA/reinstate", headers=a)).status_code == 200
+        await open_invoice(db, "inv-2")
+        await dunning.daily(sast("2026-12-22"))
+        suspension.forget()
+        held = await suspension.on_hold("DA")
+        await invoices.record_payment("inv-2", 11500, "2026-12-22", "EFT B", {"id": "adm"})
+        suspension.forget()
+        return held, await suspension.on_hold("DA")
+
+    assert with_app(monkeypatch, scenario) == (True, not waived)
 
 
 def test_a_refusal_overtaken_by_a_new_payment_asks_the_owner_for_nothing(monkeypatch):
