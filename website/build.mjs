@@ -13,6 +13,8 @@ const src = join(here, "src");
 const dist = join(here, "dist");
 const production = process.argv.includes("--production");
 const SITE = "https://tradeapp.co.za";
+const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, at most a year ahead. The check warns a month before.
+const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
 // Where dealers sign in. tradeapp.co.za is still the live app, so previews use the test site.
 const APP = process.env.APP_URL ?? "https://tradeapp-test.infrastructure-040.workers.dev";
 if (production && !process.env.APP_URL) throw new Error("Set APP_URL to the address dealers sign in at.");
@@ -24,12 +26,9 @@ const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|
 // --- Pieces taken from the app -------------------------------------------------------------------------------------
 const wordmark = await read("mobile/src/components/brand/Wordmark.tsx");
 const shape = name => wordmark.match(new RegExp(`const ${name} = "([^"]+)"`))[1];
-function logo(tone, tagline) {
-  const c = tone === "dark" ? ["#D0D2D5", "#FBFBFC", "#CCD0D3"] : ["#626A71", "#1B1D20", "#495158"];
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1783 448"><path fill="${c[0]}" d="${shape("FRAME")}"/>`
-    + `<path fill="#22C78A" d="${shape("TICK")}"/><g fill-rule="evenodd" transform="translate(540 ${tagline ? 38 : 90.98})">`
-    + `<path fill="${c[1]}" d="${shape("NAME")}"/>${tagline ? `<path transform="translate(10 267)" fill="${c[2]}" d="${shape("TAGLINE")}"/>` : ""}</g></svg>`;
-}
+const logo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1783 448"><path fill="#D0D2D5" d="${shape("FRAME")}"/>`
+  + `<path fill="#22C78A" d="${shape("TICK")}"/><g fill-rule="evenodd" transform="translate(540 38)">`
+  + `<path fill="#FBFBFC" d="${shape("NAME")}"/><path transform="translate(10 267)" fill="#CCD0D3" d="${shape("TAGLINE")}"/></g></svg>`;
 
 const inline = text => tokenizeInline(text).map(({ kind, value }) =>
   kind === "bold" ? `<strong>${esc(value)}</strong>`
@@ -64,8 +63,9 @@ const drawing = JSON.parse(await read("mobile/assets/images/body-panels.json"));
 const panels = Object.entries(drawing.panels).filter(([id]) => /bumper|bonnet|boot|roof|door|fender|quarter/.test(id));
 const panelName = id => (id[0].toUpperCase() + id.slice(1)).replace(/_/g, " ");
 
+const price = `R ${String(MONTHLY).replace(/\B(?=(\d{3})+$)/g, " ")}`;
 const tokens = {
-  app: APP,
+  app: APP, monthly: MONTHLY, price, glassPrice: price.replace(" ", ""),
   privacy, reportTerms, support,
   supportTopics: FAQ_TOPICS.map(topic => `<a href="#topic-${slug(topic)}">${esc(topic)}</a>`).join(""),
   panelPaths: panels.map(([id, { d }]) => `<path data-panel="${id}" d="${d}"><title>${panelName(id)}</title></path>`).join(""),
@@ -79,11 +79,12 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, "assets"), { recursive: true });
 const files = new Map();
 for (const name of await readdir(join(src, "assets"))) files.set(name, await readFile(join(src, "assets", name)));
-files.set("body-panels.webp", await readFile(join(repo, "mobile/assets/images/body-panels.webp")));
+// The drawing in src/assets is the app's own at 1080 px, a third of the weight. If the app's changes, make it again.
+if (createHash("sha256").update(await readFile(join(repo, "mobile/assets/images/body-panels.webp"))).digest("hex") !== "a055aef67b35eac677e09bad4a8fc19cd9aa203615447343d91b3fbe7f29963e")
+  throw new Error("The app's inspection drawing changed: save it again as website/src/assets/body-panels.webp (1080 px), and update this hash.");
 for (const [name, font] of [["schibsted.woff2", "schibsted-grotesk-latin.woff2"], ["OFL-SchibstedGrotesk.txt"]])
   files.set(name, await readFile(join(repo, "backend/routes/outside_fonts", font ?? name)));
-for (const tone of ["dark", "light"]) files.set(`logo-${tone}.svg`, Buffer.from(logo(tone, false)));
-files.set("logo-tagline.svg", Buffer.from(logo("dark", true)));
+files.set("logo.svg", Buffer.from(logo));
 
 const named = new Map();
 const link = text => text.replace(/\/assets\/([\w.-]+)/g, (_, name) => {
@@ -108,7 +109,28 @@ const fill = (html, values) => html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   return values[key];
 });
 const drafts = [];
-const addresses = [];
+const published = [];
+
+// What search engines and assistants read about TradeApp. Only what the pages say too.
+const organization = {
+  "@type": "Organization", "@id": `${SITE}/#organization`, name: "TradeApp", url: `${SITE}/`, logo: `${SITE}/icon-192.png`, slogan: "Get Cover. Give Cover.",
+  description: "TradeApp is a web app for South African motor dealers. A dealer with a trade-in gets cover, the price other dealers will pay for the car, before making the customer an offer. It is not insurance.",
+  areaServed: { "@type": "Country", name: "South Africa" },
+  contactPoint: { "@type": "ContactPoint", contactType: "customer support", telephone: CONTACT.phone, email: CONTACT.email, areaServed: "ZA" },
+};
+const home = [organization, { "@type": "WebSite", "@id": `${SITE}/#website`, name: "TradeApp", url: `${SITE}/`, inLanguage: "en-ZA", publisher: { "@id": organization["@id"] } }, {
+  "@type": "SoftwareApplication", name: "TradeApp", url: `${SITE}/`, applicationCategory: "BusinessApplication", operatingSystem: "Any, in a web browser", publisher: { "@id": organization["@id"] },
+  audience: { "@type": "BusinessAudience", audienceType: "Motor dealers in South Africa" },
+  description: "Get cover on a trade-in, give cover on cars you want to buy, inspect a car by voice with Ava, and hand over a digitally sealed Trust Report.",
+  offers: { "@type": "Offer", price: MONTHLY, priceCurrency: "ZAR", priceSpecification: { "@type": "UnitPriceSpecification", price: MONTHLY, priceCurrency: "ZAR", unitCode: "MON" } },
+}];
+const plain = html => html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+function facts(name, title, path, html) {
+  const questions = [...html.matchAll(/<(?:h3|summary)>([^<]+\?)<\/(?:h3|summary)>\s*<p>([\s\S]*?)<\/p>/g)];
+  const graph = name === "index" ? [...home] : [{ "@type": "BreadcrumbList", itemListElement: [["Home", "/"], [title, path]].map(([label, at], i) => ({ "@type": "ListItem", position: i + 1, name: label, item: SITE + at })) }];
+  if (questions.length) graph.push({ "@type": "FAQPage", mainEntity: questions.map(([, question, answer]) => ({ "@type": "Question", name: plain(question), acceptedAnswer: { "@type": "Answer", text: plain(answer) } })) });
+  return `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c")}</script>`;
+}
 for (const file of await readdir(join(src, "pages"))) {
   const name = basename(file, ".html");
   const [, head, body] = (await readFile(join(src, "pages", file), "utf8")).match(/^<!--\r?\n([\s\S]*?)-->\r?\n([\s\S]*)$/);
@@ -117,21 +139,28 @@ for (const file of await readdir(join(src, "pages"))) {
   const path = name === "index" ? "/" : `/${name}/`;
   const notice = page.draft ? `<p class="draft" role="note"><strong>Draft.</strong> ${esc(page.draft)}</p>` : "";
   const html = link(fill(layout.replace("{{body}}", () => notice + body), {
-    ...tokens, title: esc(page.title), description: esc(page.description), canonical: SITE + path,
+    ...tokens, title: esc(page.title), description: esc(fill(page.description, tokens)), canonical: SITE + path,
     robots: production && name !== "404" ? "index, follow" : "noindex, nofollow",
-    theme: page.theme ?? "day",
+    theme: page.theme ?? "day", facts: "{{facts}}",
   })).replace(/\bR \d{1,3}(?: \d{3})*|\d{1,3} \d{3} km/g, amount => amount.replaceAll(" ", "\u00a0")); // R 455 000 never breaks over two lines
   const out = name === "404" ? join(dist, "404.html") : join(dist, path, "index.html");
   await mkdir(dirname(out), { recursive: true });
-  await writeFile(out, html);
-  if (name !== "404") addresses.push(SITE + path);
+  const title = page.title.replace(/ \| TradeApp$/, "");
+  await writeFile(out, html.replace("{{facts}}", () => name === "404" ? "" : facts(name, title, path, html)));
+  if (name !== "404") published.push({ url: SITE + path, title, about: fill(page.description, tokens), updated: page.updated });
 }
 if (production && drafts.length) {
   await rm(dist, { recursive: true, force: true });
   throw new Error(`Not approved yet: ${drafts.join(", ")}. Remove the "draft:" line from each page once its wording is approved.`);
 }
 
-await writeFile(join(dist, "robots.txt"), production ? `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n` : "User-agent: *\nDisallow: /\n");
-await writeFile(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${addresses.map(url => `<url><loc>${url}</loc></url>`).join("")}</urlset>\n`);
-await cp(join(src, "_headers"), join(dist, "_headers"));
-console.log(`Built ${addresses.length + 1} pages in website/dist (${production ? "production" : `preview; drafts: ${drafts.join(", ") || "none"}`}). Sign in goes to ${APP}`);
+// Every crawler may read the site. A preview says noindex instead, which a crawler can only see if it's let in.
+await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\n${production ? `\nSitemap: ${SITE}/sitemap.xml\n` : ""}`);
+await writeFile(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${published.map(({ url, updated }) => `<url><loc>${url}</loc>${updated ? `<lastmod>${updated}</lastmod>` : ""}</url>`).join("")}</urlset>\n`);
+await writeFile(join(dist, "llms.txt"), `# TradeApp\n\n> ${organization.description}\n\n${home[2].description} It costs ${price} a month.\n\n## Pages\n\n${published.map(({ url, title, about }) => `- [${title}](${url}): ${about}`).join("\n")}\n`);
+await mkdir(join(dist, ".well-known"));
+await writeFile(join(dist, ".well-known/security.txt"), `Contact: mailto:${CONTACT.email}\nExpires: ${SECURITY_CONTACT_UNTIL}T00:00:00.000Z\nPreferred-Languages: en, af\nCanonical: ${SITE}/.well-known/security.txt\n`);
+await writeFile(join(dist, "_headers"), (await readFile(join(src, "_headers"), "utf8")).replace("/*\n", production ? "/*\n" : "/*\n  X-Robots-Tag: noindex, nofollow\n"));
+// The app moves off this address, so its two front doors keep working.
+if (production) await writeFile(join(dist, "_redirects"), ["login", "register"].map(door => `/${door} ${APP}/${door} 302\n`).join(""));
+console.log(`Built ${published.length + 1} pages in website/dist (${production ? "production" : `preview; drafts: ${drafts.join(", ") || "none"}`}). Sign in goes to ${APP}`);

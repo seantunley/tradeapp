@@ -1,56 +1,102 @@
 <!--
-title: TradeApp: get cover, give cover
-description: Load a trade-in and verified South African dealers tell you what they'll pay for it. You see every price and who gave it.
+title: TradeApp | Dealer-to-dealer cover on trade-ins in South Africa
+description: See what other South African dealers will pay for a trade-in before you sign for it. Get cover and give cover in one place, for {{price}} a month.
+updated: 2026-12-30
 theme: night home
 -->
-<section class="hero" id="top">
-  <picture class="hero-photo">
-    <source media="(max-width: 1099px)" srcset="/assets/hilux-tall-1000.webp">
-    <img src="/assets/hilux-2400.webp" srcset="/assets/hilux-1600.webp 1600w, /assets/hilux-2400.webp 2400w" sizes="100vw" width="2400" height="1337" alt="A white Toyota Hilux double cab parked in the bushveld at dusk" fetchpriority="high">
-  </picture>
-  <div class="hero-words">
-    <h1>Get a price on your trade-in from dealers who want to buy it</h1>
-    <p>Load the car once. Verified dealers tell you what they’d pay for it, and you sell to whichever one you like.</p>
-    <div class="actions">
-      <a class="btn main big" href="{{app}}/register">Request access</a>
-      <a class="btn dark big" href="#get-cover">Try it here</a>
+<section class="story" id="top">
+  <div class="stage">
+    <div class="scene">
+      <div class="shot hilux">
+        <img src="/assets/hilux-2400.webp" srcset="/assets/hilux-1600.webp 1600w, /assets/hilux-2400.webp 2400w" sizes="(max-width: 1099px) 130vw, max(150vw, 235vh)" width="2400" height="1337" alt="A white Toyota Hilux double cab in the bushveld at dusk, with your price written on the windscreen" fetchpriority="high">
+        <b class="glass" aria-hidden="true">R485 000</b>
+      </div>
     </div>
-  </div>
-  <!-- Hidden on phones: the source there is the photo above, so nothing extra is downloaded. -->
-  <picture class="phone hero-phone"><source media="(max-width: 1099px)" srcset="/assets/hilux-tall-1000.webp"><img src="/assets/car.webp" width="720" height="1558" alt="The same Hilux in TradeApp, with trade R 455 000 and four covers received, the highest R 467 000"></picture>
-</section>
-
-<section class="try" id="get-cover">
-  <span class="mark-top" id="give-cover"></span>
-  <div class="tour" id="tour">
-    <div class="try-words">
-      <h2>Try it on a made-up trade</h2>
-      <p>These are TradeApp’s own screens. Tap the button with the green ring to move on, or use Next. The cars, dealers and prices aren’t real.</p>
+    <div class="beat">
+      <div class="words">
+        <h1><span>Get Cover.</span> <span>Give Cover.</span></h1>
+        <p class="hook">What did your last bad trade-in cost you?</p>
+        <p>TradeApp shows you what other dealers will pay for a car before you sign for it.</p>
+      </div>
+      <div class="strip">
+        <p role="status"><strong data-says>A customer wants to trade in this Hilux. What do you offer?</strong></p>
+        <div class="dial">
+          <output for="offer-range">R 485 000</output>
+          <input type="range" id="offer-range" min="420000" max="520000" step="1000" value="485000" aria-label="Your offer in rand" aria-valuetext="R 485 000">
+        </div>
+        <a class="btn main big" href="#asking">Make the offer</a>
+      </div>
     </div>
-    <div class="flows" role="group" aria-label="What to try" hidden>
-      <button class="btn" type="button" data-flow="get" aria-pressed="true">Get cover</button>
-      <button class="btn" type="button" data-flow="give" aria-pressed="false">Give cover</button>
+    <div class="beat">
+      <span class="mark-at" id="asking"></span>
+      <div class="words">
+        <h2>Now the WhatsApps start.</h2>
+        <p role="status" data-hint>The Hilux is yours. Find the best price.</p>
+        <p class="boss"><b>The boss</b>Did we make money on that Hilux? <time>15:30</time></p>
+      </div>
+      <div class="chats">
+        <article class="chat">
+          <h3><i>S</i>Sipho <small>Jacaranda Auto</small></h3>
+          <p class="you">Morning Sipho. 2023 Hilux Raider auto, white. What can you do? <time>09:12</time></p>
+          <p class="spare">What’s the mileage <time>09:26</time></p>
+          <p class="you spare">61 400 km <time>09:27</time></p>
+          <p class="key">Pics? <time>09:40</time></p>
+          <p class="you">14 photos <time>09:52</time></p>
+          <button class="key" type="button" data-price="448000" data-row="3">448 <time>11:05</time></button>
+        </article>
+        <article class="chat">
+          <h3><i>K</i>Kagiso <small>Highveld Auto</small></h3>
+          <p class="you">Hi Kagiso, Hilux for you. 2023, 61 400 km <time>09:14</time></p>
+          <p class="key">Service history? <time>09:31</time></p>
+          <p class="you">Full, with agents <time>09:33</time></p>
+          <p class="spare">Can you send me the book <time>10:02</time></p>
+          <button class="key" type="button" data-price="452000" data-row="2">452 if the book checks out <time>11:48</time></button>
+        </article>
+        <article class="chat">
+          <h3><i>D</i>Dealers GP <small>Group</small></h3>
+          <p class="spare"><b>Themba</b>What year is that Hilux? <time>10:20</time></p>
+          <p class="you spare">2023 <time>10:21</time></p>
+          <p class="key"><b>Johan</b>Mileage? <time>10:44</time></p>
+          <p class="you">61 400 <time>10:45</time></p>
+          <p class="key"><b>Themba</b>Anyone keen on a Polo? <time>12:31</time></p>
+        </article>
+        <article class="chat">
+          <h3><i>A</i>Annelie <small>Coastline Auto</small></h3>
+          <p class="you">Annelie, 2023 Hilux Raider, 61 400 km. Yours if the price is right <time>09:20</time></p>
+          <p class="spare">Driving, will send you a voice note <time>12:50</time></p>
+          <button class="key voice" type="button" data-price="467000" data-row="0" aria-label="Play the voice note from Annelie, 1 minute 42 seconds"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="wave" viewBox="0 0 90 20" width="90" height="20" aria-hidden="true"><path d="M2 8v4M7 5v10M12 7v6M17 3v14M22 6v8M27 8v4M32 4v12M37 1v18M42 5v10M47 7v6M52 3v14M57 6v8M62 8v4M67 5v10M72 2v16M77 6v8M82 8v4M87 9v2"/></svg>1:42 <time>12:58</time></button>
+          <p class="heard" hidden>“…ja no, it’s a clean bakkie. I’ll do four six seven on it.”</p>
+          <p>Did you get my voice note? <time>15:55</time></p>
+        </article>
+        <article class="chat">
+          <h3><i>L</i>Lerato <small>Bushveld Auto</small></h3>
+          <p class="spare">Is this the Hilux from the group? <time>12:15</time></p>
+          <p class="you spare">Same one <time>12:16</time></p>
+          <p class="key">What’s the mileage? <time>13:02</time></p>
+          <button class="key" type="button" data-price="459500" data-row="1">459 500 but I must see it first <time>16:20</time></button>
+        </article>
+      </div>
+      <div class="strip">
+        <p class="big-number"><b data-clock>16:20</b><span>You started at 09:12</span></p>
+        <p class="big-number"><b data-down>R 25 500 down</b><span data-best>Best so far: R 459 500</span></p>
+        <a class="btn main big" href="#get-cover">Put it all in one place</a>
+      </div>
     </div>
-    <ol class="steps" data-steps="get" aria-label="Get cover">
-      <li><strong>Scan the licence disc</strong><p>Use the camera or upload a photo. No disc? Type it in.</p></li>
-      <li><strong>Check what it filled in</strong><p>The disc gives you the registration, VIN and engine number. You add the mileage, photos, condition and recon.</p></li>
-      <li><strong>Send it to dealers</strong><p>Give them 7, 14 or 21 days to cover it, or set your own.</p></li>
-      <li><strong>See who wants it</strong><p>Every cover comes with the dealer’s name, dealership and phone number. The dealers can’t see each other’s prices.</p></li>
-      <li><strong>Choose your buyer</strong><p>Take the highest, or the dealer you’d rather do business with.</p></li>
-      <li><strong>Close the deal</strong><p>Your buyer hears straight away, and the other covers close.</p></li>
-    </ol>
-    <ol class="steps" data-steps="give" aria-label="Give cover">
-      <li><strong>Look through the cars</strong><p>You see the photos, condition, recon and service history before you name a price.</p></li>
-      <li><strong>Say what you’d pay</strong><p>TradeApp shows how far your price is from trade while you type.</p></li>
-      <li><strong>Check it and send it</strong><p>Only the dealer selling the car sees your price and your number.</p></li>
-      <li><strong>Wait for the call</strong><p>They’ll phone or WhatsApp if they want to sell to you. You can change your cover while the car is still open.</p></li>
-    </ol>
-    <div class="handset">
-      <div class="phone"><div class="screen"><img src="/assets/get-4.webp" width="720" height="1558" loading="lazy" alt="A Toyota Hilux in TradeApp with four covers received, from R 448 000 to R 467 000"></div></div>
-      <div class="pager" hidden>
-        <button class="btn" type="button" data-back>Back</button>
-        <p role="status" data-where></p>
-        <button class="btn" type="button" data-on>Next</button>
+    <div class="beat">
+      <span class="mark-at" id="get-cover"></span>
+      <div class="place">
+        <div>
+          <h2>Now it’s all in one place</h2>
+          <p><span class="extra">The photos, the mileage and the service history are on the car, so nobody has to ask.</span> Every price comes in with a dealer’s name on it, even the one that sat in a voice note. You see them all before you make your offer.</p>
+          <p class="example">The dealers, cars and prices on this page are made up. The phones show TradeApp’s own screens.</p>
+        </div>
+        <div class="phone car-page"><img src="/assets/car.webp" width="720" height="1558" loading="lazy" alt="The Hilux in TradeApp: 61 400 km, very good condition, full service history with agents, TransUnion trade R 455 000 and retail R 529 900"></div>
+        <div class="phone covers"><div><img src="/assets/get-4.webp" width="720" height="1558" loading="lazy" alt="Four covers received. Coastline Auto R 467 000, Bushveld Auto R 459 500, Highveld Auto R 452 000 and Jacaranda Auto R 448 000"><i></i><i></i><i></i><i></i></div></div>
+      </div>
+      <div class="strip">
+        <p data-toll><strong>That Hilux cost you R 18 000 and seven hours.</strong> <span>You paid R 485 000. The best price was R 467 000.</span></p>
+        <p data-pays><strong>TradeApp is {{price}} a month.</strong> <span>What you lost on that one car would’ve paid for 4 months.</span></p>
+        <a class="btn main big" href="{{app}}/register">Request access</a>
       </div>
     </div>
   </div>
@@ -58,18 +104,36 @@ theme: night home
 
 <section class="ava" id="ava">
   <div class="ava-words">
-    <h2>Walk around the car, and Ava fills in the form</h2>
-    <p>Say what you see and what it’ll cost. Ava writes it down panel by panel, and you check every line before it goes out.</p>
+    <h2>Meet Ava.</h2>
+    <p class="hook">The dent you don’t write down is the one you pay for.</p>
+    <p>Walk around the car and tell her what you see. She writes it down panel by panel and adds up the repairs, so they’re off your offer before you make it. She understands South Africa’s eleven spoken official languages, even mixed in one sentence.</p>
     <button class="btn main big" type="button" data-play="/assets/ava1.mp3 /assets/dlr.mp3 /assets/ava2.mp3"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Hear Ava work</span></button>
     <ol class="talk">
       <li><b>Ava</b><q>Hi, I’m Ava. Walk me around the car.</q></li>
       <li><b>Dealer</b><q>Left front door’s scratched. Eight hundred rand.</q></li>
       <li><b>Ava</b><q>Got it. Left front door. Scratches. Eight hundred rand.</q></li>
     </ol>
-    <p class="tongues">Speak <span lang="en">English</span>, <span lang="af">Afrikaans</span>, <span lang="zu">isiZulu</span>, <span lang="xh">isiXhosa</span>, <span lang="nr">isiNdebele</span>, <span lang="nso">Sepedi</span>, <span lang="st">Sesotho</span>, <span lang="tn">Setswana</span>, <span lang="ss">siSwati</span>, <span lang="ve">Tshivenda</span> or <span lang="ts">Xitsonga</span>, or mix them. The form comes out in English.</p>
   </div>
   <div class="inspect" id="inspect">
-    <svg class="car" viewBox="0 0 1254 1254" role="img" aria-label="The car from above, with its doors and fenders laid out at the sides"><image href="/assets/body-panels.webp" width="1254" height="1254"/>{{panelPaths}}</svg>
+    <div class="car">
+      <img src="/assets/body-panels.webp" width="1254" height="1254" loading="lazy" alt="">
+      <svg viewBox="0 0 1254 1254" role="img" aria-label="The car from above, with its doors and fenders laid out at the sides">{{panelPaths}}</svg>
+    </div>
+    <form class="tell" novalidate>
+      <label for="told">Your turn. What’s wrong with this car?</label>
+      <div class="ask">
+        <button class="mic" type="button" aria-pressed="false" aria-label="Talk to Ava" hidden><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5.5a2.75 2.75 0 0 0 5.5 0v-5.5A2.75 2.75 0 0 0 12 3.5zM6 11.5a6 6 0 0 0 12 0M12 17.5V21"/></svg></button>
+        <input id="told" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Boot’s dented">
+        <button class="btn" type="submit">Tell Ava</button>
+      </div>
+      <p class="reply" role="status">Say it, type it, or try one of these.</p>
+      <div class="say">
+        <button class="btn small" type="button" lang="af">Regteragterdeur het ’n duik</button>
+        <button class="btn small" type="button" lang="zu">Ibhampa yangemuva iphukile</button>
+        <button class="btn small" type="button">Bonnet’s full of klipmerke</button>
+      </div>
+      <p class="example">On this page she only knows a few words. Your browser turns your voice into text, and TradeApp doesn’t get it.</p>
+    </form>
     <form class="mark" novalidate>
       <label>Panel <select data-panel-pick>{{panelOptions}}</select></label>
       <div class="states" role="group" aria-label="What’s wrong with it">
@@ -81,7 +145,7 @@ theme: night home
       </div>
     </form>
     <div class="recon">
-      <h3>Recon</h3>
+      <h3>Take this off your offer</h3>
       <ul aria-live="polite"><li><span>Front bumper</span><i>Resprayed</i><b>R 1 450</b></li><li><span>Right rear quarter</span><i>Dents</i><b>R 2 100</b></li></ul>
       <p class="total"><span>Total</span><b data-total>R 3 550</b></p>
       <p class="example">Tap a panel and mark it yourself. The costs are examples.</p>
@@ -89,50 +153,54 @@ theme: night home
   </div>
 </section>
 
-<section class="desk day" id="trading-desk">
-  <div>
-    <h2>On a computer, you see the whole floor</h2>
-    <p>The Trading desk keeps every car you’re selling on one screen. You see how each cover compares with trade, and which car has just had a new one.</p>
+<section class="give day" id="give-cover">
+  <div class="glassed">
+    <div class="shot swift">
+      <img src="/assets/swift-1400.webp" srcset="/assets/swift-900.webp 900w, /assets/swift-1400.webp 1400w" sizes="(max-width: 1099px) 100vw, 45vw" width="1400" height="1543" loading="lazy" alt="A white Suzuki Swift under palm trees, with your price written on the windscreen">
+      <b class="glass" aria-hidden="true">R168 000</b>
+    </div>
   </div>
-  <img src="/assets/desk-2200.webp" srcset="/assets/desk-1300.webp 1300w, /assets/desk-2200.webp 2200w" sizes="(max-width: 1099px) 900px, 80vw" width="2200" height="1161" loading="lazy" alt="The Trading desk with six cars for sale, each with its trade value and covers, and three cars to cover. The cars and prices are made up.">
-</section>
-
-<section class="more day" id="trust-report">
-  <img src="/assets/swift-1400.webp" srcset="/assets/swift-900.webp 900w, /assets/swift-1400.webp 1400w" sizes="(max-width: 1099px) 100vw, 40vw" width="900" height="992" loading="lazy" alt="A white Suzuki Swift under palm trees">
   <div>
-    <h2>The rest of the job</h2>
-    <dl>
-      <div><dt>Trust Report</dt><dd>A sealed PDF with the car’s photos, condition, values and history. Make one for the customer, and a fuller one for your own file.</dd></div>
-      <div><dt>Live adverts</dt><dd>What the same car is advertised for today, and about where yours would sit on that list.</dd></div>
-      <div><dt>VIN and history reports</dt><dd>Factory options, owners, accidents and claims, and service history, all from the car’s own page.</dd></div>
-      <div><dt>Alerts</dt><dd>Looking for something specific? Save the search, and get a push, email or WhatsApp when one is loaded.</dd></div>
-      <div><dt>Sharing</dt><dd>Send a dealer a read-only link to the car. It stops working after 24 hours.</dd></div>
-    </dl>
-    <a class="text-link" href="/features/">Everything TradeApp does</a>
+    <h2>Short of stock? Give cover.</h2>
+    <p>By the time you hear about a good trade-in, somebody else has bought it. On TradeApp you see it while the dealer is still deciding, and your price goes straight to them.</p>
+    <div class="dial">
+      <label for="give-range">2023 Suzuki Swift 1.2 GL, 38 200 km. What would you pay?</label>
+      <output for="give-range">R 168 000</output>
+      <input type="range" id="give-range" min="140000" max="205000" step="500" value="168000" aria-valuetext="R 168 000">
+    </div>
+    <p class="verdict" role="status" data-give>That’s R 4 000 above TransUnion trade, and it leaves you R 31 900 under retail to fix it up, sell it and make your money.</p>
   </div>
 </section>
 
-<section class="ask day" id="questions">
-  <div>
-    <h2>Before you sign up</h2>
-    <p>If your question isn’t here, phone us on <a href="tel:{{phoneLink}}">{{phone}}</a> or <a href="https://wa.me/{{whatsapp}}">send a WhatsApp</a>. There are step-by-step guides on the <a href="/support/">support page</a>.</p>
+<section class="price" id="price" data-monthly="{{monthly}}">
+  <div class="glassed">
+    <div class="shot merc">
+      <img src="/assets/merc-1800.webp" srcset="/assets/merc-1000.webp 1000w, /assets/merc-1800.webp 1800w" sizes="(max-width: 1099px) 150vw, 66vw" width="1800" height="1425" loading="lazy" alt="A black Mercedes-Benz in the dark, with R3 995 p/m written on the windscreen">
+      <b class="glass" aria-hidden="true">{{glassPrice}} p/m</b>
+    </div>
   </div>
-  <div class="answers">
-    <details open><summary>Does TradeApp buy my vehicle?</summary><p>No, the buyers are other dealers. TradeApp puts your car in front of them, and you decide who to sell to.</p></details>
-    <details><summary>Do I have to sell to the highest cover?</summary><p>No. You can sell to any dealer who covered it, or to someone outside TradeApp, or keep the car for your stock.</p></details>
-    <details><summary>Who sees the covers on my car?</summary><p>You do, with each dealer’s name, dealership and contact details. The dealers who covered it never see each other’s covers.</p></details>
-    <details><summary>How long do covers stay open?</summary><p>You choose how many days other dealers have to cover your car: 1 to 30, or 14 if you leave it. The covers you received stay open after that, until you record the outcome or the car closes by itself.</p></details>
-    <details><summary>Who can join?</summary><p>Motor dealers. Select Request access, and TradeApp checks every dealership before it can trade.</p></details>
-  </div>
-</section>
-
-<section class="close">
-  <img src="/assets/sunset-1600.webp" srcset="/assets/sunset-900.webp 900w, /assets/sunset-1600.webp 1600w" sizes="100vw" width="1600" height="1069" loading="lazy" alt="A silver BMW X3 on a forest road with the sun going down behind it">
-  <div>
+  <div class="sums">
     <h2>Who’d have you covered if it wasn’t for TradeApp?</h2>
+    <p>It’s {{price}} a month. What’s guessing costing you?</p>
+    <div class="dial">
+      <label for="cars-range">Cars you pay too much for in a month</label>
+      <output for="cars-range">1</output>
+      <input type="range" id="cars-range" min="0" max="10" step="1" value="1">
+    </div>
+    <div class="dial">
+      <label for="loss-range">What you lose on each one</label>
+      <output for="loss-range">R 18 000</output>
+      <input type="range" id="loss-range" min="1000" max="60000" step="1000" value="18000" aria-valuetext="R 18 000">
+    </div>
+    <dl class="bars">
+      <div><dt>Guessing</dt><dd data-guess>R 18 000 a month</dd><dd class="run"><i></i></dd></div>
+      <div><dt>TradeApp</dt><dd>{{price}} a month</dd><dd class="run"><i></i></dd></div>
+    </dl>
+    <p class="verdict" role="status" data-sum>On those numbers, every month without TradeApp costs you R 14 005. That’s R 168 060 a year.</p>
     <div class="actions">
       <a class="btn main big" href="{{app}}/register">Request access</a>
-      <a class="btn big" href="{{app}}/login">Sign in</a>
+      <a class="btn big" href="https://wa.me/{{whatsapp}}">Ask us on WhatsApp</a>
     </div>
+    <p class="example">Motor dealers only. We check every dealership before it can trade. Vehicle reports are billed separately, and only when you order one. New to this? <a href="/what-is-cover/">See what cover is</a>.</p>
   </div>
 </section>

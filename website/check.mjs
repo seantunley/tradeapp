@@ -55,6 +55,29 @@ for (const [path, html] of pages) {
   }
 }
 
+// Found by search engines and assistants, and closed to everything else.
+const titles = [...pages].map(([path, html]) => [path, html.match(/<title>([^<]+)</)[1], html.match(/name="description" content="([^"]+)/)[1]]);
+for (const [path, title, about] of titles) {
+  if (titles.some(([other, ...same]) => other !== path && same.some((text, i) => text === [title, about][i]))) say(path, "shares its title or description with another page");
+  if (path === "/404.html") continue;
+  if (title.length > 80 || about.length < 40 || about.length > 165) say(path, `title of ${title.length} characters and description of ${about.length}`);
+  const facts = pages.get(path).match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  const shown = pages.get(path).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  try {
+    for (const { mainEntity = [] } of JSON.parse(facts[1])["@graph"]) for (const { name, acceptedAnswer } of mainEntity)
+      if (!shown.includes(name) || !shown.includes(acceptedAnswer.text.replace(/\s+/g, " "))) say(path, `structured data says something the page doesn't: ${name}`);
+  } catch (error) { say(path, `structured data can't be read: ${error.message}`); }
+}
+const text = name => readFile(join(dist, name), "utf8");
+const [sitemap, robots, security, headers] = await Promise.all(["sitemap.xml", "robots.txt", ".well-known/security.txt", "_headers"].map(text));
+for (const path of pages.keys()) if (sitemap.includes(`<loc>https://tradeapp.co.za${path}</loc>`) !== (path !== "/404.html")) say(path, "is wrong in the sitemap");
+if (/Disallow: \//.test(robots)) say("robots.txt", "keeps crawlers out");
+if (!headers.includes("X-Robots-Tag: noindex")) say("_headers", "a preview must not be indexed");
+for (const rule of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "trusted-types 'none'", "nosniff", "Strict-Transport-Security", "Cross-Origin-Opener-Policy", "Referrer-Policy", "Permissions-Policy"]) if (!headers.includes(rule)) say("_headers", `lost ${rule}`);
+if (/unsafe-/.test(headers)) say("_headers", "allows something unsafe");
+const days = (Date.parse(security.match(/Expires: (\S+)/)[1]) - Date.now()) / 864e5;
+if (days < 30 || days > 366) say("security.txt", `runs out in ${Math.round(days)} days: set SECURITY_CONTACT_UNTIL to a year from now`);
+
 // What a first visit to the home page downloads before any picture.
 let first = Buffer.byteLength(pages.get("/"));
 for (const name of new Set([...pages.get("/").matchAll(/"(\/assets\/[^"]+\.(?:css|js|woff2))"/g)].map(match => match[1]))) first += (await stat(join(dist, name))).size;

@@ -1,14 +1,58 @@
 <!--
-title: Everything TradeApp does | TradeApp
+title: Features for motor dealers: covers, Ava and the Trust Report | TradeApp
 description: Get cover on a trade-in, give cover on stock you want, inspect by voice with Ava, and hand over a sealed Trust Report.
+updated: 2026-12-30
 theme: night
 -->
 <section class="lead">
   <div>
     <h1>Everything TradeApp does</h1>
-    <p>One place to price a trade-in, find stock and keep the paperwork straight, in the browser on your phone or your computer.</p>
+    <p>One place to price a trade-in, find stock and keep the paperwork straight, in the browser on your phone or your computer. It starts with <a href="/what-is-cover/">cover</a>: what another dealer will pay you for the car.</p>
   </div>
   <img src="/assets/track-1600.webp" srcset="/assets/track-900.webp 900w, /assets/track-1600.webp 1600w" sizes="(max-width: 1099px) 100vw, 55vw" width="1600" height="1067" alt="A blue Suzuki Swift Sport in a South African pit lane" fetchpriority="high">
+</section>
+
+<section class="try" id="try">
+  <div class="tour" id="tour">
+    <div class="try-words">
+      <h2>Try it on a made-up trade</h2>
+      <p>These are TradeApp’s own screens. Tap the button with the green ring to move on, or use Next. The cars, dealers and prices aren’t real.</p>
+    </div>
+    <div class="flows" role="group" aria-label="What to try" hidden>
+      <button class="btn" type="button" data-flow="get" aria-pressed="true">Get cover</button>
+      <button class="btn" type="button" data-flow="give" aria-pressed="false">Give cover</button>
+    </div>
+    <ol class="steps" data-steps="get" aria-label="Get cover">
+      <li><strong>Scan the licence disc</strong><p>Use the camera or upload a photo. No disc? Type it in.</p></li>
+      <li><strong>Check what it filled in</strong><p>The disc gives you the registration, VIN and engine number. You add the mileage, photos, condition and recon.</p></li>
+      <li><strong>Send it to dealers</strong><p>Give them 7, 14 or 21 days to cover it, or set your own.</p></li>
+      <li><strong>See who wants it</strong><p>Every cover comes with the dealer’s name, dealership and phone number. The dealers can’t see each other’s prices.</p></li>
+      <li><strong>Choose your buyer</strong><p>Take the highest, or the dealer you’d rather do business with.</p></li>
+      <li><strong>Close the deal</strong><p>Your buyer hears straight away, and the other covers close.</p></li>
+    </ol>
+    <ol class="steps" data-steps="give" aria-label="Give cover">
+      <li><strong>Look through the cars</strong><p>You see the photos, condition, recon and service history before you name a price.</p></li>
+      <li><strong>Say what you’d pay</strong><p>TradeApp shows how far your price is from trade while you type.</p></li>
+      <li><strong>Check it and send it</strong><p>Only the dealer selling the car sees your price and your number.</p></li>
+      <li><strong>Wait for the call</strong><p>They’ll phone or WhatsApp if they want to sell to you. You can change your cover while the car is still open.</p></li>
+    </ol>
+    <div class="handset">
+      <div class="phone"><div class="screen"><img src="/assets/get-4.webp" width="720" height="1558" loading="lazy" alt="A Toyota Hilux in TradeApp with four covers received, from R 448 000 to R 467 000"></div></div>
+      <div class="pager" hidden>
+        <button class="btn" type="button" data-back>Back</button>
+        <p role="status" data-where></p>
+        <button class="btn" type="button" data-on>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="desk day" id="trading-desk">
+  <div>
+    <h2>On a computer, you see the whole floor</h2>
+    <p>The Trading desk keeps every car you’re selling on one screen. You see how each cover compares with trade, and which car has just had a new one.</p>
+  </div>
+  <img src="/assets/desk-2200.webp" srcset="/assets/desk-1300.webp 1300w, /assets/desk-2200.webp 2200w" sizes="(max-width: 1099px) 900px, 80vw" width="2200" height="1161" loading="lazy" alt="The Trading desk with six cars for sale, each with its trade value and covers, and three cars to cover. The cars and prices are made up.">
 </section>
 
 <section class="does">
@@ -47,7 +91,7 @@ theme: night
   </dl>
 </section>
 
-<section class="does">
+<section class="does" id="trust-report">
   <h2>Values and reports</h2>
   <dl>
     <div><dt>TradeApp Trust Report</dt><dd>A digitally sealed PDF of the car: for the customer, with your purchase offer, or as a Dealer File for your own records.</dd></div>
