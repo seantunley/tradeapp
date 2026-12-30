@@ -1,8 +1,8 @@
 # Public website
 
-The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how TradeApp prevents it, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
+The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 30 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. There is no real deployment: tradeapp.co.za still serves the live app, and no build may replace it without the owner's word.
+**Status, 30 December 2026:** built and checked on a local server. The original #1621 preview has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. There is no real deployment: tradeapp.co.za still serves the live app, and no build may replace it without the owner's word.
 
 ## What it is
 
@@ -16,6 +16,8 @@ flowchart LR
   Dist --> Visitor[Visitor's browser]
   Dist --> Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
+  Visitor -->|Try a trade| Demo[Examples in page memory]
+  Visitor -->|Book a demo| Chat[WhatsApp message draft]
 ```
 
 | Command | What it does |
@@ -51,14 +53,15 @@ If one of these files changes shape, the build stops with an error. [The workflo
 
 It follows one trade, in the order a dealer lives it: the problem, what it costs, then the way out. Everything runs in the browser on made-up cars, dealers and prices, and the page says so. Nothing is sent to TradeApp or stored.
 
-1. **The home screen.** The slogan, one sentence that says what TradeApp is and who it is for, Request access and See how it works, with a Hilux that has a price written on its windscreen like on a dealer's floor.
-2. **The WhatsApps** (`#why`). "What did your last bad trade-in cost you?" Five chats cover the bakkie: mileage, photos, service history, and the best price buried in a voice note. The strip below shows what the day cost: from 09:12 to 16:20, and R 18 000 down. A phone shows four of the chats and only their main messages.
-3. **All in one place** (`#get-cover`). The same four prices in the app's own screen, with the loss set against the monthly price.
-4. **Ava** (`#ava`). A recorded inspection to hear, a drawing of the car to mark by hand, and a line to tell Ava what is wrong with the car by voice or by typing. The page knows a small list of words in English, Afrikaans and isiZulu; it is a demonstration and isn't connected to the real Ava.
-5. **Give cover** (`#give-cover`). The visitor prices a Swift against TransUnion trade and retail.
-6. **The price** (`#price`). The visitor enters how many cars they pay too much for and what they lose on each. The page compares that with the subscription.
+1. **Hilux offer** (`#top`). The slider changes the windscreen price and the example throughout the page. The two main actions lead to registration and the example.
+2. **Dealer messages** (`#why`). Five chats include the highest price in a voice note transcript. The visitor can replay or skip the sequence. The result compares their actual slider value to the highest cover, including when the offer is lower or equal.
+3. **Get cover** (`#get-cover`). The same four prices appear in the app screenshot. A positive overpayment is converted to whole months of subscription cost, rounded down.
+4. **Trading desk** (`#trading-desk`). Each example car retains its own replies and sale status until reload. The visitor can reveal the next price, accept the highest received price or restart a completed example. This simulation only offers the highest price for simplicity. In the app the dealer can accept any cover.
+5. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
+6. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. Eight expandable feature descriptions lead to related examples and product information.
+7. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
 
-It is an ordinary page that scrolls. Nothing has to be pressed to follow it, and no part changes into another: the owner found an earlier version, which swapped screens when a button was pressed, confusing on a phone (30 December 2026). On a computer the Hilux stays in place while the chats roll over it, and the messages arrive one after the other. Without scripts or with reduced motion everything is there at once.
+The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
 
 `MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
 
@@ -115,10 +118,19 @@ Measured on 30 December 2026 in Chromium against the local server, uncompressed:
 
 | | Before pictures | On opening | Whole home page |
 | --- | ---: | ---: | ---: |
-| Computer, 1440 × 900 | 124 kB | 799 kB | 910 kB |
-| Phone, 390 × 844 at 3× | 124 kB | 539 kB | 782 kB |
+| Computer, 1440 × 900 | 149 kB | 807 kB | 917 kB |
+| Phone, 390 × 844 at 3× | 149 kB | 558 kB | 966 kB |
 
-The largest picture is up in about half a second and nothing jumps while the page loads. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
+These totals use decoded document and resource sizes, excluding audio. The static check counts only assets directly linked in HTML and omits the marker font referenced by CSS. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
+
+### Checking the examples
+
+Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks at 390 and 1440 pixels wide. The local Chromium run also exercised the controls at 320 and 768 pixels.
+
+- Move the Hilux price to R 420 000, R 467 000 and R 485 000. Expect R 47 000 up, break even and R 18 000 down respectively.
+- Reveal two more Hilux covers, accept Coastline Auto, switch to the Swift, then return. The Hilux remains sold until restarted.
+- Mark scratches on the left front door of the original Ava example. The total becomes R 4 350 and the remaining amount becomes R 462 650.
+- Set monthly cars to zero and then ten at R 60 000 each. The difference moves from R 3 995 below the subscription to R 596 005 above it.
 
 ## Going live
 
@@ -135,3 +147,9 @@ The largest picture is up in about half a second and nothing jumps while the pag
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
 - Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-30 | 1.0 | Original site and build documented in #1621 at c76df0513 (#1617). |

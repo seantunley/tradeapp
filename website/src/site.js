@@ -42,23 +42,63 @@ if (why) {
   // The Hilux goes dark once the chats are over it.
   new IntersectionObserver(seen => why.parentElement.classList.toggle("dim", seen.at(-1).isIntersecting), { rootMargin: "0px 0px -50% 0px" }).observe(why);
 
-  // On a computer the messages arrive in the order they were sent, and the clock runs with them.
-  const PAID = 485000, clock = $("[data-clock]"), down = $("[data-down]"), best = $("[data-best]"), covers = $(".covers");
-  if (!still.matches && matchMedia("(min-width: 1100px)").matches) {
-    const end = best.textContent, time = message => $("time", message)?.textContent ?? "";
-    const messages = $$(".chat > p, .boss", why).sort((a, b) => (time(a) || "24:00").localeCompare(time(b) || "24:00"));
-    let highest = 0;
+  const offer = dial("#offer-range", rand, $(".hilux .glass"));
+  const clock = $("[data-clock]"), down = $("[data-down]"), best = $("[data-best]"), covers = $(".covers");
+  const messages = $$(".chat > p, .boss", why);
+  const time = message => $("time", message)?.textContent ?? "";
+  messages.sort((a, b) => (time(a) || "24:00").localeCompare(time(b) || "24:00"));
+  const highest = Math.max(...messages.map(message => Number(message.dataset.price || 0)));
+  const monthly = Number($("#price").dataset.monthly);
+  const compare = () => {
+    const paid = Number(offer.value), gap = paid - highest;
+    $("[data-paid]").textContent = rand(paid);
+    down.textContent = gap ? rand(Math.abs(gap)) + (gap > 0 ? " down" : " up") : "Break even";
+    down.classList.toggle("positive", gap <= 0);
+    $("[data-gap]").textContent = gap ? rand(Math.abs(gap)) + (gap > 0 ? " over" : " under") + " the best cover." : "Your offer matches the best cover.";
+    const months = Math.floor(gap / monthly);
+    $("[data-months]").textContent = months > 0
+      ? "That difference covers " + months + (months === 1 ? " month" : " months") + " of TradeApp."
+      : "Compare your offer with the covers before you commit.";
+  };
+  offer.addEventListener("input", compare);
+  compare();
+
+  // Keep the result readable even if someone scrolls straight past the messages.
+  const replay = $("[data-play-chats]");
+  let timer;
+  const finish = () => {
+    clearInterval(timer);
+    timer = null;
+    why.classList.remove("live");
+    clock.textContent = "16:20";
+    best.textContent = "The best price was " + rand(highest) + ", in a voice note";
+    replay.textContent = "Replay messages";
+  };
+  const play = () => {
+    if (still.matches || timer) return;
     why.classList.add("live");
-    [clock.textContent, down.textContent, best.textContent] = ["09:12", "No price yet", "Only questions"];
-    once($(".chats"), .3, () => messages.forEach((message, i) => setTimeout(() => {
+    replay.textContent = "Show all messages";
+    messages.forEach(message => message.classList.remove("in"));
+    const visible = messages.filter(message => message.getClientRects().length);
+    if (!visible.length) return finish();
+    clock.textContent = "09:12";
+    best.textContent = "Checking the dealer replies…";
+    let i = 0;
+    timer = setInterval(() => {
+      const message = visible[i++];
       message.classList.add("in");
       clock.textContent = time(message) || clock.textContent;
-      if (!message.dataset.price) return;
-      highest = Math.max(highest, message.dataset.price);
-      down.textContent = `${rand(PAID - highest)} down`;
-      best.textContent = i === messages.length - 1 ? end : `Best so far: ${rand(highest)}`;
-    }, 250 + i * 230)));
-  }
+      if (i === visible.length) finish();
+    }, 3400 / visible.length);
+  };
+  replay.hidden = still.matches;
+  replay.addEventListener("click", () => {
+    if (timer) return finish();
+    $(".chats").scrollIntoView({ block: "center" });
+    play();
+  });
+  still.addEventListener("change", () => { finish(); replay.hidden = still.matches; });
+  once($(".chats"), .25, play);
   // The same four prices come into the app, one after the other.
   if (!still.matches) {
     covers.classList.add("wait");
@@ -66,14 +106,15 @@ if (why) {
   }
 
   // What guessing costs in a month, next to what TradeApp costs.
-  const monthly = Number($("#price").dataset.monthly), cars = dial("#cars-range", String), loss = dial("#loss-range", rand);
+  const cars = dial("#cars-range", String), loss = dial("#loss-range", rand);
   const sums = () => {
     const guess = cars.value * loss.value, more = guess - monthly, bars = $$(".bars i");
     $("[data-guess]").textContent = `${rand(guess)} a month`;
     [guess, monthly].forEach((cost, i) => { bars[i].style.width = `${100 * cost / Math.max(guess, monthly)}%`; });
-    $("[data-sum]").textContent = more > 0 ? `On those numbers, every month without TradeApp costs you ${rand(more)}. That’s ${rand(more * 12)} a year.` : "On those numbers, TradeApp costs more than you’re losing. You’re good at this.";
+    $("[data-sum]").textContent = more ? "That’s " + rand(Math.abs(more)) + (more > 0 ? " more" : " less") + " than the subscription." : "That matches the subscription.";
   };
   [cars, loss].forEach(input => input.addEventListener("input", sums));
+  sums();
 
   // Give cover: what your price leaves you with.
   const TRADE = 164000, RETAIL = 199900, give = dial("#give-range", rand, $(".swift .glass"));
@@ -82,6 +123,48 @@ if (why) {
     $("[data-give]").textContent = left > 0 ? `That’s ${over ? `${rand(Math.abs(over))} ${over > 0 ? "above" : "below"}` : "exactly"} TransUnion trade, and it leaves you ${rand(left)} under retail to fix it up, sell it and make your money.`
       : "That’s more than it retails for. TradeApp shows you before you send it.";
   });
+}
+
+// A visitor can progress each example independently. No offers leave this page.
+const board = $(".board");
+if (board) {
+  const dealers = ["Jacaranda Auto", "Highveld Auto", "Bushveld Auto", "Coastline Auto"];
+  const cars = [
+    ["2023 Toyota Hilux Raider", [448000, 452000, 459500, 467000]],
+    ["2023 Suzuki Swift 1.2 GL", [163000, 168000, 165500, 167000]],
+    ["2021 Volkswagen Polo", [201000, 197500, 206000, 202000]],
+  ].map(([name, bids]) => ({ name, bids, count: 2, sold: false }));
+  const buttons = $$(".stock button", board);
+  const next = $("[data-next]", board), close = $("[data-close]", board);
+  let active = 0;
+  const render = () => {
+    const car = cars[active];
+    const offers = car.bids.map((amount, i) => ({ amount: i < car.count ? amount : 0, dealer: dealers[i] }));
+    offers.sort((a, b) => b.amount - a.amount);
+    $("h4", board).textContent = car.name;
+    $("ol", board).replaceChildren(...offers.map(({ amount, dealer }) => {
+      const row = document.createElement("li");
+      if (!amount) row.className = "pending";
+      const price = amount ? rand(amount) : car.sold ? "Closed" : "Awaiting price";
+      row.append(dealer, Object.assign(document.createElement("b"), { textContent: price }));
+      return row;
+    }));
+    $("[data-status]", board).textContent = (car.sold ? "Sold to " : "Highest cover from ") + offers[0].dealer + ".";
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === active));
+    $("small", buttons[active]).textContent = car.sold ? "Sold" : "Open";
+    next.textContent = car.sold || car.count === car.bids.length ? "Start again" : "Next cover";
+    close.disabled = car.sold;
+  };
+  buttons.forEach((button, i) => button.addEventListener("click", () => { active = i; render(); }));
+  next.addEventListener("click", () => {
+    const car = cars[active];
+    car.count = car.sold || car.count === car.bids.length ? 1 : car.count + 1;
+    car.sold = false;
+    render();
+  });
+  close.addEventListener("click", () => { cars[active].sold = true; render(); next.focus(); });
+  $(".stock", board).hidden = $(".actions", board).hidden = false;
+  render();
 }
 
 // The walk-through: TradeApp's own screens, moved on by tapping the same buttons a dealer would.
@@ -186,7 +269,9 @@ if (inspect) {
       if (panel === fresh) row.className = "new";
       return row;
     }));
-    total.textContent = rand([...marks.values()].reduce((sum, [, price]) => sum + price, 0));
+    const repairs = [...marks.values()].reduce((sum, [, price]) => sum + price, 0);
+    total.textContent = rand(repairs);
+    $("[data-net]", inspect).textContent = repairs > 467000 ? "Over budget" : rand(467000 - repairs);
   };
   const mark = (panel, state, price = cost[state]) => {
     pick.value = panel;
