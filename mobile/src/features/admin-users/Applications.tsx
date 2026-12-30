@@ -137,7 +137,7 @@ export function Applications() {
   if (open) return <ApplicationDetail dlg={dlg} row={open} back={() => setOpen(undefined)} decided={decided}
     changed={() => setRevision((n) => n + 1)} />;
   return <View testID="accounts-applications" style={{ gap: 12 }}>
-    <Text style={{ color: c.textSecondary }}>People who asked for access. Accept one to create its dealership and their dealer account, decline it, or ask the applicant for more information.</Text>
+    <Text style={{ color: c.textSecondary }}>People who asked for access. Accept one to create its dealership and their dealer account, or decline it. Only a full application can be asked for more information: open it with Review application.</Text>
     <Tabs label="Application status" value={status} onChange={(v) => { setStatus(v); setAfter([null]); }} options={[
       { value: "", label: "All open", testID: "applications-all" },
       { value: "new", label: "New and answered", testID: "applications-new" },
