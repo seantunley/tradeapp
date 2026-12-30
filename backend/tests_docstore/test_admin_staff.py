@@ -47,6 +47,27 @@ def test_adding_an_admin_needs_an_operator_a_fresh_second_factor_and_a_reason(mo
     assert event and event["details"]["reason"] == NEW["reason"]
 
 
+def test_an_admin_changes_their_own_name_and_mobile_and_a_dealer_cannot(monkeypatch):
+    async def scenario(api, tokens, db):
+        me, body = "/api/auth/me", {"first_name": " Nia ", "last_name": "Cole", "phone": "082 555 0142"}
+        dealer = (await api.patch(me, headers=as_dealer(tokens), json=body)).status_code
+        saved = (await api.patch(me, headers=strong(), json=body)).status_code
+        seen = (await api.get(me, headers=strong())).json()["user"]["dealer_info"]
+        bad = [(await api.patch(me, headers=strong(), json=b)).status_code for b in ({"phone": "12345"}, {"first_name": " "}, {})]
+        other = await db.users.find_one({"id": "ua"}, {"_id": 0, "dealer_info": 1})
+        event = await db.audit_events.find_one({"event": "user.changed"}, {"_id": 0})
+        cleared = (await api.patch(me, headers=strong(), json={"phone": ""})).status_code
+        after = (await api.get(me, headers=strong())).json()["user"]["dealer_info"]
+        return dealer, saved, seen, bad, other, event, cleared, after
+
+    dealer, saved, seen, bad, other, event, cleared, after = with_governance(monkeypatch, scenario)
+    assert dealer == 403 and saved == 200 and bad == [422, 422, 400]
+    assert (seen["first_name"], seen["last_name"], seen["phone"]) == ("Nia", "Cole", "082 555 0142")
+    assert "0142" not in str(other)  # only their own account
+    assert event["entity_id"] == "adm" and "0142" not in str(event)  # which fields, never the number
+    assert cleared == 200 and after["phone"] == "" and after["first_name"] == "Nia"
+
+
 def test_the_last_security_operator_cannot_be_removed(monkeypatch):
     async def scenario(api, tokens, db):
         await add_admin(db, "adm2", operator=False)

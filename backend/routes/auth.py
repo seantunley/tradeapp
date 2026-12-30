@@ -9,7 +9,7 @@ Owns 7 routes:
     * POST  /auth/forgot-password      (email magic link)
     * POST  /auth/reset-password
     * GET   /auth/me
-    * PATCH /auth/me                   (403 — self-edits disabled)
+    * PATCH /auth/me                   (an admin's own name and mobile; 403 for everyone else)
 
 `LoginRequest`, `ForgotPasswordRequest`, `ResetPasswordRequest`, and
 `SelfProfileUpdate` Pydantic models are all defined here (moved from
@@ -879,32 +879,39 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
 
 
 class SelfProfileUpdate(BaseModel):
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    phone: Optional[str] = None
-    job_title: Optional[str] = None
+    first_name: Optional[str] = Field(default=None, max_length=80)
+    last_name: Optional[str] = Field(default=None, max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    job_title: Optional[str] = None  # sent by older apps; never changed here
 
 
 @router.patch("/auth/me")
-async def update_me(
-    payload: SelfProfileUpdate,  # noqa: ARG001 - kept for schema compatibility
-    current: dict = Depends(get_current_user),
-):
-    """Self-service profile editing is disabled.
-
-    Dealer profile fields (name, phone, job title, etc.) must be maintained
-    by a TradeAPP admin from Manage Dealers so that role, job title and
-    contact details are auditable. This endpoint returns 403 for every
-    caller to keep the client contract explicit.
-    """
-    _ = current  # touch to silence unused-var
-    raise HTTPException(
-        status_code=403,
-        detail=(
-            "Profile edits are managed by TradeApp administrators. "
-            "Please contact your TradeApp admin to update your details."
-        ),
-    )
+async def update_me(payload: SelfProfileUpdate, current: dict = Depends(get_current_user)):
+    """An admin changes their own name and mobile number (#1610): nobody else can do it for them, and the cockpit's
+    test SMS goes to that number. Everyone else's details are kept by a TradeApp admin, so role, job title and contact
+    details stay auditable: they get 403."""
+    if current.get("role") != "admin":
+        raise HTTPException(403, "Profile edits are managed by TradeApp administrators. "
+                                 "Please contact your TradeApp admin to update your details.")
+    from notifications.channels.sms.bulksms import e164
+    updates = {}
+    for key in ("first_name", "last_name"):
+        if (value := getattr(payload, key)) is not None:
+            if not value.strip():
+                raise HTTPException(422, "Enter your first and last name.")
+            updates[f"dealer_info.{key}"] = value.strip()
+    if payload.phone is not None:
+        phone = payload.phone.strip()
+        if phone and not e164(phone):
+            raise HTTPException(422, "Enter a mobile number like 082 555 0142, or with the country code, like +27 82 555 0142.")
+        updates["dealer_info.phone"] = phone
+    if not updates:
+        raise HTTPException(400, "No fields provided to update")
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": current["id"]}, {"$set": updates})
+        await business_events.emit("user.changed", "An admin changed their own details: " + ", ".join(sorted(updates)),
+                                   "users", current["id"], fields=sorted(updates))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

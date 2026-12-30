@@ -61,7 +61,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WHATSAPP_TOKEN` | Yes / protect | Private | Secret / withheld | WhatsApp alerts for saved Give cover searches (Meta WhatsApp Cloud API; #211). Until both are set, WhatsApp alerts are skipped and logged. WHATSAPP_TEMPLATE is an approved template taking two values: search name, car. |
 | `WHATSAPP_PHONE_NUMBER_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `WHATSAPP_TEMPLATE` | Review classification | Private | new_match | See source and feature-specific reference. |
-| `BULKSMS_TOKEN_ID` | Yes / protect | Private | Secret / withheld | Scan link by SMS from Get cover (BulkSMS; #211). Until both are set, no SMS is sent and the link is shown on screen. |
+| `BULKSMS_TOKEN_ID` | Yes / protect | Private | Secret / withheld | BulkSMS token, used only when none is installed in Cockpit > Notifications. SMS must also be switched on there. |
 | `BULKSMS_TOKEN_SECRET` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `OPENAI_API_KEY` | Yes / protect | Private | Secret / withheld | AI (GOOGLE_API_KEY is accepted as an alias for GEMINI_API_KEY) |
 | `ANTHROPIC_API_KEY` | Yes / protect | Private | Secret / withheld | Claude: normally loaded in cockpit > AI (stored encrypted); this is used only when none is loaded there |
@@ -281,7 +281,7 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
 | `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. Emails sent at once use the same provider settings (#1297).
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, the scan link's included (#1610). Emails sent at once use the same provider settings (#1297).
 
 ## Recon photo uploads (#1029)
 

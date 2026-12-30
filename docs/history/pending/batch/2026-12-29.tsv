@@ -24,3 +24,10 @@ docs/architecture/frontend-architecture.md	| 2026-12-29 | {version} | Valuation 
 docs/architecture/workflow-architecture.md	| 2026-12-29 | {version} | Deal outcomes shows My Offer (#1609). Only the changed sentences were checked. |
 docs/architecture/api-architecture.md	| 2026-12-29 | {version} | Sorting by My Offer (#1609). Only the changed sentences were checked. |
 docs/architecture/testing-and-quality.md	| 2026-12-29 | {version} | The Deal outcomes figure (#1609). Only that sentence was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | The scan link SMS uses the cockpit's BulkSMS settings (#1610). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | The BulkSMS variables are a fallback for the cockpit's token (#1610). Only the changed section was checked. |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-30 | {version} | What the scan link SMS needs (#1610). Only the changed section was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | The scan link SMS and an admin's own mobile number (#1610). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | An admin's own details (#1610). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | My details in the cockpit menu (#1610). Only the changed section was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | The BulkSMS note in the example settings changed; nothing in this document did (#1610). Only the changed section was checked. |

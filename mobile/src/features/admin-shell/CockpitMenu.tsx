@@ -8,6 +8,7 @@ import { storage } from "@/src/utils/storage";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { startVisibleRefresh } from "./visibleRefresh";
 import { AdminSidebar } from "./AdminSidebar";
+import { MyDetailsDialog } from "./MyDetailsDialog";
 import type { AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
@@ -42,6 +43,7 @@ export function CockpitMenu({ active, navigate, attention = 0, rail = false, idl
   const pathname = usePathname() || "/";
   const { user, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(rail);
+  const [editing, setEditing] = useState(false);
   const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   const badgeScope = JSON.stringify([user?.id, generation]);
   const [badge, setBadge] = useState<{ scope: string; open: number } | null>(null);
@@ -91,7 +93,7 @@ export function CockpitMenu({ active, navigate, attention = 0, rail = false, idl
     router.replace("/(auth)/login");
   }, [logout, router]);
 
-  return (
+  return (<>
     <AdminSidebar
       active={active}
       onNavigate={navigate}
@@ -101,6 +103,8 @@ export function CockpitMenu({ active, navigate, attention = 0, rail = false, idl
       findingsCount={findings}
       user={personOf(user as Person)}
       onLogout={onLogout}
+      onMyDetails={() => setEditing(true)}
     />
-  );
+    {editing ? <MyDetailsDialog onClose={() => setEditing(false)} /> : null}
+  </>);
 }

@@ -1165,6 +1165,7 @@ When the gallery manifest contains inspection audio, the owner still receives on
 ## Account and referral routes (#1459)
 
 - `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
+- `PATCH /api/auth/me` changes an admin's own first name, last name and mobile number (#1610). A dealer gets 403, an empty name or a number that can't be dialled 422.
 - `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
 - `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
 - The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
