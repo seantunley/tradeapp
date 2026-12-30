@@ -194,7 +194,7 @@ async def status(sub_id: str, current: dict = Depends(get_current_user)):
 
 
 class Action(BaseModel):
-    action: Literal["send", "withdraw"]
+    action: Literal["send", "withdraw", "remove"]
     revision: str
     request_id: str | None
 
@@ -208,9 +208,18 @@ async def manage(sub_id: str, body: Action, current: dict = Depends(get_current_
         await docstore.lock("cover-state:" + sub_id)
         row = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True,
                                              "revision": body.revision, "request_id": body.request_id})
-        if not row or not row.get("contact_id") or sales.state(row) in ("matched", "review"):
+        phase = sales.state(row)
+        if body.action == "remove" and phase in ("pending", "matched", "review"):
+            raise HTTPException(409, "Withdraw the request before removing this buyer." if phase == "pending" else
+                                "This buyer already replied. Choose Change outcome and record the sale again without them.")
+        if not row or not row.get("contact_id") or phase in ("matched", "review"):
             raise HTTPException(409, "The request changed. Refresh the sale.")
-        if body.action == "withdraw":
+        if body.action == "remove":
+            # The sale keeps its price and reason. Who was linked stays in the private history.
+            row.update(history=sales.history(row, current), actor=current["id"], contact_id=None, contact_version=None,
+                       buyer_enc=None, state="unrequested", delivery=None, access={}, request_id=None, opened_at=None,
+                       verified_at=None, reason=None, issued=None, expires=None)
+        elif body.action == "withdraw":
             row.update(state="withdrawn", access={}, delivery="stopped")
         else:
             if not await sales.current(row):

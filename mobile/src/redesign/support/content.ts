@@ -67,6 +67,7 @@ export const GUIDES: readonly Guide[] = [
     "Select the buying dealer from your External dealers, or add them. This is optional, but it builds their purchase history.",
     "Select Review sale, check the details and save.",
     "Details wrong? On the vehicle, select Correct sale, or Change outcome to open it again.",
+    "Linked the wrong buyer? Select Remove buyer. Withdraw a request that is still waiting first. If the buyer has replied, use Change outcome and record the sale again.",
   ] },
   { topic: "Covers", title: "Keep your external dealers", icon: "user", summary: "Managers: a private list of the dealers you sell to outside TradeApp.", steps: [
     "On a computer, open Settings in the menu, then External dealers. On a phone, open More, then External dealers.",
