@@ -54,6 +54,26 @@ def test_one_line_address_update_replaces_the_lines(monkeypatch):
     assert unrelated == 200 and kept["address"] == long_address and len(long_address) > 120
 
 
+def test_a_managers_own_address_change_drops_the_stale_lines(monkeypatch):
+    """#1612: the dealer's own form has a one-line address. Changing it left the old lines for the admin form to show
+    and send back; the form sends every field, so an unchanged address keeps them."""
+    async def scenario(api, tokens, db):
+        import server
+        url = "/api/my-dealership"
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        manager = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
+        await api.patch("/api/admin/dealerships/DA", headers=auth(tokens["admin"]), json={"address_lines": LINES})
+        before = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        same = await api.patch(url, headers=manager, json={"address": before["address"], "contact_phone": "012"})
+        kept = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        moved = await api.patch(url, headers=manager, json={"address": "9 New Street, Sandton"})
+        return before, same.status_code, kept, moved.status_code, await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+
+    before, same, kept, moved, after = run(monkeypatch, scenario)
+    assert same == 200 and kept["address_lines"] == before["address_lines"] and kept["contact_phone"] == "012"
+    assert moved == 200 and after["address"] == "9 New Street, Sandton" and "address_lines" not in after
+
+
 def test_the_province_can_be_cleared(monkeypatch):
     """#1612: choosing the picked province again sends "", which refused the whole form."""
     async def scenario(api, tokens, db):

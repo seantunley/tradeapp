@@ -394,6 +394,12 @@ async def patch_my_dealership(
         if not updates:
             return _own_details(record)
     match, unset = await field_crypto.bank_change(db, dealership_id, updates)
+    if "address" in updates:
+        # A changed one-line address replaces the lines the admin form shows, as in admin_update_dealership (#1612).
+        # This form sends every field, so an unchanged address keeps them.
+        stored = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "address": 1}) or {}
+        if (updates["address"] or "") != (stored.get("address") or ""):
+            unset["address_lines"] = ""
     updates["updated_at"] = now_utc()
 
     result = await db.dealerships.update_one(
