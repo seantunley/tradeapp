@@ -75,7 +75,7 @@ function Details({ x, now }: { x: VehicleScreen; now: number }) {
         ...(vin ? [{ label: "VIN", value: vin, code: true, span: 2 as const }] : []),
         ...(code ? [{ label: "M&M code", value: code, code: true }] : []),
       ]} />
-      <PoliceVin vin={x.sub?.vin} style={{ paddingTop: 12 }} />
+      <PoliceVin vin={x.sub?.vin} style={{ paddingVertical: 12 }} />
       <MileageForAge sub={x.sub} now={now} />
     </Card>
     <Card title="Valuation timeline">

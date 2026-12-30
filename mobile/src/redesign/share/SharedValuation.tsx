@@ -319,7 +319,7 @@ function Valuation({ data, now, active }: { data: Shared; now: number; active: b
             {!desk ? <><View style={[s.card, { padding: 11 }]}>{contact}</View>{video}</> : null}
             <Summary car={car} desk={desk} />
             <FoldDetails.Provider value>
-              <PoliceVin vin={car.vin} style={s.card} />
+              <PoliceVin vin={car.vin} style={[s.card, { padding: 14 }]} />
               <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
               <MileageIndicator sub={car} />
               <ConditionService sub={car} />
