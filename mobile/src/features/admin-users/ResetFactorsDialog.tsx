@@ -1,6 +1,5 @@
 /** Resetting someone's two-factor (a lost phone or passkey), from a dealer's, a help desk user's or a regional manager's
- *  page. Not offered for an admin (#1611): it also signs them out, and acting on an admin takes two people. Mounted only
- *  while open. */
+ *  page. An admin's takes two security operators, so it is in ConfirmAction (#1611). Mounted only while open. */
 import React, { useState } from "react";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";

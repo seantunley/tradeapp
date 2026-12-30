@@ -93,12 +93,18 @@ test("a locked admin is unlocked from their row by two operators: one approves, 
   const admin = (id: string, name: string, over: object = {}) => ({ id, name, email: id + "@example.com", me: false, status: "active",
     first_name: "", last_name: "", phone: "", two_factor: { totp: true, passkeys: 0 }, security_operator: true, ...over });
   const admins = [admin("adm", "Nia Cole", { me: true }), admin("adm2", "Sam Naidoo", { status: "locked" }), admin("adm3", "Lee Jones"),
+    admin("adm5", "No Factor", { two_factor: { totp: false, passkeys: 0 } }),
     admin("adm4", "Out Gone", { status: "inactive" })];
   mockFetch.mockImplementation(async (path) => path === "/api/admin/staff" ? { admins, usable_operators: 2 } : { ok: true });
   await render(<PlatformAdmins />);
   await screen.findByTestId("staff-unlock-adm2");
   for (const id of ["staff-lock-adm2", "staff-lock-adm", "staff-unlock-adm4", "staff-lock-adm4"]) expect(screen.queryByTestId(id)).toBeNull();
   expect(screen.getByTestId("staff-sign-out-adm3")).toBeTruthy();
+  expect(screen.getByTestId("staff-sign-out-adm5")).toBeTruthy();
+  expect(screen.queryByTestId("staff-reset-factors-adm5")).toBeNull(); // nothing to reset
+  await press("staff-reset-factors-adm3");
+  expect(screen.getByText("Reset two-factor for admin account Lee Jones?")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText("Cancel")); });
 
   await press("staff-unlock-adm2");
   expect(screen.getByText("Unlock admin account Sam Naidoo?")).toBeTruthy();

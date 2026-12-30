@@ -39,7 +39,7 @@ APPROVALS = "security_approvals"
 APPROVAL_TTL = 600  # seconds; expires_at is epoch seconds, compared as a number
 STEP_UP = {"step_up": "mfa", "detail": "Confirm with your passkey or authenticator code"}
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-UserAction = Literal["lock", "unlock", "release", "sign-out"]
+UserAction = Literal["lock", "unlock", "release", "sign-out", "reset-factors"]
 
 
 def _token(request: Request) -> str:

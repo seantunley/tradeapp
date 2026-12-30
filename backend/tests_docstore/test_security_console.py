@@ -121,6 +121,30 @@ def test_another_admin_needs_a_second_operators_approval(monkeypatch):
     assert audit["details"]["second_approver_id"] == "adm3" and audit["details"]["approval_id"] == ok.json()["approval_id"]
 
 
+def test_an_admins_two_factor_is_reset_only_by_two_operators(monkeypatch):
+    async def scenario(api, tokens, db):
+        for uid in ("adm2", "adm3"):
+            await add_admin(db, uid)
+        await db.passkeys.insert_one({"id": "pk", "user_id": "adm2", "name": "Phone"})
+        url, body = f"{USERS}/adm2/reset-factors", {**CONFIRM, "second_approver_id": "adm3"}
+
+        async def kept():
+            return await db.passkeys.count_documents({"user_id": "adm2"}) == 1
+        alone = await api.delete("/api/admin/users/adm2/mfa", headers=strong())
+        assert alone.status_code == 409 and "two security operators" in alone.json()["detail"] and await kept()
+        assert (await api.post(url, headers=strong(), json=CONFIRM)).status_code == 409 and await kept()
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("sign-out"))  # an approval of something else
+        assert (await api.post(url, headers=strong(), json=body)).status_code == 409 and await kept()
+        assert (await api.post(f"{USERS}/adm/reset-factors", headers=strong(), json=CONFIRM)).status_code == 400  # own
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("reset-factors"))
+        assert (await api.post(url, headers=strong(), json=body)).status_code == 200 and not await kept()
+        assert (await db.users.find_one({"id": "adm2"}))["session_gen"] == 1  # signed out everywhere
+        named = await db.audit_events.find_one({"event": "security.reset-factors"}, {"_id": 0})
+        assert named["details"]["second_approver_id"] == "adm3" and named["entity_id"] == "adm2"
+        assert await db.audit_events.count_documents({"event": "auth.mfa_reset", "entity_id": "adm2"}) == 1
+    with_governance(monkeypatch, scenario)
+
+
 def test_an_approval_is_for_one_actor_one_approver_session_and_expires(monkeypatch):
     async def scenario(api, tokens, db):
         for uid in ("adm2", "adm3", "adm4"):
