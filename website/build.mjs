@@ -80,7 +80,7 @@ await mkdir(join(dist, "assets"), { recursive: true });
 const files = new Map();
 for (const name of await readdir(join(src, "assets"))) files.set(name, await readFile(join(src, "assets", name)));
 files.set("body-panels.webp", await readFile(join(repo, "mobile/assets/images/body-panels.webp")));
-for (const [name, font] of [["antonio.woff2", "antonio-latin.woff2"], ["schibsted.woff2", "schibsted-grotesk-latin.woff2"], ["OFL-Antonio.txt"], ["OFL-SchibstedGrotesk.txt"]])
+for (const [name, font] of [["schibsted.woff2", "schibsted-grotesk-latin.woff2"], ["OFL-SchibstedGrotesk.txt"]])
   files.set(name, await readFile(join(repo, "backend/routes/outside_fonts", font ?? name)));
 for (const tone of ["dark", "light"]) files.set(`logo-${tone}.svg`, Buffer.from(logo(tone, false)));
 files.set("logo-tagline.svg", Buffer.from(logo("dark", true)));

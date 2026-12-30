@@ -1,9 +1,7 @@
-// The examples on the home page, plus small helpers. Nothing here sends or stores anything.
+// The walk-through and Ava on the home page, plus small helpers. Nothing here sends or stores anything.
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const rand = amount => "R\u00a0" + String(Math.round(amount)).replace(/\B(?=(\d{3})+$)/g, "\u00a0");
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const wait = ms => new Promise(done => setTimeout(done, still ? 0 : ms));
 
 // The bar is clear over the hero and solid once you scroll.
 const bar = $("#bar");
@@ -14,124 +12,90 @@ if (document.documentElement.classList.contains("home")) {
 }
 $$("#menu a").forEach(a => a.addEventListener("click", () => $("#menu").hidePopover()));
 
-// Covers arrive on the Hilux, and any of them can be the buyer.
-const covers = $("#covers");
-if (covers) {
-  const rows = $$("li", covers), count = $("[data-count]", covers), outcome = $("[data-outcome]", covers), reset = $("[data-reset]", covers);
-  const asked = outcome.textContent;
-  let finished = false;
-  const finish = () => { finished = true; rows.forEach(row => row.classList.remove("wait")); count.textContent = rows.length; };
-  if (!still) (async () => {
-    rows.forEach(row => row.classList.add("wait"));
-    count.textContent = 0;
-    await wait(900);
-    for (const [i, row] of rows.entries()) {
-      if (finished) return;
-      row.classList.remove("wait");
-      count.textContent = i + 1;
-      await wait(850);
-    }
-  })();
-  covers.addEventListener("click", event => {
-    const button = event.target.closest("li .btn");
-    if (button) {
-      finish();
-      const sold = button.closest("li");
-      rows.forEach(row => { row.classList.toggle("sold", row === sold); row.classList.toggle("closed", row !== sold); });
-      covers.classList.add("done");
-      outcome.textContent = `Deal done. Sold to ${$("strong", sold).textContent} for ${$(":scope > b", sold).textContent}. The other covers are closed.`;
-      reset.hidden = false;
-      reset.focus();
-    } else if (event.target === reset) {
-      rows.forEach(row => row.classList.remove("sold", "closed"));
-      covers.classList.remove("done");
-      outcome.textContent = asked;
-      reset.hidden = true;
-      $("li .btn", covers).focus();
-    }
-  });
-}
-
-// Scan the licence disc: the fields fill in. Then choose the days.
-const loader = $("#loader");
-if (loader) {
-  const fields = $$("dl > div", loader), scan = $("[data-scan]", loader), until = $("[data-until]", loader), other = $(".other", loader);
-  fields.forEach(field => field.classList.add("blank"));
-  scan.addEventListener("click", async () => {
-    scan.disabled = true;
-    fields.forEach(field => field.classList.add("blank"));
-    loader.classList.add("scanning");
-    await wait(1000);
-    for (const field of fields) { field.classList.remove("blank"); await wait(150); }
-    loader.classList.remove("scanning");
-    scan.disabled = false;
-    scan.textContent = "Scan it again";
-  });
-  const date = new Intl.DateTimeFormat("en-ZA", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Johannesburg" });
-  const show = () => {
-    const picked = $("[name=days]:checked", loader).value;
-    other.hidden = picked !== "other";
-    const days = Number(picked === "other" ? $("[data-other]", loader).value : picked);
-    until.textContent = Number.isInteger(days) && days >= 1 && days <= 30
-      ? `Open for covers until ${date.format(Date.now() + days * 86_400_000)}. The covers you get stay good after that.`
-      : "Choose a whole number of days, from 1 to 30.";
+// The walk-through: TradeApp's own screens, moved on by tapping the same buttons a dealer would.
+const tour = $("#tour");
+if (tour) {
+  const spot = (to, label, left, top, width, height) => ({ to, label, box: { left, top, width, height } });
+  const buyers = [["Annelie van Wyk", 32.38], ["Lerato Dlamini", 40.55], ["Kagiso Molefe", 48.73], ["Sipho Ndlovu", 56.91]];
+  const choose = buyers.map(([name, top], i) => spot(`get-5-${i}`, `Choose ${name}`, 5.64, top, 88.72, 7.23));
+  const chosen = i => [spot(`get-6-${i}`, `Save: sold to ${buyers[i][0]}`, 5.64, 83.41, 88.72, 6.16), ...choose.filter((_, n) => n !== i)];
+  const sheet = i => `Close the trade, with ${buyers[i][0]} chosen as the buyer`, sold = i => `Deal done. Sold to ${buyers[i][0]}, and the other three covers are closed`;
+  // name: [step, file, what it shows, ...the places to tap]
+  const screens = {
+    "get-1": [0, "/assets/get-1.webp", "The Get cover page, with a button to scan the licence disc", spot("get-2", "Scan licence disc", 7.95, 14.81, 84.1, 6.4)],
+    "get-2": [1, "/assets/get-2.webp", "Licence disc read. The registration, VIN, engine number and expiry are filled in", { to: "get-3", label: "Go to the end of the form" }],
+    "get-3": [2, "/assets/get-3.webp", "Open for covers for 14 days, and a button to submit the car", spot("get-4", "Submit for cover", 51.47, 84.12, 44.42, 6.16)],
+    "get-4": [3, "/assets/get-4.webp", "Four covers received: R 467 000, R 459 500, R 452 000 and R 448 000", spot("get-5", "Deal done", 25, 91.59, 25, 8.41)],
+    "get-5": [4, "/assets/get-5.webp", "Close the trade. Who bought it?", ...choose],
+    "get-5-0": [4, "/assets/get-5-0.webp", sheet(0), ...chosen(0)],
+    "get-5-1": [4, "/assets/get-5-1.webp", sheet(1), ...chosen(1)],
+    "get-5-2": [4, "/assets/get-5-2.webp", sheet(2), ...chosen(2)],
+    "get-5-3": [4, "/assets/get-5-3.webp", sheet(3), ...chosen(3)],
+    "get-6-0": [5, "/assets/get-6-0.webp", sold(0)],
+    "get-6-1": [5, "/assets/get-6-1.webp", sold(1)],
+    "get-6-2": [5, "/assets/get-6-2.webp", sold(2)],
+    "get-6-3": [5, "/assets/get-6-3.webp", sold(3)],
+    "give-1": [0, "/assets/give-1.webp", "A Suzuki Swift waiting for cover, trade R 164 000", spot("give-2", "Place cover", 45.32, 79.17, 50.57, 5.69)],
+    "give-2": [1, "/assets/give-2.webp", "Your cover, R 168 000. That is R 4 000 above trade", spot("give-3", "Review cover", 7.95, 84.36, 84.1, 5.69)],
+    "give-3": [2, "/assets/give-3.webp", "Review your cover of R 168 000", spot("give-4", "Confirm cover", 5.64, 91, 88.72, 6.16)],
+    "give-4": [3, "/assets/give-4.webp", "Cover given. You covered R 168 000"],
   };
-  $("fieldset", loader).addEventListener("input", show);
-  show();
-}
-
-// Give cover: name a price against trade, place it or pass, and see the next car.
-const bid = $("#bid");
-if (bid) {
-  const cars = $$("#deck figure"), amount = $("#amount"), slide = $("[data-slide]", bid), against = $("[data-against]", bid);
-  const place = $("[data-place]", bid), pass = $("[data-pass]", bid), given = $(".given", bid);
-  let at = 0, placed = false;
-  const typed = () => Number(amount.value.replace(/\D/g, ""));
-  const trade = () => Number(cars[at].dataset.trade);
-  const measure = () => {
-    const value = typed(), off = (value - trade()) / trade() * 100;
-    against.className = !value ? "" : off < -5 ? "low" : off > 5 ? "high" : "near";
-    against.textContent = !value ? "Type an amount, or slide."
-      : value === trade() ? "The same as trade"
-        : `${rand(Math.abs(value - trade()))} ${off < 0 ? "below" : "above"} trade (${Math.abs(off).toFixed(1)}%)`;
+  const stage = $(".screen", tour), lists = $$(".steps", tour), flows = $$("[data-flow]", tour), where = $("[data-where]", tour), back = $("[data-back]", tour), on = $("[data-on]", tour);
+  const flowOf = name => name.split("-")[0];
+  let at = "", buyer = 1;
+  const firstOf = (flow, step) => `${flow}-${step + 1}` + (flow === "get" && step === 5 ? `-${buyer}` : "");
+  const show = async name => {
+    const from = at, [step, file, alt, ...spots] = screens[name], flow = flowOf(name);
+    if (name === from) return;
+    at = name;
+    if (/^get-5-/.test(name)) buyer = Number(name.slice(-1));
+    const list = lists.find(item => item.dataset.steps === flow), last = step === list.children.length - 1;
+    lists.forEach(item => { item.hidden = item !== list; });
+    flows.forEach(button => button.setAttribute("aria-pressed", button.dataset.flow === flow));
+    [...list.children].forEach((item, i) => {
+      item.classList.toggle("now", i === step);
+      if (i === step) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
+    });
+    where.textContent = `${step + 1} of ${list.children.length}`;
+    back.disabled = step === 0;
+    on.disabled = name === "get-5";
+    on.textContent = name === "get-5" ? "Pick a dealer" : !last ? "Next" : flow === "get" ? "Now give cover" : "Start again";
+    const held = stage.contains(document.activeElement);
+    const picture = Object.assign(new Image(720, 1558), { src: file, alt });
+    await picture.decode().catch(() => {});
+    if (at !== name) return; // tapped on again while it loaded
+    const before = from && screens[from];
+    if (before && flow === flowOf(from) && step !== before[0]) picture.className = step > before[0] && !/^(get-5|give-3)/.test(name) ? "push" : "fade";
+    const under = $("img:last-of-type", stage);
+    under.className = "";
+    under.alt = "";
+    stage.replaceChildren(under, picture, ...spots.map(({ to, label, box }, i) => {
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "spot" + (!box ? " whole" : name === "get-5" ? " pick" : i ? " also" : "") });
+      button.setAttribute("aria-label", label);
+      for (const side in box) button.style[side] = `${box[side]}%`;
+      button.addEventListener("click", () => show(to));
+      return button;
+    }));
+    if (held) ($(".spot", stage) ?? on).focus({ preventScroll: true });
+    if (from && spots[0]) new Image().src = screens[spots[0].to][1]; // the next one is ready before it's asked for
   };
-  const put = value => { amount.value = value ? rand(value).slice(2) : ""; };
-  const next = () => {
-    cars[at].hidden = true;
-    cars[at].classList.remove("in");
-    at = (at + 1) % cars.length;
-    cars[at].hidden = false;
-    cars[at].classList.add("in");
-    placed = false;
-    amount.readOnly = slide.disabled = false;
-    put(0);
-    slide.value = 100;
-    place.textContent = "Place cover";
-    pass.hidden = false;
-    measure();
-  };
-  amount.addEventListener("input", () => {
-    put(typed());
-    slide.value = typed() / trade() * 100;
-    measure();
+  tour.classList.add("live");
+  for (const part of [$(".flows", tour), $(".pager", tour)]) part.hidden = false;
+  for (const list of lists) [...list.children].forEach((item, i) => {
+    const title = $("strong", item), button = Object.assign(document.createElement("button"), { type: "button" });
+    title.replaceWith(button);
+    button.append(title);
+    button.addEventListener("click", () => show(firstOf(list.dataset.steps, i)));
   });
-  slide.addEventListener("input", () => { put(Math.round(trade() * slide.value / 100 / 500) * 500); measure(); });
-  bid.addEventListener("submit", event => {
-    event.preventDefault();
-    if (placed) return next();
-    if (!typed()) { against.className = "low"; against.textContent = "Enter your cover first."; amount.focus(); return; }
-    placed = true;
-    const line = document.createElement("li");
-    line.append(cars[at].dataset.name, Object.assign(document.createElement("b"), { textContent: rand(typed()) }));
-    $("ul", given).prepend(line);
-    given.hidden = false;
-    amount.readOnly = slide.disabled = true;
-    pass.hidden = true;
-    place.textContent = "Next car";
-    against.className = "near";
-    against.textContent = "Cover placed. The seller can now call or WhatsApp you.";
+  flows.forEach(button => button.addEventListener("click", () => show(firstOf(button.dataset.flow, 0))));
+  back.addEventListener("click", () => show(firstOf(flowOf(at), screens[at][0] - 1)));
+  on.addEventListener("click", () => show(screens[at][3]?.to ?? (flowOf(at) === "get" ? "give-1" : "get-1")));
+  // The links to Get cover and Give cover open that half.
+  addEventListener("click", event => {
+    const half = event.target.closest?.("a")?.hash.match(/^#(get|give)-cover$/)?.[1];
+    if (half) show(firstOf(half, 0));
   });
-  pass.addEventListener("click", next);
+  show(location.hash === "#give-cover" ? "give-1" : "get-1");
 }
 
 // Ava: hear a line of an inspection, or mark the panels yourself.
@@ -200,64 +164,6 @@ if (inspect) {
       if (sound !== audio) return; // stopped
     }
     stop();
-  });
-}
-
-// Where the car fits: the place on the list where the mileages around it disagree least.
-const adverts = $("#adverts");
-if (adverts) {
-  const mine = $(".mine", adverts), others = $$("[data-km]", adverts), slide = $("[data-mileage]"), shown = $("[data-km]", slide.parentElement);
-  const place = () => {
-    const km = Number(slide.value);
-    shown.textContent = rand(km).slice(2) + "\u00a0km";
-    const wrong = at => others.filter((advert, i) => i < at ? advert.dataset.km < km : advert.dataset.km > km).length;
-    let best = 0;
-    for (let at = 1; at <= others.length; at++) if (wrong(at) < wrong(best)) best = at;
-    const height = mine.offsetHeight, home = [...adverts.children].indexOf(mine);
-    mine.style.transform = `translateY(${(best - home) * height}px)`;
-    others.forEach((advert, i) => { advert.style.transform = `translateY(${(i + (i >= best) - i - (i >= home)) * height}px)`; });
-  };
-  slide.addEventListener("input", place);
-  place();
-}
-
-// Trading desk: each dot is a cover against trade. "Show updates" brings in the new ones and puts the latest first.
-const board = $("#board");
-if (board) {
-  const tone = off => off < -5 ? "low" : off > 5 ? "high" : "near";
-  const list = $("ol", board), rows = $$("li[data-trade]", board), button = $("[data-updates]", board);
-  const numbers = text => text.split(" ").filter(Boolean).map(Number);
-  const fill = (row, fresh = []) => {
-    const all = numbers(row.dataset.covers);
-    const strip = Object.assign(document.createElement("span"), { className: "strip" });
-    strip.setAttribute("role", "img");
-    strip.setAttribute("aria-label", all.map(off => `${Math.abs(off)}% ${off < 0 ? "below" : "above"} trade`).join(", "));
-    for (const off of all) {
-      const dot = Object.assign(document.createElement("i"), { className: tone(off) + (fresh.includes(off) ? " new" : "") });
-      dot.style.left = `${50 + off * 5}%`;
-      strip.append(dot);
-    }
-    const cell = (className, textContent) => Object.assign(document.createElement("span"), { className, textContent });
-    const top = Math.round(row.dataset.trade * (1 + Math.max(...all) / 100) / 500) * 500;
-    const n = cell("n", all.length);
-    n.dataset.word = all.length === 1 ? " cover" : " covers";
-    row.replaceChildren($("strong", row), strip, n, cell("top", rand(top)), cell("when", row.dataset.was));
-  };
-  rows.forEach(row => fill(row));
-  button.addEventListener("click", () => {
-    for (const row of [...rows].reverse()) {
-      const fresh = numbers(row.dataset.next);
-      if (!fresh.length) continue;
-      row.dataset.covers += " " + row.dataset.next;
-      row.dataset.next = "";
-      row.dataset.was = "just now";
-      fill(row, fresh);
-      row.classList.add("moved");
-      list.append(row);
-    }
-    rows.filter(row => !row.classList.contains("moved")).forEach(row => list.append(row));
-    button.textContent = "Up to date";
-    button.disabled = true;
   });
 }
 
