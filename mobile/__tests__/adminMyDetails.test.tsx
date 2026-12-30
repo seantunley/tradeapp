@@ -21,6 +21,9 @@ jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false 
 jest.mock("expo-video", () => ({ VideoView: () => null }));
 
 const { CockpitMenu } = require("@/src/features/admin-shell/CockpitMenu");
+// Loaded here, not inside a test: reading a whole screen's modules counted towards that test's 30 seconds.
+const { ProfilePhone } = require("@/src/features/profile/sections/ProfilePhone");
+const { HomeHeroAndActions } = require("@/src/features/home/sections/HomeHeroAndActions");
 const saves = () => mockFetch.mock.calls.filter(([, o]) => o?.method === "PATCH");
 
 beforeEach(() => {
@@ -44,7 +47,6 @@ test("the admin's name opens their details; saving sends them and reads the acco
 });
 
 test("on a phone, the admin's profile opens the same details", async () => {
-  const { ProfilePhone } = require("@/src/features/profile/sections/ProfilePhone");
   const user = { id: "adm", role: "admin", email: "nia@example.com", dealer_info: { first_name: "Nia", last_name: "Cole", phone: "" } };
   const page = await render(<ProfilePhone view={{ user, styles: {}, colors: {}, mode: "dark" } as any} />);
   expect(screen.queryByTestId("admin-details-phone")).toBeNull();
@@ -59,7 +61,6 @@ test("on a phone, the admin's profile opens the same details", async () => {
 });
 
 test("the phone Home says which sections are on a computer", async () => {
-  const { HomeHeroAndActions } = require("@/src/features/home/sections/HomeHeroAndActions");
   await render(<HomeHeroAndActions view={{ styles: {}, colors: {}, quickActions: [] } as any} />);
   expect(screen.getByText("Billing, notifications, operations and the other sections are on a computer.")).toBeTruthy();
 });
