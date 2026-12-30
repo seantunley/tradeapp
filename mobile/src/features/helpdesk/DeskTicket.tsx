@@ -6,7 +6,7 @@ import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { sastLocaleString } from "@/src/utils/sast";
 import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
-import { categoryLabels, getTicket, statusLabels, updateTicket, type Priority, type Status, type TicketDetail } from "./api";
+import { categoryLabels, getTicket, statusLabels, updateTicket, type Category, type Priority, type Status, type TicketDetail } from "./api";
 import { Screenshot } from "./Screenshot";
 import { IssueActions } from "./IssueActions";
 import { TicketSelect } from "./TicketSelect";
@@ -14,9 +14,11 @@ import { TicketSelect } from "./TicketSelect";
 type Agent = { id: string; name: string };
 type Save = (action: () => Promise<TicketDetail>) => Promise<void>;
 /** What is typed on a ticket and not saved yet: the reply, the private note, the choices and a manager's issue. */
-export type Draft = { internal?: boolean; message?: string; note?: string; priority?: Priority; status?: Status; title?: string; description?: string };
+export type Draft = { internal?: boolean; message?: string; note?: string; priority?: Priority; category?: Category; status?: Status; title?: string; description?: string };
 type Props = { opened: { id: string }; drafts: Map<string, Draft>; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
 const priorities: Priority[] = ["low", "normal", "high", "urgent"];
+const categories = Object.keys(categoryLabels) as Category[];
+const engineering: Category[] = ["bug", "feature"];
 const statuses: ("auto" | Status)[] = ["auto", "open", "waiting", "resolved", "closed"];
 
 export function DeskTicket({ opened, drafts, manager, userId, latest, onClose, onChange }: Props) {
@@ -99,7 +101,7 @@ export function DeskTicket({ opened, drafts, manager, userId, latest, onClose, o
       </View>}
       {(manager || !ticket.assignee_id || ticket.assignee_id === userId) &&
         <Composer ticket={ticket} draft={draft} edit={edit} save={save} disabled={busy || stale} />}
-      {["feature", "bug"].includes(ticket.category) &&
+      {engineering.includes(ticket.category) && !ticket.public &&
         <IssueActions key={["issue", saves, ticket.issue_number, ticket.issue_state].join("-")} manager={manager} ticket={ticket}
           draft={draft} edit={edit} disabled={busy || stale} save={save} />}
     </>}
@@ -152,8 +154,10 @@ function Composer({ ticket, draft, edit, save, disabled }: { ticket: TicketDetai
   const { c } = useAdminUi();
   const { internal = false, message = "", note = "", status } = draft;
   const priority = draft.priority ?? ticket.priority ?? "normal"; // unset until picked, so it follows the ticket when that is read again
+  const category = draft.category ?? ticket.category;
+  const attached = !!ticket.issue_number || ticket.issue_state === "pending"; // an engineering issue needs a bug or a feature
   const text = (internal ? note : message).trim();
-  const change = (status && status !== ticket.status) || priority !== ticket.priority;
+  const change = (status && status !== ticket.status) || priority !== ticket.priority || category !== ticket.category;
   const ending = status === "resolved" || status === "closed";
   const ready = text || (!internal && !ending && change);
   const submit = () => save(() => updateTicket(ticket.id, {
@@ -162,6 +166,7 @@ function Composer({ ticket, draft, edit, save, disabled }: { ticket: TicketDetai
       ...(text ? { message: text } : {}),
       ...(status ? { status } : {}),
       ...(priority !== ticket.priority ? { priority } : {}),
+      ...(category !== ticket.category ? { category } : {}),
     }),
   }));
   return <Card title={internal ? "Private note" : "Update ticket"}>
@@ -186,11 +191,17 @@ function Composer({ ticket, draft, edit, save, disabled }: { ticket: TicketDetai
               label={p => p[0].toUpperCase() + p.slice(1)} onChange={p => edit({ priority: p })} />
           </View>
           <View style={s.field}>
+            <Text style={{ color: c.textSecondary }}>Category</Text>
+            <TicketSelect title="Category" colors={c} disabled={disabled} value={category} options={attached ? engineering : categories}
+              label={k => categoryLabels[k]} onChange={k => edit({ category: k })} />
+          </View>
+          <View style={s.field}>
             <Text style={{ color: c.textSecondary }}>Set status</Text>
             <TicketSelect title="Set status" colors={c} disabled={disabled} value={status ?? "auto"} options={statuses}
               label={v => v === "auto" ? "Automatic" : statusLabels[v]} onChange={v => edit({ status: v === "auto" ? undefined : v })} />
           </View>
         </View>
+        {attached && <Text style={{ color: c.textSecondary }}>An engineering issue is attached. A manager must remove the link before any other category.</Text>}
         {ending && !text && <Text style={{ color: c.warn }}>Describe the outcome before resolving or closing.</Text>}
       </>}
       <Button label={internal ? "Save private note" : ticket.public || !text ? "Save update" : "Send reply"}
