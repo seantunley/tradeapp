@@ -311,7 +311,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | PUT | `/api/admin/users/{user_id}/dealer-group` | admin | Make a dealer user a group manager (or stop them being one). Takes effect on their next request. |
-| DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Refused (409) for an admin's account, which takes two security operators. Needs a recent step-up (428). |
+| DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
 | PUT | `/api/admin/users/{user_id}/regional-scope` | admin | Assign or replace regional scope; an empty assignment revokes all reach without granting dealer writes. |

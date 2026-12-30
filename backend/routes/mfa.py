@@ -220,8 +220,7 @@ async def admin_reset_factors(user_id: str, session: tuple = Depends(recent_sess
     """For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and
     ends their sessions, sign-in tickets and challenges, together. An admin or manager then sets one up again
     straight after their next password sign-in. The admin needs a recent step-up too, and is checked again (still
-    an admin, session still live) under the lock the reset takes (mfa.reset). Another admin's account is refused
-    (409): that takes two security operators (routes/security_ops.py, reset-factors)."""
+    an admin, session still live) under the lock the reset takes (mfa.reset)."""
     admin, claims = session
     if admin.get("role") != "admin":
         raise HTTPException(403, "Admin access required")
