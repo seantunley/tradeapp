@@ -18,6 +18,7 @@ import { EditDealerModal } from "@/src/features/dealers/EditDealerModal";
 import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { Dealer } from "@/src/features/dealers/model";
 import { ActionDialog } from "../admin-shell/ActionDialog";
+import { DealershipPicker, type PickedDealership } from "./DealershipPicker";
 import { useStepUp } from "../admin-shell/useStepUp";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi, type Tone } from "../admin-shell/ui";
 import { job, label, type Person, type Site } from "./access";
@@ -59,17 +60,18 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const [photos, setPhotos] = useState(false);
   const [factors, setFactors] = useState<number | null>(null); // the session the reset was asked under
   const [gone, setGone] = useState(false);
-  const home = person.dealership_id;
+  const [moving, setMoving] = useState<number | null>(null); // the session the move was asked under
+  const [to, setTo] = useState<PickedDealership | null>(null);
+  const home = person.dealership_id || null;
 
   /** Reads under session `asked`; an answer that arrives after the session changed is dropped. Every action needs a
    *  current read of this person at this dealership (#1091 review): a moved or removed person, or a failed read, clears
    *  it, so nothing acts on what the page showed before. */
   const load = useCallback((asked: number) => {
-    if (!home) return Promise.resolve();
     return apiFetch(`/api/admin/dealers/${encodeURIComponent(person.id)}/summary`, { generation: asked }).then((res) => {
       if (asked !== authGeneration()) return;
       const read = (res.dealer as Dealer | undefined) ?? null;
-      const found = read && read.dealership_id === home ? read : null;
+      const found = read && (read.dealership_id || null) === home ? read : null;
       setDealer(found);
       setError(found ? "" : "This person is no longer at this dealership.");
     }, (e: any) => {
@@ -122,6 +124,9 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const siteOff = dealer?.dealership?.active === false;
   const status: Person["status"] = !dealer ? person.status : archived ? "archived" : !active || siteOff ? "suspended" : person.status === "invited" ? "invited" : "active";
   const subs = dealer?.submission_count ?? 0;
+  const homeless = !home || dealer?.dealership === null; // none, or one that was deleted
+  const move = <Button size="small" label="Move to another dealership" testID="person-move" disabled={!dealer || archived || busy !== null}
+    onPress={() => { setTo(null); setMoving(authGeneration()); }} />;
 
   const permission = (key: "is_manager" | "is_cover_agent", next: boolean) =>
     run(key, authGeneration(), (generation) => apiFetch(`/api/admin/users/${person.id}/permissions`,
@@ -198,7 +203,8 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         {line("Dealership", site?.name || person.base)}
         {line("Joined", adminDay(dealer?.created_at) || null)}
         {line("Submissions", dealer ? String(subs) : null)}
-        <View style={{ alignItems: "flex-start", paddingTop: 10 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 10 }}>
+          {move}
           <Button size="small" label={dealer?.has_photos ? "Change photos" : "Add photos"} testID="person-photos" disabled={!dealer} onPress={() => setPhotos(true)} />
         </View>
       </Card>
@@ -246,8 +252,12 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
       </View>
       <PageHeader title={name} description={(dealer?.email || person.email) + " · " + job(manager, cover)} actions={<Badge label={statusLabel} tone={tone} testID="person-status" />} />
       {error ? <Text accessibilityRole="alert" style={{ color: c.danger, marginBottom: 12 }}>{error}</Text> : null}
-      {!home ? <Card title="No dealership" description="This person's dealership was deleted. Find them under another dealership, or ask support." /> :
-        <View style={{ alignSelf: "stretch", flexDirection: wide ? "row" : "column", gap: 16, alignItems: wide ? "flex-start" : "stretch" }}>{left}{right}</View>}
+      <View style={{ alignSelf: "stretch", flexDirection: wide ? "row" : "column", gap: 16, alignItems: wide ? "flex-start" : "stretch" }}>
+        {homeless ? <View style={{ flex: wide ? 1.2 : undefined, minWidth: 0 }}>
+          <Card title="No dealership" description={"This person's dealership no longer exists, so they have nowhere to work. Move them to another dealership."
+            + (archived ? " Restore them first." : "")}>
+            <View style={{ alignItems: "flex-start" }}>{move}</View>
+          </Card></View> : left}{right}</View>
       <EditDealerModal dealer={editing ? dealer : null} onClose={() => setEditing(false)}
         onSaved={() => { setEditing(false); changed(); }} />
       <DealerPhotosModal dealer={photos && dealer ? { id: dealer.id, name, profile_pic: dealer.profile_pic, cover_photo: dealer.cover_photo } : null}
@@ -260,6 +270,29 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
           if (generation === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
         }}
         onClose={() => setFactors(null)} />
+      <ActionDialog visible={moving !== null} generation={moving ?? undefined} testPrefix="person-move" size="form" title={"Move " + name + " to another dealership"}
+        confirmLabel="Move" confirmDisabled={!to}
+        note="Needs your passkey or authenticator code from the last 10 minutes."
+        run={async (generation) => {
+          await apiFetch(`/api/admin/dealers/${person.id}/move`, { method: "POST", generation,
+            body: JSON.stringify({ dealership_id: to?.id, from_dealership_id: home }) });
+          if (generation !== authGeneration()) return;
+          toast.success(name + " now works at " + to?.name);
+          onChanged();
+          back.go();
+        }}
+        onClose={() => setMoving(null)}>
+        <DealershipPicker value={to} onChange={setTo} exclude={home} />
+        <View style={{ gap: 6 }}>
+          {["They are signed out everywhere, and sign in again with the same email and password.",
+            "Manager and Give Cover are switched off. Switch on what they need at the new dealership.",
+            "Group manager or regional reporting is removed if that group doesn't include the new dealership.",
+            "Their valuations, stock and reports stay with the old dealership, and they no longer see them. Ask someone there to follow up covers on those cars.",
+            "Their saved drafts go to the trash.",
+            "Someone who has given covers can't be moved, because the covers belong to the old dealership.",
+          ].map((t) => <Text key={t} style={muted}>{"•  " + t}</Text>)}
+        </View>
+      </ActionDialog>
       {stepUp.prompt}
     </AdminPage>
   );
