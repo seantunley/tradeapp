@@ -23,7 +23,7 @@ from pdf_valuation import _build_valuation_pdf
 
 import docstore
 from core import business_events, photo_store, report_carry, trust_sections
-from core.auth import get_current_user, get_user_flexible
+from core.auth import get_current_user, get_user_flexible, is_manager
 from core.config import logger
 from core.read_pair import read_pair
 from core.db import db
@@ -95,7 +95,8 @@ async def _dealer_file_covers(sub_id: str) -> list[dict]:
     } for row, dealership_id in zip(rows, dealership_ids)]
 
 
-async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, include_offer: bool = True) -> tuple:
+async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, include_offer: bool = True,
+                     include_covers: bool = True, include_external: bool = False) -> tuple:
     # Note: keep the `photos` field — the new PDF renderer embeds all 5 main
     # photos in the document, matching the on-screen valuation.
     sub = await _readable(sub_id, user)
@@ -105,6 +106,16 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
         if edition == "customer-offer" and amount is None:
             raise HTTPException(409, "Record My Offer or continue with the standard Trust Report.")
         extras.update(offer_zar=amount, offer_at=recorded_at, dealer_file=edition == "dealer-file")
+    if edition == "dealer-file" and not (include_covers or include_external):
+        raise HTTPException(400, "Choose which covers the Dealer File shows.")
+    if include_external:
+        # External covers are for the managers of the car's own dealership (#1478); _readable has checked the dealership.
+        if user.get("role") != "dealer" or not is_manager(user):
+            raise HTTPException(403, "Only dealership managers can include external covers.")
+        from routes.external_covers import report_covers
+        extras["external_covers"] = await report_covers(sub)
+        if not extras["external_covers"]:
+            raise HTTPException(409, "This vehicle has no external covers now. Refresh the vehicle and try again.")
     # Aug 2026 business rule: the owning dealer can download a
     # snapshot PDF at any time, regardless of whether TradeAPP has
     # priced the vehicle yet. Non-priced submissions render with a
@@ -125,7 +136,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
 
     async def offers():
         if edition == "dealer-file":
-            return await _dealer_file_covers(sub_id)
+            return await _dealer_file_covers(sub_id) if include_covers else None
         # The historic report's version follows changes in the cover book, even though it prints no covers.
         return await db.cover_offers.find(
             {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},
@@ -155,7 +166,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     fp = await check_pool.run(_compute_valuation_pdf_etag, inputs, reports, cover_offers,
                                  expired=expired, submitter=person, dealership=dealership)
     if edition:
-        fp = fingerprint(edition, valuation=fp, **extras)
+        fp = fingerprint(edition, valuation=fp, covers_listed=cover_offers is not None, **extras)
     sections = trust_sections.bought(sub, reports)  # from the car and its orders, both in the fingerprint (#1479)
 
     async def build():
@@ -306,9 +317,12 @@ async def download_valuation_with_offer(sub_id: str, current: dict = Depends(get
 
 
 @router.get("/submissions/{sub_id}/valuation-dealer-file.pdf")
-async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True, current: dict = Depends(get_user_flexible)):
-    """The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer."""
-    prepare = partial(_valuation, edition="dealer-file", include_offer=include_offer)
+async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True, include_covers: bool = True,
+                                         include_external: bool = False, current: dict = Depends(get_user_flexible)):
+    """The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer,
+    include_covers=false to omit the TradeApp covers and include_external=true to add the external covers (managers)."""
+    prepare = partial(_valuation, edition="dealer-file", include_offer=include_offer, include_covers=include_covers,
+                      include_external=include_external)
     return await _valuation_response(sub_id, current, prepare, edition="dealer-file", bill=True)
 
 

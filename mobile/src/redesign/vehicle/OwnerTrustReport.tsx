@@ -12,15 +12,18 @@ import { Btn, Field } from "../ui";
 import { bestCoverId } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 
-function selection(id: string, reference: string, offer: boolean, covers: boolean) {
-  const file = covers ? "valuation-dealer-file.pdf" + (offer ? "" : "?include_offer=false")
+function selection(id: string, reference: string, offer: boolean, covers: boolean, external: boolean) {
+  const internal = covers || external;
+  const query = [!offer && "include_offer=false", !covers && "include_covers=false", external && "include_external=true"].filter(Boolean);
+  const file = internal ? "valuation-dealer-file.pdf" + (query.length ? "?" + query.join("&") : "")
     : offer ? "valuation-with-offer.pdf" : "valuation.pdf";
-  const suffix = covers ? (offer ? "_Dealer_File" : "_Dealer_File_Covers_Only") : offer ? "_Customer_Offer" : "";
+  const suffix = internal ? (offer ? "_Dealer_File" : "_Dealer_File_Covers_Only") : offer ? "_Customer_Offer" : "";
   return {
     path: "/api/submissions/" + encodeURIComponent(id) + "/" + file,
     filename: ("TradeApp_Trust_Report_" + (reference || id) + suffix + ".pdf").replace(/[^A-Za-z0-9._-]+/g, "_"),
-    label: "Trust Report" + (offer ? " + Purchase Offer" : "") + (covers ? " + Covers Received" : ""),
-    internal: covers,
+    label: "Trust Report" + (offer ? " + Purchase Offer" : "") + (covers ? " + Covers Received" : "")
+      + (external ? " + External Covers" : ""),
+    internal,
   };
 }
 
@@ -106,6 +109,7 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const desk = useDesk();
   const [includeOffer, setIncludeOffer] = useState(false);
   const [includeCovers, setIncludeCovers] = useState(false);
+  const [includeExternal, setIncludeExternal] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   // Pin the filename, audience and URL together until Edit options unmounts this preview.
   const [preview, setPreview] = useState<ReturnType<typeof selection> | null>(null);
@@ -117,12 +121,16 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const highest = x.covers.find(cover => cover.id === best)?.price_zar;
   const coverIssue = x.v.coversLoadedAt === null ? "Couldn’t check covers. Refresh the vehicle to try again."
     : count > 0 ? undefined : x.v.coversLoadedAt ? "No covers have been received for this vehicle yet." : "Checking for covers…";
+  // Managers only (#1478): nobody else is shown the switch, and the server checks it again.
+  const outside = x.external.items.length;
+  const externalIssue = outside > 0 ? undefined : x.external.loaded ? "No external covers on this vehicle."
+    : x.external.error ? "Couldn’t check external covers. Refresh the vehicle to try again." : "Checking for external covers…";
   const offerIssue = hasOffer ? undefined : offer != null ? "Only offers above R 0 can appear in the report."
     : x.canEdit ? "Use Add offer to record My Offer and include it."
     : "Ask a dealership manager to record My Offer on this vehicle.";
   const saving = x.outcome.saving;
   // If a refresh removes a selected extra, require an explicit choice before generating again.
-  const missing = (includeOffer && !hasOffer) || (includeCovers && !!coverIssue);
+  const missing = (includeOffer && !hasOffer) || (includeCovers && !!coverIssue) || (includeExternal && !!externalIssue);
   const canAdd = x.canEdit && offer == null;
   const editing = draft !== null && canAdd;
   const amount = parseRand(draft ?? "");
@@ -134,7 +142,8 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
       setDraft(null);
     }
   };
-  const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue);
+  const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue,
+    includeExternal && !externalIssue);
   const { sections, order } = useSections(x.sub.id, x.historyArriving);
   const [picked, setPicked] = useState<string[]>([]);
   const [ordering, setOrdering] = useState(false);
@@ -227,9 +236,16 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
         + (highest != null && count === x.covers.length ? " · Highest " + rand(highest) : "") + " · Internal only")}
         reason={coverIssue} testID="trust-report-covers" checked={includeCovers && !coverIssue} saving={saving || editing}
         toggle={() => setIncludeCovers(!includeCovers)} />
+      {x.external.manager ? <>
+        <View style={s.divider} />
+        <Option name="External Covers" detail={externalIssue || outside + (outside === 1 ? " external cover" : " external covers")
+          + " · Internal only"} reason={externalIssue} testID="trust-report-external" checked={includeExternal && !externalIssue}
+          saving={saving || editing} toggle={() => setIncludeExternal(!includeExternal)} />
+      </> : null}
     </View>
     {missing && !editing ? <Btn small kind="graphite" label="Remove unavailable options" disabled={saving}
-      onPress={() => { if (!hasOffer) setIncludeOffer(false); if (coverIssue) setIncludeCovers(false); }} /> : null}
+      onPress={() => { if (!hasOffer) setIncludeOffer(false); if (coverIssue) setIncludeCovers(false);
+        if (externalIssue) setIncludeExternal(false); }} /> : null}
     {x.historyArriving ? <Text style={s.warning}>Wait for vehicle history to arrive before generating the PDF.</Text>
       : sections?.arriving ? <Text style={s.warning}>Your reports are on their way. Generate the PDF once they arrive.</Text>
       : null}

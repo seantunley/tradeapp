@@ -141,7 +141,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 | --- | --- |
 | Trust Report | The owner requests `valuation.pdf`. The customer copy omits the owner's offer and other dealers' cover amounts. |
 | Trust Report + Offer | The owner requests `valuation-with-offer.pdf`. A saved My Offer is required. The edition includes that amount and its recorded time. |
-| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer and the cover summary permitted to that dealership. The page carries a confidentiality mark. |
+| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer, the cover summary permitted to that dealership and, for its managers, the external covers it recorded (#1635). The page carries a confidentiality mark. |
 | Covering dealer's Trust Report | An eligible cover agent requests `trust-report.pdf` under Give Cover. It uses the cover-safe view and the existing ownership cleaner when allowed. It has a distinct agent audience in storage and no owner report charge. |
 
 The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. There is no profit endpoint: it was removed with the buy-in (#833).
@@ -156,6 +156,8 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 | On | Off | `valuation-with-offer.pdf` | Customer |
 | Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
 | On | On | `valuation-dealer-file.pdf` | Internal |
+
+**External Covers** (#1635) is a third switch, for managers of the car's dealership only, and always makes the report internal. It adds `include_external=true` to the Dealer File route, and `include_covers=false` when Covers Received is off. The server checks both again: 403 for anyone who isn't a manager, 409 when the car has no external covers, 400 when neither kind is asked for. The page lists each external cover's dealership, person, time, status and price, never a phone number or an email address. Which covers were listed is part of the stored copy's fingerprint, so a changed cover gives a new file.
 
 In the [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) a saved
 Purchase Offer is read-only. The switch controls inclusion in the PDF. When no positive offer

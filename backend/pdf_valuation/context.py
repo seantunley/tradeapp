@@ -24,6 +24,7 @@ class PdfContext:
     offer_zar: Optional[int] = None
     offer_at: Optional[str] = None
     dealer_file: bool = False
+    external_covers: Optional[list] = None
     customer_copy: bool = False
     certificate: Optional[dict] = None
     # The report sections the car has bought (core.trust_sections, #1479). None: every section the car has data for.

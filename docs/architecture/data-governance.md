@@ -378,7 +378,7 @@ Declined applications are now listed for admins, with the reason, until their ex
 
 The outside_contacts and outside_sales audit projections omit encrypted personal details, destination fingerprints, access material and binding hashes. The sales row retains the seller amount and current response state. An unmatched buyer amount never enters a document. Outside limits contain keyed identifiers and timestamps. An email suppression is stored separately from the contact so editing the directory cannot bypass it.
 
-External covers (#1478) are rows of the same outside_sales collection with the same sealing and audit omissions. The amount is the selling dealership's own record and is shown to the outside dealer only after the SMS code.
+External covers (#1478) are rows of the same outside_sales collection with the same sealing and audit omissions. The amount is the selling dealership's own record and is shown to the outside dealer only after the SMS code. When a manager includes external covers in the internal Dealer File (#1635), the outside dealers' names, the person's name, the status and the price are printed in it and kept in that stored PDF, under the same access as the covers it already lists. Phone numbers and email addresses are never printed.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

@@ -23,6 +23,11 @@ MAX_PER_CAR = 20
 CLOSED = "This vehicle’s deal is no longer open. Refresh the vehicle."
 CONTACT_CHANGED = "This dealer’s details changed. Refresh and check them first."
 CHANGED = "This cover changed. Refresh and check it again."
+# The vehicle page's words for a cover's phase (mobile/src/redesign/vehicle/useExternalCovers.ts), as the Dealer File prints them.
+PHASES = {"matched": "Confirmed", "review": "Needs review", "changed": "Vehicle changed",
+          "dealer_changed": "Dealer details changed", "archived": "Dealer archived", "queued": "Sending request",
+          "sent": "Awaiting reply", "opened": "Awaiting reply", "verified": "Awaiting reply", "retrying": "Retrying email",
+          "failed": "Delivery failed", "withdrawn": "Request stopped", "expired": "Request expired"}
 
 
 class NewCover(BaseModel):
@@ -52,14 +57,16 @@ async def _car(sub_id, owner):
     return sub
 
 
-@router.get("/submissions/{sub_id}/external-covers")
-async def external_covers(sub_id: str, current: dict = Depends(get_current_user)):
-    owner = sales.tenant(current)
-    sub, rows = await read_pair(db, lambda: _car(sub_id, owner), lambda: db.outside_sales.find(
+async def _rows(sub_id, owner):
+    return await db.outside_sales.find(
         {"submission_id": sub_id, "tenant": owner, "kind": "cover", "active": True},
         {k: 1 for k in ("id", "kind", "amount", "state", "expires", "delivery", "request_id", "opened_at", "verified_at",
                         "reason", "revision", "binding", "contact_id", "contact_version", "buyer_enc", "created_at", "answered")},
-    ).to_list(None))
+    ).to_list(None)
+
+
+async def _items(sub, owner, rows):
+    sub_id = sub["id"]
     failed = await failed_jobs(rows)
     # The directory entry as it is now. A cover belongs to the entry it was given under: once that is edited or archived
     # the dealer can't be picked with its amount, nor count as confirmed, until the manager takes the new details.
@@ -85,6 +92,23 @@ async def external_covers(sub_id: str, current: dict = Depends(get_current_user)
             "revision": row["revision"], "bought": bought == (row["contact_id"], row["contact_version"]),
         })
     items.sort(key=lambda r: (-r["amount"], r["created_at"]))
+    return items
+
+
+async def report_covers(sub):
+    """The car's external covers as its dealership's Dealer File prints them (#1635): no contact details. The caller has
+    checked that the reader manages the car's dealership."""
+    owner = sub.get("dealership_id")
+    items = await _items(sub, owner, await _rows(sub["id"], owner)) if owner else []
+    return [{"dealership": i["dealer"], "person": i["person"], "price_zar": i["amount"], "placed_at": i["created_at"],
+             "status": "Bought" if i["bought"] else PHASES.get(i["phase"], "Not confirmed")} for i in items]
+
+
+@router.get("/submissions/{sub_id}/external-covers")
+async def external_covers(sub_id: str, current: dict = Depends(get_current_user)):
+    owner = sales.tenant(current)
+    sub, rows = await read_pair(db, lambda: _car(sub_id, owner), lambda: _rows(sub_id, owner))
+    items = await _items(sub, owner, rows)
     return {"items": items, "enabled": await sales.ready(), "open": sales.cover_open(sub)}
 
 
