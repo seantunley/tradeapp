@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-435 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -280,7 +280,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
-| POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |

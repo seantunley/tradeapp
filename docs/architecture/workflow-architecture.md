@@ -116,7 +116,7 @@ to another account before the old request completes.
 | Record deal | routes/submission_edits.py | Outcome, permissions, audit |
 | Transfer/return stock | routes/stock.py | One stock item per submission |
 | Mark sold | routes/stock.py | Sale amount and inventory history |
-| Admin decline/delete | routes/admin_submissions.py | Authority, trash and audit |
+| Admin delete | routes/admin_submissions.py | Authority, trash and audit. An admin can no longer decline to price a car ("Cannot Offer", #1614); cars declined earlier keep the status and read as Check valuation |
 
 Supplier reports and notification delivery are separate workflows; failure must remain visible. Check duplicate submit, competing covers, expired/retracted records, closed outcomes, group switching, retries and failed supplier responses.
 
@@ -685,7 +685,7 @@ Inside `_car_stock_lock` every stock write first checks the user is still a mana
 
 ## Workflow events commit with their step (#326)
 
-Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
+Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
 
 ## List photo and sign-in tab order (#1275, #1276)
 
@@ -693,7 +693,7 @@ Give cover: a car opened from the feed starts on the photo its card shows (#1275
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-No step or outcome changes. Before its push, a declined valuation ([admin submissions](../../backend/routes/admin_submissions.py)), an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+No step or outcome changes. Before its push, an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
 ## Building the visible cover list (#1302)
 

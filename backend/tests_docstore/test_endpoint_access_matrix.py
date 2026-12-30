@@ -477,7 +477,6 @@ ACCESS = {
         GET /api/admin/submissions/photos
         DELETE /api/admin/submissions/{sub_id}
         POST /api/admin/submissions/{sub_id}/bimmer-spec
-        POST /api/admin/submissions/{sub_id}/decline
         GET /api/admin/submissions/{sub_id}/market-estimates
         GET /api/admin/submissions/{sub_id}/records
         GET /api/admin/submissions/{sub_id}/vin-history

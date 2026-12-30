@@ -300,17 +300,6 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
   modalTitle: { color: colors.text, fontSize: 20, fontWeight: "800", fontFamily: fonts.heading, letterSpacing: 0.3 },
   modalHint: { color: colors.textSecondary, fontSize: 13, marginBottom: spacing.sm },
   label: { color: colors.textSecondary, fontSize: 13, marginTop: spacing.sm },
-  priceInput: {
-    backgroundColor: colors.inputBg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: "700",
-    fontFamily: fonts.mono,
-  },
   confirmBtn: {
     marginTop: spacing.md,
     backgroundColor: colors.primary,

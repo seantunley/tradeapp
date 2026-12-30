@@ -2,7 +2,6 @@ import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
-import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
@@ -27,8 +26,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     orderingReportType,
     setViewingReport,
     setConfirmReport,
-    setDeclineModal,
-    declining,
     liveListingsOpen,
     liveListingsBrand,
     coverMeta,
@@ -43,10 +40,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     kbHeight,
     carouselIdx,
     conditionInfoOpen,
-    declineModal,
-    declineNote,
-    setDeclineNote,
-    handleDeclineOffer,
     confirmReport,
     submitReportOrder,
     viewingReport,
@@ -164,19 +157,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
       <ConditionRatingInfoModal
         visible={conditionInfoOpen}
         onClose={() => setConditionInfoOpen(false)}
-      />
-
-      {/* Admin decline modal */}
-      <DeclineModal
-        visible={declineModal}
-        sub={sub}
-        declineNote={declineNote}
-        declining={declining}
-        onNoteChange={setDeclineNote}
-        onCancel={() => { setDeclineModal(false); setDeclineNote(""); }}
-        onConfirm={handleDeclineOffer}
-        colors={colors}
-        styles={styles}
       />
 
       {/* Report order confirmation modal */}

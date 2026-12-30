@@ -6,6 +6,7 @@ jest.mock("@/src/api", () => ({ apiFetch: jest.fn(async () => ({})), buildAssetU
 jest.mock("@/src/components/brand/TradeAppLoading", () => ({ TradeAppLoading: () => null }));
 
 import { CoverOffersReceivedCard } from "@/src/components/vehicle/CoverOffersReceivedCard";
+import { MobileAdminTools } from "@/src/features/vehicle/mobile/MobileAdminTools";
 import { MobileDealAndActions } from "@/src/features/vehicle/mobile/MobileDealAndActions";
 
 const colors = { text: "#111", textSecondary: "#666", textDisabled: "#999", primary: "#0057b8", border: "#ddd", paper: "#fff", bg: "#fff", danger: "#c00" };
@@ -35,6 +36,12 @@ describe("the covers on a car", () => {
     await card([cover("a", 700000, "declined"), cover("b", 650000, "closed")], false);
     expect(screen.getByTestId("trade-covers-top")).toHaveTextContent("No open covers");
   });
+});
+
+test.each(["pending", "declined"])("a %s car has no Cannot Offer: TradeApp doesn't price cars (#1614)", async (status) => {
+  await render(<MobileAdminTools view={{ styles: {}, colors, isAdmin: true, sub: { id: "s1", status, price: null } } as any} />);
+  expect(screen.getByTestId("admin-pricing-inline")).toBeTruthy();
+  expect(screen.queryByTestId("decline-offer-button")).toBeNull();
 });
 
 describe("the outcome on a car", () => {

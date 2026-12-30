@@ -2,7 +2,9 @@ docs/modules/recon-estimates.md	| 2026-12-30 | {version} | Withdraw a recon revi
 docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Withdrawing a recon review decision needs no setting (#1614). Only the changed section was checked. |
 docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | Withdrawing a recon review decision buys no search (#1614). Only the changed section was checked. |
 docs/modules/ownership-hours.md	| 2026-12-30 | {version} | Recently dismissed reports and Put back (#1614). Only the changed section was checked. |
-docs/architecture/api-architecture.md	| 2026-12-30 | {version} | `dismissed` in the unresolved list and `…/reports/{id}/put-back` (#1614). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | `dismissed` in the unresolved list and `…/reports/{id}/put-back`; the admin decline route and `valuation_declined` are gone (#1614). Only the changed section was checked. |
 docs/architecture/advertising-architecture.md	| 2026-12-30 | {version} | Change a running booking's picture without adding a month, clear one without an image, and keep a replaced booking in the trash (#1614). Only the changed section was checked. |
-docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | The mail server form shows and clears the reply-to address (#1614). Only the changed section was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | The mail server form shows and clears the reply-to address; the `valuation_declined` switch is gone (#1614). Only the changed section was checked. |
 docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | The administrator's phone says a deleted car goes to the trash and can be restored, and a car without a TransUnion value points to Look up again (#1614). Only the changed section was checked. |
+docs/architecture/audit-and-logging.md	| 2026-12-30 | {version} | `submission.declined` is retired with the admin's Cannot Offer; old entries stay findable (#1614). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | An admin can no longer decline to price a car; older declined cars are only read (#1614). Only the changed section was checked. |

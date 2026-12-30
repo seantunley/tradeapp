@@ -1,4 +1,4 @@
-"""Admin review of dealer submissions: the pricing queue and counts, pricing, declining, deleting, VIN history and BMW spec lookups."""
+"""Admin review of dealer submissions: the queue and counts, deleting, VIN history and BMW spec lookups."""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Optional
 import docstore
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from core import business_events, cover_browse
 from core.auth import require_admin
@@ -20,7 +20,6 @@ from core.dealerships import name_cars
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
 from core.media_safety import listed_photo
-from core.notifications import send_push_gated
 from core.read_pair import read_pair
 from core.report_carry import charge_id
 from core.rewards import points_already_spent
@@ -96,10 +95,6 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     except Exception as e:  # silent-ok: a duplicate means the referral point already exists; every other failure is logged below
         if "duplicate" not in str(e).lower():
             logger.warning("Referral point insert failed (non-blocking): %s", e)
-
-
-class DeclineOffer(BaseModel):
-    admin_note: Optional[str] = None  # internal note, not shown to the dealer
 
 
 @router.post("/admin/submissions/{sub_id}/bimmer-spec")
@@ -377,51 +372,8 @@ async def admin_submission_photos(ids: Annotated[list[Annotated[str, Field(min_l
 
 
 # No TradeAPP pricing (#331): a car is valued at its TransUnion trade value when it is submitted
-# (services/tu_valuation.py). POST /admin/submissions/{id}/price is gone.
-
-
-@router.post("/admin/submissions/{sub_id}/decline")
-async def admin_decline(
-    sub_id: str,
-    payload: Optional[DeclineOffer] = None,
-    current: dict = Depends(require_admin),
-):
-    """Mark a submission as DECLINED — TradeAPP will not make an offer.
-
-    The R50 submission fee still applies (every submission is charged on creation). The dealer sees
-    a standard message on the vehicle detail screen. The admin may attach an internal note (not shown
-    to the dealer).
-    """
-    sub = await db.submissions.find_one({"id": sub_id})
-    if not sub:
-        raise HTTPException(404, "Submission not found")
-    if sub.get("status") == "priced":
-        raise HTTPException(
-            400,
-            "This submission has already been priced. Delete or edit the offer first if you need to decline it.",
-        )
-    update = {
-        "status": "declined",
-        "declined_at": now_utc(),
-        "decline_note": (payload.admin_note if payload else None),
-        # Wipe any stale price data to keep the record clean.
-        "price": None,
-        "price_notes": None,
-        "priced_at": None,
-    }
-    async with business_events.change():  # the change and its named event commit together (#326)
-        await db.submissions.update_one({"id": sub_id}, {"$set": update})
-        await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
-                                   "submissions", sub_id, dealership_id=sub.get("dealership_id"))
-    try:
-        await send_push_gated([sub["dealer_id"]], "valuation_declined", data={
-            "title": "Valuation Update",
-            "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}.",
-            "action_url": f"/vehicle/{sub_id}", "kind": "valuation", "dealership_id": sub.get("dealership_id"),
-        })
-    except Exception as e:
-        logger.warning(f"Push failed (non-blocking): {e}")
-    return {"status": "declined"}
+# (services/tu_valuation.py). POST /admin/submissions/{id}/price is gone, and so is /decline ("Cannot Offer", #1614).
+# Older cars can still have the status "declined"; it is only read.
 
 
 @router.delete("/admin/submissions/{sub_id}")
