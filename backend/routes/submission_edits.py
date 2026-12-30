@@ -381,6 +381,9 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                                       {"$set": {"status": "closed", "closed_reason": "outcome"}})
     if not now or was == now:
         return
+    if await db.cover_offers.find_one({"id": now, "submission_id": sub_id, "status": "accepted", "account_removed": {"$ne": True}},
+                                      {"_id": 0, "id": 1}):
+        return  # an archived car's outcome was cleared and recorded again to the same buyer: they have been told already
     # Open, or settled by the outcome an archived car had before (#1616): _apply_outcome_fields has checked which.
     won = await db.cover_offers.update_one(
         {"id": now, "submission_id": sub_id, "account_removed": {"$ne": True},

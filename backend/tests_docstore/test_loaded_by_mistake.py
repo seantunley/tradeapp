@@ -81,13 +81,20 @@ def test_a_car_that_closed_by_itself_can_still_be_sold_to_a_covering_dealer(monk
         async def patch(sid, **body):
             return (await api.patch(f"/api/submissions/{sid}/deal", headers=auth(tokens["b"]), json=body)).status_code
 
-        def sell(sid, cid, price=1000):
-            return patch(sid, done=True, sold=True, sale_price_zar=1100, buyer={
+        def sell(sid, cid, price=1000, sale=1100):
+            return patch(sid, done=True, sold=True, sale_price_zar=sale, buyer={
                 "kind": "cover", "cover_id": cid, "expected_price_zar": price, "expected_version": cover["created_at"]})
         states = lambda: db.cover_offers.find({"submission_id": "aged"}, {"_id": 0}).to_list(None)  # noqa: E731
         r = {"reopened": await patch("aged", done=None)}
         r["refused"] = [await sell("aged", c) for c in ("no", "late", "gone")] + [await sell("aged", "good", 999)]
         r["sold"] = await sell("aged", "good"), {c["id"]: c["status"] for c in await states()}
+        # Only the price was wrong: cleared, and recorded again to the same dealer, who isn't told a second time.
+        told = lambda: db[notify_outbox.COLL].count_documents({})  # noqa: E731
+        first = await told()
+        r["same"] = (await patch("aged", done=None), await sell("aged", "good", sale=1200), {c["id"]: c["status"] for c in await states()},
+                     (await db.submissions.find_one({"id": "aged"}))["deal"]["sale_price_zar"],
+                     await db.audit_events.count_documents({"event": "cover.accepted"}))
+        assert first and await told() == first
         # The wrong dealer was picked: cleared, and recorded again to the other one.
         r["again"] = await patch("aged", done=None), await sell("aged", "other"), {c["id"]: c["status"] for c in await states()}
         # A car still in its days keeps the rule: a cover its No deal closed is chosen only after Change outcome.
@@ -99,5 +106,6 @@ def test_a_car_that_closed_by_itself_can_still_be_sold_to_a_covering_dealer(monk
     rest = {"no": "declined", "late": "expired", "gone": "closed"}
     assert r["reopened"] == 200 and r["refused"] == [409] * 4
     assert r["sold"] == (200, {"good": "accepted", "other": "closed", **rest})
+    assert r["same"] == (200, 200, {"good": "accepted", "other": "closed", **rest}, 1200, 1)
     assert r["again"] == (200, 200, {"good": "closed", "other": "accepted", **rest})
     assert r["fresh"] == (409, 200, 200)

@@ -3,3 +3,4 @@ docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Edit in th
 docs/architecture/api-architecture.md	| 2026-12-30 | {version} | The outcome figures and the regional list leave out a car loaded by mistake (#1616). Only the changed sentences were checked. |
 docs/architecture/background-processing.md	| 2026-12-30 | {version} | The weekly summary leaves out a car loaded by mistake (#1616). Only that row was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | A regional manager's link to a car loaded by mistake still opens (#1616). Only that sentence was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | A closed car's sale recorded again to the same dealer (#1616). Only the changed section was checked. |
