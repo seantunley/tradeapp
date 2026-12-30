@@ -308,7 +308,7 @@ export default function SecuritySection({ colors, openDevices = false }: { color
       ) : (
         <View style={s.item}>
           <Text style={[s.text, { flex: 1 }]}>
-            {status.totp ? `Set up · ${status.recovery_codes_left} recovery codes left` : "Not set up"}
+            {status.totp ? `Set up · ${status.recovery_codes_left} recovery codes left. Replace gives you new codes.` : "Not set up"}
           </Text>
           <TouchableOpacity
             testID="totp-setup"
