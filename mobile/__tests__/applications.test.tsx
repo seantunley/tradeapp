@@ -14,6 +14,8 @@ jest.mock("@/src/api", () => ({
     if (path.startsWith("/api/admin/dealer-directory/applications")) return { applications: mockRows, next_after: null };
     if (path.endsWith("/reopen")) { mockRows = []; return { status: "new" }; }
     if (path.endsWith("/accept")) return { dealership: { id: "n", name: "A Motors" }, user: { id: "u", email: "x", name: "Thandi Nkosi" }, password: null };
+    if (path.startsWith("/api/admin/dealer-directory?")) return { next_after: null, dealerships: [
+      { id: "s1", name: "Sandton Cars", province: "Gauteng", groups: [{ id: "g", name: "Cape Group" }] }] };
     throw new Error("unexpected " + path);
   }),
 }));
@@ -73,4 +75,18 @@ test("the email and dealership name are sent only when the admin corrects them",
   await fireEvent.press(await screen.findByTestId("accept-done"));
   expect(accepted()).toEqual([{ manager: true, cover_agent: false },
     { manager: true, cover_agent: false, email: "thandi@example.com", dealership: "A Motors Sandton" }]);
+});
+
+test("accepted into an existing dealership the admin searches for", async () => {
+  await accept();
+  await fireEvent(screen.getByTestId("accept-join"), "valueChange", true);
+  expect(screen.queryByTestId("accept-dealership")).toBeNull();
+  expect(screen.getByTestId("accept-confirm").props.accessibilityState?.disabled).toBe(true); // none chosen yet
+  expect(mockCalls.some((c) => c.path.startsWith("/api/admin/dealer-directory?"))).toBe(false); // nothing read until typed
+  await fireEvent.changeText(screen.getByLabelText("Search dealerships by name"), "sand");
+  await fireEvent.press(await screen.findByTestId("dealership-pick-s1"));
+  expect(mockCalls[mockCalls.length - 1].path).toBe("/api/admin/dealer-directory?status=active&limit=6&q=sand");
+  await fireEvent.press(screen.getByTestId("accept-confirm"));
+  await screen.findByTestId("accept-done");
+  expect(accepted()).toEqual([{ manager: true, cover_agent: false, dealership_id: "s1" }]);
 });

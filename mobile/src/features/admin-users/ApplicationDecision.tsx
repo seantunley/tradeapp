@@ -1,6 +1,6 @@
 /**
  * Cockpit > Accounts > Applications (#724): accept an application, which creates its dealership (or adds the person to
- * an existing one, when the name is taken) and their dealer account in one step, or decline it with a reason.
+ * an existing one, chosen by the admin or offered when the name is taken) and their dealer account in one step, or decline it with a reason.
  * When notification email is working, the server emails the applicant a link to choose their own password (#1130)
  * and returns no password. Otherwise it returns a generated password once: shown here once, with Copy, and never
  * logged or put in a toast. Declining emails the applicant a short note when email is working; the reason stays
@@ -17,6 +17,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
 import { useThemeColors } from "@/src/theme/ThemeContext";
+import { DealershipPicker } from "./DealershipPicker";
 
 export type Applicant = { id: string; dealership: string; first_name: string; surname: string; email: string; role?: string };
 
@@ -66,6 +67,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
   const [manager, setManager] = useState(managerByRole(applicant.role));
   const [cover, setCover] = useState(false);
   const [existing, setExisting] = useState<{ id: string; name: string } | null>(null);
+  const [joining, setJoining] = useState(false); // into a dealership that is already here
   const [email, setEmail] = useState(applicant.email);
   const [dealership, setDealership] = useState(applicant.dealership);
   const [error, setError] = useState<string | null>(null);
@@ -107,9 +109,9 @@ function AcceptForm({ applicant, close, hold, onDone }:
     } catch (e: any) {
       if (asked !== authGeneration()) return;
       const taken = e?.status === 409 && e?.data?.dealership_id;
-      if (taken && !existing) setExisting({ id: e.data.dealership_id, name: e.data.dealership_name });
+      if (taken && !existing) { setJoining(true); setExisting({ id: e.data.dealership_id, name: e.data.dealership_name }); }
       setError(taken && !existing
-        ? `A dealership named ${e.data.dealership_name} already exists. Accept again to add ${name} to it, or cancel and give the new one another name.`
+        ? `A dealership named ${e.data.dealership_name} already exists. Accept again to add ${name} to it, or switch that off and give the new one another name.`
         // Opened after a fresh sign-in check that has since run out. Checking again here would close this form.
         : needsStepUp(e) ? "Your sign-in check has run out. Close this and choose Accept again."
           : e?.message || "Couldn't accept the application. Try again.");
@@ -158,16 +160,20 @@ function AcceptForm({ applicant, close, hold, onDone }:
   return (
     <DialogFrame title="Accept application"
       message={existing
-        ? `Adds ${name} to the existing dealership ${existing.name} as a dealer.`
+        ? `Adds ${name} to the existing dealership ${existing.name} as a dealer. Its own details stay as they are.`
+        : joining ? `Adds ${name} as a dealer to the dealership you choose. No dealership is created.`
         : `Creates a dealership from this application, and a dealer account for ${name}. Correct a mistyped email or name here first.`}
       actions={<>
         <DialogButton label="Cancel" kind="cancel" onPress={close} disabled={busy} testID="accept-cancel" />
         <DialogButton label={busy ? "Accepting…" : existing ? "Add to " + existing.name : "Accept"} kind="primary"
-          onPress={() => { void send(); }} disabled={busy || !email.trim() || (!existing && !dealership.trim())} testID="accept-confirm" />
+          onPress={() => { void send(); }} disabled={busy || !email.trim() || (joining ? !existing : !dealership.trim())} testID="accept-confirm" />
       </>}>
       <DialogField label="Email (their sign-in, and where the link goes)" value={email} maxLength={254} editable={!busy}
         keyboardType="email-address" onChangeText={(v) => { setEmail(v); setError(null); }} testID="accept-email" />
-      {existing ? null : <DialogField label="Dealership name" value={dealership} maxLength={120} editable={!busy} autoCapitalize="words"
+      <Toggle label="Add to an existing dealership" hint={`They gave the name ${applicant.dealership}.`} value={joining}
+        set={(on) => { setJoining(on); setExisting(null); setError(null); }} disabled={busy} testID="accept-join" />
+      {joining ? <DealershipPicker value={existing} onChange={(d) => { setExisting(d); setError(null); }} disabled={busy} />
+        : <DialogField label="Dealership name" value={dealership} maxLength={120} editable={!busy} autoCapitalize="words"
         onChangeText={(v) => { setDealership(v.replace(/[\r\n]/g, " ")); setError(null); }} testID="accept-dealership" />}
       <Toggle label="Manager" hint="Manage the team's valuations and see the dealership's figures." value={manager}
         set={setManager} disabled={busy} testID="accept-manager" />
