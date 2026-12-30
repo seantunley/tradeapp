@@ -151,14 +151,84 @@ describe("Security view", () => {
     });
   });
 
-  test("another admin's account needs a second operator's approval, so nothing is sent from here", async () => {
-    await openDialog("sec-lock-e3");
-    expect(screen.getByText("Lock admin account ops@tradeapp.example?")).toBeTruthy();
-    expect(screen.getByText(/needs a second security operator's approval/)).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Suspicious");
-    expect(screen.getByTestId("sec-confirm")).toBeDisabled();
-    await fireEvent.press(screen.getByTestId("sec-confirm"));
-    expect(posts()).toHaveLength(0);
+  describe("another admin's account takes two security operators", () => {
+    const admin = (id: string, over: object = {}) => ({ id, name: `Name ${id}`, email: `${id}@tradeapp.example`, me: false, status: "active", security_operator: true, ...over });
+    const ME = admin("adm", { me: true });
+    // a2 is the account acted on. It, a locked operator and an admin without the permission can't be the second person.
+    const EVERYONE = [ME, admin("a2"), admin("a3"), admin("a4", { status: "locked" }), admin("a5", { security_operator: false })];
+    const withStaff = (admins: object[] | Error, action: () => any = () => ({ ok: true })) =>
+      mockApiFetch.mockImplementation(async (path: string, o?: any) => {
+        if (isOverview(path)) return DATA;
+        if (path === "/api/admin/staff") { if (admins instanceof Error) throw admins; return { admins }; }
+        if (o?.method === "POST") return action();
+        throw new Error(path);
+      });
+    const reason = () => fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Suspicious");
+
+    test("the one doing it names who approved it", async () => {
+      withStaff(EVERYONE);
+      await openDialog("sec-lock-e3");
+      expect(screen.getByText("Lock admin account ops@tradeapp.example?")).toBeTruthy();
+      await screen.findByTestId("sec-person-a3");
+      for (const id of ["adm", "a2", "a4", "a5"]) expect(screen.queryByTestId(`sec-person-${id}`)).toBeNull();
+      await reason();
+      expect(screen.getByTestId("sec-confirm")).toBeDisabled(); // nobody named yet
+      await fireEvent.press(screen.getByTestId("sec-person-a3"));
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      expect(await screen.findByText("Done: Lock ops@tradeapp.example.")).toBeTruthy();
+      expect(posts().map(([path, o]) => [path, JSON.parse(o.body)])).toEqual([
+        ["/api/operations/security/users/a2/lock", { reason: "Suspicious", second_approver_id: "a3" }]]);
+    });
+
+    test("the other one approves that action for them, and nothing is done to the account", async () => {
+      withStaff(EVERYONE);
+      await openDialog("sec-lock-e3");
+      await screen.findByTestId("sec-person-a3");
+      await fireEvent.press(screen.getByTestId("sec-person-a3"));
+      await fireEvent.press(screen.getByText("I am approving it"));
+      expect(screen.getByText("Approve: Lock admin account ops@tradeapp.example?")).toBeTruthy();
+      await reason();
+      expect(screen.getByTestId("sec-confirm")).toBeDisabled(); // whoever was named for the other part no longer counts
+      await fireEvent.press(screen.getByTestId("sec-person-a3"));
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      expect(await screen.findByText(/^Approved: Lock ops@tradeapp.example\. Name a3 has 10 minutes to do it\./)).toBeTruthy();
+      expect(posts().map(([path, o]) => [path, JSON.parse(o.body)])).toEqual([
+        ["/api/operations/security/approvals", { target_id: "a2", action: "lock", actor_id: "a3", reason: "Suspicious" }]]);
+    });
+
+    test("without an approval the server's refusal is shown", async () => {
+      withStaff(EVERYONE, () => { throw httpError(409, "No current approval from that operator for you to do this."); });
+      await openDialog("sec-lock-e3");
+      await fireEvent.press(await screen.findByTestId("sec-person-a3"));
+      await reason();
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      expect(await screen.findByText(/^Not done: Lock ops@tradeapp.example\. No current approval/)).toBeTruthy();
+    });
+
+    test.each([
+      ["there is no second operator to ask", EVERYONE.filter((a) => a.id !== "a3"), /there is no other one to ask/],
+      ["you are not a security operator", [{ ...ME, security_operator: false }, admin("a3")], /you are not one/],
+      ["the operators can't be read", new Error("Network request failed"), /couldn't be read/],
+    ])("it says so when %s, and nothing can be sent", async (_, admins, message) => {
+      withStaff(admins);
+      await openDialog("sec-lock-e3");
+      expect(await screen.findByText(message)).toBeTruthy();
+      await reason();
+      expect(screen.getByTestId("sec-confirm")).toBeDisabled();
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      expect(posts()).toHaveLength(0);
+    });
+
+    test("your own admin account needs no approval", async () => {
+      mockUser = { id: "a2" };
+      await openDialog("sec-signout-e3");
+      expect(screen.getByText("Sign out everywhere ops@tradeapp.example?")).toBeTruthy();
+      await reason();
+      await fireEvent.press(screen.getByTestId("sec-confirm"));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(JSON.parse(posts()[0][1].body)).toEqual({ reason: "Suspicious" });
+      expect(mockApiFetch.mock.calls.some(([path]) => path === "/api/admin/staff")).toBe(false);
+    });
   });
 
   test("a refused action says it was not done, with the server's reason", async () => {

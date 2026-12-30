@@ -10,7 +10,7 @@ A dealer can estimate the cost of preparing a vehicle for sale. A manager can co
 
 In the Get cover wizard, [Recon](../../mobile/src/redesign/submit/StepRecon.tsx) is its own step after Photos (#1476). It holds the inspection, the panel editor and the repair cost lines. The overall condition, ratings, paint and accident answers are on the later [Condition](../../mobile/src/redesign/submit/StepCondition.tsx) step. The estimate and its sources are unchanged.
 
-On a saved vehicle, [recon sections](../../mobile/src/redesign/ReconSections.tsx) (#1589, in review) group the saved lines under Bodywork, Mechanical, Tyres, Detailing and so on, each with its own total. A section starts closed and opens its lines when it is pressed. The vehicle page, Give cover, the shared page and the regional view use the same list. The grouping is done on the screen from the lines already loaded: it adds no request and changes no saved amount.
+On a saved vehicle, [recon sections](../../mobile/src/redesign/ReconSections.tsx) (#1589) group the saved lines under Bodywork, Mechanical, Tyres, Detailing and so on, each with its own total. A section starts closed and opens its lines when it is pressed. The vehicle page, Give cover, the shared page and the regional view use the same list. The grouping is done on the screen from the lines already loaded: it adds no request and changes no saved amount.
 
 ```mermaid
 flowchart TD

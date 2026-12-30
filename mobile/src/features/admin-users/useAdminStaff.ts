@@ -9,6 +9,10 @@ export type StaffRow = {
   id: string;
   name: string;
   email: string;
+  /** Missing from a server older than this app. */
+  first_name: string;
+  last_name: string;
+  phone: string;
   me: boolean;
   status: "active" | "locked" | "held" | "inactive";
   created_at?: string | null;

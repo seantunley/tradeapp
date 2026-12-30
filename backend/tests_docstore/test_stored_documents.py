@@ -358,6 +358,7 @@ def test_report_pdfs_kept_per_audience_and_an_agent_never_gets_the_owners_copy(m
 def test_report_data_is_never_overwritten(monkeypatch):
     async def scenario(api, tokens, db):
         await db.report_orders.insert_one(dict(ORDER))
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Toyota"}})  # a make the report covers (#1601)
         again = await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["b"]), json={"type": "outvin_spec"})
         return again.status_code, await db.report_orders.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)
 

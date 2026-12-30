@@ -24,6 +24,8 @@ flowchart TD
   Review --> Issues[Engineering issues]
 ```
 
+An admin corrects a help desk user's name and mobile number with Edit in Accounts > Platform admins (#1610). A security operator corrects the email they sign in with under Manage, with a reason (#1611). That ends their sessions and stops password links already sent to the old address. Reset two-factor removes the user's passkeys and authenticator app after a lost phone (#1611).
+
 [Support](../../mobile/src/redesign/support/HelpCentre.tsx) and [the staff queue](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) use one [ticket API](../../backend/routes/helpdesk.py). [Authentication](../../backend/core/helpdesk_access.py) restricts support accounts to this workspace and their own sign-in settings. Security operators provision separate accounts in [platform users](../../mobile/src/features/admin-users/DeskStaff.tsx).
 
 ## Implementation

@@ -112,7 +112,7 @@ The vehicle report route still rejects an accident and claim history request wit
 | admin/reports | 3 |
 | admin/reward-redemptions | 3 |
 | admin/rewards | 3 |
-| admin/staff | 2 |
+| admin/staff | 3 |
 | admin/stats | 2 |
 | admin/submissions | 7 |
 | admin/system-logs | 2 |
@@ -442,7 +442,7 @@ Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy 
 | POST /api/admin/partner-clients | Admin create |
 | POST /api/admin/partner-clients/{client_id}/rotate-key | Admin key rotation; 409 for a revoked client. With `restore: true` a revoked client is switched on again by the same write that replaces its key, and 409 for one that is on (#1499) |
 | POST /api/admin/partner-clients/{client_id}/revoke | Admin revoke |
-| PATCH /api/admin/partner-clients/{client_id} | Admin update. The Partner API screen's Edit uses it and sends only what changed. `active: true` is refused (409): the revoked key would work again (#1499) |
+| PATCH /api/admin/partner-clients/{client_id} | Admin update, the name included (#1610); a blank name gets 422. The Partner API screen's Edit uses it and sends only what changed. `active: true` is refused (409): the revoked key would work again (#1499) |
 | GET /api/admin/partner-clients/{client_id}/usage | Admin month report |
 
 Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. `rate_limit_per_min` 0 is no limit; a client without the field has 30. Before #1499 a stored 0 fell back to 30. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively, in lists too. Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Errors carry fixed wording only: the supplier's name and text stay in our log (#1459). Requests for one VIN at the same moment share one paid call; the others wait up to 60 s, then get 503. A lookup is charged only once its answer is ready to send. A request dropped before that, while it waits for another one's answer or for the supplier, is recorded as 499 at no cost and releases only its own claim; both writes run in a task of their own, because a dropped request is cancelled again at every await. A definite "no data" is remembered for 7 days. An outage is 502 and is never remembered. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
@@ -510,8 +510,8 @@ Three more dealer lists use the body and paging of `POST /api/vehicle-page`. Eac
 | Read | Contract |
 | --- | --- |
 | `POST /api/vehicle-page` with `current: true` | Get cover's Current valuations: open cars still in the live feed. `sort: "activity"` puts the latest cover activity first. |
-| `POST /api/vehicle-page` with `history: true, finished: true` | Valuation History (#1536): the cars that left My Valuations, dated and sorted (`sort: "closed"`) by when their outcome was recorded. Without `finished` the answer is every car, as before, for older apps. |
-| `POST /api/stats/deal-outcomes/page` | One `bucket` of the Deal outcomes report with the report's figures and counts. `snapshot: true` skips closing long-expired open cars, which a visit does first, as the GET does. The access rules and the 90 days are those of the GET. |
+| `POST /api/vehicle-page` with `history: true, finished: true` | Valuation History (#1536): the cars that left My Valuations, dated and sorted (`sort: "closed"`) by when their outcome was recorded. Without `finished` the answer is every car, as before, for older apps. `sort: "val"` sorts by My Offer, and the export carries it (#1609, in review). |
+| `POST /api/stats/deal-outcomes/page` | One `bucket` of the Deal outcomes report with the report's figures and counts. `sort: "fig"` sorts by My Offer (`dealer_offer_zar`; #1609, in review). `snapshot: true` skips closing long-expired open cars, which a visit does first, as the GET does. The access rules and the 90 days are those of the GET. |
 | `POST /api/cover/deadlines` | Give cover's Cover deadlines, for cover agents: every cover the caller gave, those closing first at the top. `filter` is `all`, `standing` or `history`. The answer has each filter's count, the figures, the size of each group and `changes_at`, the next moment a car changes group. A cover counts only when its agent and car IDs are plain text and exactly one car has that ID, as in Cover History; the cards apply the same rule again. |
 | `POST /api/trading-desk/deadlines` | The same for covers given at the dealership in view, with the trading desk's access checks. |
 
@@ -690,7 +690,7 @@ Applications omit emails that already have accounts and page newest first. The d
 
 ## Regional invitations and account settings
 
-GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085). `person_id` returns one person, for a page opened from its own address (#1536).
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. So does PUT /api/admin/regional-managers/{user_id}/email, which takes email and scope_version, ends the manager's sessions, cancels their unused password links and returns the new address and version (#1611). POST /api/admin/regional-managers/{user_id}/invitation sends the invitation again and returns `invitation_sent` (#1611). It answers 409 once a password is set or while the account is suspended, 429 after three links to the address in an hour, and 503 while email can't be sent. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085). `person_id` returns one person, for a page opened from its own address (#1536).
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
@@ -1165,8 +1165,9 @@ When the gallery manifest contains inspection audio, the owner still receives on
 ## Account and referral routes (#1459)
 
 - `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
+- `PATCH /api/auth/me` changes an admin's own first name, last name and mobile number (#1610). A dealer gets 403, an empty name or a number that can't be dialled 422. `PATCH /api/admin/staff/{user_id}` takes the same three fields for another admin, a help desk user or a regional manager, and needs a fresh passkey or code; any other account gets 404. `GET /api/admin/staff`, `GET /api/helpdesk/staff` and `GET /api/admin/regional-managers/{user_id}` return them.
 - `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
-- `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
+- `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends. A reset link also answers 400 once the account has another email address (#1611).
 - The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
 - The operations routes send `step_up` inside `detail` in their 403; the other routes send it beside `detail`. The app reads both (#1499), so either one opens the passkey or code check.
 - `POST /api/client-errors` keeps a report whose text was cut through an emoji: the half character becomes the replacement character (#1499). It answered 422 and the report was lost.
@@ -1188,9 +1189,9 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 | Request | Input and result |
 | --- | --- |
-| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, role, active, created_at and version. |
+| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, first_name, last_name, phone, role, active, created_at and version. |
 | `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
-| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
+| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. An optional `email` changes the sign-in address and cancels unused password links (#1611); one that another account has yields 409. A stale version yields 409. An unknown or non-support target yields 404. |
 
 Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
 
@@ -1231,7 +1232,7 @@ When a site has fewer than 25 adverts for the car's own year (`NEARBY_BELOW`), t
 
 `GET` and `PUT /api/live-listings/preferences` hold the signed-in person's own choice, `autotrader_rating` (#1604): 3 or 4 for that many stars or more, or 0 for every seller. Any other value is refused with 422. It is kept on the user record, starts at 3, and is applied by the server to that person's AutoTrader searches only.
 
-**The names it takes (#1582, in review).** `make` and `model` are the site's own names, picked by the app; "!" is now allowed ("Up!"). For WeBuyCars the server adds the site's other names for the same car and sends them in the one search. The answer's shape is unchanged. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582-in-review).
+**The names it takes (#1582).** `make` and `model` are the site's own names, picked by the app; "!" is now allowed ("Up!"). For WeBuyCars the server adds the site's other names for the same car and sends them in the one search. The answer's shape is unchanged. See [each site's own names](integrations-architecture.md#each-sites-own-names-and-wording-1582).
 
 ## Advert details (#1529, #1540)
 
@@ -1304,7 +1305,7 @@ Photos are sent as upload references; when an upload is refused they come in the
 
 Everyone who sees a car's service history gets `service_record` with it: the owning dealership, dealers pricing the car, a shared link, regional managers and admins. While `can_complete` is true, `GET /api/submissions/{sub_id}/condition` also returns the car's make, model, version, year of production, fuel and mileage, which the page needs to find the interval.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 `POST /api/submissions` accepts an optional [`loaded_location`](../../backend/models/submission.py): `status` (`ok`, `denied`, `unavailable` or `timeout`) and, for `ok`, `lat`, `lng`, `accuracy_m` and `read_at` (by the device's clock). A value that can't be read is dropped and the car is still saved, so it never causes a 422. It takes no part in the Idempotency-Key comparison: a retry that reads another position is the same car.
 

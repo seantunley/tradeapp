@@ -2,7 +2,8 @@
  * Users & permissions (#152): every admin, their two-factor set-up and security operator permission. A security
  * operator can add an admin; any admin can grant or remove the permission for another admin (never themselves).
  * Both need a reason and a passkey or authenticator code in the last 10 minutes (the server enforces it; the dialog
- * asks for it). Locking or signing out another admin stays in Operations > Security (two-person rule).
+ * asks for it). Locking, unlocking or signing out another admin takes two security operators: ConfirmAction, the same
+ * dialog as in Operations > Security, where one approves it and the other does it (#1611).
  */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
@@ -12,14 +13,22 @@ import {
   Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
 } from "@/src/features/admin-shell/ui";
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
+import { AdminDetailsDialog } from "./AdminDetailsDialog";
 import { DeskStaff } from "./DeskStaff";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
+import { toast } from "@/src/components/feedback/toast";
+import { sendAction, type SecondPerson, type Target, type UserAction } from "@/src/features/operations/useSecurityData";
+import { ConfirmAction } from "@/src/features/operations/views/ConfirmAction";
 import { adminDay } from "@/src/features/admin-shell/dates";
 
 const STATUS: Record<StaffRow["status"], [string, Tone]> = {
   active: ["Active", "ok"], locked: ["Locked", "danger"], held: ["On hold", "warn"], inactive: ["Inactive", "neutral"],
 };
-
+/** What can be done to another admin in each state. The same actions as Operations > Security, so an approval given there
+ *  counts here. */
+const SECURITY: Record<StaffRow["status"], [UserAction, string][]> = {
+  active: [["lock", "Lock"], ["sign-out", "Sign out"]], locked: [["unlock", "Unlock"]], held: [["release", "Release hold"]], inactive: [],
+};
 
 function twoFactor(r: StaffRow): [string, Tone] {
   const parts = [r.two_factor.totp && "Authenticator", r.two_factor.passkeys > 0 && `${r.two_factor.passkeys} passkey${r.two_factor.passkeys > 1 ? "s" : ""}`];
@@ -29,11 +38,17 @@ function twoFactor(r: StaffRow): [string, Tone] {
 
 export default function PlatformAdmins() {
   const { c } = useAdminUi();
-  const { staff, loading, error, addAdmin, setOperator } = useAdminStaff();
+  const { staff, loading, error, reload, addAdmin, setOperator } = useAdminStaff();
   const [sort, setSort] = useState<Sort | null>(null);
   const [adding, setAdding] = useState(false);
   const [desk, setDesk] = useState(false);
   const [target, setTarget] = useState<StaffRow | null>(null);
+  const [editing, setEditing] = useState<StaffRow | null>(null);
+  const [acting, setActing] = useState<Target | null>(null);
+  const act = async (t: Target, reason: string, generation: number, second?: SecondPerson) => {
+    toast.success(await sendAction(t, reason, generation, second));
+    void reload();
+  };
 
   const columns: Column<StaffRow>[] = [
     { key: "name", label: "Admin", flex: 2, sortValue: (r) => r.name.toLowerCase(), render: (r) => (
@@ -50,11 +65,18 @@ export default function PlatformAdmins() {
         ) : null}
       </View>) },
     { key: "status", label: "Status", flex: 1, sortValue: (r) => r.status, render: (r) => <Badge label={STATUS[r.status][0]} tone={STATUS[r.status][1]} /> },
-    { key: "action", label: "", flex: 1.2, align: "right", render: (r) => r.me ? (
-      <Text style={{ color: c.textSecondary, fontSize: 12 }}>Another admin changes yours</Text>
-    ) : (
-      <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
-        variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />) },
+    { key: "action", label: "", flex: 2, align: "right", render: (r) => (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
+        {r.me ? (
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>Another admin changes your permission</Text>
+        ) : (
+          <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
+            variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />)}
+        {r.me ? null : SECURITY[r.status].map(([action, label]) => (
+          <Button key={action} size="small" testID={`staff-${action}-${r.id}`} label={label} accessibilityLabel={`${label}: ${r.name}`}
+            onPress={() => setActing({ kind: "user", id: r.id, action, label: r.name, admin: true })} />))}
+        <Button size="small" testID={`staff-edit-${r.id}`} label="Edit" accessibilityLabel={`Edit ${r.name}`} onPress={() => setEditing(r)} />
+      </View>) },
   ];
 
   const few = staff && staff.usable_operators < 2;
@@ -84,7 +106,9 @@ export default function PlatformAdmins() {
           </View>
           {desk && <DeskStaff />}
         </View>}
+      {acting ? <ConfirmAction target={acting} busy={false} onSubmit={act} onCancel={() => setActing(null)} /> : null}
       <AddAdminDialog visible={adding} onClose={() => setAdding(false)} onAdd={addAdmin} />
+      {editing ? <AdminDetailsDialog target={editing} onClose={() => setEditing(null)} onSaved={() => void reload()} /> : null}
       <OperatorDialog target={target} onClose={() => setTarget(null)} onChange={setOperator} />
     </View>
   );

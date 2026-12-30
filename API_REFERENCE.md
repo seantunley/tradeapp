@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+437 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -220,6 +220,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/regional-managers` | admin | Create a dedicated regional account with no dealership reach until assigned. |
 | POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
 | GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
+| PUT | `/api/admin/regional-managers/{user_id}/email` | admin | Correct a regional manager's sign-in email, end their sessions and cancel their unused password links (#1611). |
+| POST | `/api/admin/regional-managers/{user_id}/invitation` | admin | Send the invitation again while the manager hasn't set a password; the earlier link stops working (#1611). |
 | PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/reports
@@ -262,6 +264,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/staff` | admin |  |
 | POST | `/api/admin/staff` | admin |  |
+| PATCH | `/api/admin/staff/{user_id}` | admin |  |
 
 ## admin/stats
 
@@ -355,7 +358,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/logout` | no session | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in | Restore the session. With startup=1, omit dealer pictures unused by the dealer screens. |
-| PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| PATCH | `/api/auth/me` | signed in | An admin changes their own name and mobile number (#1610); the cockpit's test SMS goes to that number. Everyone else's details are kept by a TradeApp admin, so  |
 | GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
 | POST | `/api/auth/mfa/enrol/confirm` | sign-in ticket | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
 | POST | `/api/auth/mfa/enrol/start` | sign-in ticket | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |

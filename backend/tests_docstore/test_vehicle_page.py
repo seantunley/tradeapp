@@ -64,6 +64,17 @@ def test_complete_dealer_pages(monkeypatch):
         row = exported["submissions"][0]
         assert row["id"] == "archived" and row["deal"] == {"done": True}
         assert "thumbnail" not in row and "front_photo" not in row and "dealer_id" not in row
+        # #1609: My offer on the screen, in its order and in the export: the deal's, else an older car's own field
+        old = {**{k: v for k, v in older.items() if k != "_id"}, "status": "priced", "price": 5}
+        await db.submissions.insert_many([
+            {**old, "id": "low", "deal": {"done": True, "dealer_offer_zar": 90000}, "dealer_offer_zar": 500000},
+            {**old, "id": "high", "deal": {"done": True}, "dealer_offer_zar": 100000}])
+        for direction, order in ((1, ["low", "high"]), (-1, ["high", "low"])):
+            for export in (False, True):
+                got = (await read(**period, outcome="done", sort="val", direction=direction, export=export))["submissions"]
+                assert [c["id"] for c in got] == [*order, "archived"]
+                offers = {c["id"]: c["deal"].get("dealer_offer_zar") or c.get("dealer_offer_zar") for c in got}
+                assert offers == {"low": 90000, "high": 100000, "archived": None}
         assert (await read(history=True, end=period["start"]))["total"] == 0
         for bad in ({"offset": -1}, {"sort": "bad"}, {"q": "x" * 161}):
             assert (await api.post(path, headers=headers, json=bad)).status_code == 422

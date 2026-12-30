@@ -528,6 +528,8 @@ async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
         if details.get("previous_role"):
             before = {"role": details["previous_role"], "active": details.get("previous_active")}
             detail += f" Before: {_desk(before)}."
+        if "email" in (details.get("fields") or ()):
+            detail += " The email they sign in with was changed too."
     elif event == "security.operator_granted":
         title = f"{actor} gave {them} security operator rights"
         detail = f"{actor_full} gave {them_full} security operator rights{on}. Operators can run the security console."
