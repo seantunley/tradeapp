@@ -136,6 +136,8 @@ ACCESS = {
         POST /api/drafts
         POST /api/drafts/checkpoint
         POST /api/helpdesk/tickets
+        GET /api/inspection/preferences
+        PATCH /api/inspection/preferences
         POST /api/inspection/conditions
         POST /api/inspection/photo/{slot}
         POST /api/inspection/recordings

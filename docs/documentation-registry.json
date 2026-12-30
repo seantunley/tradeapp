@@ -1213,6 +1213,7 @@
       "globs": [
         "backend/routes/inspection.py",
         "backend/services/inspection_languages.py",
+        "backend/services/inspection_preferences.py",
         "backend/services/inspection_words.gz",
         "backend/services/inspection_words.LICENSE",
         "backend/scripts/build_inspection_words.py",
