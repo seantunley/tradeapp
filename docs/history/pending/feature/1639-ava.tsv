@@ -11,4 +11,5 @@ docs/architecture/testing-and-quality.md	| 2026-12-30 | {version} | Add Ava regr
 docs/modules/ava.md	| 2026-12-30 | 1.0 | Document platform switches, session admission, inspection tools and operational evidence (#1639, in review). |
 docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Correct session duration, pool limits and optional camera behaviour (#1639, in review). |
 docs/modules/inspection-recordings.md	| 2026-12-30 | {version} | Specify private topic bookmarks, playback and envelope limits (#1639, in review). |
+docs/modules/recon-estimates.md	| 2026-12-30 | {version} | Document the short-request limit and independent voice admissions under concurrent recon searches (#1639, in review). |
 docs/modules/running-costs.md	| 2026-12-30 | {version} | Explain estimated camera charges and incomplete coverage (#1639, in review). |
