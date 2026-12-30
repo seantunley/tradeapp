@@ -48,7 +48,7 @@ def _cars(n):
                            **({"declined_at": _ago(0.1 * j)} if status == "declined" else {})})
     base = {**cars[0], "deal": None, "status": "priced", "priced_at": _ago(1), "created_at": _ago(1), "reference": "TA-hidden"}
     others = [{**base, "id": "theirs", "dealership_id": "DB", "dealer_id": "ub"}, {**base, "id": "retracted", "retracted": True},
-              {**base, "id": "moved", "dealership_id": "DB", "dealer_id": "ua"},  # my own car, now at another dealership
+              {**base, "id": "moved", "dealership_id": "DB", "dealer_id": "ua"},  # my own car, loaded at another dealership: it stays there (#1612)
               {**base, "id": "old", "created_at": _ago(200), "priced_at": _ago(120)}]
     return cars + others, covers
 
@@ -140,7 +140,7 @@ def test_deal_outcomes_page_as_the_whole_list_did(monkeypatch):
 
     async def check(db, read, every):
         whole = await read("/api/stats/deal-outcomes/list?pictures=0&snapshot=1")
-        assert "moved" in [c["id"] for c in whole["pending"]] and min(whole["counts"].values()) > 17
+        assert "moved" not in [c["id"] for c in whole["pending"]] and min(whole["counts"].values()) > 17
         for bucket, sorts in (("pending", OUTCOMES), ("no_deal", {k: OUTCOMES[k] for k in ("out", "fig")}), ("deal_done", {None: None})):
             for sort, value in sorts.items():
                 for direction in (1, -1):
