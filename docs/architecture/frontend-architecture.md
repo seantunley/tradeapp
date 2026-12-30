@@ -829,7 +829,7 @@ The gateway supplies only public headers to the [web origin](../../infrastructur
 
 [CockpitMenu](../../mobile/src/features/admin-shell/CockpitMenu.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
 
-The admin's name at the foot of the menu opens [AdminDetailsDialog](../../mobile/src/features/admin-users/AdminDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. Edit beside an admin in Accounts > Platform admins opens the same dialog for that admin. So do Edit beside a help desk user, and Edit details on a regional manager's page. All are on the computer cockpit only.
+The admin's name at the foot of the menu opens [AdminDetailsDialog](../../mobile/src/features/admin-users/AdminDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. Edit beside an admin in Accounts > Platform admins opens the same dialog for that admin. So do Edit beside a help desk user, and Edit details on a regional manager's page. Those three are on the computer cockpit only. On a phone, an admin opens their own details with Edit under **My details** on [Profile](../../mobile/src/features/profile/sections/ProfilePhone.tsx), and one line under the tiles on [Home](../../mobile/src/features/home/sections/HomeHeroAndActions.tsx) says that billing, notifications, operations and the other sections are on a computer (#1611).
 
 ```mermaid
 flowchart TD

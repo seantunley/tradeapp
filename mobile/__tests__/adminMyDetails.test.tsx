@@ -16,6 +16,9 @@ jest.mock("@/src/context/AuthContext", () => ({
   }),
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: jest.fn(), push: jest.fn() }), usePathname: () => "/" }));
+jest.mock("@/src/features/profile/SecuritySection", () => () => null);
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false }) }));
+jest.mock("expo-video", () => ({ VideoView: () => null }));
 
 const { CockpitMenu } = require("@/src/features/admin-shell/CockpitMenu");
 const saves = () => mockFetch.mock.calls.filter(([, o]) => o?.method === "PATCH");
@@ -38,6 +41,27 @@ test("the admin's name opens their details; saving sends them and reads the acco
   expect(JSON.parse(saves()[0][1].body)).toEqual({ first_name: "Nia", last_name: "Cole", phone: "082 555 0142" });
   expect(mockRefresh).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("admin-details-phone")).toBeNull();
+});
+
+test("on a phone, the admin's profile opens the same details", async () => {
+  const { ProfilePhone } = require("@/src/features/profile/sections/ProfilePhone");
+  const user = { id: "adm", role: "admin", email: "nia@example.com", dealer_info: { first_name: "Nia", last_name: "Cole", phone: "" } };
+  const page = await render(<ProfilePhone view={{ user, styles: {}, colors: {}, mode: "dark" } as any} />);
+  expect(screen.queryByTestId("admin-details-phone")).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByTestId("profile-my-details")); });
+  await act(async () => { fireEvent.changeText(screen.getByTestId("admin-details-phone"), "082 555 0142"); });
+  await act(async () => { fireEvent.press(screen.getByTestId("admin-details-confirm")); });
+  expect(saves()[0][0]).toBe("/api/auth/me");
+  expect(screen.queryByTestId("admin-details-phone")).toBeNull();
+  // Only an admin has it: anyone else's details are kept by TradeApp.
+  await page.rerender(<ProfilePhone view={{ user: { ...user, role: "regional_manager" }, styles: {}, colors: {}, mode: "dark" } as any} />);
+  expect(screen.queryByTestId("profile-my-details")).toBeNull();
+});
+
+test("the phone Home says which sections are on a computer", async () => {
+  const { HomeHeroAndActions } = require("@/src/features/home/sections/HomeHeroAndActions");
+  await render(<HomeHeroAndActions view={{ styles: {}, colors: {}, quickActions: [] } as any} />);
+  expect(screen.getByText("Billing, notifications, operations and the other sections are on a computer.")).toBeTruthy();
 });
 
 test("a refused number stays in the dialog with the reason", async () => {

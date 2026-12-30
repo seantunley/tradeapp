@@ -9,3 +9,4 @@ docs/architecture/regional-permissions.md	| 2026-12-30 | {version} | Resetting a
 docs/modules/helpdesk.md	| 2026-12-30 | {version} | Resetting a help desk user's two-factor (#1611). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | Who Reset two-factor is offered for (#1611). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | How two operators act on an admin account in the cockpit (#1611). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | My details on an admin's phone profile, and the line on the phone Home about the computer (#1611). Only the changed section was checked. |
