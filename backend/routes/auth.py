@@ -463,6 +463,13 @@ async def _complete_setup(record: dict, user_id: str, new_password: str) -> None
                                    "users", user_id)
 
 
+async def cancel_password_links(user_id: str) -> None:
+    """Inside a transaction holding the account's row: every unused password link of the account stops working (#1611).
+    The rows stay, so the hourly limit still counts them."""
+    await db.password_resets.update_many({"user_id": user_id, "consumed_at": None}, {"$set": {
+        "consumed_at": datetime.now(timezone.utc).isoformat(), "revoked": "cancelled"}})
+
+
 async def issue_password_link(user: dict, request: Request, *, invitation: bool = False):
     """Create one expiring, single-use password setup or recovery grant."""
     import governance
@@ -607,17 +614,23 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     # The link is used up with the new password, or neither is: a failure to save leaves the link working. Two clicks
     # at once can't set two passwords: the second waits for the first, then finds the link used.
     async with business_events.change("users", "password_resets"):
+        # The account first, then the link: the order every other change of the two takes them in.
+        locked = (await db.users.find_locked({"id": user_id}, {"_id": 0, "email": 1, "role": 1, "active": 1,
+                                                               "invitation_pending": 1}) or [{}])[0]
         consumed = await db.password_resets.update_one(
             {"jti": jti, "consumed_at": None},
             {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
         )
         if consumed.modified_count != 1:
             raise HTTPException(400, "This reset link has already been used. Please request a new one.")
-        if record.get("invitation"):
-            locked = await db.users.find_locked({"id": user_id, "email": record["email"],
-                                                 "role": "regional_manager", "active": True, "invitation_pending": True})
-            if not locked:
-                raise HTTPException(400, "Invitation no longer active. Request a password reset.")
+        # A link sent to an address the account no longer uses can't set its password, even one made while the address
+        # was being changed (#1611).
+        same_address = bool(record.get("email")) and locked.get("email") == record["email"]
+        if record.get("invitation") and not (same_address and locked.get("role") == "regional_manager"
+                                             and locked.get("active") is True and locked.get("invitation_pending") is True):
+            raise HTTPException(400, "Invitation no longer active. Request a password reset.")
+        if not same_address:
+            raise HTTPException(400, "This reset link is no longer valid. Please request a new one.")
         await db.users.update_one(
             {"id": user_id},
             # A reset signs the account out everywhere (a stolen session stops working).

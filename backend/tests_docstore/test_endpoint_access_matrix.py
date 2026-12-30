@@ -539,6 +539,7 @@ ACCESS = {
         POST /api/admin/partner-clients/{client_id}/rotate-key
         POST /api/admin/regional-managers
         PATCH /api/admin/staff/{user_id}
+        PUT /api/admin/regional-managers/{user_id}/email
         PUT /api/admin/regional-managers/{user_id}/status
         POST /api/admin/trash/{trash_id}/purge
         PUT /api/admin/users/{user_id}/dealer-group

@@ -19,7 +19,7 @@ from core.auth import end_sessions, get_current_user, hash_password, require_adm
 from core.util import now_utc
 from core.db import db
 from core.regional import network_ids, directory_page, name_pattern, next_cursor, read_cursor, scope_size, performance_report, reporting_identity
-from routes.security_operators import step_up
+from routes.security_operators import STEP_UP, step_up
 from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
 
@@ -469,6 +469,54 @@ async def set_manager_status(user_id: str, payload: AccountState, request: Reque
         await governance.record("regional_manager.status", "Restored regional manager" if payload.active else "Suspended regional manager",
                                 entity_type="users", entity_id=user_id, db=db, must_commit_with_change=True)
     return {"active": payload.active, "scope_version": version}
+
+
+async def _lock_manager(user_id: str, request: Request, current: dict) -> dict:
+    """Inside a transaction: the admin and the regional account, locked, with the admin's session and recent passkey or
+    code checked again under the lock."""
+    for uid in sorted({current["id"], user_id}):
+        await db.users.find_locked({"id": uid}, {"_id": 0, "id": 1})
+    await recheck_admin(current)
+    if step_up(request) is not None:
+        raise HTTPException(403, STEP_UP["detail"])
+    target = await db.users.find_one({"id": user_id, "role": REGIONAL_ROLE, "deleted_at": None, "archived_at": None}, MANAGER_FIELDS)
+    if not target:
+        raise HTTPException(404, "Regional manager not found")
+    return target
+
+
+class SignInEmail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+    scope_version: int = Field(ge=0, strict=True)
+
+
+@router.put("/admin/regional-managers/{user_id}/email")
+async def set_manager_email(user_id: str, payload: SignInEmail, request: Request, current: dict = Depends(require_admin)):
+    """Correct a regional manager's sign-in email, end their sessions and cancel their unused password links (#1611)."""
+    from routes.auth import cancel_password_links
+    if required := step_up(request):
+        return required
+    email, taken = payload.email.lower(), "That email already has an account"
+    await docstore.prepare(db, ["users", "audit_events", "password_resets"])
+    async with docstore.transaction(db):
+        target = await _lock_manager(user_id, request, current)
+        if target.get("scope_version", 0) != payload.scope_version:
+            raise HTTPException(409, "Access has changed. Reopen the user and try again.")
+        if email == target["email"]:
+            raise HTTPException(400, "That is already the email they sign in with.")
+        if await db.users.find_one({"email": email}, {"_id": 0, "id": 1}):  # an archived account keeps its address
+            raise HTTPException(409, taken)
+        version = payload.scope_version + 1
+        try:
+            await db.users.update_one({"id": user_id}, end_sessions({"$set": {"email": email, "scope_version": version}}))
+        except DuplicateKeyError:  # taken at the same moment (unique email index)
+            raise HTTPException(409, taken) from None
+        await cancel_password_links(user_id)
+        await governance.record("regional_manager.email_changed", "Changed a regional manager's sign-in email and ended their sessions",
+                                entity_type="users", entity_id=user_id, db=db, must_commit_with_change=True,
+                                details={"fields": ["email"]})
+    return {"ok": True, "email": email, "scope_version": version}
 
 
 class RegionalAccount(BaseModel):

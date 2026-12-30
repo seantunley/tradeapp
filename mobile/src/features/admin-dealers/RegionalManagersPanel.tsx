@@ -46,6 +46,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
   const [editing, setEditing] = useState<Details>();
+  const [email, setEmail] = useState<string>(); // the sign-in address being typed, while its dialog is open
   const manager = !!user?.manager;
   const cover = !!user?.cover;
   const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
@@ -107,6 +108,16 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
       setEditing({ first_name: d?.first_name ?? "", last_name: d?.last_name ?? "", phone: d?.phone ?? "" });
     } catch (e: any) { setError(e.message || "Couldn't open their details"); }
     finally { setBusy(false); }
+  }
+
+  async function saveEmail(person: Person, address: string, generation: number) {
+    const result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/email",
+      { method: "PUT", body: JSON.stringify({ email: address, scope_version: person.scope_version }), generation });
+    if (generation !== authGeneration()) return; // a late answer under another session changes nothing here
+    const saved = { ...person, email: result.email, scope_version: result.scope_version };
+    setUser(saved);
+    onSaved?.(saved);
+    setMessage("Email changed. They sign in with " + result.email + " from now on.");
   }
 
   function changeStatus(person: Person) {
@@ -213,6 +224,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
           </View>}
           {!home && <View style={[section, wrap]}>
             <Button label="Edit details" testID="regional-edit" disabled={busy} onPress={() => void edit(user)} />
+            <Button label="Change sign-in email" testID="regional-email" disabled={busy} onPress={() => setEmail(user.email)} />
             <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
           </View>}
         </Card>
@@ -242,6 +254,13 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         setUser(saved);
         onSaved?.(saved);
       }} />}
+    {email !== undefined && user && <ActionDialog visible testPrefix="regional-email" title={"Change " + user.name + "'s sign-in email"}
+      message="They are signed out and sign in with the new address. Password links already sent to the old address stop working."
+      note="Needs a passkey or authenticator code used in the last 10 minutes." confirmLabel="Change email"
+      confirmDisabled={!email.includes("@") || email.trim().toLowerCase() === user.email.toLowerCase()}
+      run={generation => saveEmail(user, email.trim(), generation)} onClose={() => setEmail(undefined)}>
+      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="regional-email-field" />
+    </ActionDialog>}
     {confirm && <ActionDialog visible title={confirm.title} testPrefix="regional-confirm"
       message={confirm.message} run={confirm.run} onClose={() => setConfirm(undefined)} />}
   </AdminPage>;
