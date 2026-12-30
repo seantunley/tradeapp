@@ -382,7 +382,7 @@ A cover is stored with the dealership it was given for (`agent_dealership_id`). 
 
 ## An admin's own details (#1610)
 
-`PATCH /api/auth/me` writes only the signed-in admin's own account and takes no id. A dealer, regional manager or help desk account gets 403: a TradeApp admin keeps their details. `PATCH /api/admin/staff/{user_id}` is for admins and changes only an admin's account: any other id gets 404.
+`PATCH /api/auth/me` writes only the signed-in admin's own account and takes no id. A dealer, regional manager or help desk account gets 403: a TradeApp admin keeps their details. `PATCH /api/admin/staff/{user_id}` is for admins and changes only an admin's, a help desk user's or a regional manager's account: a dealer's id, or a deleted account's, gets 404.
 
 ## Revision history
 

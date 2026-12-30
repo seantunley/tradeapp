@@ -5,8 +5,9 @@ GET  /api/admin/staff   every admin, newest permission facts, and how many usabl
 POST /api/admin/staff   add an admin: a security operator with a passkey or authenticator code in the last 10
                         minutes, a reason, one transaction with its audit record. The new admin sets up two-factor
                         at their first sign-in (core.mfa: admins must).
-PATCH /api/admin/staff/{user_id}  an admin's name and mobile number (#1610): a passkey or authenticator code in the last
-                        10 minutes, recorded with the fields' names. Never their email, role or permissions."""
+PATCH /api/admin/staff/{user_id}  the name and mobile number of an admin, a help desk user or a regional manager
+                        (#1610): a passkey or authenticator code in the last 10 minutes, recorded with the fields' names.
+                        Never their email, role or permissions. Dealers have their own: routes/admin_dealers.py."""
 from __future__ import annotations
 
 import asyncio
@@ -20,9 +21,10 @@ from pymongo.errors import DuplicateKeyError
 
 import docstore
 import governance
-from core.auth import hash_password, require_admin, validate_new_password
+from core.auth import HELPDESK_ROLES, hash_password, require_admin, validate_new_password
 from core import business_events
 from core.db import db
+from core.tenancy import REGIONAL_ROLE
 from routes.auth import SelfProfileUpdate, admin_details
 from routes.security_operators import Reason, _usable, operator_transaction, step_up
 
@@ -104,14 +106,15 @@ async def add_admin(body: NewAdmin, request: Request, current: dict = Depends(re
 
 
 @router.patch("/api/admin/staff/{user_id}")
-async def edit_admin(user_id: str, body: SelfProfileUpdate, request: Request, current: dict = Depends(require_admin)):
+async def edit_staff(user_id: str, body: SelfProfileUpdate, request: Request, current: dict = Depends(require_admin)):
     if (ask := step_up(request)) is not None:
         return ask
     updates = admin_details(body)
     async with business_events.change():
-        done = await db.users.update_one({"id": user_id, "role": "admin"}, {"$set": updates})
+        done = await db.users.update_one({"id": user_id, "role": {"$in": ["admin", REGIONAL_ROLE, *sorted(HELPDESK_ROLES)]},
+                                          "deleted_at": None}, {"$set": updates})
         if not done.matched_count:
-            raise HTTPException(404, "Admin not found")
-        await business_events.emit("user.changed", "An admin's details changed: " + ", ".join(sorted(updates)), "users",
+            raise HTTPException(404, "Account not found")
+        await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users",
                                    user_id, fields=sorted(updates))
     return {"ok": True}

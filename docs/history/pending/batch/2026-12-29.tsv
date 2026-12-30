@@ -34,3 +34,5 @@ docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | Where the
 docs/architecture/bot-protection.md	| 2026-12-30 | {version} | Self-edit of an admin's details (#1610). Only the changed section was checked. |
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | What an admin may change on their own account (#1610). Only the changed section was checked. |
 docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Who may change their own details (#1610). Only the changed section was checked. |
+docs/modules/helpdesk.md	| 2026-12-30 | {version} | Correcting a help desk user's name and mobile number (#1610). Only that sentence was checked. |
+docs/architecture/regional-permissions.md	| 2026-12-30 | {version} | Correcting a regional manager's name and mobile number (#1610). Only that sentence was checked. |

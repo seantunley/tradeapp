@@ -442,7 +442,7 @@ Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy 
 | POST /api/admin/partner-clients | Admin create |
 | POST /api/admin/partner-clients/{client_id}/rotate-key | Admin key rotation; 409 for a revoked client. With `restore: true` a revoked client is switched on again by the same write that replaces its key, and 409 for one that is on (#1499) |
 | POST /api/admin/partner-clients/{client_id}/revoke | Admin revoke |
-| PATCH /api/admin/partner-clients/{client_id} | Admin update. The Partner API screen's Edit uses it and sends only what changed. `active: true` is refused (409): the revoked key would work again (#1499) |
+| PATCH /api/admin/partner-clients/{client_id} | Admin update, the name included (#1610); a blank name gets 422. The Partner API screen's Edit uses it and sends only what changed. `active: true` is refused (409): the revoked key would work again (#1499) |
 | GET /api/admin/partner-clients/{client_id}/usage | Admin month report |
 
 Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. `rate_limit_per_min` 0 is no limit; a client without the field has 30. Before #1499 a stored 0 fell back to 30. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively, in lists too. Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Errors carry fixed wording only: the supplier's name and text stay in our log (#1459). Requests for one VIN at the same moment share one paid call; the others wait up to 60 s, then get 503. A lookup is charged only once its answer is ready to send. A request dropped before that, while it waits for another one's answer or for the supplier, is recorded as 499 at no cost and releases only its own claim; both writes run in a task of their own, because a dropped request is cancelled again at every await. A definite "no data" is remembered for 7 days. An outage is 502 and is never remembered. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
@@ -1165,7 +1165,7 @@ When the gallery manifest contains inspection audio, the owner still receives on
 ## Account and referral routes (#1459)
 
 - `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
-- `PATCH /api/auth/me` changes an admin's own first name, last name and mobile number (#1610). A dealer gets 403, an empty name or a number that can't be dialled 422. `PATCH /api/admin/staff/{user_id}` takes the same three fields for another admin and needs a fresh passkey or code. `GET /api/admin/staff` returns them for each admin.
+- `PATCH /api/auth/me` changes an admin's own first name, last name and mobile number (#1610). A dealer gets 403, an empty name or a number that can't be dialled 422. `PATCH /api/admin/staff/{user_id}` takes the same three fields for another admin, a help desk user or a regional manager, and needs a fresh passkey or code; any other account gets 404. `GET /api/admin/staff`, `GET /api/helpdesk/staff` and `GET /api/admin/regional-managers/{user_id}` return them.
 - `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
 - `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
 - The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
@@ -1189,7 +1189,7 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 | Request | Input and result |
 | --- | --- |
-| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, role, active, created_at and version. |
+| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, first_name, last_name, phone, role, active, created_at and version. |
 | `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
 | `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
 

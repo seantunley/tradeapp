@@ -538,6 +538,7 @@ ACCESS = {
         POST /api/admin/partner-clients
         POST /api/admin/partner-clients/{client_id}/rotate-key
         POST /api/admin/regional-managers
+        PATCH /api/admin/staff/{user_id}
         PUT /api/admin/regional-managers/{user_id}/status
         POST /api/admin/trash/{trash_id}/purge
         PUT /api/admin/users/{user_id}/dealer-group
@@ -561,7 +562,6 @@ ACCESS = {
         POST /api/admin/ai/chatgpt/start
         PUT /api/admin/ai/settings
         POST /api/admin/staff
-        PATCH /api/admin/staff/{user_id}
         POST /api/backups/controls
         POST /api/helpdesk/staff
         PUT /api/helpdesk/staff/{user_id}

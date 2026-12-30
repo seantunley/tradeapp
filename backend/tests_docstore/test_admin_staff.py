@@ -90,6 +90,40 @@ def test_an_admin_edits_another_admins_name_and_mobile_after_a_fresh_second_fact
     assert "0143" not in str(dealer_row)
 
 
+def test_help_desk_and_regional_names_and_mobiles_can_be_corrected_and_nothing_else(monkeypatch):
+    async def scenario(api, tokens, db):
+        for uid, role in (("desk1", "helpdesk_agent"), ("reg1", "regional_manager")):
+            await db.users.insert_one({"id": uid, "email": f"{uid}@example.com", "role": role, "active": True,
+                                       "dealer_info": {"first_name": "Smaple", "last_name": "Person"}})
+        await db.users.insert_one({"id": "gone", "email": "gone@example.com", "role": "helpdesk_agent", "deleted_at": "2026-12-01"})
+        body = {"first_name": "Sample", "phone": "082 555 0144", "email": "x@example.com", "role": "admin"}
+        codes = [(await api.patch(f"{STAFF}/{uid}", headers=strong(), json=body)).status_code for uid in ("desk1", "reg1", "gone")]
+        weak = (await api.patch(f"{STAFF}/reg1", headers=strong(age=3600), json=body)).status_code
+        desk = (await api.get("/api/helpdesk/staff", headers=strong())).json()["staff"][0]
+        regional = (await api.get("/api/admin/regional-managers/reg1", headers=strong())).json()
+        return codes, weak, desk, regional, await db.users.find_one({"id": "reg1"}, {"_id": 0})
+
+    codes, weak, desk, regional, row = with_governance(monkeypatch, scenario)
+    assert codes == [200, 200, 404] and weak == 403
+    assert (desk["name"], desk["first_name"], desk["phone"]) == ("Sample Person", "Sample", "082 555 0144")
+    assert regional["dealer_info"] == {"first_name": "Sample", "last_name": "Person", "phone": "082 555 0144"}
+    assert row["role"] == "regional_manager" and row["email"] == "reg1@example.com"
+
+
+def test_a_group_and_an_api_partner_can_be_renamed_but_not_to_nothing(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "g1", "name": "Nroth", "dealership_ids": []})
+        await db.partner_api_clients.insert_one({"id": "p1", "name": "Valeur", "active": True})
+        out = []
+        for path, coll in (("dealer-groups/g1", db.dealer_groups), ("partner-clients/p1", db.partner_api_clients)):
+            blank = (await api.patch(f"/api/admin/{path}", headers=strong(), json={"name": "  "})).status_code
+            saved = (await api.patch(f"/api/admin/{path}", headers=strong(), json={"name": " North "})).status_code
+            out.append((blank, saved, (await coll.find_one({}, {"_id": 0}))["name"]))
+        return out
+
+    assert with_governance(monkeypatch, scenario) == [(422, 200, "North")] * 2
+
+
 def test_the_last_security_operator_cannot_be_removed(monkeypatch):
     async def scenario(api, tokens, db):
         await add_admin(db, "adm2", operator=False)

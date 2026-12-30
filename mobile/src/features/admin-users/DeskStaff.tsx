@@ -8,11 +8,12 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import type { DeskRole } from "@/src/navigation/helpdesk";
 import { ActionDialog } from "../admin-shell/ActionDialog";
 import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
+import { AdminDetailsDialog, type Details } from "./AdminDetailsDialog";
 import { Field } from "./Field";
 
 const path = "/api/helpdesk/staff";
 const roles: Record<DeskRole, string> = { helpdesk_agent: "Agent", helpdesk_manager: "Manager" };
-type Staff = { id: string; name: string; email: string; role: DeskRole; active: boolean; version: number };
+type Staff = Details & { id: string; name: string; email: string; role: DeskRole; active: boolean; version: number };
 
 function AccountDialog({ person, close, saved }: {
   person?: Staff; close: () => void; saved: () => void;
@@ -83,6 +84,7 @@ function Directory({ refresh }: { refresh: () => void }) {
   const { c } = useAdminUi();
   const [people, setPeople] = useState<Staff[]>([]);
   const [dialog, setDialog] = useState<{ person?: Staff }>();
+  const [editing, setEditing] = useState<Staff>();
   const [error, setError] = useState(false);
   const loading = useLoadOnOpen(directory, {
     apply: data => { setPeople(data.staff); setError(false); },
@@ -101,8 +103,10 @@ function Directory({ refresh }: { refresh: () => void }) {
             </View>
             <Text style={{ color: c.text }}>{roles[p.role]}</Text>
             <Badge label={p.active ? "Enabled" : "Disabled"} tone={p.active ? "ok" : "neutral"} />
+            <Button label="Edit" accessibilityLabel={"Edit " + p.name} testID={"desk-edit-" + p.id} onPress={() => setEditing(p)} />
             <Button label="Manage" accessibilityLabel={"Manage " + p.name} onPress={() => setDialog({ person: p })} />
           </View>)}
     {dialog && <AccountDialog person={dialog.person} close={() => setDialog(undefined)} saved={refresh} />}
+    {editing && <AdminDetailsDialog target={editing} onClose={() => setEditing(undefined)} onSaved={refresh} />}
   </Card>;
 }

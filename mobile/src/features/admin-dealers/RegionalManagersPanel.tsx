@@ -6,6 +6,7 @@ import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { ActionDialog } from "../admin-shell/ActionDialog";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
+import { AdminDetailsDialog, type Details } from "../admin-users/AdminDetailsDialog";
 import { Field } from "../admin-users/Field";
 import { job, label, live, reasons, useRead, useSearch, type Mode, type Organisation, type Person, type Site, type Team } from "../admin-users/access";
 
@@ -44,6 +45,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
   const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
+  const [editing, setEditing] = useState<Details>();
   const manager = !!user?.manager;
   const cover = !!user?.cover;
   const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
@@ -96,6 +98,15 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
           : "Email delivery failed. Ask the manager to request a password reset from the sign-in screen.");
       } });
+  }
+
+  async function edit(person: Person) { // the list carries only a full name, so the parts are read when they're needed
+    setBusy(true); setError("");
+    try {
+      const { dealer_info: d } = await apiFetch(root + "/" + encodeURIComponent(person.id));
+      setEditing({ first_name: d?.first_name ?? "", last_name: d?.last_name ?? "", phone: d?.phone ?? "" });
+    } catch (e: any) { setError(e.message || "Couldn't open their details"); }
+    finally { setBusy(false); }
   }
 
   function changeStatus(person: Person) {
@@ -200,7 +211,8 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
               </View>
             </>}
           </View>}
-          {!home && <View style={[section, { alignItems: "flex-start" }]}>
+          {!home && <View style={[section, wrap]}>
+            <Button label="Edit details" testID="regional-edit" disabled={busy} onPress={() => void edit(user)} />
             <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
           </View>}
         </Card>
@@ -224,6 +236,12 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         </Card>
       </View>
     </View>}
+    {editing && user && <AdminDetailsDialog target={{ ...editing, id: user.id, name: user.name }} onClose={() => setEditing(undefined)}
+      onSaved={d => {
+        const saved = { ...user, name: d.first_name.trim() + " " + d.last_name.trim() };
+        setUser(saved);
+        onSaved?.(saved);
+      }} />}
     {confirm && <ActionDialog visible title={confirm.title} testPrefix="regional-confirm"
       message={confirm.message} run={confirm.run} onClose={() => setConfirm(undefined)} />}
   </AdminPage>;

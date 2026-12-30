@@ -62,3 +62,33 @@ test("another admin's details are saved to their account, and the list is read a
   expect(saved).toHaveBeenCalledTimes(1);
   expect(mockRefresh).not.toHaveBeenCalled(); // my own session is untouched
 });
+
+test("a help desk user's name and mobile are edited from their row", async () => {
+  const { DeskStaff } = require("@/src/features/admin-users/DeskStaff");
+  mockFetch.mockResolvedValue({ staff: [{ id: "d1", name: "Pat Smtih", first_name: "Pat", last_name: "Smtih", phone: "",
+    email: "pat@example.com", role: "helpdesk_agent", active: true, version: 0 }] });
+  await render(<DeskStaff />);
+  await act(async () => { fireEvent.press(await screen.findByTestId("desk-edit-d1")); });
+  await act(async () => { fireEvent.changeText(screen.getByTestId("admin-details-last"), "Smith"); });
+  await act(async () => { fireEvent.press(screen.getByTestId("admin-details-confirm")); });
+  expect(saves()[0][0]).toBe("/api/admin/staff/d1");
+  expect(JSON.parse(saves()[0][1].body)).toEqual({ first_name: "Pat", last_name: "Smith", phone: "" });
+});
+
+test("a regional manager's details are read when Edit is pressed, and the page shows the corrected name", async () => {
+  const { RegionalManagersPanel } = require("@/src/features/admin-dealers/RegionalManagersPanel");
+  const person = { id: "r1", name: "Lee Jnoes", email: "lee@example.com", office: true, status: "active", mode: "none", manager: false,
+    cover: false, provinces: [], direct: [], reporting_group_id: "g1", scope_version: 0, base: "Group office", external_reader: false };
+  mockFetch.mockImplementation(async (path: string) => path === "/api/admin/regional-managers/r1"
+    ? { dealer_info: { first_name: "Lee", last_name: "Jnoes", phone: "082 555 0145" } } : {});
+  const saved = jest.fn();
+  await render(<RegionalManagersPanel org={{ id: "g1", name: "North", kind: "group", size: 0 }} sites={[]} initial={person}
+    onClose={jest.fn()} onSaved={saved} />);
+  await act(async () => { fireEvent.press(screen.getByTestId("regional-edit")); });
+  expect(screen.getByTestId("admin-details-phone").props.value).toBe("082 555 0145");
+  await act(async () => { fireEvent.changeText(screen.getByTestId("admin-details-last"), "Jones"); });
+  await act(async () => { fireEvent.press(screen.getByTestId("admin-details-confirm")); });
+  expect(saves()[0][0]).toBe("/api/admin/staff/r1");
+  expect(saved).toHaveBeenCalledWith(expect.objectContaining({ id: "r1", name: "Lee Jones" }));
+  expect(screen.getByText("Lee Jones")).toBeTruthy();
+});

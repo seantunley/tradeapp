@@ -563,6 +563,8 @@ To check a release, export web and open `/login` with a cold browser cache. Coun
 
 ## Changes to dealer groups
 
+Rename beside a group's name changes the name in place (#1610).
+
 [Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview. After the change the window lists what it did to billing, in the server's words, until the next change (#1499).
 
 ## Failed reads in the cockpit's Billing (#1499)
@@ -827,7 +829,7 @@ The gateway supplies only public headers to the [web origin](../../infrastructur
 
 [CockpitMenu](../../mobile/src/features/admin-shell/CockpitMenu.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
 
-The admin's name at the foot of the menu opens [AdminDetailsDialog](../../mobile/src/features/admin-users/AdminDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. Edit beside an admin in Accounts > Platform admins opens the same dialog for that admin. Both are on the computer cockpit only.
+The admin's name at the foot of the menu opens [AdminDetailsDialog](../../mobile/src/features/admin-users/AdminDetailsDialog.tsx) (#1610): their own first name, last name and mobile number. Edit beside an admin in Accounts > Platform admins opens the same dialog for that admin. So do Edit beside a help desk user, and Edit details on a regional manager's page. All are on the computer cockpit only.
 
 ```mermaid
 flowchart TD
