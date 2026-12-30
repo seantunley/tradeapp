@@ -2,7 +2,7 @@
  * Users & permissions (#152): every admin, their two-factor set-up and security operator permission. A security
  * operator can add an admin; any admin can grant or remove the permission for another admin (never themselves).
  * Both need a reason and a passkey or authenticator code in the last 10 minutes (the server enforces it; the dialog
- * asks for it). Locking, unlocking, signing out or resetting the two-factor of another admin takes two security operators: ConfirmAction, the same
+ * asks for it). Locking, unlocking or signing out another admin takes two security operators: ConfirmAction, the same
  * dialog as in Operations > Security, where one approves it and the other does it (#1611).
  */
 import React, { useState } from "react";
@@ -15,6 +15,7 @@ import {
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
 import { AdminDetailsDialog } from "./AdminDetailsDialog";
 import { DeskStaff } from "./DeskStaff";
+import { ResetFactorsDialog } from "./ResetFactorsDialog";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
 import { toast } from "@/src/components/feedback/toast";
 import { sendAction, type SecondPerson, type Target, type UserAction } from "@/src/features/operations/useSecurityData";
@@ -27,7 +28,7 @@ const STATUS: Record<StaffRow["status"], [string, Tone]> = {
 /** What can be done to another admin in each state. The same actions as Operations > Security, so an approval given there
  *  counts here. */
 const SECURITY: Record<StaffRow["status"], [UserAction, string][]> = {
-  active: [["lock", "Lock"], ["sign-out", "Sign out"], ["reset-factors", "Reset two-factor"]], locked: [["unlock", "Unlock"]], held: [["release", "Release hold"]], inactive: [],
+  active: [["lock", "Lock"], ["sign-out", "Sign out"]], locked: [["unlock", "Unlock"]], held: [["release", "Release hold"]], inactive: [],
 };
 
 function twoFactor(r: StaffRow): [string, Tone] {
@@ -45,6 +46,7 @@ export default function PlatformAdmins() {
   const [target, setTarget] = useState<StaffRow | null>(null);
   const [editing, setEditing] = useState<StaffRow | null>(null);
   const [acting, setActing] = useState<Target | null>(null);
+  const [factors, setFactors] = useState<StaffRow | null>(null);
   const act = async (t: Target, reason: string, generation: number, second?: SecondPerson) => {
     toast.success(await sendAction(t, reason, generation, second));
     void reload();
@@ -72,9 +74,12 @@ export default function PlatformAdmins() {
         ) : (
           <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
             variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />)}
-        {r.me ? null : SECURITY[r.status].filter(([a]) => a !== "reset-factors" || r.two_factor.totp || r.two_factor.passkeys > 0).map(([action, label]) => (
+        {r.me ? null : SECURITY[r.status].map(([action, label]) => (
           <Button key={action} size="small" testID={`staff-${action}-${r.id}`} label={label} accessibilityLabel={`${label}: ${r.name}`}
             onPress={() => setActing({ kind: "user", id: r.id, action, label: r.name, admin: true })} />))}
+        {!r.me && r.status !== "inactive" && (r.two_factor.totp || r.two_factor.passkeys > 0) ? (
+          <Button size="small" testID={`staff-factors-${r.id}`} label="Reset two-factor" accessibilityLabel={`Reset two-factor: ${r.name}`}
+            onPress={() => setFactors(r)} />) : null}
         <Button size="small" testID={`staff-edit-${r.id}`} label="Edit" accessibilityLabel={`Edit ${r.name}`} onPress={() => setEditing(r)} />
       </View>) },
   ];
@@ -87,7 +92,7 @@ export default function PlatformAdmins() {
         actions={<Button testID="staff-add" icon={UserPlus} label="Add admin" variant="primary" onPress={() => setAdding(true)} />} />
       {few ? (
         <Card testID="staff-few-operators" title={staff.usable_operators === 0 ? "No security operator can act" : "Only one security operator"}
-          description="Actions on another admin need a second operator's approval. Add an admin, then make them a security operator." />
+          description="Locking, unlocking or signing out another admin needs a second operator's approval. Add an admin, then make them a security operator." />
       ) : null}
       <Card flush>
         {error && !staff ? (
@@ -107,6 +112,7 @@ export default function PlatformAdmins() {
           {desk && <DeskStaff />}
         </View>}
       {acting ? <ConfirmAction target={acting} busy={false} onSubmit={act} onCancel={() => setActing(null)} /> : null}
+      {factors ? <ResetFactorsDialog person={factors} onClose={() => setFactors(null)} onDone={() => void reload()} /> : null}
       <AddAdminDialog visible={adding} onClose={() => setAdding(false)} onAdd={addAdmin} />
       {editing ? <AdminDetailsDialog target={editing} onClose={() => setEditing(null)} onSaved={() => void reload()} /> : null}
       <OperatorDialog target={target} onClose={() => setTarget(null)} onChange={setOperator} />

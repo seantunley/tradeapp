@@ -882,6 +882,12 @@ The step shows one block for each service the car should have had by its mileage
 - **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
 - **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
 
+## Advertising plan lifecycle (#216)
+
+An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. A second admin may approve a submitted campaign and reserve inventory at a frozen daily price. Pausing holds inventory and releasing frees it. The simulator uses current group membership and province to rotate eligible offers. Only explicit simulator sessions can create test impressions, engagements and clicks. No charge or order is created.
+
+The [ads router](../../backend/routes/ads.py) locks the plan number and checks the revision before saving. A stale edit or removal requires refreshing. Moving a plan to Trash keeps its creative. Restoring requires an empty number. Original bookings keep their own duration rules and can supply an image to a separate draft without being extended. A legacy image correction defaults to zero months. Replacing a running legacy booking with another dealership preserves the old dates and picture in Trash until the slot is free for restoration.
+
 ## Revision history
 
 | Date | Version | Change |

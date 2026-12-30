@@ -433,8 +433,7 @@ async def remove_factor(user: dict, claims: dict, passkey_id: Optional[str] = No
 async def reset(user_id: str, admin_id: str, claims: dict) -> int:
     """An admin's reset: every passkey and the app go, and every session, ticket and challenge ends, together with
     the audit entry. Both rows are locked in one statement (a fixed order: no deadlock between two admins), and the
-    admin's session (`claims`) must still be live and an admin's under that lock. Never for another admin's account:
-    that takes two security operators (routes/security_ops.py, reset-factors)."""
+    admin's session (`claims`) must still be live and an admin's under that lock."""
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
         rows = {u["id"]: u for u in await db.users.find_locked({"id": {"$in": [admin_id, user_id]}})}
@@ -443,22 +442,12 @@ async def reset(user_id: str, admin_id: str, claims: dict) -> int:
         target = rows.get(user_id)
         if not target:
             raise HTTPException(404, "User not found")
-        if target.get("role") == "admin":
-            raise HTTPException(409, "That is an admin account, so it takes two security operators. Use Reset two-factor in "
-                                     "Accounts, under Admins and platform users.")
-        return await clear_factors(target)
-
-
-async def clear_factors(target: dict) -> int:
-    """Inside a transaction that holds the person's row: every passkey and the app go, everything they are signed in
-    to ends, and it is recorded. Returns how many passkeys went."""
-    user_id = target["id"]
-    removed = (await db.passkeys.delete_many({"user_id": user_id})).deleted_count
-    await db.user_mfa.update_one({"user_id": user_id}, _NO_TOTP)
-    await _end_all(user_id)
-    await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}; every session ended",
-                            entity_type="users", entity_id=user_id, dealership_id=target.get("dealership_id"),
-                            details={"passkeys_removed": removed})
+        removed = (await db.passkeys.delete_many({"user_id": user_id})).deleted_count
+        await db.user_mfa.update_one({"user_id": user_id}, _NO_TOTP)
+        await _end_all(user_id)
+        await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}; every session ended",
+                                entity_type="users", entity_id=user_id, dealership_id=target.get("dealership_id"),
+                                details={"passkeys_removed": removed})
     return removed
 
 
