@@ -17,3 +17,4 @@ docs/architecture/operations-control-centre.md	| 2026-12-30 | {version} | How tw
 docs/architecture/security-architecture.md	| 2026-12-30 | {version} | Resetting an admin's two-factor takes two security operators (#1611). Only the changed section was checked. |
 docs/modules/security-noc.md	| 2026-12-30 | {version} | The audit entries when an admin's two-factor is reset (#1611). Only the changed section was checked. |
 docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | Two security operators before the two-factor release (#1611). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | An invitation is sent again only to the address confirmed (#1611). Only the changed section was checked. |

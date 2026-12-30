@@ -13,7 +13,7 @@ export function SelectBox({ label, name = label, value, options, onChange, testI
 }) {
   if (Platform.OS !== "web") {
     return <Select title={name} value={value} options={["", ...options.map((o) => o.value)]} placeholder={label}
-      onChange={(v) => onChange(v || null)} testID={testID} />;
+      formatter={(v) => options.find((o) => o.value === v)?.label ?? label} onChange={(v) => onChange(v || null)} testID={testID} />;
   }
   return (
     <View style={s.box}>
