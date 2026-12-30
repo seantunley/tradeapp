@@ -16,6 +16,7 @@ flowchart LR
   Dist --> Visitor[Visitor's browser]
   Dist --> Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
+  Visitor -->|Opt-in preview only| Voice[Separate live Ava call]
   Visitor -->|Try a trade| Demo[Examples in page memory]
   Visitor -->|Expand Trust Report| Sample[Static Hilux example]
   Sample -->|Report options| Features[Features page]
@@ -68,7 +69,9 @@ The page scrolls normally. Mobile uses shorter messages and a closer crop of the
 
 `MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
 
-**Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains.
+**Live voice preview.** `node website/build.mjs --ava-demo` adds a link to the [standalone development call](ava-voice-demo.md) and its privacy notice. The visitor starts a call, allows the microphone and says “Hi” after the ready signal. It does not record audio in TradeApp or update the local inspection form. Production and default builds omit this link.
+
+**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains.
 
 ## The other pages
 

@@ -187,7 +187,11 @@ theme: night home
     <span class="kicker">Vehicle inspection</span>
     <h2>Meet Ava.</h2>
     <p>Tell Ava what you see as you walk around a car. She marks the damage and adds up the repairs. She understands South Africa’s eleven spoken official languages, even when you mix them.</p>
-    <button class="btn main big" type="button" data-play="/assets/ava1.mp3 /assets/dlr.mp3 /assets/ava2.mp3"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Hear Ava work</span></button>
+    <div class="actions">
+      {{liveAva}}
+      <button class="btn big" type="button" data-play="/assets/ava1.mp3 /assets/dlr.mp3 /assets/ava2.mp3"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Hear a sample</span></button>
+    </div>
+    {{liveIntro}}
     <ol class="talk">
       <li><b>Ava</b><q>Hi, I’m Ava. Walk me around the car.</q></li>
       <li><b>Dealer</b><q>Left front door’s scratched. Eight hundred rand.</q></li>
@@ -202,7 +206,7 @@ theme: night home
     <form class="tell" novalidate>
       <label for="told">Your turn. What’s wrong with this car?</label>
       <div class="ask">
-        <button class="mic" type="button" aria-pressed="false" aria-label="Talk to Ava" hidden><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5.5a2.75 2.75 0 0 0 5.5 0v-5.5A2.75 2.75 0 0 0 12 3.5zM6 11.5a6 6 0 0 0 12 0M12 17.5V21"/></svg></button>
+        <button class="mic" type="button" aria-pressed="false" aria-label="Dictate a sample note in your browser" hidden><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5.5a2.75 2.75 0 0 0 5.5 0v-5.5A2.75 2.75 0 0 0 12 3.5zM6 11.5a6 6 0 0 0 12 0M12 17.5V21"/></svg></button>
         <input id="told" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Boot’s dented">
         <button class="btn" type="submit">Tell Ava</button>
       </div>
@@ -212,7 +216,7 @@ theme: night home
         <button class="btn small" type="button" lang="zu">Ibhampa yangemuva iphukile</button>
         <button class="btn small" type="button">Bonnet’s full of klipmerke</button>
       </div>
-      <p class="example">On this page she only knows a few words. Your browser turns your voice into text, and TradeApp doesn’t get it.</p>
+      <p class="example">This practice form recognises a few phrases. Your browser handles dictation. The form doesn’t send your words to TradeApp.</p>
     </form>
     <form class="mark" novalidate>
       <label>Tap a panel or choose one <select data-panel-pick>{{panelOptions}}</select></label>

@@ -1,0 +1,3 @@
+docs/architecture/technical-reference.md	| 2026-12-30 | {version} | Added the Ava voice preview reference (#1630). |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Isolated voice preview key reference, bot widget and expiry settings (#1630). |
+docs/modules/public-website.md	| 2026-12-30 | {version} | Optional preview link to the live Ava call and microphone notice (#1630). |

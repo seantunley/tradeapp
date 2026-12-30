@@ -933,6 +933,13 @@
       ]
     },
     {
+      "id": "ava-voice-demo",
+      "doc": "docs/modules/ava-voice-demo.md",
+      "globs": [
+        "infrastructure/ava-demo/**"
+      ]
+    },
+    {
       "id": "public-website",
       "doc": "docs/modules/public-website.md",
       "globs": [

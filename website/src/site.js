@@ -353,8 +353,12 @@ if (inspect) {
     sound = null;
     talk.classList.remove("live");
     lines.forEach(line => line.classList.remove("now"));
-    label.textContent = "Hear Ava work";
+    label.textContent = "Hear a sample";
   };
+  window.addEventListener("pagehide", () => {
+    stop();
+    ear?.abort();
+  });
   const speak = audio => new Promise(done => {
     audio.onended = audio.onpause = () => done();
     audio.onerror = () => setTimeout(done, 2000); // no sound: leave time to read the line

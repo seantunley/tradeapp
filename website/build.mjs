@@ -12,6 +12,8 @@ const repo = join(here, "..");
 const src = join(here, "src");
 const dist = join(here, "dist");
 const production = process.argv.includes("--production");
+// The voice trial is an opt-in preview. No demo URL or third-party code enters a live build.
+const liveAva = !production && process.argv.includes("--ava-demo");
 const SITE = "https://tradeapp.co.za";
 const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, at most a year ahead. The check warns a month before.
 const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
@@ -65,6 +67,9 @@ const panelName = id => (id[0].toUpperCase() + id.slice(1)).replace(/_/g, " ");
 
 const price = `R ${String(MONTHLY).replace(/\B(?=(\d{3})+$)/g, " ")}`;
 const tokens = {
+  liveAva: liveAva ? '<a class="btn main big" href="https://ava-voice-preview-development.up.railway.app/">Talk to Ava live ↗</a>' : "",
+  liveIntro: liveAva ? '<p class="example">Try a 40-second call. When you see the signal, say “Hi” and Ava will answer. The live demo opens separately and uses your microphone.</p>' : "",
+  livePrivacy: liveAva ? '<p>The separate live demo checks your browser for bots. When you start a call, your microphone audio goes to the voice service. TradeApp does not keep an audio recording. A temporary identifier derived from your network address helps limit repeat calls. Use fictional details only.</p>' : "",
   app: APP, monthly: MONTHLY, price, glassPrice: price.replace(" ", ""),
   privacy, reportTerms, support,
   supportTopics: FAQ_TOPICS.map(topic => `<a href="#topic-${slug(topic)}">${esc(topic)}</a>`).join(""),
