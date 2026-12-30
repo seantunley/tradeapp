@@ -127,31 +127,37 @@ def test_an_invitation_is_sent_again_with_a_new_link_until_a_password_is_set(mon
         path = "/api/admin/regional-managers"
         made = await api.post(path, headers=strong(), json={"group_id": "G", "email": WRONG, "first_name": "Lee", "last_name": "Jones"})
         uid = made.json()["id"]
-        again = f"{path}/{uid}/invitation"
-        assert (await api.post(again, headers=auth(tokens["a"]))).status_code == 403
-        assert (await api.post(again, headers=strong(age=3600))).status_code == 403
-        assert (await api.post(f"{path}/ua/invitation", headers=strong())).status_code == 404  # a dealer
+
+        def again(h=None, version=0, who=uid):
+            return api.post(f"{path}/{who}/invitation", headers=h or strong(), json={"scope_version": version})
+        assert (await again(auth(tokens["a"]))).status_code == 403
+        assert (await again(strong(age=3600))).status_code == 403
+        assert (await again(who="ua")).status_code == 404  # a dealer
         ready[0] = False
-        assert (await api.post(again, headers=strong())).status_code == 503
+        assert (await again()).status_code == 503
         ready[0] = True
         assert await db.password_resets.count_documents({"consumed_at": None}) == 1  # the refusals cancelled nothing
 
-        sent = await api.post(again, headers=strong())
+        sent = await again()
         assert sent.json() == {"invitation_sent": True} and [m["to"] for m in mail] == [WRONG, WRONG]
         assert mail[0]["subject"] == mail[1]["subject"] and token(0) != token(1)
         assert (await api.post(RESET, json={"token": token(0), "new_password": NEW})).status_code == 400
-        assert (await api.post(again, headers=strong())).status_code == 200
-        assert (await api.post(again, headers=strong())).status_code == 429  # three links an hour for one address
+        assert (await again()).status_code == 200
+        assert (await again()).status_code == 429  # three links an hour for one address
         assert (await db.password_resets.count_documents({"consumed_at": None})) == 1  # the last one still works
 
         # Corrected before they accepted: the link goes to the new address, and only that one works.
         assert (await change(api, "regional_manager", RIGHT, uid=uid)).status_code == 200
         assert (await api.post(RESET, json={"token": token(2), "new_password": NEW})).status_code == 400
         await db.users.update_one({"id": uid}, {"$set": {"active": False}})
-        assert (await api.post(again, headers=strong())).status_code == 409  # suspended
+        assert (await again(version=1)).status_code == 409  # suspended
         await db.users.update_one({"id": uid}, {"$set": {"active": True}})
-        assert (await api.post(again, headers=strong())).status_code == 200 and mail[3]["to"] == RIGHT.lower()
+        assert (await again(version=1)).status_code == 200 and mail[3]["to"] == RIGHT.lower()
+        # Another admin's page still shows the old address: nothing is sent, and the link just sent keeps working.
+        stale = await again(version=0)
+        assert (stale.status_code, stale.json()["detail"]) == (409, "Access has changed. Reopen the user and try again.")
+        assert len(mail) == 4 and await db.password_resets.count_documents({"consumed_at": None}) == 1
         assert (await api.post(RESET, json={"token": token(3), "new_password": NEW})).status_code == 200
-        assert (await api.post(again, headers=strong())).status_code == 409 and len(mail) == 4  # they have a password now
+        assert (await again(version=1)).status_code == 409 and len(mail) == 4  # they have a password now
         assert await db.audit_events.count_documents({"event": "regional_manager.invited_again", "entity_id": uid}) == 3
     with_governance(monkeypatch, scenario)

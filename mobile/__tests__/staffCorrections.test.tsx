@@ -8,6 +8,11 @@ jest.mock("@/src/api", () => ({
   ...jest.requireActual<typeof import("@/src/api")>("@/src/api"),
   apiFetch: (path: string, options?: any) => mockFetch(path, options),
 }));
+const mockToast = jest.fn();
+jest.mock("@/src/components/feedback/toast", () => ({
+  ...jest.requireActual<typeof import("@/src/components/feedback/toast")>("@/src/components/feedback/toast"),
+  toast: { error: (...a: unknown[]) => mockToast(...a), success: jest.fn(), info: jest.fn() },
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm", role: "admin" }, refreshUser: jest.fn() }) }));
 
 const { DeskStaff } = require("@/src/features/admin-users/DeskStaff");
@@ -24,11 +29,13 @@ const PAT = { id: "d1", name: "Pat Smith", first_name: "Pat", last_name: "Smith"
 const LEE = { id: "r1", name: "Lee Jones", email: "lee@example.com", office: true, status: "active", mode: "none", manager: false,
   cover: false, provinces: [], direct: [], reporting_group_id: "g1", scope_version: 2, base: "Group office", external_reader: false };
 const saved = jest.fn();
+const closed = jest.fn();
 const regional = (person: object = LEE) => render(<RegionalManagersPanel org={{ id: "g1", name: "North", kind: "group", size: 0 }}
-  sites={[]} initial={person} onClose={jest.fn()} onSaved={saved} />);
+  sites={[]} initial={person} onClose={closed} onSaved={saved} />);
 
 beforeEach(() => {
   saved.mockClear();
+  closed.mockClear();
   mockFetch.mockReset();
   mockFetch.mockImplementation(async (path, options) => path === "/api/helpdesk/staff" ? { staff: [PAT] }
     : path.endsWith("/email") ? { ok: true, email: JSON.parse(options.body).email.toLowerCase(), scope_version: 3 } : { ok: true });
@@ -67,11 +74,18 @@ test("an invitation is sent again only while it is waiting, and the page says wh
   await press("regional-resend");
   expect(writes()).toEqual([]); // asked first
   await press("regional-confirm-confirm");
-  expect(writes()).toEqual([["POST", "/api/admin/regional-managers/r1/invitation", undefined]]);
+  expect(writes()).toEqual([["POST", "/api/admin/regional-managers/r1/invitation", { scope_version: 2 }]]);
   expect(screen.getByText("Invitation sent to lee@example.com. The link expires in 30 minutes.")).toBeTruthy();
   await press("regional-resend");
   await press("regional-confirm-confirm");
   expect(screen.getByText(/^Email delivery failed/)).toBeTruthy();
+
+  // Their address was corrected on another page meanwhile: nothing went, and this page closes so the list is read again.
+  mockFetch.mockRejectedValueOnce(Object.assign(new Error("Access has changed. Reopen the user and try again."), { status: 409 }));
+  await press("regional-resend");
+  await press("regional-confirm-confirm");
+  expect(mockToast).toHaveBeenCalledWith("Nothing was sent", undefined, "Access has changed. Reopen the user and try again.");
+  expect(closed).toHaveBeenCalledTimes(1);
 });
 
 test("two-factor is reset for a help desk user and a regional manager, once confirmed", async () => {
