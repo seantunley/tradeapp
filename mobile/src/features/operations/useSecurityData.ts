@@ -51,6 +51,9 @@ export type Target =
   | { kind: "address"; ip: string; label: string }
   | { kind: "event"; id: string; label: string };
 
+/** The other security operator an action on an admin account needs (#1611): who approved it, or whom it is approved for. */
+export type SecondPerson = { mode: "act" | "approve"; id: string; name: string };
+
 export type Outcome = { tone: "ok" | "error" | "unknown"; text: string };
 
 export const VERB: Record<UserAction | "address" | "event", string> = {
@@ -68,6 +71,18 @@ function pathFor(t: Target) {
   if (t.kind === "user") return `/api/operations/security/users/${encodeURIComponent(t.id)}/${t.action}`;
   if (t.kind === "address") return `/api/operations/security/addresses/${encodeURIComponent(t.ip)}/release`;
   return `/api/operations/security/events/${encodeURIComponent(t.id)}/close`;
+}
+
+/** Sends the action, or this operator's approval of it for the one who will do it. Returns what to say when it worked. */
+export async function sendAction(t: Target, reason: string, generation: number, second?: SecondPerson, signal?: AbortSignal) {
+  const what = `${verbFor(t)} ${t.label}`;
+  const post = (path: string, body: object) => apiFetch(path, { method: "POST", body: JSON.stringify(body), signal, generation });
+  if (t.kind === "user" && second?.mode === "approve") {
+    await post("/api/operations/security/approvals", { target_id: t.id, action: t.action, actor_id: second.id, reason });
+    return `Approved: ${what}. ${second.name} has 10 minutes to do it. Stay signed in until then.`;
+  }
+  await post(pathFor(t), { reason, ...(second && { second_approver_id: second.id }) });
+  return `Done: ${what}.`;
 }
 
 function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
@@ -166,13 +181,12 @@ export function useSecurityData(enabled: boolean) {
 
   /** Throws only when the server wants a passkey or authenticator code first: the dialog asks, then sends it again. */
   const submit = useCallback(
-    async (t: Target, reason: string, generation: number): Promise<void> => {
-      const what = `${verbFor(t)} ${t.label}`;
+    async (t: Target, reason: string, generation: number, second?: SecondPerson): Promise<void> => {
+      const what = `${second?.mode === "approve" ? "Approve: " : ""}${verbFor(t)} ${t.label}`;
       setBusy(true);
       setOutcome(null);
       try {
-        await withTimeout((signal) => apiFetch(pathFor(t), { method: "POST", body: JSON.stringify({ reason }), signal, generation }));
-        setOutcome({ tone: "ok", text: `Done: ${what}.` });
+        setOutcome({ tone: "ok", text: await withTimeout((signal) => sendAction(t, reason, generation, second, signal)) });
       } catch (e: any) {
         if (needsStepUp(e)) throw e;
         setOutcome(
