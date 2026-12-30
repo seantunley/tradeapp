@@ -390,6 +390,7 @@ ACCESS = {
         GET /api/admin/billing/invoices
         GET /api/admin/billing/invoices/{invoice_id}
         POST /api/admin/billing/invoices/{invoice_id}/payments
+        POST /api/admin/billing/invoices/{invoice_id}/payments/{payment_id}/reverse
         GET /api/admin/billing/invoices/{invoice_id}/pdf
         GET /api/admin/billing/items
         PUT /api/admin/billing/items
@@ -633,7 +634,7 @@ IDS = {"submissions": SUB_B, "saved-cars": SUB_B, "views": SUB_B, "actuals": SUB
        "valuation": "FB-P-000001", "queries": "1", "addresses": "8.8.8.8", "{action}": "sign-out", "diagnostics": "operations"}
 IDS.update(dict.fromkeys((  # admins only, and turned away by role before anything is looked up
     "public-submissions", "custom", "{entity_id}", "verification-documents", "deliveries", "documents", "trash", "incidents",
-    "operator-actions", "findings", "recon-research", "reward-redemptions", "switches", "entries", "requests"), "none"))
+    "operator-actions", "findings", "recon-research", "reward-redemptions", "switches", "entries", "requests", "payments"), "none"))
 # What each required part of a query is asked for: dealership B again, where it names a record.
 QUERY = {"ids": SUB_B, "id": SUB_B, "dealership_id": "DB", "make": "VW", "model": "Polo", "year": 2020, "source": "autotrader",
          "mode": "notes", "kind": "id", "panel": "Bonnet", "revision": 1, "condition_revision": 0,

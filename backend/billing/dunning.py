@@ -41,6 +41,8 @@ JOB, STATE = "billing_dunning", "billing_state"
 DAILY_HOUR_UTC = 6  # 08:00 SAST
 RETRY_S = 900
 LEASE_S = 600
+# Paid here and not told to Lago yet. An invoice reopened or voided since has nothing to tell.
+TO_TELL = {"state": "paid", "lago_mark": {"$in": ["pending", "sending"]}}
 HOLDER = uuid.uuid4().hex
 STATUS = {"last_pass_at": None, "last_error": None}
 _wake = asyncio.Event()
@@ -52,6 +54,12 @@ def wake() -> None:
 
 def today_sast(now: datetime | None = None) -> str:
     return (now or datetime.now(timezone.utc)).astimezone(SAST).date().isoformat()
+
+
+def next_daily(now: datetime | None = None) -> str:
+    """The SAST date of the next scheduled daily run: today's until 08:00, then tomorrow's."""
+    at = (now or datetime.now(timezone.utc)).astimezone(SAST)
+    return (at.date() + timedelta(days=at.hour >= DAILY_HOUR_UTC + 2)).isoformat()
 
 
 async def _lease() -> bool:
@@ -95,23 +103,26 @@ async def register_webhook(lago: Lago) -> None:
 
 
 async def mark_paid(lago: Lago) -> None:
+    """Tell Lago which invoices are paid here, and never anything else, so a repeat or a late write does no harm. The
+    invoice can change while Lago answers (a payment reversed, or recorded again: #1615), so only the claim this pass took
+    is closed."""
     now = now_utc()
-    rows = await db[invoices.COLL].find({"lago_mark": {"$in": ["pending", "sending"]}}, {"_id": 0, "id": 1, "lago_mark": 1,
-                                                                                         "lago_mark_until": 1}).to_list(200)
-    for r in rows:
+    for r in await db[invoices.COLL].find(TO_TELL, {"_id": 0, "id": 1}).to_list(200):
+        mine = {"id": r["id"], "lago_mark": "sending",
+                "lago_mark_until": (datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)).isoformat()}
         claim = await db[invoices.COLL].update_one(
-            {"id": r["id"], "$or": [{"lago_mark": "pending"}, {"lago_mark": "sending", "lago_mark_until": {"$lt": now}}]},
-            {"$set": {"lago_mark": "sending", "lago_mark_until": (datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)).isoformat()}})
+            {"id": r["id"], "state": "paid", "$or": [{"lago_mark": "pending"}, {"lago_mark": "sending", "lago_mark_until": {"$lt": now}}]},
+            {"$set": mine})
         if not claim.modified_count:
             continue
         try:
             await lago.ok("PUT", f"/invoices/{r['id']}", {"invoice": {"payment_status": "succeeded"}})
-            await db[invoices.COLL].update_one({"id": r["id"]}, {"$set": {"lago_mark": "done", "lago_mark_until": None}})
+            await db[invoices.COLL].update_one(mine, {"$set": {"lago_mark": "done", "lago_mark_until": None}})
         except LagoRefused as e:
-            await db[invoices.COLL].update_one({"id": r["id"]}, {"$set": {"lago_mark": "refused", "lago_mark_error": str(e)}})
+            await db[invoices.COLL].update_one(mine, {"$set": {"lago_mark": "refused", "lago_mark_error": str(e)}})
             logger.warning("billing: Lago refused to mark invoice %s paid (%s)", r["id"], e)
         except LagoError:
-            await db[invoices.COLL].update_one({"id": r["id"]}, {"$set": {"lago_mark": "pending"}})
+            await db[invoices.COLL].update_one(mine, {"$set": {"lago_mark": "pending"}})
             raise
 
 
@@ -270,7 +281,9 @@ async def issue_credit_invoices(lago: Lago) -> None:
             if final:
                 await _link(r, inv)
         except LagoRefused as e:
-            await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "refused", "error": str(e)}})
+            if not (await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
+                                                          {"$set": {"state": "refused", "error": str(e)}})).matched_count:
+                continue  # an admin cancelled it meanwhile (credits.cancel): nothing is left to handle
             await notices.to_owner("credit-refused", r["id"], f"A credit invoice could not be issued ({r['payer']})",
                                    [f"The credit invoice for {r['payer']} ({r['name']}, {r['credits']} credits, "
                                     f"{notices.rands(r['price_cents'])} excluding VAT) was refused or is wrong: {e}. No "
@@ -290,8 +303,7 @@ async def _credit_invoice_due() -> bool:
 
 
 async def pending_lago() -> bool:
-    return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}},
-                                                          {"lago_mark": {"$in": ["pending", "sending"]}}]},
+    return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}}, TO_TELL]},
                                                  {"_id": 0, "id": 1})
                 or await _credit_invoice_due()
                 or await db[capture.CHARGES].find_one({"late.state": "pending", "payer": {"$in": sorted(await clients.running())}},
@@ -334,8 +346,8 @@ async def _dun(invoice_id: str, today: str) -> None:
         await invoices.lock(invoice_id)
         inv = await db[invoices.COLL].find_one({"id": invoice_id, "state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
                                                {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1,
-                                                "vat_cents": 1, "paid_cents": 1})
-        if not inv:
+                                                "vat_cents": 1, "paid_cents": 1, "reversals": 1, "chase_from": 1})
+        if not inv or (inv.get("chase_from") or "") > today:  # reopened since the last scheduled run (invoices.reverse_payment)
             return
         reminder = (datetime.fromisoformat(inv["due_date"]) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
         if today >= invoices.hold_date(inv):
@@ -358,8 +370,8 @@ async def _overdue(inv: dict) -> None:
 
 async def _suspend(inv: dict) -> None:
     if await suspension.hold(inv["payer"], "unpaid", inv["id"], "billing"):
-        await notices.to_client("suspended", inv["payer"], inv, inv["id"])
-        await notices.to_owner("suspended", inv["id"], f"Account on hold: {inv['payer']}",
+        await notices.to_client("suspended", inv["payer"], inv, invoices.ref(inv))
+        await notices.to_owner("suspended", invoices.ref(inv), f"Account on hold: {inv['payer']}",
                                [f"{inv['payer']} is on hold for invoice {inv['number']} "
                                 f"({notices.rands(inv['total_cents'])}, due {notices.sast(inv['due_date'])})."
                                 f"{notices.part_paid(inv)}"])

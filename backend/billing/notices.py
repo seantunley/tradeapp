@@ -2,7 +2,7 @@
 sent once (its key) and never lost to a crash. The communication layer (#866) will take these over.
 
 - To the client (its billing email and its dealerships' managers): invoice due, overdue, on hold, reinstated, payment
-  received.
+  received, payment reversed.
 - To the owner (BILLING_ADMIN_EMAIL): payments received, overdue and on-hold accounts, a missed-charge check, and the
   daily summary when there is something in it.
 
@@ -26,6 +26,7 @@ KINDS = {
     "suspended": "Your TradeApp account is on hold",
     "reinstated": "Your TradeApp account is active again",
     "paid": "Payment received for TradeApp invoice {number}",
+    "reversed": "Payment reversed on TradeApp invoice {number}",
 }
 
 
@@ -110,6 +111,14 @@ async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:
                      "submit vehicles, order reports, give cover or download reports until it is paid.", _how_to_pay())
     elif kind == "reinstated":
         body = _page("Thank you. Your account is active again, and everything is available as before.")
+    elif kind == "reversed":
+        owed = inv["total_cents"] - inv["paid_cents"] if inv.get("state") == "open" else 0
+        taken = inv.get("_credits")
+        body = _page(f"We told you that we received {rands(inv['_payment']['amount_cents'])} for invoice {number}. That payment "
+                     "was recorded by mistake, so we have reversed it.",
+                     *([f"{taken} {'credit' if taken == 1 else 'credits'} that came with it {'has' if taken == 1 else 'have'} "
+                        "been taken off your balance."] if taken else []),
+                     *([f"{rands(owed)} is due on this invoice.", _how_to_pay()] if owed else []))
     else:  # paid
         body = _page(f"We received {rands(inv.get('_paid_now'))} for invoice {number} ({_amount(inv)}).",
                      "The invoice is now paid in full." if inv.get("state") == "paid"
