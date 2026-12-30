@@ -43,7 +43,7 @@ For each active integration maintain owner, purpose, request schema, data classi
 | Mercedes | services/mbtools_client | MBTOOLS_API_BASE, MBTOOLS_API_KEY | Provider-specific response validation |
 | Market listings | services/live_listings, market_listings | LIVE_LISTINGS_ENABLED, MARKET_LISTINGS_STORE | Reading and retaining separately authorized; default store off |
 | Email | notifications (Postmark or SMTP), core/util, notify_outbox | The cockpit's sealed provider settings or POSTMARK_SERVER_TOKEN / the SMTP set, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME, SUPPORT_EMAIL | Durable delivery and retries where queued |
-| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured |
+| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured. The app offers it only when it is set up and the dealer has a usable number (#1613) |
 | SMS | scan links | BULKSMS_TOKEN_ID, BULKSMS_TOKEN_SECRET | Scan link shown if unavailable |
 | Push | push_direct, web_push | FCM_SERVICE_ACCOUNT_FILE, APNS_KEY_FILE/KEY_ID/TEAM_ID/BUNDLE_ID/SANDBOX, WEB_PUSH_VAPID_PRIVATE_KEY/CONTACT | Device preferences and scoped payload |
 | AI adapters | services/ai_guard, ai_settings, ai clients | OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, AI_TOKEN_ENCRYPTION_KEY, AI_LIMIT_USER_HOUR/DEALERSHIP_HOUR/TOTAL_HOUR | Quota, guarded outputs, explicit provider configuration; no commercial personal subscription mode |

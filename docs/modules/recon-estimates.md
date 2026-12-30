@@ -118,7 +118,7 @@ Paths below include the API prefix. Requests require authentication and the appr
 | GET, POST `/api/recon/rates` | Managers list or add prices in whole rand. A supplier quote needs a supplier and reference. |
 | PUT, DELETE `/api/recon/rates/{rate_id}` | Managers replace or retire a rate using its revision. |
 | GET `/api/recon/actuals/{submission_id}` | Managers load completed condition lines and any saved actuals. |
-| PUT, DELETE `/api/recon/actuals/{submission_id}/{index}` | Save or remove an invoice line with the cost and condition revisions. |
+| PUT, DELETE `/api/recon/actuals/{submission_id}/{index}` | Save or remove an invoice line with the cost and condition revisions. A deleted workshop is accepted only on the invoice that already names it, so correcting an amount keeps the name (#1613). |
 | GET `/api/recon/summary` | Managers compare actuals and estimates by vehicle, agent and supplier. Variance equals actual less estimated. Margin impact reverses that sign. |
 | GET `/api/admin/recon-research` | Administrators list outstanding reviews using offset and limit, default 20 and maximum 50. |
 | POST `/api/admin/recon-research/{item_id}/review` | Submit revision and decision. The transaction records `recon.research.approved` or `recon.research.rejected`. |

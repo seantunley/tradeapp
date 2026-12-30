@@ -876,6 +876,12 @@ The step shows one block for each service the car should have had by its mileage
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
 
+## Taking an answer or a buyer back (#1613)
+
+- **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.
+- **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
+- **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-433 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+434 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -759,10 +759,11 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership. Available to any user on the dealership so that admins and pricing-agent users can  |
+| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership, or with `deleted=true` the deleted ones, for a manager to restore. Available to any |
 | POST | `/api/suppliers` | signed in |  |
 | DELETE | `/api/suppliers/{sid}` | signed in | Soft-delete: sets `deleted_at`. Existing snapshots on submission reconditioning items keep the supplier's captured name / contact so the PDF still renders — but |
 | PUT | `/api/suppliers/{sid}` | signed in |  |
+| POST | `/api/suppliers/{sid}/restore` | signed in | Undo a delete: the supplier is back in the list and the dropdowns, as it was. |
 
 ## support
 
