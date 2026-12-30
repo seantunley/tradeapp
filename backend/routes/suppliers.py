@@ -35,7 +35,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core.auth import is_manager, is_cover_agent, get_current_user
+from core.auth import ASK_MANAGER, is_manager, get_current_user
 from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -67,10 +67,7 @@ def _require_managerial(current: dict) -> None:
     if current.get("role") == "admin":
         return
     if not is_manager(current):
-        raise HTTPException(
-            403,
-            "Managerial access required. Ask your dealership admin to enable it on your profile.",
-        )
+        raise HTTPException(403, f"Only managers can change suppliers. {ASK_MANAGER}")
 
 
 # ==================== Models ====================
