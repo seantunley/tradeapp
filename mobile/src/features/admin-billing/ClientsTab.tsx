@@ -192,7 +192,7 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
             return (
               <View key={p.id} testID={`billing-client-account-${p.id}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <Text style={{ color: c.text, fontSize: 14, flex: 1, minWidth: 140 }}>{p.name}</Text>
-                <Badge label={held ? "On hold" : "Not on hold"} tone={held ? "danger" : "neutral"} />
+                <View><Badge label={held ? "On hold" : "Not on hold"} tone={held ? "danger" : "neutral"} /></View>
                 <Button testID={`billing-client-${held ? "reinstate" : "suspend"}-${p.id}`} size="small" variant={held ? "secondary" : "danger"}
                   label={held ? "Reinstate" : "Put on hold"}
                   onPress={() => setAsk({ payer: p.id, name: p.name, action: held ? "reinstate" : "suspend" })} />
@@ -240,7 +240,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
     { key: "name", label: "Client", flex: 2, sortValue: (r) => (r.name || "").toLowerCase(), render: (r) => (
       <View>
         <Text style={{ color: c.text, fontWeight: "600" }}>{r.name || r.id}</Text>
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.left_over ? LEFT_OVER[r.kind] : r.kind === "group" ? `Group, ${r.dealerships.length} dealerships` : "Dealership"}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.left_over ? LEFT_OVER[r.kind] : r.kind === "group" ? `Group, ${r.dealerships.length} dealership${r.dealerships.length === 1 ? "" : "s"}` : "Dealership"}</Text>
       </View>) },
     { key: "pays", label: "Who pays", flex: 1.2, render: (r) => (
       <Text style={{ color: c.text }}>{r.kind === "dealership" ? "The dealership" : r.payer_mode === "group" ? "The group" : "Each dealership"}</Text>) },

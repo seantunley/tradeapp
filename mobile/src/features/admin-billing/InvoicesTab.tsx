@@ -164,11 +164,12 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
             ) : null}
           </View>
           {payments.length ? payments.map((p) => (
-            <View key={p.id} testID={`billing-payment-${p.id}`} style={[s.tr, { minHeight: 40, paddingHorizontal: 0 }]}>
-              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{day(p.paid_on)}</Text>
-              <Text style={[s.td, { flex: 2 }]} numberOfLines={1}>{p.reference}</Text>
-              <Text style={[s.td, { flex: 1.4, textAlign: "right" }]}>{formatCents(p.amount_cents)}</Text>
-              <Text style={{ flex: 1.6, color: c.textSecondary, fontSize: 12, textAlign: "right" }}>Recorded {when(p.at)}</Text>
+            <View key={p.id} testID={`billing-payment-${p.id}`} style={[s.tr, { minHeight: 40, paddingHorizontal: 0, paddingVertical: 6 }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: c.text, fontSize: 14 }}>{p.reference}</Text>
+                <Text style={{ color: c.textSecondary, fontSize: 12 }}>{`Paid ${day(p.paid_on)} · Recorded ${when(p.at)}`}</Text>
+              </View>
+              <Text style={{ color: c.text, fontSize: 14, marginLeft: 10 }}>{formatCents(p.amount_cents)}</Text>
               <View style={{ marginLeft: 10 }}>
                 <Button testID={`billing-payment-reverse-${p.id}`} icon={Undo2} size="small" label="Reverse"
                   accessibilityLabel={`Reverse the payment of ${formatCents(p.amount_cents)}`} onPress={() => setReversing(p)} />
