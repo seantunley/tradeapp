@@ -12,6 +12,7 @@ import { verbFor, type SecondPerson, type Target } from "../useSecurityData";
 const EFFECT: Record<string, string> = {
   lock: "The account is signed out everywhere and can't be used until it is unlocked here.",
   "sign-out": "Every session ends now. They sign in again, with their second factor where required.",
+  "reset-factors": "Their passkeys and authenticator app are removed and they are signed out. They set up a new one straight after their next password sign-in.",
   unlock: "The lock and any hold are lifted; they can sign in again.",
   release: "The hold is lifted now instead of lapsing by itself.",
   address: "Requests from this address are no longer refused.",

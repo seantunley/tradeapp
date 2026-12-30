@@ -43,7 +43,7 @@ export type SecurityData = {
   truncated?: { restricted_users: boolean; blocked_addresses: boolean };
 };
 
-export type UserAction = "lock" | "unlock" | "release" | "sign-out";
+export type UserAction = "lock" | "unlock" | "release" | "sign-out" | "reset-factors";
 
 /** What an operator is about to do, to what. Another admin account needs a second operator's approval (#85). */
 export type Target =
@@ -61,6 +61,7 @@ export const VERB: Record<UserAction | "address" | "event", string> = {
   unlock: "Unlock",
   release: "Release the hold on",
   "sign-out": "Sign out everywhere",
+  "reset-factors": "Reset two-factor for",
   address: "Release address",
   event: "Close finding",
 };
