@@ -336,6 +336,18 @@ When an admin moves a person to another dealership ([tenancy](tenancy-architectu
 
 Declined applications are now listed for admins, with the reason, until their existing 180-day purge. Reopening one does not extend it. Correcting an applicant's email or dealership name replaces the value on the application, and the audit entry names the fields only.
 
+## Ava permissions and private inspection media (#1639)
+
+Voice and camera use the inspection credential on the server. The dealer opts in to a video-capable session before connection and separately starts sharing. The ordinary voice path negotiates no camera. A single send-only H.264 video section uses WebRTC with DTLS-SRTP. The phone sends media to the provider directly. The API holds a separate authenticated supervision connection. The provider processes the media and its own data-handling terms apply. TradeApp requests `store: false`. This is not a guarantee of provider-side zero retention.
+
+The reservation belongs to the inspector, selected dealership and sign-in family. A legacy token without a family uses a fingerprint of that token. The API rechecks the original account and dealership before releasing the answer and every 15 seconds during a connected session. It requests closure on loss of access, failure to verify within three seconds or disabling a negotiated camera. The browser stops local capture when the page is hidden or the signed-in user changes. Consent, track start and track stop are application controls. The API cannot inspect frames on the direct media path or guarantee instantaneous closure during a network partition.
+
+Only an explicitly shared live camera track goes to the voice provider through WebRTC. TradeApp retains no live camera frames. The normal photo upload flow stays separate. A private audio clip can contain spoken advice and its own bounded topic index. The index follows the original clip through draft, submission and removal. An authorised listener may search that clip locally. [Audit sanitisation](../../backend/governance.py) redacts the nested `topics_v1` field and the hashes used for private corrections and session tickets. The administrator sees aggregate counts and estimated duration, with no playback permission granted by the dashboard.
+
+Platform switches govern access to new work. Disabling indexing suppresses topic retrieval on the next playback request. It does not erase bookmarks already stored, revoke audio already downloaded or change the original recording's access rules.
+
+[AVA platform settings](../../backend/routes/ava.py) require a fresh security operator check inside the settings transaction. The named `ava.settings` event captures the reason, previous and new value, switch and revision. A failed event rolls back the switch. Dealer-approved suggestions stay scoped to the inspector and dealership. The ordinary document audit captures the approved part change while masking the vocabulary fingerprints. Daily activity counters can be incomplete and cannot prove that a particular dealer performed an action. Recording bookmarks share the clip’s access boundary and remain approximate navigation aids.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -30,7 +30,7 @@ sequenceDiagram
 
 ### Capture and recovery
 
-- On supported phone web/PWA sessions, `mobile/src/features/submit/inspectionRecording.ts` mixes the dealer microphone and Ava’s incoming WebRTC audio through Web Audio. MediaRecorder requests 48 kbit/s, roughly 1.8 MB for five minutes before container overhead. Actual bitrate depends on the browser. Pause and resume use the same clip.
+- On supported phone web/PWA sessions, `mobile/src/features/submit/inspectionRecording.ts` mixes the dealer microphone and Ava’s incoming WebRTC audio through Web Audio. MediaRecorder requests 48 kbit/s, roughly 5.4 MB for a 15-minute session before container overhead. Actual bitrate depends on the browser. Pause and resume use the same clip.
 - `useInspectionAudio.ts` sends the finished blob with the dealership selected at capture. An upload has a 90-second timeout. Form and login changes invalidate late responses. The draft carries opaque IDs only.
 - One failed upload can be retried in memory or explicitly discarded while keeping the form entries. Leaving or reloading can lose unsaved audio. There is no offline recording queue. An unsupported browser or a full recording list leaves manual inspection available.
 - The web player in `mobile/src/redesign/vehicle/InspectionAudio.tsx` opens on demand from Condition or the owner’s Recon view. It requests the complete clip, checks size and type and creates a temporary browser URL. Closing, switching clips or leaving the focused view stops playback and revokes the URL. Browser codec support determines playback compatibility.
@@ -48,6 +48,14 @@ sequenceDiagram
 Each worker reserves two slots for uploads and two separate slots for playback. The server allows 75 seconds to receive a recording and returns 408 on timeout. Busy requests return 503. Unrecognised audio returns 415. A missing or inaccessible clip returns 404 on playback. Playback uses `private, no-store` and `nosniff`. A dealer who can play audio can potentially retain a copy. There is no public media link.
 
 Scanning a licence disc or changing to manual entry preserves the recordings alongside the existing condition entries. Resetting the form clears its references. Opening a draft replaces them with the draft’s own list. Removing or transferring the final recording also releases the draft’s dealership restriction. The draft still belongs to the same user.
+
+### Recording Intelligence (#1639)
+
+With the [platform switch](ava.md) enabled, [topic matching](../../mobile/src/features/submit/recordingTopics.ts) processes dealer speech fragments on the device. It retains only the first 64 approximate topic times. Matching repeats less than six seconds apart collapse into one bookmark. The fixed vocabulary has 40 topic IDs. Append new IDs without reordering existing clips. Mentions may be missed or refer to a question or correction. A bookmark never creates a condition finding.
+
+A recording with bookmarks uses `audio/vnd.tradeapp.recording-v1`. A container byte and nonzero count precede sorted, unique pairs of unsigned big-endian seconds (0–900) and topic ID (0–39). The envelope adds at most 194 bytes. The [service](../../backend/routes/inspection_recordings.py) validates and strips the header before hashing and staging the original audio. When enabled, the media entry keeps the encoded pairs in `topics_v1`. No transcript or search text is stored with them. A malformed envelope returns 400. Existing audio and clips with no recognised topics need no conversion.
+
+Both authenticated playback paths accept `indexed=true`. After the same access checks, a matching clip with bookmarks and the switch enabled can include the envelope. Plain audio remains the fallback when disabled or absent. [RecordingTimeline](../../mobile/src/redesign/vehicle/RecordingTimeline.tsx) searches names and aliases locally, shows six results initially and lets the listener seek to a mention or use the ordinary controls. Switching off hides the index without deleting the stored audio or existing bookmarks.
 
 ### Persistence and retention
 

@@ -126,7 +126,7 @@ AUDIT_OMIT_FIELDS = {"outside_contacts": {"contact_enc", "fingerprint"},
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$|_enc$|^sealed$)", re.I)
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$|_enc$|^sealed$|^topics_v1$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this get one summary entry
 BULK_IDS_KEPT = 20000  # ids listed on the summary

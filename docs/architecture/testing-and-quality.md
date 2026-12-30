@@ -567,6 +567,10 @@ A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runn
 
 CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
 
+## Ava controls and performance checks (#1639)
+
+Exercise [concurrent admissions and settings rollback](../../backend/tests_docstore/test_ava_platform.py), [single-job estimates](../../backend/tests_docstore/test_inspection_live.py), [dealer isolation](../../backend/tests_docstore/test_ava_learning.py) and [recording navigation](../../mobile/__tests__/recordingTopics.test.tsx). Verify on a device that camera permission is separate from microphone access, stopping releases the camera and a decline leaves the inspection usable. Inspect an older clip with no bookmarks and a newly indexed clip under both switch states. Compare estimated usage with provider evidence before using the dashboard for forecasts. The configured session cap is an admission limit, not a measured throughput result.
+
 ## Guided inspection release acceptance (#1352)
 
 The first-party microphone permission test checks both published header configuration and the origin's actual HTML response. The remaining camera, geolocation, payment, USB, frame and content-security restrictions are compared to the existing contract. A recovery shell remains microphone-disabled. Browser transport fixtures exercise denial before media allocation, device denial without a provider request, one explicit startup followed by readiness acknowledgement, confirmed closure, late acquisition after cancellation, and cancellation before readiness. They do not assert that real provider credentials or phone audio are working. Check that the pending microphone stream releases all tracks, cancellation is identified as a user action rather than a network failure, and no second session starts automatically.

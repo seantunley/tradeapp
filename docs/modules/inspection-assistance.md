@@ -6,7 +6,7 @@ TradeAPP Engineering owns the development inspection assistant (#1350, #1450). T
 
 ## Optional recon hints (#1414)
 
-An explicit [repair hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) sends a resized binary JPEG of the selected panel photo. The shared [web image helper](../../mobile/src/features/submit/standardPhotoChecks.ts) retains the existing defaults for inspection checks. A hint uses a separate 768 pixel limit. Gallery uploads remain independent of the optional action. The inspection photo and voice pool keeps two concurrent slots while background price searches have separate admission and failure controls.
+An explicit [repair hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) sends a resized binary JPEG of the selected panel photo. The shared [web image helper](../../mobile/src/features/submit/standardPhotoChecks.ts) retains the existing defaults for inspection checks. A hint uses a separate 768 pixel limit. Gallery uploads remain independent of the optional action. The inspection photo and condition pool keeps two concurrent slots while background price searches have separate admission and failure controls.
 
 ## Architecture and contracts
 
@@ -28,7 +28,7 @@ flowchart TD
   K --> L[Normal photo workflow]
 ```
 
-The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio-only offer is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. A session lasts at most five minutes from creation. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
+The [inspection API](../../backend/routes/inspection.py) admits an active dealer in a single dealership in development. An explicit [start](../../mobile/src/redesign/submit/GuidedInspection.tsx) requests microphone access. The audio offer, optionally including a send-only video section, is limited to 60,000 characters within a 131,072-byte request. A server-side supervisor attaches to the session. The response carries the answer, a duration cap and an opaque readiness ticket. The browser acknowledges the ticket for the same dealer after the session-start event. Unacknowledged sessions have a 20-second deadline. Session duration defaults to 15 minutes from creation and can be shortened by configuration. The supervisor waits for terminal usage and allows one recovery attachment to the same session. It cannot guarantee closure after a process crash.
 
 ## Language and report checks (#1556)
 
@@ -80,7 +80,7 @@ Numbered Other slots keep separate prices and evidence. The client reuses a matc
 
 The development API reads `OPENAI_INSPECTION_API_KEY` independently of the subscription and text configuration. Cockpit indicates presence only. Credentials stay on the server. The condition extractor receives minimised text and treats it as untrusted. Its response is validated independently of the recording upload. The server does not add raw transcript text or SDP to submissions. The new recording contains voices and may include background speech. See [recording scope, retention and access](inspection-recordings.md) before enabling the workflow.
 
-Voice uses audio-only GPT-Live-1.2, stills and extraction use GPT-5.2. [Public model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) checked 18 December 2026: $0.05/min active audio and $0.02/min standby. The distinct video rate is not used. [Running costs](running-costs.md) stores confirmed terminal duration and missing readings separately from token usage, using the active rate as a conservative estimate if the provider reports only total seconds. Model pricing and projections are estimates, not invoices. The current book is aggregate, not a vehicle-attributed ledger.
+Voice and optional live camera sharing use GPT-Live-1.2, stills and extraction use GPT-5.2. [Public model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) checked 18 December 2026: $0.05/min active audio and $0.02/min standby. The cost book adds estimated camera time while sharing. [Running costs](running-costs.md) stores confirmed terminal duration and missing readings separately from token usage, using the active rate as a conservative estimate if the provider reports only total seconds. Model pricing and projections are estimates, not invoices. The current book is aggregate, not a vehicle-attributed ledger.
 
 ### Keyboard and assistive input (#1385)
 
@@ -95,7 +95,9 @@ Contract tests: [inspection](../../backend/tests_docstore/test_inspection.py), [
 
 ## Isolated development admission budgets
 
-Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+Hourly limits count admitted attempts in `ai_usage`. Photo and condition work allows 90 starts per user, 360 per dealership and 1,800 overall. Voice allows 6, 24 and 120 respectively. Photo and condition requests can use two of the four short-request slots. [Live admission](../../backend/services/ava_sessions.py) uses separate shared reservations across workers.
+
+See [Ava tools](ava.md) for the optional Show Ava camera, advisory cross-checks, read-only spoken repair prices and personal correction suggestions. A new Other condition can move only to an unoccupied part. Reusing its wording requires separate approval. The dealer reviews all changes in the existing form.
 A failed create without a returned session ID does not create a terminal usage record; ambiguous provider creation failures still require invoice reconciliation.
 
 CI regression correction: standard local exposure rejects mean luminance below 25 when over 90% of sampled pixels are below 50. Textured dark paint remains eligible. Non-phone-web photo controls preserve the old picker argument contract. Scope tests cover quality rejection, evidence bypass and stale results. Real-device evidence is still required.

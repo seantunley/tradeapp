@@ -17,6 +17,7 @@ let contextSent: Parameters<typeof connectInspectionVoice>[5];
 let photoContext: ReturnType<typeof jest.fn>;
 jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "inspection-test" } }) }));
+jest.mock("@/src/features/ava/settings", () => ({ useAvaFeatures: () => ({ live_video: true, recon_voice: true, learning: true }) }));
 jest.mock("@/src/features/submit/inspectionModePreference", () => ({
   useInspectionMode: () => {
     const [mode, setMode] = jest.requireActual<typeof import("react")>("react").useState(mockMode);
@@ -75,13 +76,33 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "document");
   visibility.clear();
 });
-async function start() {
+async function start(video = false) {
   await render(<Form />);
   await fireEvent.press(screen.getByTestId("inspection-open"));
+  if (video) await fireEvent(await screen.findByTestId("inspection-allow-video"), "valueChange", true);
   await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
   await act(async () => { heard("dealer", "The bonnet is scratched and the car needs a valet."); });
 }
 const press = (name: string) => fireEvent.press(screen.getByTestId("inspection-" + name));
+
+it.each(["video", "estimate"])("keeps %s advice out of form extraction while retaining dealer observations", async kind => {
+  mockApi.mockResolvedValue({ marks: [] });
+  await start(kind === "video");
+  const options = mockConnect.mock.calls[0][8]!;
+  expect(!!options.onCamera).toBe(kind === "video");
+  await act(async () => {
+    if (kind === "video") options.onCamera!({} as MediaStream);
+    else options.onEstimate!();
+    heard("guide", "I see a chipped windscreen. The estimate is 1900 rand.");
+    heard("dealer", "The rear bumper needs replacing.");
+  });
+  await press("stop-voice");
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  const body = JSON.stringify(mockApi.mock.calls[0]);
+  expect(body).toContain("The rear bumper needs replacing.");
+  expect(body).not.toContain("1900");
+  expect(body).not.toContain("chipped windscreen");
+});
 const findings = { marks: [
   { panel: "bonnet", state: "Scratches" },
   { panel: "detail_valet", state: "Required", note: "Full clean" },

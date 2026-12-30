@@ -182,6 +182,8 @@ The independent console records backup events outside the business database. Its
 
 ## Inspection assistance
 
+[Ava platform controls and inspection tools](../modules/ava.md) connects the Cockpit to shared session admission, camera sharing, spoken repair estimates, condition checks, private correction suggestions and searchable audio bookmarks.
+
 [Inspection assistance](../modules/inspection-assistance.md) covers guided and passive observation capture, mapping unfamiliar items to the ordinary form, manual edits and separate camera checks.
 
 [Private inspection recordings](../modules/inspection-recordings.md) covers microphone and guide capture, staging, draft and submission references, playback, access and retention.

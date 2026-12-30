@@ -281,6 +281,10 @@ In `submissions`, `loaded_location` holds where the device was when the car was 
 
 [Moving a person](../../backend/routes/admin_dealers.py) writes `users`, moves their `submission_drafts` to `trash`, and stamps their own old rows without a dealership in `submissions`, `stock_items` and `vin_report_orders`. It reads `cover_offers`, `dealerships` and `dealer_groups`. Reopening an application writes `access_requests` only. No collection, index or retention rule changed.
 
+## Ava operational rows (#1639)
+
+[Shared voice admission](../../backend/services/ava_sessions.py) reuses 128 fixed primary keys in `ai_usage`. Slots keep identity and ticket digests, readiness, timing and expiry. No transcript or SDP is written. `operations_settings` contains the versioned `ava-features` switches, per-day `ava-day-` counters and a scoped `ava-terms:` vocabulary of up to 50 approved mappings per user and acting dealership. The dashboard reads 30 day keys without scanning historic rows. The media entry may include up to 64 topic and time pairs in `topics_v1`. The audio object and its existing ownership lifecycle are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |
