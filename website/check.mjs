@@ -83,5 +83,6 @@ let first = Buffer.byteLength(pages.get("/"));
 for (const name of new Set([...pages.get("/").matchAll(/"(\/assets\/[^"]+\.(?:css|js|woff2))"/g)].map(match => match[1]))) first += (await stat(join(dist, name))).size;
 if (first > 200_000) say("/", `${first} bytes of page, style, script and fonts; keep it under 200 000`);
 
+build([]); // leaves a proper preview in dist, not the one with the made-up sign-in address
 if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
 console.log(`${pages.size} pages checked, ${drafts} still drafts. First visit, before pictures: ${Math.round(first / 1000)} kB uncompressed.`);
