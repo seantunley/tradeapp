@@ -14,6 +14,10 @@ export const vinUnknown = (v: string | null | undefined) => {
   return !t || t === "TBC";
 };
 
+/** The police give a car a new VIN, starting AAPV, when its own is missing or was tampered with (#1632). The server
+ *  checks the same for the Trust Report (backend/core/vin.py). */
+export const policeVin = (v: string | null | undefined) => typedVin(v).startsWith("AAPV");
+
 export const isVin = (v: string | null | undefined) => /^[A-HJ-NPR-Z0-9]{17}$/.test(typedVin(v));
 
 /** What is wrong with a VIN that may not be known yet (empty or "TBC" is fine), or null. */
