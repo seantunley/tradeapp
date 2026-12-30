@@ -8,7 +8,7 @@ This register records the historical repository example variables only. Values a
 
 ## Temporary voice demo (#1630)
 
-The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development function. It references the development inspection key and uses its own `AVA_DEMO_TURNSTILE` secret. The public `AVA_DEMO_SITE_KEY`, UTC deadline `AVA_DEMO_UNTIL` and return link `AVA_DEMO_RETURN` configure this function only. The mounted counter store must survive releases. Retire the preview widget and reference independently of dealer access.
+The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development function. It references the development inspection key and uses its own `AVA_DEMO_TURNSTILE` secret. The public `AVA_DEMO_SITE_KEY`, UTC deadline `AVA_DEMO_UNTIL` and `AVA_DEMO_RETURN` configure this function only. The return address supplies the exact homepage origin allowed to request the browser check and start a voice call. The widget also needs that hostname. The mounted counter store must survive releases. Retire the preview widget and reference independently of dealer access.
 
 ## Recon availability (#1414)
 

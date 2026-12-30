@@ -1,5 +1,4 @@
-// The made-up trade and Ava on the home page, the walk-through on Features, and small helpers. Nothing here sends or stores anything.
-// If you talk to Ava, your browser turns the sound into text and this page only sees the text.
+// Practice dictation stays separate from the opt-in preview call. Only an explicit call sends live audio.
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const rand = amount => "R\u00a0" + String(Math.round(amount)).replace(/\B(?=(\d{3})+$)/g, "\u00a0");
@@ -355,9 +354,44 @@ if (inspect) {
     lines.forEach(line => line.classList.remove("now"));
     label.textContent = "Hear a sample";
   };
+  const live = $("#ava-live");
+  let closeVoice;
+  const releaseVoice = () => {
+    closeVoice?.();
+    closeVoice = null;
+    $("[data-controls]", live).replaceChildren();
+  };
+  if (live) {
+    const trigger = $("[data-live-ava]");
+    const controls = $("[data-controls]", live);
+    trigger.addEventListener("click", async () => {
+      stop();
+      ear?.abort();
+      releaseVoice();
+      const panel = $("template", live).content.cloneNode(true);
+      const status = $("[role=status]", panel);
+      controls.replaceChildren(panel);
+      live.showModal();
+      live.scrollTop = 0;
+      try {
+        const { mountAva } = await import(live.dataset.client);
+        if (live.open && controls.contains(status)) closeVoice = mountAva(live, live.dataset.service);
+      } catch {
+        status.textContent = "Ava couldn’t connect. Close this panel and try the sample.";
+      }
+    });
+    $("[data-dismiss]", live).addEventListener("click", () => { releaseVoice(); live.close(); });
+    live.addEventListener("cancel", releaseVoice);
+    live.addEventListener("close", () => {
+      if (live.open) return;
+      releaseVoice();
+      trigger.focus({ preventScroll: true });
+    });
+  }
   window.addEventListener("pagehide", () => {
     stop();
     ear?.abort();
+    if (live?.open) { releaseVoice(); live.close(); }
   });
   const speak = audio => new Promise(done => {
     audio.onended = audio.onpause = () => done();

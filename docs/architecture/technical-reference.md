@@ -71,7 +71,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
 - [Ownership history service hours](../modules/ownership-hours.md) covers the check schedule, report availability, dealer notifications and Operations controls.
 - [Public website](../modules/public-website.md) covers the marketing site built in `website/`, what it reads from the app, its checks and what must happen before it goes live (#1617).
-- [Ava voice preview](../modules/ava-voice-demo.md) covers the separate development call, budget and shutdown (#1630).
+- [Ava voice preview](../modules/ava-voice-demo.md) covers the in-page voice dialog, direct development call, budget and shutdown (#1630).
 - [Private Cover Certificates](../modules/cover-certificates.md): active-cover authorisation, on-demand PDF generation and download audit.
 
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)

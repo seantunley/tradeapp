@@ -36,11 +36,19 @@ export function validOffer(sdp) {
     media.some(v => v.startsWith("m=application "));
 }
 
-export function gate({ host, until, budget, identify, verify, open, now = Date.now }) {
+// The preview is allowed only on its own exact origin. No wildcards or credentials.
+export function previewCors(req, origin) {
+  if (!origin || req.headers.get("origin") !== origin) return {};
+  return { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST",
+    "Access-Control-Allow-Headers": "Content-Type", "Vary": "Origin" };
+}
+
+export function gate({ host, previewOrigin, until, budget, identify, verify, open, now = Date.now }) {
   // Bound the cost of verification too, including a flood of invalid tokens.
   let windowEnd = 0, checks = 0, checking = 0;
   return async (req) => {
-    if (req.method !== "POST" || req.headers.get("origin") !== "https://" + host ||
+    const origin = req.headers.get("origin");
+    if (req.method !== "POST" || !origin || (origin !== "https://" + host && origin !== previewOrigin) ||
         req.headers.get("content-type") !== "application/json") return { status: 403 };
     const ip = req.headers.get("x-real-ip");
     if (!ip || ip.length > 64 || !(Number(req.headers.get("content-length")) > 0) ||
@@ -55,7 +63,7 @@ export function gate({ host, until, budget, identify, verify, open, now = Date.n
       if (!validOffer(data?.sdp) || typeof data.token !== "string" ||
           !data.token.length || data.token.length > 2048) return { status: 400 };
       const result = await verify(data.token, ip);
-      if (result?.success !== true || result.hostname !== host || result.action !== "ava_demo")
+      if (result?.success !== true || result.hostname !== new URL(origin).hostname || result.action !== "ava_demo")
         return { status: 403 };
       const visitor = identify("visitor:" + ip), ticket = identify("challenge:" + data.token);
       const start = now();

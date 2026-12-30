@@ -1,0 +1,20 @@
+<p class="example">Try a 40-second voice call right here. Say “Hi” when Ava is ready, or listen to the recorded example.</p>
+<dialog id="ava-live" aria-labelledby="ava-title" data-client="/assets/ava-live.js" data-service="https://ava-voice-preview-development.up.railway.app">
+  <div class="voice-head">
+    <h3 id="ava-title">Talk to Ava</h3>
+    <button type="button" aria-label="Close voice demo" autofocus data-dismiss>×</button>
+  </div>
+  <div data-controls></div>
+  <template>
+    <div class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <p role="status">Ready to try it?</p>
+    <time>Up to 40 seconds</time>
+    <p class="voice-tip">Allow the microphone, then say <strong>“Hi”</strong> when prompted. Try telling Ava about a scratch on the left front door.</p>
+    <div id="check"></div>
+    <button class="btn main big" type="button" id="start" disabled>Start voice demo</button>
+    <button class="btn" type="button" id="sound" hidden>Enable sound</button>
+    <button class="btn big" type="button" id="end" hidden>End call</button>
+    <audio autoplay></audio>
+    <p class="voice-privacy">Use made-up details only. Live audio goes to the voice service. TradeApp doesn’t save a recording. A browser check and temporary network identifier limit repeat calls.</p>
+  </template>
+</dialog>

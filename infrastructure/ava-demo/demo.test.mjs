@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { DURATION, STARTS, gate, ledger, validOffer } from "./guard.mjs";
+import { DURATION, STARTS, gate, ledger, previewCors, validOffer } from "./guard.mjs";
 import { voice } from "./voice.mjs";
 
 const host = "example.test";
@@ -32,6 +32,20 @@ test("rejects foreign origins, invalid bot checks, expired demo and video", asyn
   assert.ok(validOffer(sdp));
   assert.ok(!validOffer(sdp + "m=video 9\r\n"));
   assert.ok(!validOffer("v=0\r\n"));
+});
+
+test("only the paired homepage can use CORS and its token must match that hostname", async () => {
+  const previewOrigin = "https://preview.example";
+  const trial = request("test", "192.0.2.2", previewOrigin);
+  const other = request("test", "192.0.2.2", previewOrigin + ".test");
+  assert.deepEqual(previewCors(other, previewOrigin), {});
+  assert.equal(previewCors(trial, previewOrigin)["Access-Control-Allow-Origin"], previewOrigin);
+  assert.equal((await preview({ previewOrigin })(trial)).status, 403);
+  const homepage = preview({ previewOrigin, verify: async () => ({ ...verified, hostname: "preview.example" }),
+    open: async () => sdp });
+  assert.equal((await homepage(other)).status, 403);
+  assert.equal((await homepage(request())).status, 403);
+  assert.equal((await homepage(request("test", "192.0.2.2", previewOrigin))).status, 200);
 });
 
 test("simultaneous and repeated attempts cannot buy another session", async () => {
