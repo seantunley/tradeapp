@@ -3,6 +3,7 @@ metadata, display copy and thumbnail made), and the submission names it by `uplo
 for their dealership, used once."""
 import base64
 import io
+import uuid
 
 import pytest
 from PIL import Image
@@ -228,6 +229,14 @@ def test_an_upload_is_stored_outside_the_sweep_lock(monkeypatch):
     assert held == [1] and holds == 0 and left == 0 and stored
 
 
+@pytest.fixture
+def own_photo_lock(monkeypatch):
+    """This test's own name for the photo lock. CI runs four test processes on one database, so under the shared name
+    `_lock_held` also saw the photo saves of the other three (#1638)."""
+    from core import photo_store
+    monkeypatch.setattr(photo_store, "SWEEP_LOCK", f"photo-blobs-{uuid.uuid4().hex}")
+
+
 async def _lock_held(db) -> bool:
     """Whether any transaction holds the photo lock now: a photo save elsewhere would wait."""
     from core.photo_store import SWEEP_LOCK
@@ -239,7 +248,7 @@ async def _lock_held(db) -> bool:
             SWEEP_LOCK))
 
 
-def test_a_sweep_lists_the_store_with_the_lock_free_and_deletes_a_batch_at_a_time(monkeypatch):
+def test_a_sweep_lists_the_store_with_the_lock_free_and_deletes_a_batch_at_a_time(monkeypatch, own_photo_lock):
     """#1499: a restart's sweep listed the whole bucket, then deleted, under the lock every photo save takes, so a save
     meanwhile could be refused as busy. The list is read first; the lock is held per small batch, and a file named
     between two batches is kept."""
@@ -275,7 +284,7 @@ def test_a_sweep_lists_the_store_with_the_lock_free_and_deletes_a_batch_at_a_tim
     assert again == 0 and second == [("list", False)]  # nothing to delete: the lock is never taken
 
 
-def test_a_drafts_photos_are_stored_with_the_lock_free(monkeypatch):
+def test_a_drafts_photos_are_stored_with_the_lock_free(monkeypatch, own_photo_lock):
     """#1499: a draft with new photos held the photo lock while they uploaded, so other saves waited for it."""
     from core import photo_store
 
