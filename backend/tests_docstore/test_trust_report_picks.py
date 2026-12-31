@@ -306,6 +306,39 @@ def test_a_report_switched_off_is_left_out_of_that_pdf_and_named(monkeypatch):
     assert unchanged and calls == ["accident"]
 
 
+def test_only_a_report_the_full_copy_prints_is_named_and_a_kept_copy_is_used_again(monkeypatch):
+    """#1637 review: a tyres analysis that went out of date is not "left out by the dealer", and the PDF is the full
+    copy. Going back to an earlier choice serves its kept copy; a change to the car builds a new one."""
+    from routes import submission_pdfs
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    _suppliers(monkeypatch, [])
+    built: list = []
+
+    async def build(sub, reports, **kwargs):
+        built.append((kwargs["left_out"], "tyres" in kwargs["sections"]))
+        return f"%PDF-{len(built)}".encode()
+    monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", build)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({**BMW, **_analysis(BMW), "trust_report_sections": ["tyres"]})
+        a, base = auth(tokens["a"]), "/api/submissions/sub-x/"
+        await api.post(base + "trust-report/sections", headers=a, json={"sections": ["accident"]})
+
+        async def get(*codes):
+            r = await api.get(base + "valuation.pdf", headers=a, params={"leave_out": list(codes)})
+            assert r.status_code == 200, r.text
+            return r.content
+        choices = [await get(*codes) for codes in ((), ("accident",), (), ("accident",), ("tyres",))]
+        await db.submissions.update_one({"id": "sub-x"}, {"$set": {"mileage": 81000, "tyre_condition": "Worn"}})
+        return choices, [await get(*codes) for codes in ((), ("tyres",), ("accident", "tyres"), ("accident",))]
+
+    choices, changed = run(monkeypatch, scenario)
+    assert choices == [b"%PDF-1", b"%PDF-2", b"%PDF-1", b"%PDF-2", b"%PDF-3"]
+    assert changed == [b"%PDF-4", b"%PDF-4", b"%PDF-5", b"%PDF-5"]
+    assert built == [([], True), (["Accident"], True), (["Tyres and recall analysis"], False),
+                     ([], True), (["Accident"], True)]
+
+
 def test_a_title_holder_found_later_is_charged_then(monkeypatch):
     """Finance history delivered before its data could be read: charged by the derivation that finds the title
     holder, as the dealer who ordered it."""

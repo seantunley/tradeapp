@@ -168,10 +168,13 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     if edition:
         fp = fingerprint(edition, valuation=fp, covers_listed=cover_offers is not None, **extras)
     sections = trust_sections.bought(sub, reports)  # from the car and its orders, both in the fingerprint (#1479)
-    # Switched off for this PDF only, and named in it (#1649). Only what the car has: the rest was never in it.
-    left_out = [trust_sections.LABELS[c] for c in trust_sections.SECTIONS if c in sections and c in leave_out]
-    if left_out:
-        sections -= set(leave_out)
+    # Switched off for this PDF only, and named in it (#1649). Only what the full copy would print: a report the car
+    # doesn't have, or a tyres analysis that went out of date (current_ai_results dropped it), wasn't the dealer's doing.
+    omitted = [c for c in trust_sections.SECTIONS if c in leave_out and c in sections
+               and trust_sections.has(c, {**sub, "tyres_current": True}, reports)]
+    left_out = [trust_sections.LABELS[c] for c in omitted]
+    if omitted:
+        sections -= set(omitted)
         fp = fingerprint("left-out", valuation=fp, left_out=left_out)
 
     async def build():
@@ -237,7 +240,7 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
 
 async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None,
                               bill: bool = False) -> Response:
-    # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): the latest copy is served while
+    # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): a kept copy is served while
     # nothing it was built from has changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
     # copy from before) is never followed.
     try:

@@ -81,7 +81,7 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 ## 4. Stored document version and build pipeline
 
-[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
+[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. The newest kept copy whose fingerprint matches is reused after a SHA-256 check, even when a newer copy was built for another choice (#1649). Retention limits are unchanged. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
 
 ### Owner report originals (#925 and #439)
 
@@ -353,8 +353,8 @@ What the PDF prints:
 - **Only when bought:** the report sections. The car stores them in `trust_report_sections`. That is a union: a later order adds sections and never removes them.
 - **Left out for one PDF** (#1649, owner, 31 December 2026). The dealer can switch off a report the car has. The app sends `leave_out=<code>`, once per report, on any of the three dealer routes.
   - Page one then says "Reports left out by the dealer: Accident.", so a missing report never reads as a clean one. It doesn't say what the report found.
-  - Only reports the car has are left out and named. An unknown code gets a 422.
-  - The choice is part of the stored copy's fingerprint. Nothing is stored on the car, ordered or charged.
+  - Only a report the full copy would print is left out and named. A tyres and recall analysis that went out of date is not: the PDF is then the same as the full copy. An unknown code gets a 422.
+  - The choice is part of the stored copy's fingerprint, and going back to an earlier choice serves its kept copy. Nothing is stored on the car, ordered or charged.
   - The covering dealers' copy has no such option.
 - **What counts as bought:**
   - every accident, spec or service order delivered on the car, however it was ordered;
