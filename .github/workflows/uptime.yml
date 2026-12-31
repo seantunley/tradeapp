@@ -1,6 +1,6 @@
 name: Uptime
 
-# External uptime check (#164): runs on GitHub, outside Railway and Cloudflare, so it sees an outage the app itself can't.
+# External uptime check (#164): runs on GitHub, outside AWS and Cloudflare, so it sees an outage the app itself can't.
 # Every 10 minutes: the API's liveness endpoint (never wakes the database) and the web app, three tries each.
 # Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
 # Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
@@ -24,10 +24,10 @@ jobs:
     timeout-minutes: 7
     env:
       # Development has one public origin. Recovery URLs remain offline until explicit promotion.
-      API_URL: https://dev.tradeapp.co.za
-      WEB_URL: https://dev.tradeapp.co.za
+      API_URL: ${{ vars.UPTIME_API_URL || 'https://dev.tradeapp.co.za' }}
+      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://dev.tradeapp.co.za' }}
       # The protected app-config probe verifies the tunnel and the gateway's origin credentials.
-      EDGE_API_URL: https://dev.tradeapp.co.za
+      EDGE_API_URL: ${{ vars.UPTIME_EDGE_API_URL || 'https://dev.tradeapp.co.za' }}
       OWNER: ${{ github.repository_owner }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -70,7 +70,7 @@ jobs:
           DOWN: ${{ steps.probe.outputs.down }}
         run: |
           open=$(gh issue list --label outage --state open --json number -q '.[0].number')
-          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          now=$(TZ=Africa/Johannesburg date +'%Y-%m-%d %H:%M SAST')
           run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           if [ -n "$DOWN" ] && [ -z "$open" ]; then
             printf '**Down since %s** (first failed check: %s)\n\n%s\nEach check was tried three times. This issue closes itself when everything answers again.\n' \
@@ -79,7 +79,7 @@ jobs:
               --assignee "$OWNER" --body-file body.md
           elif [ -z "$DOWN" ] && [ -n "$open" ]; then
             since=$(gh issue view "$open" --json createdAt -q .createdAt)
-            minutes=$(( ($(date -u +%s) - $(date -u -d "$since" +%s)) / 60 ))
+            minutes=$(( ($(date +%s) - $(date -d "$since" +%s)) / 60 ))
             gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. Everything answered on $run."
             gh issue close "$open"
           fi
