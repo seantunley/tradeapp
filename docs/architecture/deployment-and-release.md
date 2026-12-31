@@ -193,7 +193,7 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 ### ws and js-yaml moved in the lockfile (#1650)
 
-The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3. The app that dealers load doesn't change, and there is no setting or release order. A new high-severity advisory fails the package check on `main` too, and a failed run skips the development release, so fix the package before merging anything else.
+The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3. The app that dealers load doesn't change, and there is no setting or release order. A new high-severity advisory fails the package check on every pull request and on `main`, so fix the package before merging anything else.
 
 ## 6. Deployment verification, rollback, monitoring
 
