@@ -1,8 +1,8 @@
 # Public website
 
-The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how TradeApp prevents it, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
+The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 31 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. Nothing is deployed from this branch. tradeapp.co.za no longer opens the app: on 31 December 2026 it serves a later version of this site, the interim build of #1628 (in review), and sends sign-in and access requests to the development app. The owner approved that switch (#1628).
+**Status, 31 December 2026.** The owner approved the switch to the public interim website in #1628. The AWS build in #1652 links to development sign-in and onboarding. The old temporary preview is restricted to its owner.
 
 ## What it is
 
@@ -16,6 +16,10 @@ flowchart LR
   Dist --> Visitor[Visitor's browser]
   Dist --> Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
+  Visitor -->|Try a trade| Demo[Examples in page memory]
+  Visitor -->|Expand Trust Report| Sample[Static Hilux example]
+  Sample -->|Report options| Features[Features page]
+  Visitor -->|Book a demo| Chat[WhatsApp message draft]
 ```
 
 | Command | What it does |
@@ -51,16 +55,19 @@ If one of these files changes shape, the build stops with an error. [The workflo
 
 It follows one trade, in the order a dealer lives it: the problem, what it costs, then the way out. Everything runs in the browser on made-up cars, dealers and prices, and the page says so. Nothing is sent to TradeApp or stored.
 
-1. **The home screen.** The slogan, one sentence that says what TradeApp is and who it is for, Request access and See how it works, with a Hilux that has a price written on its windscreen like on a dealer's floor.
-2. **The WhatsApps** (`#why`). "What did your last bad trade-in cost you?" Five chats cover the bakkie: mileage, photos, service history, and the best price buried in a voice note. The strip below shows what the day cost: from 09:12 to 16:20, and R 18 000 down. A phone shows four of the chats and only their main messages.
-3. **All in one place** (`#get-cover`). The same four prices in the app's own screen, with the loss set against the monthly price.
-4. **Ava** (`#ava`). A recorded inspection to hear, a drawing of the car to mark by hand, and a line to tell Ava what is wrong with the car by voice or by typing. The page knows a small list of words in English, Afrikaans and isiZulu; it is a demonstration and isn't connected to the real Ava. It takes the first number of 100 or more as the price ("2 dents, 4.5k" is R 4 500) and understands "no scratches"; the check runs a list of such sentences.
-5. **Give cover** (`#give-cover`). The visitor prices a Swift against TransUnion trade and retail.
-6. **The price** (`#price`). The visitor enters how many cars they pay too much for and what they lose on each. The page compares that with the subscription.
+1. **Hilux offer** (`#top`). The slider changes the windscreen price and the example throughout the page. The two main actions lead to registration and the example.
+2. **Dealer messages** (`#why`). Five chats include the highest price in a voice note transcript. The visitor can replay or skip the sequence. The result compares their actual slider value to the highest cover, including when the offer is lower or equal.
+3. **Get cover** (`#get-cover`). The same four prices appear in the app screenshot. A positive overpayment is converted to whole months of subscription cost, rounded down.
+4. **Trading desk** (`#trading-desk`). Each example car retains its own replies and sale status until reload. The visitor can reveal another price, choose any responding dealer with Sell to, or restart. The chosen dealer is highlighted even if a different dealer offered more.
+5. **TradeApp Trust Report** (`#trust-report`). The fictional rear-wheel-drive 2.4 L Hilux matches the car screen and reuses the opening photograph. The Trust Report has a [once-per-car fee](../../backend/billing/items.py) in addition to any separately ordered reports. Native disclosure controls show factory spec first and let the visitor expand ownership history and tyre and recall guidance together. There is no VIN lookup, report order or PDF generation on the website. The [report section rules](../../backend/core/trust_sections.py) distinguish existing photos and condition from optional reports. The [factory options](../../backend/pdf_valuation/factory_options.py) and [recall guidance](../../backend/pdf_valuation/market.py) explain what can be shown. The visitor should check recall status with the manufacturer using the VIN.
+6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The practice input distinguishes damage counts from prices, handles negative descriptions such as “no scratches” and reports a missing or blocked microphone or silence. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
+7. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. The full feature list lives on the Features page.
+8. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
 
-It is an ordinary page that scrolls. Nothing has to be pressed to follow it, and no part changes into another: the owner found an earlier version, which swapped screens when a button was pressed, confusing on a phone (30 December 2026). On a computer the Hilux stays in place while the chats roll over it, and the messages arrive one after the other. Without scripts or with reduced motion everything is there at once.
 
-`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
+The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
+
+`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner confirmed the monthly price applies per dealership and includes VAT. The home page, cover guide, discovery text and structured price data use the same terms. The rule that the app shows no prices outside billing hasn't changed.
 
 **Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
@@ -70,7 +77,7 @@ It is an ordinary page that scrolls. Nothing has to be pressed to follow it, and
 - **What is cover** (`/what-is-cover/`): the word explained, with an example and the questions dealers ask. Its answers repeat the app's rules by hand (14 days or 1 to 30, any cover can be accepted, who sees a cover, the languages Ava speaks). When one of those rules changes, change this page too.
 - Support, Contact, Privacy policy, Terms and conditions, Trust Report terms, Cookies, Access to information, Photo and font credits, and a not-found page.
 
-Every page has Sign in at the top and the legal links in its footer.
+Every page has Sign in at the top. The shared footer offers a WhatsApp demo request and a phone link over a lazy-loaded coastal photograph. Trading hours, email, legal links and a return link follow. Book a demo in the mobile menu jumps directly to the contact area.
 
 Terms and conditions, Cookies and Access to information are new wording. Each has a `draft:` line at the top of its source file. When the owner approves a page, delete that line. Still missing: the registered name, registration number and physical address, and the PAIA manual.
 
@@ -115,10 +122,20 @@ Measured on 30 December 2026 in Chromium against the local server, uncompressed:
 
 | | Before pictures | On opening | Whole home page |
 | --- | ---: | ---: | ---: |
-| Computer, 1440 × 900 | 124 kB | 799 kB | 910 kB |
-| Phone, 390 × 844 at 3× | 124 kB | 539 kB | 782 kB |
+| Computer, 1440 × 900 | 158 kB | 651 kB | 1 003 kB |
+| Phone, 390 × 844 at 3× | 158 kB | 567 kB | 1 051 kB |
 
-The largest picture is up in about half a second and nothing jumps while the page loads. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
+These totals use decoded document and resource sizes, excluding audio. The static check counts only assets directly linked in HTML and omits the marker font referenced by CSS. Each further screen of the walk-through on the Features page is 35 to 70 kB, and loads only when the visitor moves on. Files under `/assets/` are named by their content and may be cached for good. The check fails when the page, style, script and fonts pass 200 kB together. There is no cost per visit beyond the host's.
+
+### Checking the examples
+
+Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks at 390 and 1440 pixels wide. The local Chromium run also exercised the controls at 320 and 768 pixels.
+
+- Move the Hilux price to R 420 000, R 467 000 and R 485 000. Expect R 47 000 up, break even and R 18 000 down respectively.
+- Reveal two more Hilux covers, accept Coastline Auto, switch to the Swift, then return. The Hilux remains sold until restarted.
+- Follow Trust Report from the navigation. Expand ownership history and tyre and recall analysis while leaving Spec data open. Follow the link to `/features/#trust-report` and return to the example.
+- Mark scratches on the left front door of the original Ava example. The total becomes R 4 350 and the remaining amount becomes R 462 650.
+- Set monthly cars to zero and then ten at R 60 000 each. The difference moves from R 3 995 below the subscription to R 596 005 above it.
 
 ## Going live
 
@@ -133,5 +150,10 @@ The largest picture is up in about half a second and nothing jumps while the pag
 
 - No deployment is set up from this branch. The interim one belongs to #1628.
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
-- Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-30 | 1.0 | Original site and build documented in #1621 at c76df0513 (#1617). |
