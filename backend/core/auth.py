@@ -686,6 +686,10 @@ def is_manager(user: dict) -> bool:
     return user.get("role") not in _WORKSPACE_ONLY and bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
+# Manager and Give cover access are switched on by TradeApp (routes/cover.admin_set_permissions), never by a dealership.
+ASK_MANAGER = "Ask a manager at your dealership, or contact TradeApp support if you need manager access."
+
+
 def role_requires_mfa(user: dict) -> bool:
     """Admins, staff and managers (including group managers) need a passkey or an authenticator app. This is
     the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""

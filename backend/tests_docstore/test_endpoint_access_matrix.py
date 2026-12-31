@@ -136,6 +136,8 @@ ACCESS = {
         POST /api/drafts
         POST /api/drafts/checkpoint
         POST /api/helpdesk/tickets
+        GET /api/inspection/preferences
+        PATCH /api/inspection/preferences
         POST /api/inspection/conditions
         POST /api/inspection/photo/{slot}
         POST /api/inspection/recordings
@@ -159,7 +161,6 @@ ACCESS = {
         """),
     "dealers and admins": ((*DEALERS, *ADMINS), """
         GET /api/ads/active
-        GET /api/ads/images/{image_hash}
         GET /api/alerts
         POST /api/alerts/read
         GET /api/alerts/unread
@@ -301,6 +302,7 @@ ACCESS = {
         POST /api/submissions/{sub_id}/reconditioning/{index}/supplier
         DELETE /api/suppliers/{sid}
         PUT /api/suppliers/{sid}
+        POST /api/suppliers/{sid}/restore
         """),
     "the person whose it is": (("dealer",), """
         DELETE /api/drafts/{draft_id}
@@ -358,11 +360,15 @@ ACCESS = {
         GET /api/admin/dealer-directory/team
         """),
     "admins": (ADMINS, """
+        GET /api/ads/images/{image_hash}
         GET /api/admin/access-network
         GET /api/admin/ads
         DELETE /api/admin/ads/{slot_number}
         GET /api/admin/ads/{slot_number}
         PUT /api/admin/ads/{slot_number}
+        POST /api/admin/ads/{slot_number}/review
+        POST /api/admin/ads/tools/preview
+        GET /api/admin/ads/tools/reports
         GET /api/admin/ai
         GET /api/admin/ai/models
         GET /api/admin/audit
@@ -384,6 +390,7 @@ ACCESS = {
         GET /api/admin/billing/invoices
         GET /api/admin/billing/invoices/{invoice_id}
         POST /api/admin/billing/invoices/{invoice_id}/payments
+        POST /api/admin/billing/invoices/{invoice_id}/payments/{payment_id}/reverse
         GET /api/admin/billing/invoices/{invoice_id}/pdf
         GET /api/admin/billing/items
         PUT /api/admin/billing/items
@@ -436,6 +443,7 @@ ACCESS = {
         GET /api/admin/onboarding/{application_id}
         POST /api/admin/onboarding/{application_id}/decline
         GET /api/admin/onboarding/{application_id}/documents/{document_id}
+        POST /api/admin/onboarding/{application_id}/reopen
         POST /api/admin/onboarding/{application_id}/request-info
         GET /api/admin/partner-clients
         PATCH /api/admin/partner-clients/{client_id}
@@ -451,6 +459,7 @@ ACCESS = {
         POST /api/admin/public-submissions/{sub_id}/restore
         GET /api/admin/recon-research
         POST /api/admin/recon-research/{item_id}/review
+        POST /api/admin/recon-research/{item_id}/withdraw
         GET /api/admin/regional-managers
         POST /api/admin/regional-managers/preview
         GET /api/admin/regional-managers/{user_id}
@@ -476,7 +485,6 @@ ACCESS = {
         GET /api/admin/submissions/photos
         DELETE /api/admin/submissions/{sub_id}
         POST /api/admin/submissions/{sub_id}/bimmer-spec
-        POST /api/admin/submissions/{sub_id}/decline
         GET /api/admin/submissions/{sub_id}/market-estimates
         GET /api/admin/submissions/{sub_id}/records
         GET /api/admin/submissions/{sub_id}/vin-history
@@ -522,6 +530,7 @@ ACCESS = {
         """),
     # The second factor again when it is more than 10 minutes old.
     "admins, just signed in": (("admin", "security operator"), """
+        POST /api/admin/dealers/{dealer_id}/move
         POST /api/admin/dealers/{dealer_id}/password
         POST /api/admin/dealerships/{dealership_id}/users
         PUT /api/admin/notifications/providers/bulksms/credentials
@@ -538,6 +547,9 @@ ACCESS = {
         POST /api/admin/partner-clients
         POST /api/admin/partner-clients/{client_id}/rotate-key
         POST /api/admin/regional-managers
+        PATCH /api/admin/staff/{user_id}
+        PUT /api/admin/regional-managers/{user_id}/email
+        POST /api/admin/regional-managers/{user_id}/invitation
         PUT /api/admin/regional-managers/{user_id}/status
         POST /api/admin/trash/{trash_id}/purge
         PUT /api/admin/users/{user_id}/dealer-group
@@ -572,6 +584,7 @@ ACCESS = {
         POST /api/operations/ownership/orders/release
         POST /api/operations/ownership/reports/{report_id}/attach
         POST /api/operations/ownership/reports/{report_id}/dismiss
+        POST /api/operations/ownership/reports/{report_id}/put-back
         POST /api/operations/queries/{pid}/stop
         POST /api/operations/security/addresses/{ip}/block
         POST /api/operations/security/addresses/{ip}/release
@@ -591,7 +604,7 @@ ACCESS = {
 ROUTES = {route.strip(): callers for callers, routes in ACCESS.values() for route in routes.strip().splitlines()}
 # Not called as those let in: there is nothing here for them, and why. The features' own tests open these.
 NOTHING_HERE = {
-    "GET /api/ads/images/{image_hash}": "no advert is running",
+    "GET /api/ads/images/{image_hash}": "no advertising image in the fixture",
     "GET /api/inspection/recordings/{recording_id}": "nothing recorded",
     "GET /api/submissions/{sub_id}/recordings/{recording_id}": "nothing recorded",
     "GET /api/helpdesk/tickets/{tid}/attachments/{eid}": "a ticket without a screenshot",
@@ -621,7 +634,7 @@ IDS = {"submissions": SUB_B, "saved-cars": SUB_B, "views": SUB_B, "actuals": SUB
        "valuation": "FB-P-000001", "queries": "1", "addresses": "8.8.8.8", "{action}": "sign-out", "diagnostics": "operations"}
 IDS.update(dict.fromkeys((  # admins only, and turned away by role before anything is looked up
     "public-submissions", "custom", "{entity_id}", "verification-documents", "deliveries", "documents", "trash", "incidents",
-    "operator-actions", "findings", "recon-research", "reward-redemptions", "switches", "entries", "requests"), "none"))
+    "operator-actions", "findings", "recon-research", "reward-redemptions", "switches", "entries", "requests", "payments"), "none"))
 # What each required part of a query is asked for: dealership B again, where it names a record.
 QUERY = {"ids": SUB_B, "id": SUB_B, "dealership_id": "DB", "make": "VW", "model": "Polo", "year": 2020, "source": "autotrader",
          "mode": "notes", "kind": "id", "panel": "Bonnet", "revision": 1, "condition_revision": 0,
@@ -668,6 +681,8 @@ BODIES = {
     "POST /api/admin/trash/{trash_id}/purge": {"reason": "Access test"},
     "PATCH /api/cover/saved-searches/{sid}": {"alerts": True},
     "POST /api/admin/regional-managers": {"group_id": "G", **{k: PERSON[k] for k in ("first_name", "last_name", "email")}},
+    "POST /api/admin/regional-managers/{user_id}/invitation": {"scope_version": 0},
+    "PUT /api/admin/regional-managers/{user_id}/email": {"email": PERSON["email"], "scope_version": 0},
     "POST /api/helpdesk/staff": {**PERSON, "role": "helpdesk_agent"},
 }
 

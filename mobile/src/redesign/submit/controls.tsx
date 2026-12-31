@@ -22,13 +22,15 @@ type SelectProps<T extends string | number> = {
   leadingIcon?: React.ReactNode;
   controlRef?: (control: View | HTMLSelectElement | null) => void;
   value: T | null; options: T[]; onChange: (v: T) => void; title: string; placeholder?: string; disabled?: boolean; testID?: string;
+  /** How a value reads, where that isn't the value itself. */
+  formatter?: (v: T) => string;
 };
 
 /** The sand chevron the prototype draws on its selects. */
 const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C7B9A6' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 14px center no-repeat`;
 
 /** `.input select`: a browser select on the web; a bottom-sheet wheel on the phone. 52 high (44 on desktop). */
-export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID, leadingIcon, controlRef }: SelectProps<T>) {
+export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID, leadingIcon, controlRef, formatter = String }: SelectProps<T>) {
   const desk = useDesk();
   const info = React.useContext(FieldInfo);
   const [open, setOpen] = useState(false);
@@ -50,21 +52,22 @@ export function Select<T extends string | number>({ value, options, onChange, ti
         },
       },
       value == null ? <option value="">{placeholder}</option> : null,
-      ...options.map((o) => <option key={String(o)} value={String(o)} style={{ background: C.ink }}>{String(o)}</option>),
+      ...options.map((o) => <option key={String(o)} value={String(o)} style={{ background: C.ink }}>{formatter(o)}</option>),
     );
     if (!leadingIcon) return select;
     return <View style={{ justifyContent: "center" }}>{select}<View pointerEvents="none" style={{ position: "absolute", left: 14 }}>{leadingIcon}</View></View>;
   }
+  const shown = value == null ? placeholder : formatter(value);
   return (
     <>
       <Pressable ref={controlRef} onPress={() => !disabled && setOpen(true)} testID={testID} accessibilityRole="button"
-        accessibilityLabel={info?.label ?? title} accessibilityHint={info?.error} accessibilityValue={{ text: String(value ?? placeholder) }}
+        accessibilityLabel={info?.label ?? title} accessibilityHint={info?.error} accessibilityValue={{ text: shown }}
         style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }, leadingIcon ? { minHeight: 44, borderColor: C.fog, borderRadius: 9 } : null, info?.error && { borderColor: C.red }]}>
         {leadingIcon}
-        <Text numberOfLines={1} style={[TYPE.textMd, { flex: 1, color: value == null ? C.dusk : C.white }]}>{value ?? placeholder}</Text>
+        <Text numberOfLines={1} style={[TYPE.textMd, { flex: 1, color: value == null ? C.dusk : C.white }]}>{shown}</Text>
         {disabled ? null : <NavIcon name="down" size={16} color={C.sand} />}
       </Pressable>
-      <WheelPicker visible={open} title={title} options={options} value={value} onSelect={onChange} onClose={() => setOpen(false)} />
+      <WheelPicker visible={open} title={title} options={options} value={value} formatter={formatter} onSelect={onChange} onClose={() => setOpen(false)} />
     </>
   );
 }

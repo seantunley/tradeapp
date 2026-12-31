@@ -109,6 +109,39 @@ def test_accept_into_existing_dealership_and_name_clash(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_accept_with_a_corrected_email_and_dealership_name(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        ref = await _application(db, email="jacques@platwheels.co.zq", dealership="Platnum Wheels")
+        path = f"/api/admin/onboarding/{ref}/accept"
+        for wrong in ({"email": "not an address"}, {"dealership": "P"}, {"dealership": "Two\nLines"}, {"dealership": "<b>Bold</b>"}):
+            assert (await api.post(path, headers=admin, json=wrong)).status_code == 422, wrong
+        # The corrected address and name meet the same checks as the application's own.
+        taken = await api.post(path, headers=admin, json={"email": "A@example.com"})
+        clash = await api.post(path, headers=admin, json={"dealership": "a motors"})
+        assert taken.status_code == 409 and "already has an account" in taken.json()["detail"]
+        assert clash.status_code == 409 and clash.json()["dealership_id"] == "DA"
+        row = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert (row["status"], row["email"], row["dealership"]) == ("new", "jacques@platwheels.co.zq", "Platnum Wheels")
+        done = await api.post(path, headers=admin, json={"email": " Jacques@platwheels.co.za ", "dealership": "Platinum Wheels"})
+        assert done.status_code == 200, done.text
+        assert done.json()["user"]["email"] == "jacques@platwheels.co.za" and done.json()["dealership"]["name"] == "Platinum Wheels"
+        user = await db.users.find_one({"id": done.json()["user"]["id"]}, {"_id": 0})
+        assert user["email"] == "jacques@platwheels.co.za" and user["company_info"]["company_name"] == "Platinum Wheels"
+        row = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert (row["email"], row["dealership"]) == ("jacques@platwheels.co.za", "Platinum Wheels")
+        [event] = await db.audit_events.find({"event": "application.accepted"}, {"_id": 0}).to_list(None)
+        assert event["details"]["corrected"] == ["dealership", "email"] and "platwheels" not in str(event).lower()
+        # Sent back as they were, nothing counts as corrected.
+        same = await _application(db, email="Same@example.com", dealership="Same Motors")
+        await api.post(f"/api/admin/onboarding/{same}/accept", headers=admin, json={"email": "same@example.com", "dealership": "Same Motors"})
+        [event] = await db.audit_events.find({"event": "application.accepted", "entity_id": same}, {"_id": 0}).to_list(None)
+        assert "corrected" not in event["details"]
+
+    run(monkeypatch, scenario)
+
+
 def test_decline_records_the_reason_and_creates_nothing(monkeypatch):
     async def scenario(api, tokens, db):
         await _prepare(monkeypatch, db)
@@ -125,6 +158,52 @@ def test_decline_records_the_reason_and_creates_nothing(monkeypatch):
         assert await db.users.count_documents({}) == 3 and await db.dealerships.count_documents({}) == 2
         assert (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={})).status_code == 404
         assert ref not in (await api.get("/api/admin/dealer-directory/applications", headers=admin)).text
+
+    run(monkeypatch, scenario)
+
+
+def test_a_declined_application_is_listed_apart_and_reopened_whole(monkeypatch):
+    import notifications
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        sent = []
+
+        async def ready(channel):
+            return True
+
+        async def notify(event, *, key, **kw):
+            sent.append((event, key))
+            return key
+
+        monkeypatch.setattr(notifications, "ready", ready)
+        monkeypatch.setattr(notifications, "notify", notify)
+        await docstore.prepare(db, notifications.TABLES)
+        admin, listing = auth(tokens["admin"]), "/api/admin/dealer-directory/applications"
+        ref = await _application(db)
+        before = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        path = f"/api/admin/onboarding/{ref}"
+        assert (await api.post(path + "/reopen", headers=admin)).status_code == 404  # it is open
+        await api.post(path + "/decline", headers=admin, json={"reason": "No such dealer"})
+        [shown] = (await api.get(listing + "?status=declined", headers=admin)).json()["applications"]
+        assert (shown["id"], shown["status"], shown["decline_reason"]) == (ref, "declined", "No such dealer") and shown["decided_at"]
+        assert (await api.post(path + "/reopen")).status_code == 401
+        assert (await api.post(path + "/reopen", headers=auth(tokens["a"]))).status_code == 403
+        codes = [r.status_code for r in await asyncio.gather(*(api.post(path + "/reopen", headers=admin) for _ in range(2)))]
+        assert sorted(codes) == [200, 404]
+        after = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert after.pop("reopened_at") and after == before  # nothing it said was lost, and its purge date stays
+        assert (await api.get(listing + "?status=declined", headers=admin)).json()["applications"] == []
+        assert [a["id"] for a in (await api.get(listing, headers=admin)).json()["applications"]] == [ref]
+        # Declined again: the applicant is told again, not matched to the first email's key.
+        await api.post(path + "/decline", headers=admin, json={"reason": "Still no"})
+        assert [e for e, _ in sent] == ["application_declined"] * 2 and len({k for _, k in sent}) == 2
+        # Past its purge date it is neither listed nor reopened, even before the daily purge deletes it.
+        await db.access_requests.update_one({"id": ref}, {"$set": {"purge_at": "2026-01-01T00:00:00+00:00"}})
+        assert (await api.get(listing + "?status=declined", headers=admin)).json()["applications"] == []
+        assert (await api.post(path + "/reopen", headers=admin)).status_code == 404
+        named = [e["event"] for e in await db.audit_events.find({"op": "event"}, {"_id": 0, "event": 1}).to_list(None)]
+        assert named.count("application.reopened") == 1
 
     run(monkeypatch, scenario)
 

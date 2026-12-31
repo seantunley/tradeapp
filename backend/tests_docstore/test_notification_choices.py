@@ -55,7 +55,8 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
     # Every push has its own switch (#1282): nothing is sent "always".
     assert not any(meta.get("always") for meta in first["catalog"].values())
     assert first["catalog"]["cover_lost"]["channels"] == first["catalog"]["cover_accepted"]["channels"] == ["push", "email"]
-    assert first["catalog"]["valuation_declined"]["channels"] == first["catalog"]["outside_reply"]["channels"] == ["push"]
+    assert first["catalog"]["outside_reply"]["channels"] == ["push"]
+    assert "valuation_declined" not in first["catalog"]  # nothing sends it any more (#1614)
     assert first["catalog"]["weekly_summary"]["linked"] is True
     assert out["put"]["email"] == {"cover_offer_received": False, **both}
     assert out["put"]["preferences"]["cover_offer_received"] is True

@@ -138,7 +138,7 @@ const home = [organization, { "@type": "WebSite", "@id": `${SITE}/#website`, nam
   "@type": "SoftwareApplication", name: "TradeApp", url: `${SITE}/`, applicationCategory: "BusinessApplication", operatingSystem: "Any, in a web browser", publisher: { "@id": organization["@id"] },
   audience: { "@type": "BusinessAudience", audienceType: "Motor dealers in South Africa" },
   description: "Get cover on a trade-in, give cover on cars you want to buy, inspect a car by voice with Ava, and hand over a digitally sealed Trust Report.",
-  offers: { "@type": "Offer", price: MONTHLY, priceCurrency: "ZAR", priceSpecification: { "@type": "UnitPriceSpecification", price: MONTHLY, priceCurrency: "ZAR", unitCode: "MON" } },
+  offers: { "@type": "Offer", price: MONTHLY, priceCurrency: "ZAR", priceSpecification: { "@type": "UnitPriceSpecification", price: MONTHLY, priceCurrency: "ZAR", unitCode: "MON", valueAddedTaxIncluded: true } },
 }];
 const plain = html => html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 function facts(name, title, path, html) {
@@ -179,7 +179,7 @@ if (production && drafts.length) {
 // Every crawler may read the site. A preview says noindex instead, which a crawler can only see if it's let in.
 await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\n${production ? `\nSitemap: ${SITE}/sitemap.xml\n` : ""}`);
 await writeFile(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${published.map(({ url, updated }) => `<url><loc>${url}</loc>${updated ? `<lastmod>${updated}</lastmod>` : ""}</url>`).join("")}</urlset>\n`);
-await writeFile(join(dist, "llms.txt"), `# TradeApp\n\n> ${organization.description}\n\n${home[2].description} It costs ${price} a month.\n\n## Pages\n\n${published.map(({ url, title, about }) => `- [${title}](${url}): ${about}`).join("\n")}\n`);
+await writeFile(join(dist, "llms.txt"), `# TradeApp\n\n> ${organization.description}\n\n${home[2].description} It costs ${price} a month per dealership, VAT included.\n\n## Pages\n\n${published.map(({ url, title, about }) => `- [${title}](${url}): ${about}`).join("\n")}\n`);
 await mkdir(join(dist, ".well-known"));
 await writeFile(join(dist, ".well-known/security.txt"), `Contact: mailto:${CONTACT.email}\nExpires: ${SECURITY_CONTACT_UNTIL}T00:00:00.000Z\nPreferred-Languages: en, af\nCanonical: ${SITE}/.well-known/security.txt\n`);
 if (interim) {

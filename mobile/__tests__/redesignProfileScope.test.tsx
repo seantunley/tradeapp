@@ -47,6 +47,13 @@ describe("Profile company details per dealership", () => {
     expect(b.result.current.canEdit).toBe(true);
   });
 
+  it("sends only what staff may change when a manager's fields are locked (#1613)", async () => {
+    const a = await renderHook(() => useDetails("DA", false));
+    await reply(mockCalls[0], dealership("DA"));
+    await act(async () => { void a.result.current.saveInvoiceDetails(); });
+    expect(Object.keys(JSON.parse(mockCalls[1].init.body)).sort()).toEqual(["contact_person", "contact_phone", "website"]);
+  });
+
   it("closes the editor and drops the edits on a switch", async () => {
     const a = await renderHook(() => useDetails("DA"));
     await reply(mockCalls[0], dealership("DA"));

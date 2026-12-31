@@ -37,7 +37,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }, cues?: LocalCues) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
-  context?: InspectionResumeContext, mode: InspectionMode = "guided", capture?: Capture): Promise<VoiceConnection> {
+  context?: InspectionResumeContext, mode: InspectionMode = "guided", capture?: Capture,
+  vehicle?: { year: number | null; make: string | null; model: string | null }): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
     throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
@@ -145,13 +146,13 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
           acknowledging = true;
           void apiFetch("/api/inspection/voice/ready", {
             method: "POST", generation, signal: local.signal, body: JSON.stringify({ ticket }),
-          }).then(() => {
+          }).then(ack => {
             if (!closed && !stopping) {
+              // A silent instruction, never spoken commentary. Let the dealer take the first turn.
+              if (!dealerHasSpoken && !context && ["Good morning", "Good afternoon", "Good evening"].includes(ack?.salutation))
+                photoUpdate("Only if greeted, use the salutation “" + ack.salutation + "” in the dealer’s language. Wait silently.");
+              media?.getTracks().forEach(track => { track.enabled = !photoPaused; });
               listening = true; clearTimeout(timer); onStatus("listening");
-              // One audible ready signal for the passive mode, after server acknowledgement.
-              // Do not interrupt a dealer who has already begun dictating.
-              if (mode === "notes" && !dealerHasSpoken && !photoPaused && document.visibilityState === "visible")
-                photoUpdate(context?.history.length ? "I'm here, listening again." : "Hi, I'm Ava, your automotive valuation assistant. I'm listening. Take your time.", true);
             }
           }).catch(() => {
             if (!closed && !stopping) ended("The voice connection expired before it was ready. Try again.");
@@ -179,7 +180,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     const stream = media;
     if (recording && !await waitForVoice(recording.ready, local.signal, 5000, "Audio recording could not start."))
       throw new VoiceStartupError("Audio recording could not start. Try again or continue manually.");
-    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+    stream.getTracks().forEach(track => { track.enabled = false; pc.addTrack(track, stream); });
     const offer = await waitForVoice(pc.createOffer(), local.signal, 8000, "Could not prepare the voice connection. Try again.");
     await waitForVoice(pc.setLocalDescription(offer), local.signal, 8000, "Could not prepare the voice connection. Try again.");
     await new Promise<void>((resolve, reject) => {
@@ -192,7 +193,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (local.signal.aborted) cancel(); else check();
     });
     const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
-      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, local_cues: true, ...(context ? { context } : {}) })
+      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, local_cues: true, personalise: true,
+        ...(vehicle ? { vehicle: { year: vehicle.year, make: vehicle.make, model: vehicle.model } } : {}), ...(context ? { context } : {}) })
     }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
     if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string")

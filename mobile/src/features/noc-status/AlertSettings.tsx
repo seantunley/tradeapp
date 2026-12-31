@@ -76,7 +76,7 @@ export function AlertSettings({ bare }: { bare?: boolean }) {
                   {state === "off-on-server" ? "Browser push isn't set up on this server yet." : deviceLine(state)}
                 </Text>
               </View>
-              {state === "default" ? <Button testID="noc-device-on" variant="primary" label="Turn on" loading={busy} onPress={turnOn}
+              {state === "default" || state === "off" ? <Button testID="noc-device-on" variant="primary" label="Turn on" loading={busy} onPress={turnOn}
                 accessibilityLabel="Turn on push notifications for this device" /> : null}
             </View>
           ) : null}

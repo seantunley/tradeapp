@@ -51,11 +51,12 @@ export type ReportSupport = Pick<VinLinkedReportsCardProps, "isBimmerSupported" 
 
 /** The VIN reports a vehicle can have, by make and VIN. Aug 2026: Lightstone Verification / Repair and CarVertical
  *  were removed from the catalog (never wired to a real API); historical orders still render via ReportModals.tsx. */
-export function availableReportTypes(sub: Pick<Submission, "vin">, s: ReportSupport): ReportOrder["type"][] {
+export function availableReportTypes(sub: Pick<Submission, "vin" | "report_orders">, s: ReportSupport): ReportOrder["type"][] {
   const types: ReportOrder["type"][] = [];
   if (s.isBimmerSupported) types.push("bmw_options");
   if (s.isMbSupported) types.push("mb_options");
-  if (s.isOutvinSupported) types.push("outvin_spec");
+  // A report already ordered stays when its make is no longer offered (#1601).
+  if (s.isOutvinSupported || sub.report_orders?.some((r) => r.type === "outvin_spec")) types.push("outvin_spec");
   if (s.isLandroverSupported) types.push("landrover_osh");
   if (s.isPorscheSupported) types.push("porsche_vin");
   if (s.isFerrariSupported) types.push("ferrari_vin");
@@ -71,7 +72,7 @@ export type VinLinkedReportsCardProps = {
   isMbSupported: boolean;
   isOutvinSupported: boolean;
   /** Dynamic label rewritten per-submission: "<Make> Factory Options"
-      (e.g. "Volkswagen Factory Options"). Falls back to the generic
+      (e.g. "Toyota Factory Options"). Falls back to the generic
       catalog name if not supplied. */
   outvinReportLabel?: string;
   isLandroverSupported: boolean;

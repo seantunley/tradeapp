@@ -52,7 +52,8 @@ jest.mock("@/src/api", () => ({
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "group", name: "A Group", kind: "group", size: 1 }] };
     if (path.startsWith("/api/admin/people?role=network")) return {
       total: 2, people: [
-        { id: "lost", name: "Former user", email: "lost@example.com", base: "Deleted dealership", destinations: [] },
+        { id: "lost", name: "Former user", email: "lost@example.com", base: "Deleted dealership", destinations: [], dealership_id: "gone",
+          status: "active", office: false, mode: "none", direct: [], provinces: [] },
         { id: "d1", name: "Dealer User", email: "d@example.com", status: "active", dealership_id: "a", office: false, mode: "none", direct: [], provinces: [], base: "A Motors", destinations: [{id: "group", name: "A Group", kind: "group"}] },
       ] };
     if (path.startsWith("/api/admin/people?")) return {
@@ -69,6 +70,9 @@ jest.mock("@/src/api", () => ({
       dealership_id: mockSummary === "moved" ? "elsewhere" : "a",
       dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
       company_info: { company_name: "A Motors", company_address: "" }, ...mockDealer } };
+    if (path === "/api/admin/dealers/lost/summary") return { dealer: { id: "lost", email: "lost@example.com", active: true, submission_count: 0,
+      dealership_id: "gone", dealership: null, dealer_info: { first_name: "Former", last_name: "User" }, company_info: {} } };
+    if (path.startsWith("/api/admin/dealer-directory?")) return { dealerships: [{ id: "b", name: "B Motors", province: "Gauteng" }], next_after: null };
     if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
     if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
     if (path === "/api/admin/dealers/d1/archive" || path === "/api/admin/dealers/d1/restore") return {};
@@ -79,6 +83,7 @@ jest.mock("@/src/api", () => ({
       throw mockError("Confirm with your passkey or authenticator code", 403, { step_up: "mfa" });
     }
     if (method !== "GET" && mockRefuse) throw mockError(mockRefuse, 409);
+    if (path === "/api/admin/dealers/lost/move") return { status: "moved" };
     if (path === "/api/admin/users/d1/mfa") return { ok: true, passkeys_removed: 1 };
     if (path === "/api/admin/regional-managers") return { id: "r1", email: "r@example.com", scope_version: 0, invitation_sent: true };
     if (path === "/api/admin/users/r1/regional-scope") return { scope_version: 1 };
@@ -274,11 +279,31 @@ describe("cockpit Accounts", () => {
     });
   });
 
-  test("finding a person opens their page, and someone without a dealership can't be opened", async () => {
+  test("someone whose dealership was deleted can be found, opened and moved to another (#1612)", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("accounts-find-person"));
+    await fireEvent.press(await screen.findByLabelText("Open Former user"));
+    expect(await screen.findByText(/dealership no longer exists.*Move them to another dealership/)).toBeTruthy();
+    expect(screen.queryByText(/ask support/)).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("person-move").props.accessibilityState?.disabled ?? false).toBe(false));
+    await fireEvent.press(screen.getByTestId("person-move"));
+    const dialog = within(await screen.findByTestId("person-move-confirm-dialog"));
+    expect(dialog.getByText(/Manager and Give Cover are switched off/)).toBeTruthy();
+    expect(screen.getByTestId("person-move-confirm").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(dialog.getByLabelText("Search dealerships by name"), "b mo");
+    await fireEvent.press(await screen.findByTestId("dealership-pick-b"));
+    mockStepUpNeeded = true; // a fresh sign-in check, then the same move
+    await fireEvent.press(screen.getByTestId("person-move-confirm"));
+    await fireEvent.press(await screen.findByTestId("mock-step-up-done"));
+    await waitFor(() => expect(screen.queryByTestId("person-page")).toBeNull());
+    expect(mockCalls.filter(c => c.path === "/api/admin/dealers/lost/move").map(c => c.body))
+      .toEqual(Array(2).fill({ dealership_id: "b", from_dealership_id: "gone" }));
+  });
+
+  test("finding a person opens their page", async () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("accounts-find-person"));
     expect(await screen.findByText("Deleted dealership")).toBeTruthy();
-    expect(screen.getByLabelText("Open Former user").props.accessibilityState).toMatchObject({ disabled: true });
     const field = screen.getByLabelText("Search by name or email");
     await fireEvent.changeText(field, "d@example.com");
     await waitFor(() => expect(mockCalls.some(c => c.path.includes("role=network") && c.path.includes("q=d%40example.com"))).toBe(true));

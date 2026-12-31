@@ -5,10 +5,12 @@
  *
  * Behaviour and wording are the classic screen's (SupplierListSection, retired): the list is the dealership's
  * (GET /api/suppliers); managerial users add, edit and delete (POST, PUT, DELETE /api/suppliers), and the server
- * enforces the same rule; everyone else on the dealership reads. A deleted supplier stays on the PDFs it is already on.
+ * enforces the same rule; everyone else on the dealership reads. A deleted supplier stays on the PDFs it is already on,
+ * and a manager can restore it from Show deleted, as External dealers does with its archive (#1613).
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Archive from "lucide-react-native/icons/archive";
 import Wrench from "lucide-react-native/icons/wrench";
 import Trash from "lucide-react-native/icons/trash-2";
 import Disc from "lucide-react-native/icons/disc-3";
@@ -34,7 +36,7 @@ import { useScopeKey } from "../useScopeKey";
 import { ReconManagement } from "../recon/management/Entry";
 
 export type Supplier = { id: string; name: string; contact_name?: string | null; contact_phone?: string | null; categories: string[] };
-type List = { suppliers?: Supplier[]; categories?: string[] };
+type List = { suppliers?: Supplier[]; categories?: string[]; deleted: boolean };
 
 /** Managerial users edit the list (the server's rule); an admin never edits it here (the classic screen's rule). */
 export const canEditSuppliers = (u: User | null | undefined) => !!(u?.is_manager ?? u?.is_pricing_agent) && u?.role !== "admin";
@@ -47,7 +49,10 @@ function Screen() {
   const desk = useDesk();
   const dialog = useDialog();
   const canEdit = canEditSuppliers(user);
-  const { data, error, reload } = useScopedLoad<List>((signal) => apiFetch("/api/suppliers", { signal }));
+  const [deleted, setDeleted] = useState(false); // the deleted ones, read only when a manager asks for them
+  const { data: loaded, error, reload } = useScopedLoad<List>(async (signal) =>
+    ({ ...await apiFetch("/api/suppliers" + (deleted ? "?deleted=true" : ""), { signal }), deleted }), { requestKey: String(deleted) });
+  const data = loaded?.deleted === deleted ? loaded : null; // never the other list while this one loads
   // The list as loaded, with this screen's own adds, edits and deletes on top until the next load replaces it.
   const [list, setList] = useState<Supplier[] | null>(null);
   const [seen, setSeen] = useState<List | null>(null);
@@ -60,6 +65,7 @@ function Screen() {
   const [nameError, setNameError] = useState<string | undefined>();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  const switchDeleted = () => { setDeleted(!deleted); setQuery(""); setCategory(null); };
   const [saving, setSaving] = useState(false);
   const flight = useRef(false);
   const deleting = useRef(new Set<string>()); // a supplier's delete runs once, however often it is pressed
@@ -114,7 +120,7 @@ function Screen() {
     try {
       const yes = await dialog.confirm({
         title: "Delete supplier?", confirmLabel: "Delete", destructive: true,
-        message: `Remove "${s.name}" from your supplier list? Suppliers already assigned to a valuation's recon lines stay on those PDFs.`,
+        message: `Remove "${s.name}" from your supplier list? You can restore it later. Suppliers already assigned to a valuation's recon lines stay on those PDFs.`,
       });
       if (!yes || !still(gen)) return;
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
@@ -129,12 +135,31 @@ function Screen() {
     }
   };
 
+  const restore = async (s: Supplier) => {
+    if (deleting.current.has(s.id)) return;
+    deleting.current.add(s.id);
+    const gen = begin();
+    try {
+      await apiFetch(`/api/suppliers/${s.id}/restore`, { method: "POST" });
+      if (!still(gen)) return;
+      setList((prev) => (prev ?? []).filter((x) => x.id !== s.id));
+      reload();
+      toast.success("Supplier restored", `${s.name} is back in your suppliers.`);
+    } catch (e: any) {
+      if (still(gen)) toast.error("Couldn't restore the supplier", e);
+    } finally {
+      deleting.current.delete(s.id);
+    }
+  };
+
   const state = list == null ? (
     error ? (
       <Empty text="Couldn't load your suppliers." testID="suppliers-error">
         <Btn small label="Retry" onPress={reload} testID="suppliers-retry" />
       </Empty>
     ) : <Empty text="Loading your suppliers…" />
+  ) : !list.length && deleted ? (
+    !desk ? <DirectoryEmpty supplier title="No deleted suppliers" hint="Suppliers you delete will appear here." /> : <Empty text="No deleted suppliers." />
   ) : !list.length ? (
     <View testID="suppliers-empty">
       {!desk ? <DirectoryEmpty supplier title="No suppliers yet" hint={canEdit
@@ -152,7 +177,9 @@ function Screen() {
     { key: "name", label: "Supplier", flex: 1.25, sortValue: supplier => supplier.name, render: supplier => supplier.name },
     { key: "service", label: "Categories of work", flex: 1.5, sortValue: supplier => supplier.categories.join(" ? "), render: supplier => supplier.categories.join(" · ") || "—" },
     { key: "contact", label: "Contact", sortValue: supplier => supplier.contact_name || supplier.contact_phone, render: supplier => [supplier.contact_name, supplier.contact_phone].filter(Boolean).join(" · ") || "—" },
-    ...(canEdit ? [{ key: "act", label: "Actions", width: 151, align: "right" as const, render: (supplier: Supplier) => (
+    ...(canEdit ? [{ key: "act", label: "Actions", width: 151, align: "right" as const, render: (supplier: Supplier) => deleted ? (
+      <Btn small label="Restore" onPress={() => { void restore(supplier); }} accessibilityLabel={`Restore ${supplier.name}`} testID={`supplier-restore-${supplier.id}`} />
+    ) : (
       <View style={st.actions}>
         <Btn small label="Edit" onPress={() => openForm(supplier)} accessibilityLabel={`Edit ${supplier.name}`} testID={`supplier-edit-${supplier.id}`} />
         <Btn small kind="danger" label="Delete" onPress={() => { void remove(supplier); }} accessibilityLabel={`Delete ${supplier.name}`} testID={`supplier-delete-${supplier.id}`} />
@@ -165,8 +192,9 @@ function Screen() {
           ? "Shared across your dealership. Choose one when you add their quote under Recon costs, or record a repair invoice on a car after its deal."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
         right={canEdit ? <View style={p.row}>
+          <Btn small kind="link" label={deleted ? "Show active" : "Show deleted"} onPress={switchDeleted} testID="suppliers-deleted" />
           <ReconManagement />
-          <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" />
+          {!deleted ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
         </View> : null}
         style={desk ? { maxWidth: 1100 } : null} />;
   return (
@@ -183,7 +211,7 @@ function Screen() {
               </Chips>
             } />
           </PageControls>
-          <DTable label="Recon suppliers" testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
+          <DTable label={deleted ? "Deleted suppliers" : "Recon suppliers"} testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
             empty={list?.length ? <Empty text="No suppliers match these filters." /> : state} />
         </>
       ) : <>
@@ -192,10 +220,10 @@ function Screen() {
         {canEdit ? <ReconManagement /> : null}
         <View style={p.row}>
           <View style={[p.row, p.grow]}>
-            <Text accessibilityRole="header" style={p.sub}>Suppliers</Text>
+            <Text accessibilityRole="header" style={p.sub}>{deleted ? "Deleted suppliers" : "Suppliers"}</Text>
             {list ? <Text style={st.count}>{shown.length}</Text> : null}
           </View>
-          {canEdit ? <AddContact supplier onPress={() => openForm(null)} /> : null}
+          {canEdit && !deleted ? <AddContact supplier onPress={() => openForm(null)} /> : null}
         </View>
         {list?.length ? <DirectorySearch value={query} change={setQuery} label="Search suppliers" testID="suppliers-search" /> : null}
         {category ? <Btn small kind="graphite" icon="x" label={category} accessibilityLabel="Clear service filter"
@@ -224,7 +252,8 @@ function Screen() {
                       <Text style={[TYPE.textXs, { color: mint }]}>{c}</Text>
                     </Pressable>) : <Text style={p.meta}>No categories set</Text>}
                   </View>
-                  {canEdit ? <>
+                  {canEdit && deleted ? <Btn small kind="graphite" label="Restore" onPress={() => { void restore(s); }}
+                    accessibilityLabel={`Restore ${s.name}`} testID={`supplier-restore-${s.id}`} /> : canEdit ? <>
                     <Btn small kind="graphite" label="Edit" icon="edit" iconColor={mint} onPress={() => openForm(s)}
                       accessibilityLabel={`Edit ${s.name}`} testID={`supplier-edit-${s.id}`} />
                     <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${s.name}`} testID={`supplier-delete-${s.id}`}
@@ -237,7 +266,13 @@ function Screen() {
             </View>;
           }))}
         </View>
-        {canEdit && list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
+        {canEdit ? <Pressable accessibilityRole="button" testID="suppliers-deleted" onPress={switchDeleted}
+          style={({ pressed }) => [p.row, st.archive, pressed && { backgroundColor: HOME.base }]}>
+          {deleted ? <NavIcon name="back" color={mint} size={18} /> : <Archive color={mint} size={18} />}
+          <Text style={[p.label, p.grow]}>{deleted ? "Show active" : "Show deleted"}</Text>
+          {deleted ? null : <NavIcon name="chevron" color={HOME.hint} size={17} />}
+        </Pressable> : null}
+        {canEdit && !deleted && list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
           <NavIcon name="info" color={HOME.hint} size={16} />
           <Text style={[p.meta, p.grow]}>Choose a supplier when you add their quote under Recon costs, or record a repair invoice on a car after its deal.</Text>
         </View> : null}
@@ -289,6 +324,7 @@ const st = StyleSheet.create({
   service: { maxWidth: "100%", minHeight: 40, justifyContent: "center", paddingHorizontal: 8, backgroundColor: C.greenTint,
     borderRadius: 9, borderWidth: 1, borderColor: "transparent" },
   actions: { flexDirection: "row", gap: 8, flexShrink: 0 },
+  archive: { minHeight: 52, paddingHorizontal: 14, borderWidth: 1, borderColor: HOME.edge, borderRadius: 13, backgroundColor: HOME.panel },
   form: { gap: 14, marginTop: 8, marginBottom: 4 },
   two: { flexDirection: "row", gap: 12 },
   one: { gap: 14 },

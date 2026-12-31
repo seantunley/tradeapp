@@ -226,7 +226,7 @@ Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../
 | service_record | Optional (#1569): `interval_km`, `done` (the services in the service book) and, when the first service isn't at the interval, `first_km`, all in km. Null when skipped. No table, index or migration |
 | paint_evidence, paint_quality, accident_damage, accident_damage_types, rim_size | Conditional damage attributes |
 | reconditioning_items, reconditioning_total_zar | Embedded lines, category/label, amount_zar, photo references; rounded sum |
-| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state; legacy boolean mirrors active |
+| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state, null when not answered; the legacy boolean is true for active, false for expired and null when not answered (#1613). Cars saved before that can hold false for a warranty nobody answered |
 | mileage, body_type, extras_fitted, extras_other, marked_panels | Validated extras and panel data; unseen excludes panels |
 | photos, thumbnail | Original/display manifest or legacy inline; lists must use small thumbnail |
 | status, price, price_notes, priced_at, market_analysis, market_analysis_at, tyre_estimate, tyre_estimate_at | Pricing and analysis, initially pending/null in builder; valuation adapter applies final fields |
@@ -362,7 +362,7 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). Since #1499 a catalogue change reads the stored hidden makes and models and writes them back in one transaction under the `makes-catalogue` lock, so `catalogue_settings` moved to TX_COLLECTIONS in the same way. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). `billing_state` moved the same way (#1615): reversing a payment and an admin's lift of a hold change, in their own transaction, what the daily billing run recorded for an invoice. Since #1499 a catalogue change reads the stored hidden makes and models and writes them back in one transaction under the `makes-catalogue` lock, so `catalogue_settings` moved to TX_COLLECTIONS in the same way. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
 
 ### Separating schema ownership from runtime access
 
@@ -760,9 +760,13 @@ No table, index or new field. The save ([condition route](../../backend/routes/s
 
 The first admin account that startup creates in an empty database is labelled "TradeApp". Tables, indexes and existing rows are unchanged, so no owner job is needed.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 No table or index changes and nothing is backfilled. A new car's row gains one small value, `loaded_location` (about 120 bytes), written in the insert that saves the car, so there is no extra statement. An edited car copies it from the version it replaces.
+
+## Moving people and correcting applications (#1612)
+
+No table or index was added or changed. [The move](../../backend/routes/admin_dealers.py) sets `users.dealership_id`, `company_info`, the permission flags and `sa_id_number_enc`, raises `scope_version`, removes the group links that no longer fit, and gives the person's own `submissions`, `stock_items` and `vin_report_orders` rows without a `dealership_id` the old one. `access_requests` gains `reopened_at`; an accepted application may hold a corrected `email` and `dealership`. Deal outcomes and VIN reports add the dealership to reads that already used the person's id, so they read the same rows or fewer.
 
 ## Revision history
 

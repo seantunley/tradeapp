@@ -8,7 +8,7 @@ import { Sheet } from "../../Sheet";
 import { Select } from "../../submit/controls";
 import { C, useDesk } from "../../tokens";
 import { Btn, Field, Labelled } from "../../ui";
-import { type Draft, type Editor, type Invoices, type Rates, initialForm, input, needsVehicle, workName } from "./contract";
+import { type Draft, type Editor, type Invoices, type Rates, initialForm, input, needsVehicle, workName, workshops } from "./contract";
 
 const sources = { dealer: "Dealership rate", supplier: "Verified supplier quote" };
 const repairers = { independent: "Independent", approved: "Manufacturer-approved" };
@@ -93,7 +93,7 @@ export function CostEditor({ edit, path, generation, saved, cancel, reload }: Pr
     </Labelled>;
   }
   const supplierNames = new Set<string>();
-  const supplierChoices = Object.fromEntries(book.suppliers.map(s => {
+  const supplierChoices = Object.fromEntries(workshops(edit).map(s => {
     let name = s.name;
     for (let n = 2; supplierNames.has(name) || name === "No supplier selected"; n++) name = s.name + " (" + n + ")";
     supplierNames.add(name);

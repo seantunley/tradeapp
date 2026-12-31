@@ -37,7 +37,7 @@ sequenceDiagram
 
 ### Service boundary
 
-`backend/routes/inspection_recordings.py` requires an active dealer in the selected dealership. View-all access is excluded. Fetching, updating or deleting a recorded draft requires the original user acting at the same dealership. Upload requires the development inspection feature. Reading a saved recording uses current authorisation independently of the AI provider key.
+`backend/routes/inspection_recordings.py` requires an active dealer in the selected dealership. View-all access is excluded. Listing, fetching, updating or deleting a recorded draft requires the original user acting at the same dealership. A draft restored from the trash, with or without a recording, follows the same rule for the dealership it was put there from (#1612). Upload requires the development inspection feature. Reading a saved recording uses current authorisation independently of the AI provider key.
 
 | Request | Access and result |
 | --- | --- |

@@ -116,6 +116,30 @@ let releasing: Promise<boolean> | null = null;
  *  person who signed in since. */
 const releasePendingPush = () => (releasing ??= releaseKept().finally(() => { releasing = null; }));
 
+/** Stop notifications on this device: at sign-out, so a shared phone stops receiving the previous user's, and from Turn
+ *  off in Profile (#1613). Uses the token and secret remembered at registration, whatever the permission or the session
+ *  is now. It is written down first and sent while the sign-out carries on (#1499): on a connection that hangs, the
+ *  account must not stay open on screen. If it can't be done now, it is retried at the next launch. A browser (#178) is
+ *  also unsubscribed, so nothing more arrives in it. */
+export async function releaseThisDevice(): Promise<void> {
+  const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
+  const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
+  if (deviceToken && deviceSecret) {
+    await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
+    void releasePendingPush();
+  } else if (deviceToken) {
+    // Registered by an older app version (no secret yet): release with the session while it is still valid.
+    await Promise.race([
+      apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
+        .catch(() => undefined),  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
+      new Promise((r) => setTimeout(r, OLD_RELEASE_MAX_MS)),
+    ]);
+  }
+  await storage.secureRemove(PUSH_DEVICE_KEY);
+  await storage.secureRemove(PUSH_SECRET_KEY);
+  if (Platform.OS === "web") void unsubscribeWebPush();
+}
+
 /** Bind this device to the person signed in, at every sign-in and start: the server stops sending to one that hasn't
  *  registered for 30 days. Also from Settings, once a phone allows notifications there. */
 export async function registerForPush(): Promise<void> {
@@ -306,27 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     dropUnfinished();
-    // Release this device, so a shared phone stops receiving the previous user's notifications. Uses the token and
-    // secret remembered at registration, whatever the permission or the session is now. It is written down first and
-    // sent while the sign-out carries on (#1499): on a connection that hangs, the account must not stay open on
-    // screen. If it can't be done now, it is retried at the next launch. A browser (#178) is also unsubscribed, so
-    // nothing more arrives in it.
-    const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
-    const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
-    if (deviceToken && deviceSecret) {
-      await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
-      void releasePendingPush();
-    } else if (deviceToken) {
-      // Registered by an older app version (no secret yet): release with the session while it is still valid.
-      await Promise.race([
-        apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-          .catch(() => undefined),  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
-        new Promise((r) => setTimeout(r, OLD_RELEASE_MAX_MS)),
-      ]);
-    }
-    await storage.secureRemove(PUSH_DEVICE_KEY);
-    await storage.secureRemove(PUSH_SECRET_KEY);
-    if (Platform.OS === "web") void unsubscribeWebPush();
+    await releaseThisDevice();
     setPasskeyOffer(false);
     try {
       await endSession();

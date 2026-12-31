@@ -100,3 +100,19 @@ def test_a_porsche_model_year_falls_in_the_years_the_model_was_built():
     # The rest is as before: the same models earlier, and an older 911 whose B and C really are 1981 and 1982.
     assert [year(v)[0] for v in ("WP0ZZZ99Z5S701234", "WP0ZZZ99Z9S701234", "WP0ZZZ99ZAS701234", "WP0ZZZ91ZBS101234",
                                  "WP0ZZZ91ZCS101234", "WP0ZZZ99ZDS101234")] == [2005, 2009, 2010, 1981, 1982, 2013]
+
+
+def test_the_makes_the_supplier_dropped_are_offered_nowhere():
+    """#1601: Volkswagen, Audi, Skoda and Seat; a report such a car already has stays in its Trust Report."""
+    from core import trust_sections
+    from core.report_catalog import REPORT_CATALOG
+    from routes.vin_reports import _available_for_make
+    from services.outvin_client import OUTVIN_SUPPORTED_MAKES
+    listed = {m.upper() for m in [*OUTVIN_SUPPORTED_MAKES, *REPORT_CATALOG["outvin_spec"]["supported_makes"]]}
+    assert not listed & {"VOLKSWAGEN", "VW", "AUDI", "SKODA", "SEAT"} and {"TOYOTA", "FORD", "KIA"} <= listed
+    for make in ("Volkswagen", "VW", "Audi", "Skoda", "SEAT"):
+        assert not {"outvin", "kredo_service_history"} & {r["id"] for r in _available_for_make(make)}, make
+    car = {"make_name": "Volkswagen", "vin": "WVWZZZ1KZAM123456"}
+    state = lambda orders: {r["code"]: r["state"] for r in trust_sections.view(car, orders, None)["sections"]}["spec"]  # noqa: E731
+    assert state([]) == "unavailable"
+    assert state([{"type": "outvin_spec", "status": "delivered", "result_data": {"status": "ok"}}]) == "included"

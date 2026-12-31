@@ -32,7 +32,7 @@ from typing import Any, Optional
 import docstore
 from billing import capture as billing_capture
 from core import business_events
-from core.tenancy import write_guard
+from core.tenancy import dealership_scope, in_scope, write_guard
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -236,10 +236,21 @@ def _summary(current: dict, row: dict) -> dict:
                                  "ownership_resumes_at", "ownership_next_check_at", "ownership_unconfirmed") if k in item}
 
 
-def _by_request(user_id: str, request_id: str) -> dict:
-    """The caller's order for one press: the order made for it, or the recent one it was answered with."""
-    return {"user_id": user_id, "$or": [{"request_id": request_id}, {"repeat_request_ids": request_id}]}
+async def _own(user: dict) -> dict:
+    """The caller's own orders, only those for a dealership they act for now: a person moved to another dealership
+    leaves the reports the old one paid for behind (#1612). An order from before dealerships is theirs alone."""
+    scope = await dealership_scope(user)
+    return {"user_id": user["id"], **({} if scope is None else {"dealership_id": {"$in": [*sorted(scope), None, ""]}})}
 
+
+async def _reads(user: dict, row: dict) -> bool:
+    """_own, for one order already read."""
+    return row.get("user_id") == user.get("id") and (not row.get("dealership_id") or await in_scope(user, row))
+
+
+async def _by_request(user: dict, request_id: str) -> dict:
+    """The caller's order for one press: the order made for it, or the recent one it was answered with."""
+    return {**await _own(user), "$or": [{"request_id": request_id}, {"repeat_request_ids": request_id}]}
 
 
 @router.post("/vin-reports/order")
@@ -307,7 +318,7 @@ async def order_vin_report(
     async with write_guard(dealer_id if current.get("role") == "dealer" else None, current):
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
-            replay = await db.vin_report_orders.find_one(_by_request(current["id"], payload.request_id), projection)
+            replay = await db.vin_report_orders.find_one(await _by_request(current, payload.request_id), projection)
             if replay and (replay.get("vin") != vin or replay.get("report_type") != entry["id"]):
                 raise HTTPException(409, "This request was already used for a different report.")
         if ownership and not replay:
@@ -641,7 +652,7 @@ async def my_orders(
     """
     q: dict[str, Any] = {}
     if current.get("role") != "admin":
-        q["user_id"] = current["id"]
+        q = await _own(current)
     # The list needs the ownership state to honour an in-progress report,
     # but never needs the actual report, callback, PDF or supplier response.
     if accept == _SUMMARY_ACCEPT:
@@ -661,7 +672,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
     fields = _SUMMARY_FIELDS if compact else {**_SUMMARY_FIELDS, "request_id": 1, "completed_at": 1}
     if not compact and current.get("role") == "admin":
         fields = {**_ROW, "result_data": 0}
-    row = await db.vin_report_orders.find_one(_by_request(current["id"], request_id), fields)
+    row = await db.vin_report_orders.find_one(await _by_request(current, request_id), fields)
     if not row:
         raise HTTPException(404, "No order for this request")
     order = _summary(current, row) if compact else _for(current, row)
@@ -681,7 +692,7 @@ async def get_order(
     row = await db.vin_report_orders.find_one({"id": order_id}, _ROW)
     if not row:
         raise HTTPException(404, "Order not found")
-    if current.get("role") != "admin" and row.get("user_id") != current["id"]:
+    if current.get("role") != "admin" and not await _reads(current, row):
         raise HTTPException(403, "You cannot access this order")
     if (row.get("status") or "") == "completed":  # the order carries the report's contents (#283)
         await _order_viewed(row, "order")
@@ -716,7 +727,7 @@ async def get_order_pdf(
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Order not found")
-    if current.get("role") != "admin" and row.get("user_id") != current["id"]:
+    if current.get("role") != "admin" and not await _reads(current, row):
         raise HTTPException(403, "You cannot access this order")
     if (row.get("status") or "") != "completed":
         raise HTTPException(400, "Report is not ready yet.")
@@ -737,10 +748,10 @@ async def get_order_pdf(
                 original=original and admin)
         # The render can take a while: the caller, the order and its report are read again (admins too).
         again = await db.vin_report_orders.find_one({"id": order_id}, {
-            "_id": 0, "user_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})
+            "_id": 0, "user_id": 1, "dealership_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})
 
         async def may(fresh: dict) -> bool:
-            return bool(again) and again.get("user_id") == fresh.get("id")
+            return bool(again) and await _reads(fresh, again)
         await recheck_after_render(current, admin, may, row.get("result_data"), (again or {}).get("result_data"))
         # Recorded once the document is built and the caller checked again: a failed build is not a view.
         await _order_viewed(row, "certificate" if certificate else "original" if original and admin else "pdf")
@@ -767,10 +778,10 @@ async def get_order_pdf(
                             headers=NO_STORE) from None
     # The build can take a while: the caller (read again through every session check, admins too) and the order are
     # checked again, and the order must be the one that was built (its status and dates).
-    again = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "user_id": 1, **{k: 1 for k in REPORT_KEY}})
+    again = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "user_id": 1, "dealership_id": 1, **{k: 1 for k in REPORT_KEY}})
 
     async def may(fresh: dict) -> bool:
-        return bool(again) and again.get("user_id") == fresh.get("id")
+        return bool(again) and await _reads(fresh, again)
     await recheck_after_render(current, current.get("role") == "admin", may, row, again)
     await _order_viewed(row, "pdf")  # once the PDF is built and the caller checked again
     fn_report = (row.get("report_type") or "report").replace("_", "-")

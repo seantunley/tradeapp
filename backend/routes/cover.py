@@ -45,7 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
+from core.auth import ASK_MANAGER, is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import JWT_SECRET, logger
 from core.db import db
 from core.read_pair import read_pair
@@ -1737,8 +1737,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     # A decline changes a binding commercial offer: managers only, as recording the deal is (#443 review).
     if not is_manager(current):
-        raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
-                                 "enable manager access.")
+        raise HTTPException(403, f"Only managers can decline covers. {ASK_MANAGER}")
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
         raise HTTPException(404, "Valuation not found")
@@ -1753,8 +1752,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
             raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
         me = await db.users.find_one({"id": current["id"]}, {"_id": 0, "is_manager": 1, "is_pricing_agent": 1})
         if not me or not is_manager(me):  # manager access removed while this waited for the lock
-            raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
-                                     "enable manager access.")
+            raise HTTPException(403, f"Only managers can decline covers. {ASK_MANAGER}")
         if not deal_open(sub):
             raise HTTPException(409, "This vehicle's deal is closed, so its covers can't change.")
         cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0})

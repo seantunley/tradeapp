@@ -83,8 +83,9 @@ class DealershipUpdate(BaseModel):
     name: Optional[str] = None
     address: Optional[str] = None
     address_lines: Optional[AddressLines] = None
-    # The dealership's province: its cars and covers show it (dealer portal redesign #211; set by admin).
-    province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
+    # The dealership's province: its cars and covers show it (dealer portal redesign #211; set by admin). The form
+    # sends "" when the picked one is chosen again: that clears it (#1612).
+    province: Optional[Literal[(*PROVINCES, "")]] = None  # type: ignore[valid-type]
     company_reg_no: Optional[str] = None
     vat_no: Optional[str] = None
     active: Optional[bool] = None
@@ -120,7 +121,7 @@ class DealershipCreate(BaseModel):
     name: str
     address: Optional[str] = ""
     address_lines: Optional[AddressLines] = None
-    province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
+    province: Optional[Literal[(*PROVINCES, "")]] = None  # type: ignore[valid-type]
     company_reg_no: Optional[str] = None
     vat_no: Optional[str] = None
     active: bool = True

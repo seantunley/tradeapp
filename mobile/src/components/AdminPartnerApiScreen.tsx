@@ -531,6 +531,7 @@ function PartnerModal({
     const ip_allowlist = ips.split(",").map((s) => s.trim()).filter(Boolean);
     if (client) {
       const changes = {
+        ...(name.trim() !== client.name ? { name: name.trim() } : {}),
         ...(rate !== saved.rate ? { cost_zar_per_lookup } : {}),
         ...(rateLimit !== saved.limit ? { rate_limit_per_min } : {}),
         ...(ips !== saved.ips ? { ip_allowlist } : {}),
@@ -541,7 +542,7 @@ function PartnerModal({
       setBusy(true);
       try {
         await apiFetch(`/api/admin/partner-clients/${client.id}`, { method: "PATCH", body: JSON.stringify(changes) });
-        toast.success("Partner saved", `${client.name}'s details are updated.`);
+        toast.success("Partner saved", `${name.trim()}'s details are updated.`);
         onSaved?.();
       } catch (e) {
         toast.error("Couldn't save the partner", e);
@@ -582,7 +583,7 @@ function PartnerModal({
         <Button label={client ? "Save" : "Create and show key"} variant="primary" loading={busy} onPress={submit} />
       </>}>
       <FormGrid>
-        {client ? null : <FullRow><Field label="Name" value={name} onChangeText={setName} placeholder="Kredo" /></FullRow>}
+        <FullRow><Field label="Name" testID="partner-name" value={name} onChangeText={setName} placeholder="Kredo" maxLength={120} /></FullRow>
         <Field label={client ? "Rate, rands per lookup from now on" : "Rate, rands per lookup"} testID="partner-rate" value={rate} onChangeText={setRate} keyboardType="number-pad" />
         <Field label="Requests a minute (0 for no limit)" testID="partner-rate-limit" value={rateLimit} onChangeText={setRateLimit} keyboardType="number-pad" placeholder="30" />
         <Field label="Contact email" value={contact} onChangeText={setContact} placeholder="integrations@partner.com" autoCapitalize="none" />

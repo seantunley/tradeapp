@@ -143,17 +143,18 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
   const handleDelete = async () => {
     if (!sub) return;
     const ok = await confirmAsync(
-      "Delete Vehicle",
-      `Permanently remove ${sub.reference ?? "this valuation"}? This cannot be undone.`,
+      "Delete submission?",
+      `${sub.reference ?? "This vehicle"} moves to the trash. It can be restored from Audit and logs.`,
       "Delete",
     );
     if (!ok) return;
     setDeleting(true);
     try {
       await apiFetch(`/api/admin/submissions/${id}`, { method: "DELETE" });
+      toast.success("Submission deleted", "It is in the trash and can be restored from Audit and logs.");
       router.back();
     } catch (e: any) {
-      toast.error("Couldn't delete the valuation", e);
+      toast.error("Couldn't delete the submission", e);
     } finally {
       setDeleting(false);
     }

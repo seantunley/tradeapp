@@ -37,7 +37,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Header, Request, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.outvin_client import fetch_outvin_spec
 
@@ -527,6 +527,8 @@ async def admin_revoke_partner_client(
 class PartnerClientUpdate(BaseModel):
     """Fields the admin can adjust on an existing client without rotating
     the key. All fields optional — only supplied ones are updated."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
     cost_zar_per_lookup: Optional[int] = Field(None, ge=0)
     rate_limit_per_min: Optional[int] = Field(None, ge=0)
     ip_allowlist: Optional[list[str]] = None

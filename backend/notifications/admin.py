@@ -334,7 +334,7 @@ async def send_test(provider: Literal["postmark", "smtp", "bulksms"], body: Test
                 data={"name": ((me or {}).get("dealer_info") or {}).get("first_name") or "there"})
     except notifications.NotSendable:
         raise HTTPException(422, "Your account has no email address." if channel == "email"
-                            else "Your profile has no mobile number.") from None
+                            else "Your profile has no mobile number. Add it under your name at the bottom of the menu.") from None
     await governance.record("notifications.test_requested", f"Test {channel} message requested",
                             entity_type="notification_deliveries", entity_id=delivery_id, details={"provider": provider})
     notify_outbox.kick()
@@ -584,7 +584,7 @@ async def test_template(event: str, channel: Literal["email", "sms"], body: Temp
                 data={**catalogue.META[event]["sample"], "_event": event, "_parts": parts, "path": "/"})
     except notifications.NotSendable:
         raise HTTPException(422, "Your account has no email address." if channel == "email"
-                            else "Your profile has no mobile number.") from None
+                            else "Your profile has no mobile number. Add it under your name at the bottom of the menu.") from None
     await governance.record("notifications.test_requested", f"Test of the {event} {channel} wording requested",
                             entity_type="notification_deliveries", entity_id=delivery_id,
                             details={"provider": provider, "event": event})

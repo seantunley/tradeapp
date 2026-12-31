@@ -57,7 +57,7 @@ function GroupChoices({ close }: { close: () => void }) {
 }
 
 /** Search everyone in the dealer network; a result opens that person's page. */
-function FindPerson({ close, open }: { close: () => void; open: (org: Organisation, person: Person) => void }) {
+function FindPerson({ close, open }: { close: () => void; open: (org: Organisation | undefined, person: Person) => void }) {
   const { c } = useAdminUi();
   const [term, setTerm] = useState("");
   const [offset, setOffset] = useState(0);
@@ -73,10 +73,10 @@ function FindPerson({ close, open }: { close: () => void; open: (org: Organisati
       <Text style={{ color: c.textSecondary, paddingVertical: 16 }}>{data ? heads(data.total) : "Searching…"}</Text>}
     {data?.people.map(p => {
       const home = p.destinations?.[0];
-      return <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={"Open " + p.name} disabled={!home}
-        onPress={() => home && open(home, p)}
+      return <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={"Open " + p.name}
+        onPress={() => open(home, p)}
         style={({ hovered }: { hovered?: boolean }) => [wrap, { borderTopWidth: 1, borderColor: c.border, paddingVertical: 14, paddingHorizontal: 8,
-          backgroundColor: hovered && home ? c.surface : undefined }]}>
+          backgroundColor: hovered ? c.surface : undefined }]}>
         <View style={{ flexGrow: 1, flexBasis: 220, gap: 4 }}>
           <Text style={{ color: c.text, fontWeight: "600" }}>{p.name}</Text>
           <Text selectable style={{ color: c.textSecondary }}>{p.email}</Text>
@@ -85,7 +85,7 @@ function FindPerson({ close, open }: { close: () => void; open: (org: Organisati
           <Text style={{ color: c.text }}>{p.base}</Text>
           <Text style={{ color: c.textSecondary }}>{p.office ? "Regional manager" : job(p.manager, p.cover)} · {capital(p.status)}</Text>
         </View>
-        {home ? <ChevronRight size={18} color={c.textSecondary} /> : <Text style={{ color: c.textSecondary }}>No dealership</Text>}
+        <ChevronRight size={18} color={c.textSecondary} />
       </Pressable>;
     })}
     <View style={wrap}>
@@ -100,16 +100,16 @@ type Page =
   | { kind: "person"; person: Person } | { kind: "reporting"; person: Person | "new" };
 
 /** A person opened from their address, for instance after a refresh: read that one person, then show their page. */
-function PersonByAddress({ id, found, back }: { id: string; found: (org: Organisation, person: Person) => void; back: () => void }) {
+function PersonByAddress({ id, found, back }: { id: string; found: (org: Organisation | undefined, person: Person) => void; back: () => void }) {
   const { c } = useAdminUi();
   const { data, error } = useRead<Team>("/api/admin/people?role=network&limit=1&person_id=" + encodeURIComponent(id));
   const person = data?.people.find(p => p.id === id);
   const home = person?.destinations?.[0];
-  useEffect(() => { if (person && home) found(home, person); }, [person, home]); // eslint-disable-line react-hooks/exhaustive-deps -- once per answer
+  useEffect(() => { if (person) found(home, person); }, [person, home]); // eslint-disable-line react-hooks/exhaustive-deps -- once per answer
   return <AdminPage scroll testID="person-by-address">
     <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to accounts" variant="ghost" onPress={back} /></View>
     <Text accessibilityRole={error ? "alert" : undefined} style={{ color: error ? c.danger : c.textSecondary }}>
-      {error || (data && !home ? "This person is no longer in the dealer network." : "Loading…")}</Text>
+      {error || (data && !person ? "This person is no longer in the dealer network." : "Loading…")}</Text>
   </AdminPage>;
 }
 
@@ -216,8 +216,8 @@ export default function AdminUsersScreen({ onExit, address }: {
   </>;
 
   if (wanted && about !== wanted) return <PersonByAddress key={wanted} id={wanted} back={() => address?.open(null)}
-    found={(o, p) => { choose(o); show(p); }} />;
-  if (page?.kind === "find") return <>{modals}<FindPerson close={() => setPage(undefined)} open={(o, p) => { choose(o); open(p); }} /></>;
+    found={(o, p) => { if (o) choose(o); show(p); }} />;
+  if (page?.kind === "find") return <>{modals}<FindPerson close={() => setPage(undefined)} open={(o, p) => { if (o) choose(o); open(p); }} /></>;
   if (page?.kind === "person") {
     const home = sites.find(s => s.id === page.person.dealership_id);
     return <>{modals}<PersonPage key={page.person.id} person={page.person} site={home} onChanged={changed}

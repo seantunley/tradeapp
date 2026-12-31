@@ -101,7 +101,8 @@ def _fresh(row, current):
 
 
 def draft_scope(current):
-    """A personal draft containing recordings also requires its original acting dealership."""
+    """A personal draft containing recordings also requires its original acting dealership, and so does one restored from
+    the trash (trash.restore, #1612)."""
     allowed = [None]
     if _owner(current, current.get("dealership_id")):
         allowed.append(current["dealership_id"])

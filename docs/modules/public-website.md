@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The site offers recorded Ava. The separate live trial has no active allowance on AWS.
+**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview using the transferred allowance. The legacy voice service expired and the temporary site is owner-only.
 
 ## What it is
 
@@ -65,17 +65,18 @@ It follows one trade, in the order a dealer lives it: the problem, what it costs
 3. **Get cover** (`#get-cover`). The same four prices appear in the app screenshot. A positive overpayment is converted to whole months of subscription cost, rounded down.
 4. **Trading desk** (`#trading-desk`). Each example car retains its own replies and sale status until reload. The visitor can reveal another price, choose any responding dealer with Sell to, or restart. The chosen dealer is highlighted even if a different dealer offered more.
 5. **TradeApp Trust Report** (`#trust-report`). The fictional rear-wheel-drive 2.4 L Hilux matches the car screen and reuses the opening photograph. The Trust Report has a [once-per-car fee](../../backend/billing/items.py) in addition to any separately ordered reports. Native disclosure controls show factory spec first and let the visitor expand ownership history and tyre and recall guidance together. There is no VIN lookup, report order or PDF generation on the website. The [report section rules](../../backend/core/trust_sections.py) distinguish existing photos and condition from optional reports. The [factory options](../../backend/pdf_valuation/factory_options.py) and [recall guidance](../../backend/pdf_valuation/market.py) explain what can be shown. The visitor should check recall status with the manufacturer using the VIN.
-6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
+6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The practice input distinguishes damage counts from prices, handles negative descriptions such as “no scratches” and reports a missing or blocked microphone or silence. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
 7. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. The full feature list lives on the Features page.
 8. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
 
+
 The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
 
-`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
+`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner confirmed the monthly price applies per dealership and includes VAT. The home page, cover guide, discovery text and structured price data use the same terms. The rule that the app shows no prices outside billing hasn't changed.
 
-**Live voice preview.** `node website/build.mjs --ava-demo` adds the [voice controls](../../website/src/ava-live.html) to a native dialog in Meet Ava. Opening the dialog stops the recorded sample and practice dictation and loads the [development call](ava-voice-demo.md) in this page. The browser check runs before Start. Calls last up to 60 seconds including connection setup. Starting requires microphone access. Say “Hi” after the ready signal. Closing releases the microphone and returns focus to the trigger. The local practice form and scroll position remain in place. Production and default builds omit the dialog, call styles and voice client. This trial targets the paired temporary host only. The standard site's restrictive headers remain unchanged.
+**Live voice preview.** `node website/build.mjs --ava-demo` adds the [voice controls](../../website/src/ava-live.html) to a native dialog in Meet Ava. Opening the dialog stops the recorded sample and practice dictation and loads the [development call](ava-voice-demo.md) in this page. The browser check runs before Start. Calls last up to 60 seconds including connection setup. Starting requires microphone access. Say “Hi” after the ready signal. Closing releases the microphone and returns focus to the trigger. The local practice form and scroll position remain in place. Production and default builds omit the dialog, call styles and voice client. The standalone preview build targets the legacy host. For the public site, combine the flag with `--aws-interim` to use the protected same-origin routes.
 
-**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains.
+**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
 ## The other pages
 
@@ -153,7 +154,7 @@ Run `node website/check.mjs` first. Build with `node website/build.mjs --aws-int
 
 The CloudFormation template expects an issued certificate covering the apex and www in us-east-1. Validate with CloudFormation before applying. Use only the dedicated website distribution and bucket. Publish the contents of `website/dist` excluding `_headers`, preserving MIME types. Upload hashed assets first with one year immutable caching. HTML should revalidate in browsers and stay at the edge for at most 60 seconds. Keep browser checks uncached. The response policy adds framing, content, permissions and indexing restrictions. Only the isolated challenge path allows same-origin frames. The WAF screens malicious requests and limits repeated traffic. The public cache key excludes cookies and query strings. No authenticated API belongs in the bucket.
 
-The interim page offers the recorded example. For the opt-in live version, follow the [voice migration procedure](ava-voice-demo.md#aws-handover-1628) before publishing. The [edge template](../../infrastructure/website-aws/staging.json) routes only the two voice operations to the supervisor. Cookies and viewer credentials stay out of the Lambda request.
+The interim build without the voice flag offers the recorded example. The published build also uses `--ava-demo` after the [voice migration](ava-voice-demo.md#aws-handover-1628). The [edge template](../../infrastructure/website-aws/staging.json) routes only the two voice operations to the supervisor. Cookies and viewer credentials stay out of the Lambda request.
 
 ```mermaid
 flowchart LR
@@ -177,7 +178,6 @@ At [AWS WAF list prices](https://aws.amazon.com/waf/pricing/), one ACL plus thre
 ## Known gaps
 
 - New and returning users may need to sign in again. Existing sessions, physical installed apps, account recovery and the disaster recovery procedure still need end-to-end checks.
-- Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
 
 ## Revision history

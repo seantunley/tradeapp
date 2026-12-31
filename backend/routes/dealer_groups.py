@@ -8,7 +8,7 @@ import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import docstore
 import governance
@@ -24,11 +24,13 @@ router = APIRouter()
 
 
 class GroupIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(..., min_length=1, max_length=120)
     dealership_ids: List[str] = Field(default_factory=list, max_length=200)
 
 
 class GroupPatch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     dealership_ids: Optional[List[str]] = Field(default=None, max_length=200)
 

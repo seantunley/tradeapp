@@ -101,6 +101,19 @@ test("lists unconfirmed orders and kept reports, and each action names what it d
   expect(screen.getByText(/No copy of this report was kept/)).toBeTruthy();
 });
 
+test("a report dismissed by mistake is listed and put back with a reason (#1614)", async () => {
+  unresolved = { ...nothing, dismissed: [{ id: "r9", received_at: "2026-12-20T09:00:00Z", resolved_at: "2026-12-21T09:00:00Z",
+    reason: "no client_guid", vin: "WVWZZZ6RZEY000321", client_guid: null }] };
+  await render(<OwnershipView />);
+  await fireEvent.press(await screen.findByTestId("own-r9"));
+  await fireEvent.changeText(screen.getByTestId("own-r9-reason"), "Dismissed the wrong one");
+  unresolved = nothing;
+  await fireEvent.press(screen.getByTestId("own-r9-go-0"));
+  expect(mockQueue).toHaveBeenCalledWith("/api/operations/ownership/reports/r9/put-back", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ reason: "Dismissed the wrong one" }) }));
+  expect(screen.queryByText("Recently dismissed reports")).toBeNull();
+});
+
 test("shows the list without actions to an admin who isn't a verified operator", async () => {
   unresolved = { orders: [{ kind: "vin", id: "v1", reference: null, vin: "X", dealership: null, status: "pending",
     ordered_at: null, client_guid: "g" }], reports: [], can_change: false, change_needs: "operator" };

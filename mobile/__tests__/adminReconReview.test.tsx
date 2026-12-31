@@ -69,6 +69,22 @@ test("supports paging and a stale decision reloads rather than applying it to fr
   expect(screen.queryByTestId("reject-two")).toBeNull();
 });
 
+test("a recent decision can be withdrawn: it says what it does and names the decision it takes back (#1614)", async () => {
+  const decided = { id: "one", revision: row.revision, status: "approved", reviewed_at: "2026-12-19T09:00:00Z",
+    vehicle: row.vehicle, operation: row.operation, label: row.label, low: 4000, high: 6000 };
+  mockFetch.mockResolvedValueOnce({ ...empty, decided: [decided] }).mockResolvedValueOnce({ status: "review" })
+    .mockResolvedValueOnce({ rows: [row], more: false, decided: [] });
+  await render(<ReconReview />);
+  await fireEvent.press(await screen.findByTestId("withdraw-one"));
+  expect(screen.getByText(/the copy shared with others included/)).toBeTruthy();
+  await press("recon-review-confirm");
+  expect(await screen.findByText("Respray is back for review.")).toBeTruthy();
+  expect(mockFetch.mock.calls[1][0]).toBe("/api/admin/recon-research/one/withdraw");
+  expect(JSON.parse(mockFetch.mock.calls[1][1]?.body as string)).toEqual({ decision: "approve", revision: row.revision, reviewed_at: "2026-12-19T09:00:00Z" });
+  expect(screen.getByTestId("approve-one")).toBeTruthy();
+  expect(screen.queryByTestId("recon-decided")).toBeNull();
+});
+
 test("shows which guide prices have no publication date", async () => {
   mockFetch.mockResolvedValueOnce({ rows: [{ ...row, sources: [{ ...source, guide: true, as_of: null }] }], more: false });
   await render(<ReconReview />);

@@ -12,13 +12,12 @@ from core import live_changes
 from core.auth import get_current_user, require_admin
 from core.config import ARCHIVE_AFTER_DAYS
 from core.db import db
-from core.dealerships import _get_user_dealership_id
-from core.tenancy import visible_dealerships
-from core.deals import auto_expire_pending_deal_outcomes
+from core.deals import COUNTED, auto_expire_pending_deal_outcomes, counted_sql
 from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
-from core.vehicle_page import OutcomePage, outcome_ids
+from core.vehicle_page import OutcomePage, outcome_ids, scope_sql
+from routes.submissions import my_submissions_scope
 
 router = APIRouter()
 
@@ -109,17 +108,12 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
     # either priced OR has an explicit deal.done value.
     scope: dict = {}
     if role != "admin":
-        my_dship = await _get_user_dealership_id(current)
-        # Legacy submissions without dealership_id fall back to the ownership check.
-        scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, {"dealer_id": current.get("id")}]
-                 } if my_dship else {"dealer_id": current.get("id")}
+        scope = await my_submissions_scope(current)  # never the caller's cars of another dealership (#1612)
 
     cars = db.submissions
     pool = await cars._conn_pool()
     where = cars._where()
-    mine = cars._filter_sql(where, scope) if scope else "true"
-    if not mine or not where.exact:
-        raise RuntimeError("the caller's cars can't be told in SQL")
+    mine = scope_sql(where, scope) if scope else "true"
     where.args.append((datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat())
     async with docstore._acquire(pool) as conn:
         row = await conn.fetchrow(f"""
@@ -129,7 +123,7 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
                        AND doc->>'status' = 'priced' AND (doc->>'created_at') COLLATE "C" < ${len(where.args)}) AS unanswered
               FROM (SELECT doc, doc #> '{{deal,done}}' AS done
                       FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl} WHERE {mine} OFFSET 0) cars) cars
-             WHERE doc->'retracted' IS DISTINCT FROM 'true'::jsonb
+             WHERE doc->'retracted' IS DISTINCT FROM 'true'::jsonb AND {counted_sql("(doc->'deal')")}
                AND (doc->>'status' IS DISTINCT FROM 'pending' OR done IN ('true', 'false'))""", *where.args)
     # Retroactively close any submission that expired without a dealer-recorded outcome, in the caller's scope only.
     swept = await auto_expire_pending_deal_outcomes({"id": {"$in": row["unanswered"]}}) if row["unanswered"] else 0
@@ -212,13 +206,12 @@ async def _recent_outcomes(current: dict) -> tuple[dict, dict, str]:
             # Exclude retracted (Edit & Re-submit) originals — the -vN
             # replacement is what counts for outcomes.
             {"retracted": {"$ne": True}},
+            COUNTED,
         ],
     }
     scope: dict = {}
     if current.get("role") != "admin":
-        scope = {"dealer_id": current.get("id")}
-        if await _get_user_dealership_id(current):
-            scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, scope]}
+        scope = await my_submissions_scope(current)
         query["$and"].append(scope)
     return query, scope, ninety_days_ago
 
@@ -243,7 +236,8 @@ def _outcome_row(s: dict, pictures: bool) -> dict:
         "colour": s.get("colour"),
         "price": s.get("price"),
         "priced_at": s.get("priced_at"),
-        "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
+        # My offer as the car's page reads it: the deal's, else an older car's own field.
+        "dealer_offer_zar": s.get("dealer_offer_zar") if deal.get("dealer_offer_zar") is None else deal["dealer_offer_zar"],
         "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
         "sold": deal.get("sold") is True,
         "recon_cost_zar": deal.get("recon_cost_zar"),
@@ -350,7 +344,7 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
         return buckets[key]
 
     cursor = db.submissions.find(
-        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}},  # same scope as the dealer view (CORE-16)
+        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}, **COUNTED},  # same scope as the dealer view (CORE-16)
         {"_id": 0, "deal": 1, "dealership_id": 1, "dealer_id": 1, "dealer_name": 1, "company_name": 1},
     )
     async for s in cursor:
