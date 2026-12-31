@@ -76,7 +76,9 @@ function Wire({ route: r, branch, inspect }: { route: Route; branch: number; ins
   );
 }
 
-export function BackupMap({ routes, inspect }: { routes: Route[]; inspect: (id: RouteId | "database") => void }) {
+export function BackupMap({ routes, inspect, cape = false }: {
+  routes: Route[]; inspect: (id: RouteId | "database") => void; cape?: boolean;
+}) {
   const [filter, set] = useState<Filter>("all");
   const [compact, narrow] = useState(
     () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width:760px)").matches,
@@ -115,11 +117,11 @@ export function BackupMap({ routes, inspect }: { routes: Route[]; inspect: (id: 
         <div className="bm-grouphead">
           <span>
             <SymbolIcon name="server" />
-            Site One
+            {cape ? "Cape Town dev" : "Site One"}
           </span>
           <span>
             <SymbolIcon name="clock" />
-            Last successful backup
+            {cape ? "Last copy · SAST" : "Last successful backup"}
           </span>
           <span>
             <SymbolIcon name="store" />
