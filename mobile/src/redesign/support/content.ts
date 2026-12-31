@@ -87,8 +87,8 @@ export const GUIDES: readonly Guide[] = [
   ] },
   { topic: "Reports & values", title: "Share a Trust Report", icon: "vinReports", summary: "Choose the right version for the customer or your file.", steps: [
     "Open the vehicle and select Trust Report.",
-    "Leave both switches off for just the vehicle report. Switch on Purchase Offer to include My Offer. Use Add offer if you have permission.",
-    "Choose Dealer File for your own records by switching on Covers Received. It lists other dealers’ names and prices, with or without My Offer.",
+    "Leave these switches off for just the vehicle report. Switch on Purchase Offer to include My Offer. Use Add offer if you have permission.",
+    "Choose Dealer File for your own records by switching on Covers Received. It lists other dealers’ names and prices, with or without My Offer. Managers can also switch on External Covers, for covers from dealers outside TradeApp.",
     "Select Generate PDF to preview, then print or download. For a customer copy, Email saves an Outlook draft on a computer or lets you choose your mail app on a phone.",
   ] },
   { topic: "Covers", title: "Give cover on other dealers' vehicles", icon: "giveCover", summary: "Find vehicles open for covers and price them.", steps: [
@@ -154,7 +154,9 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "What does Viewed before mean?", "It marks a vehicle in Give cover that you have already opened."],
   ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose what to include and select Generate PDF. Covering dealers open it from the vehicle in Give cover."],
   ["Reports & values", "Which Trust Report do I give the customer?", "Use the Customer copy with or without Purchase Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],
+  ["Reports & values", "Can the Trust Report show external covers?", "Yes, if you manage the dealership and the vehicle has external covers. Open Trust Report and switch on External Covers. The report becomes a Dealer File for internal use and lists each dealer, person, date, status and price, without phone numbers or email addresses."],
   ["Reports & values", "How do I choose the reports in a Trust Report?", "Open your vehicle and select Trust Report. Under Reports in this Trust Report, tick the ones you want, or select Run all, then select Order and generate PDF. A report the vehicle already has is used again, not ordered again. You can come back later and add more."],
+  ["Reports & values", "Can I leave a report out of the Trust Report?", "Yes. Open Trust Report and switch that report off before you select Generate PDF. The PDF names the reports you left out. The report stays on the vehicle, and you can switch it on again at no charge."],
   ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. Your dealership also sees it in My Valuations, Valuation History and Deal outcomes. In a report it appears only when you switch on Purchase Offer."],
   ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeApp marks it in amber. The estimate uses the M&M code, year and model."],
   ["Reports & values", "What does Police Assigned VIN mean?", "The vehicle's VIN starts with AAPV. The police give a vehicle a new VIN when its own is missing or was tampered with. Reports on the new VIN may not show history recorded under the original one, so ask the seller for its police papers before you agree a price."],

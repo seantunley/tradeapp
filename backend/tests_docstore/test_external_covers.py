@@ -309,3 +309,38 @@ def test_the_deal_log_names_the_step_and_never_the_dealer():
         [("Removed an external cover", None, "covers")]
     assert _translate({**base, "entity_id": "sub", "changes": {"state": ["pending", "matched"]}}, names) == \
         [("Buyer confirmed purchase and price", None, "deal")]
+
+
+def test_the_dealer_file_lists_external_covers_for_managers_only(monkeypatch):
+    """#1635: on their own or with the TradeApp covers, never contact details, and refused when there are none."""
+    from test_trust_report_seal import _text
+    pdf = "/api/submissions/sub-b/valuation-dealer-file.pdf"
+    alone = {"include_offer": "false", "include_covers": "false", "include_external": "true"}
+
+    async def scenario(api, tokens, db):
+        monkeypatch.delenv("PDF_SEAL_P12_BASE64", raising=False)
+        monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+        h, _ = await setup(tokens, db, monkeypatch, sending=False)
+        assert (await api.get(pdf, headers=h, params=alone)).status_code == 409
+        assert (await api.get(pdf, headers=h, params={"include_covers": "false"})).status_code == 400
+        assert (await add(api, h, send=False)).status_code == 200
+
+        r = await api.get(pdf, headers=h, params=alone)
+        assert r.status_code == 200, r.text
+        text = _text(r.content)
+        assert "EXTERNAL COVERS" in text and "COVERS RECEIVED" not in text and "CONFIDENTIAL" in text
+        assert PERSON["name"] in text and "412,345" in text and "Not confirmed" in text
+        assert PERSON["email"] not in text and "821234567" not in text
+        both = _text((await api.get(pdf, headers=h, params={"include_external": "true"})).content)
+        assert "EXTERNAL COVERS" in both and "COVERS RECEIVED" in both
+        # The usual copy, and what a customer gets, never carry them.
+        for path in (pdf, "/api/submissions/sub-b/valuation.pdf"):
+            assert "412,345" not in _text((await api.get(path, headers=h)).content)
+
+        # Another dealership, and a dealer here who isn't a manager, even though a copy with them is stored.
+        assert (await api.get(pdf, headers=auth(tokens["a"]), params=alone)).status_code == 403
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": False}})
+        assert (await api.get(pdf, headers=h, params=alone)).status_code == 403
+        assert "412,345" not in _text((await api.get(pdf, headers=h)).content)
+
+    run(monkeypatch, scenario)

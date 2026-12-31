@@ -675,6 +675,44 @@ describe("Trust Report builder", () => {
     expect(patches()).toHaveLength(0);
   });
 
+  it("lists external covers in the internal copy, only for a manager and only when the vehicle has them (#1635)", async () => {
+    const outside = { id: "x", amount: 330000, phase: "matched", dealer: "Bayview", person: "Jamie", email: "j@example.com", mobile: "+27821234567",
+      buyer: null, contact: null, created_at: "2026-12-01T12:00:00Z", revision: "r", bought: false };
+    const answer = async (items: object[]) => act(async () => {
+      mockPending.filter(p => p.path.endsWith("/external-covers")).at(-1)!.resolve({ enabled: true, open: true, items }); });
+    const ui = await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(screen.getByTestId("trust-report-external")).toBeDisabled();
+    await answer([]);
+    expect(screen.getByTestId("trust-report-external")).toBeDisabled();
+    expect(screen.getByTestId("trust-report-external")).toHaveTextContent(/No external covers on this vehicle\./);
+    await ui.unmount();
+
+    await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    await answer([outside]);
+    const path = async () => {
+      await fireEvent.press(screen.getByTestId("trust-report-generate"));
+      const { children, accessibilityLabel } = screen.getByTestId("report-path").props;
+      await fireEvent.press(screen.getByTestId("trust-report-edit"));
+      expect(accessibilityLabel).toBe("internal");
+      return children.replace("/api/submissions/s1/", "");
+    };
+    expect(screen.getByTestId("trust-report-external")).toHaveTextContent(/1 external cover · Internal only/);
+    await fireEvent.press(screen.getByTestId("trust-report-external"));
+    expect(screen.getByText("Contains dealer names and cover prices. Do not send to customers.")).toBeTruthy();
+    expect(await path()).toBe("valuation-dealer-file.pdf?include_offer=false&include_covers=false&include_external=true");
+    await fireEvent.press(screen.getByTestId("trust-report-covers"));
+    await fireEvent.press(screen.getByTestId("trust-report-offer"));
+    expect(await path()).toBe("valuation-dealer-file.pdf?include_external=true");
+  });
+
+  it("shows no External Covers switch to a dealer who isn't a manager", async () => {
+    await render(<VehicleRedesign view={view({ canEdit: false })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(screen.queryByTestId("trust-report-external")).toBeNull();
+  });
+
   it("orders the ticked reports (Run all), says why one is unavailable, shows no prices and waits for arrivals", async () => {
     const row = (code: string, label: string, state: string, reason?: string) =>
       ({ code, label, detail: label + " for this VIN", state, ...(reason ? { reason } : {}) });
@@ -690,7 +728,6 @@ describe("Trust Report builder", () => {
     await act(async () => { read!.resolve(listed(false)); });
     const at = (code: string) => screen.getByTestId("trust-report-section-" + code);
     expect(at("accident")).toBeChecked();
-    expect(at("accident")).toBeDisabled();
     expect(at("spec")).toBeDisabled();
     expect(at("spec")).toHaveTextContent(/Spec data isn’t available for this make\./);
     await fireEvent.press(screen.getByTestId("trust-report-section-spec-info"));
@@ -707,6 +744,38 @@ describe("Trust Report builder", () => {
     expect(screen.getByTestId("trust-report-generate")).toBeDisabled();
     expect(screen.getByText("Your reports are on their way. Generate the PDF once they arrive.")).toBeTruthy();
     expect(patches()).toHaveLength(0);
+  });
+
+  it("leaves a report the car has out of the PDF when it is switched off, and orders nothing (#1649)", async () => {
+    await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    const read = mockPending.find((p) => p.path === "/api/submissions/s1/trust-report/sections" && !p.init?.method);
+    const row = (code: string, state: string) => ({ code, label: code, detail: code, state });
+    await act(async () => { read!.resolve({ arriving: false, sections: [row("accident", "included"), row("tyres", "included"),
+      row("ownership", "arriving"), row("spec", "available")] }); });
+    const at = (code: string) => screen.getByTestId("trust-report-section-" + code);
+    const path = async () => {
+      await fireEvent.press(screen.getByTestId("trust-report-generate"));
+      const file = screen.getByTestId("report-path").props.children.replace("/api/submissions/s1/", "");
+      await fireEvent.press(screen.getByTestId("trust-report-edit"));
+      return file;
+    };
+    expect(at("ownership")).toBeDisabled();  // on its way: the PDF waits for it
+    await fireEvent.press(at("accident"));
+    expect(at("accident")).not.toBeChecked();
+    expect(at("accident")).toHaveTextContent(/Left out of this PDF/);
+    expect(await path()).toBe("valuation.pdf?leave_out=accident");
+    await fireEvent.press(at("tyres"));
+    await fireEvent.press(screen.getByTestId("trust-report-offer"));
+    expect(await path()).toBe("valuation-with-offer.pdf?leave_out=accident&leave_out=tyres");
+    await fireEvent.press(screen.getByTestId("trust-report-covers"));
+    expect(await path()).toBe("valuation-dealer-file.pdf?leave_out=accident&leave_out=tyres");
+    await fireEvent.press(at("tyres"));
+    expect(at("tyres")).toHaveTextContent(/Included in this Trust Report/);
+    expect(await path()).toBe("valuation-dealer-file.pdf?leave_out=accident");
+    await fireEvent.press(screen.getByTestId("trust-report-run-all"));
+    for (const code of ["accident", "tyres", "spec"]) expect(at(code)).toBeChecked();
+    expect(mockPending.filter((p) => p.init?.method === "POST")).toHaveLength(0);
   });
 
   it("shows the highest open cover, never a declined one, and says whether each switch is on", async () => {

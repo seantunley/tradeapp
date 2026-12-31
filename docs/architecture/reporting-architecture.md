@@ -81,7 +81,7 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 ## 4. Stored document version and build pipeline
 
-[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
+[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. The newest kept copy whose fingerprint matches is reused after a SHA-256 check, even when a newer copy was built for another choice (#1649). Retention limits are unchanged. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
 
 ### Owner report originals (#925 and #439)
 
@@ -141,7 +141,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 | --- | --- |
 | Trust Report | The owner requests `valuation.pdf`. The customer copy omits the owner's offer and other dealers' cover amounts. |
 | Trust Report + Offer | The owner requests `valuation-with-offer.pdf`. A saved My Offer is required. The edition includes that amount and its recorded time. |
-| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer and the cover summary permitted to that dealership. The page carries a confidentiality mark. |
+| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer, the cover summary permitted to that dealership and, for its managers, the external covers it recorded (#1635). The page carries a confidentiality mark. |
 | Covering dealer's Trust Report | An eligible cover agent requests `trust-report.pdf` under Give Cover. It uses the cover-safe view and the existing ownership cleaner when allowed. It has a distinct agent audience in storage and no owner report charge. |
 
 The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. There is no profit endpoint: it was removed with the buy-in (#833).
@@ -156,6 +156,8 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 | On | Off | `valuation-with-offer.pdf` | Customer |
 | Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
 | On | On | `valuation-dealer-file.pdf` | Internal |
+
+**External Covers** (#1635) is a third switch, for managers of the car's dealership only, and always makes the report internal. It adds `include_external=true` to the Dealer File route, and `include_covers=false` when Covers Received is off. The server checks both again: 403 for anyone who isn't a manager, 409 when the car has no external covers, 400 when neither kind is asked for. The page lists each external cover's dealership, person, time, status and price, never a phone number or an email address. Which covers were listed is part of the stored copy's fingerprint, so a changed cover gives a new file.
 
 In the [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) a saved
 Purchase Offer is read-only. The switch controls inclusion in the PDF. When no positive offer
@@ -349,6 +351,11 @@ What the PDF prints:
 
 - **Always:** car details, photos, condition, panels, service and reconditioning, the TransUnion values and the market estimate.
 - **Only when bought:** the report sections. The car stores them in `trust_report_sections`. That is a union: a later order adds sections and never removes them.
+- **Left out for one PDF** (#1649, owner, 31 December 2026). The dealer can switch off a report the car has. The app sends `leave_out=<code>`, once per report, on any of the three dealer routes.
+  - Page one then says "Reports left out by the dealer: Accident.", so a missing report never reads as a clean one. It doesn't say what the report found.
+  - Only a report the full copy would print is left out and named. A tyres and recall analysis that went out of date is not: the PDF is then the same as the full copy. An unknown code gets a 422.
+  - The choice is part of the stored copy's fingerprint, and going back to an earlier choice serves its kept copy. Nothing is stored on the car, ordered or charged.
+  - The covering dealers' copy has no such option.
 - **What counts as bought:**
   - every accident, spec or service order delivered on the car, however it was ordered;
   - the ownership order's `sections`;

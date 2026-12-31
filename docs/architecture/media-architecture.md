@@ -153,7 +153,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | Thumbnail | 480 px |
 | Upload wait/queue | 10 s / 16 |
 | R2 concurrency | 8 per store, 5 s connect, 30 s read, 3 attempts |
-| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
+| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The newest kept version that matches is read and served, and a version that doesn't match is never read (#1649). The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
 
 R2 object names contain namespace/kind/content hash, not customer names. AES-256-GCM associated data binds object name; access through API not public R2. Photo response private,no-cache and ETag/304 after permission revalidation. Railway names for R2 pair, endpoint, bucket, media mode and off-record flag returned; actual Railway values and Cloudflare bucket settings unknown. Historical migration evidence corroborated EU storage; details private. This is historical copy evidence, not a live object inventory. See detailed Cloudflare reference for endpoint, checks and recovery.
 
