@@ -90,6 +90,14 @@ TU route pre-submit lookup user/dealer/vehicle-bound, quote24h, future skew120s,
 
 [services/live_listings_net.py](../../backend/services/live_listings_net.py) approved HTTPS hosts by site and purpose (page, fetch, image); no arbitrary user URL, trust_env=False, max2 same-site approved redirects, every hop counted. Response body cap4MiB, semaphore2/site, total600 outbound hops/hour/process, per user fresh30/600s, dealership90/600s, tracked identities bounded pruning5000. 403/429/503 -> pause site, honor Retry-After seconds/date with cap24h/default600s, no further hop after refusal. These are local limits not provider quota or permission to scrape. Respect separate data-source contractual permissions, do not circumvent refusal. LIVE_LISTINGS_ENABLED and MARKET_LISTINGS_STORE both needed for persistent trend data; default store off, cache hits/link-only no persistence. External host/permission/limits are source-defined not live confirmation.
 
+**Diagnosing marketplace pauses (#1667)**
+
+Check the market worker's timestamped container logs for `market_http` at the start of the pause. The dealer API can return HTTP 200 while a source is unavailable. A 403 means forbidden, 429 means rate limited and 503 means unavailable. None alone identifies an IP rule. The signal field records an explicit challenge or CAPTCHA header when recognised. A missing signal does not rule out filtering. The retry flag reports header presence, including invalid values. Pause seconds show the requested delay after validation, before attempting shared storage. A zero here means this status requests no pause.
+
+An explicit challenge on HTTP 200 or an approved redirect produces `reason=provider_challenge`. Ordinary successful responses and approved redirects stay quiet. A redirect to a disallowed address produces `redirect_rejected`. A third redirect produces `redirect_limit` if its address is approved. A challenge on a failed response appears in the same warning as the failure. No redirect destination is logged.
+
+Use UTC time, provider, verified outbound IP at that time and any validated Cloudflare Ray ID or UUID request ID to ask the provider for the matching decision. `market_transport` records a transport exception class separately. No URLs, response text, cookies or raw exception messages are added. The standalone worker adds a masked console handler for network warnings if its only handler queues records in memory. Container retention determines availability. Respect existing pauses and request budgets.
+
 ```mermaid
 flowchart LR
  A[Authorized search] --> B[Fresh-search budgets]
