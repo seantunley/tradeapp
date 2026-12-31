@@ -22,7 +22,7 @@ const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, 
 const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
 // Where dealers sign in. tradeapp.co.za is still the live app, so previews use the test site.
 const development = "https://tradeapp-test.infrastructure-040.workers.dev";
-const APP = interim ? development : process.env.APP_URL ?? development;
+const APP = interim ? "https://dev.tradeapp.co.za" : process.env.APP_URL ?? development;
 if (production && !process.env.APP_URL) throw new Error("Set APP_URL to the address dealers sign in at.");
 
 const read = path => readFile(join(repo, path), "utf8");

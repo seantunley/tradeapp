@@ -5,11 +5,11 @@ import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 const dist = "website/dist";
 const files = readdirSync(dist, {recursive:true}).map(f=>f.replaceAll("\\","/"));
-const app = "https://tradeapp-test.infrastructure-040.workers.dev";
+const app = "https://dev.tradeapp.co.za";
 const read = file => readFileSync(join(dist,file),"utf8");
 for (const page of files.filter(f=>/\.(html|xml|txt)$/.test(f))) {
   const body = read(page);
-  assert.doesNotMatch(body,/href="\/(terms|cookies|access-to-information)\/|\.railway\.app|\/register["<]|to be confirmed|class="draft"/,page);
+  assert.doesNotMatch(body,/href="\/(terms|cookies|access-to-information)\/|\.railway\.app|\.workers\.dev|\/register["<]|to be confirmed|class="draft"/,page);
   if (!page.endsWith(".html") || page==="ava/check.html") continue;
   assert.match(body,/name="robots" content="noindex, nofollow"/,page);
   for(const [name, path] of [["Sign in","login"],["Request access","onboarding"]]) {
@@ -36,7 +36,8 @@ function run(uri,method="GET",host="tradeapp.co.za") {
 }
 assert.equal(run("/").uri,"/index.html");
 assert.equal(run("/features/").uri,"/features/index.html");
-assert.equal(run("/login").headers.location.value,app+"/login");
+for (const path of ["/login","/login/"]) assert.equal(run(path).headers.location.value,app+"/login");
+assert.doesNotMatch(Resources.Router.Properties.FunctionCode,/\.workers\.dev/);
 for(const path of ["/register","/onboarding/"])assert.equal(run(path).headers.location.value,app+"/onboarding");
 for(const path of ["/terms/","/access-to-information/","/cookies/","/api/session"]) assert.equal(run(path).statusCode,404);
 assert.equal(run("/login","POST").statusCode,302);
