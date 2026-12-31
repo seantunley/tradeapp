@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import time
 
+from billing import config as billing_config
+
 ROOT = Path("/run/tradeapp-dev")
 SITE = "https://dev.tradeapp.co.za"
 NAMESPACE = "aws-cpt-dev"
@@ -90,7 +92,8 @@ def monitor_ok(now=None):
     """One public bit for the external monitor. No database, secrets, topology or provider calls."""
     now = int(time.time()) if now is None else now
     doc = evidence(now)
-    return (all(doc.get(k) is True for k in (*HEALTH, "matched", "db_backup", "ops_backup"))
+    required = (key for key in HEALTH if key != "lago" or billing_config.enabled())
+    return (all(doc.get(k) is True for k in (*required, "matched", "db_backup", "ops_backup"))
             and all(doc.get(k) is False for k in ("last_failed", "restore_failed"))
             and "copy" in doc and 0 <= now - doc["copy"] < 26 * 3600
             and "restore" in doc and 0 <= now - doc["restore"] < DRILL_MAX_AGE)

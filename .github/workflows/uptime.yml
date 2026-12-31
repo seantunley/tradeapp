@@ -2,7 +2,7 @@ name: Uptime
 
 # External uptime check (#164): runs on GitHub, outside AWS and Cloudflare, so it sees an outage the app itself can't.
 # Every 10 minutes: liveness, the AWS development observer, the web app and edge config, three tries each.
-# Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
+# Keep one owner-assigned issue. Report changes to the failures until every probe passes.
 # Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
 
 on:
@@ -70,19 +70,38 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           [ -z "$down" ] && echo "All up." || printf 'Down:\n%s' "$down"
 
-      - name: Open, or close, the outage issue
+      - name: Open, update or close the outage issue
         env:
           DOWN: ${{ steps.probe.outputs.down }}
         run: |
           open=$(gh issue list --label outage --state open --json number -q '.[0].number')
           now=$(TZ=Africa/Johannesburg date +'%Y-%m-%d %H:%M SAST')
           run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$DOWN" ]; then
+            # Compare the entire failure set, including partial recoveries. Exclude times and run URLs.
+            fingerprint=$(printf '%s\n' "$DOWN" | sed '/^$/d' | LC_ALL=C sort -u | sha256sum | cut -d' ' -f1)
+            marker="<!-- tradeapp-uptime:$fingerprint -->"
+          fi
           if [ -n "$DOWN" ] && [ -z "$open" ]; then
-            printf '**First observed at %s** ([failed check](%s))\n\n%s\nEach check failed three times. For a development check failure, inspect the restricted Operations, Security, Billing and Backup panels and the host observer. The website may still be reachable. This issue closes when all checks pass.\n' \
-              "$now" "$run" "$DOWN" > body.md
+            printf '**First observed at %s** ([failed check](%s))\n\n%s\nEach check failed three times. For a development check failure, inspect the restricted Operations, Security, Billing and Backup panels and the host observer. The website may still be reachable. This issue closes when all checks pass.\n\n%s\n' \
+              "$now" "$run" "$DOWN" "$marker" > body.md
             gh issue create --title "TradeAPP service or recovery check failed ($now)" --label outage --label reliability \
               --assignee "$OWNER" --body-file body.md
-          elif [ -z "$DOWN" ] && [ -n "$open" ]; then
+          elif [ -n "$DOWN" ]; then
+            # Ignore human comments. An older incident without a marker gets one update on adoption.
+            set -o pipefail
+            last=$(gh api --paginate "repos/$GH_REPO/issues/$open/comments?per_page=100" |
+              jq -r '.[] | select(.user.login == "github-actions[bot]") | .body | split("\n")[] |
+                select(startswith("<!-- tradeapp-uptime:"))' | tail -n 1)
+            if [ -z "$last" ]; then
+              last=$(gh issue view "$open" --json body | jq -r '.body | split("\n")[] |
+                select(startswith("<!-- tradeapp-uptime:"))' | tail -n 1)
+            fi
+            if [ "$last" != "$marker" ]; then
+              printf '**Changed at %s** ([failed check](%s))\n\n%s\n\n%s\n' "$now" "$run" "$DOWN" "$marker" > body.md
+              gh issue comment "$open" --body-file body.md
+            fi
+          elif [ -n "$open" ]; then
             since=$(gh issue view "$open" --json createdAt -q .createdAt)
             minutes=$(( ($(date +%s) - $(date -d "$since" +%s)) / 60 ))
             gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. All checks passed on $run."

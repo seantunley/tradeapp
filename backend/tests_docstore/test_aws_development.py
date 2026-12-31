@@ -15,6 +15,9 @@ def site(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_STAGE", "development")
     monkeypatch.setenv("TRADEAPP_SCALE_NAMESPACE", "aws-cpt-dev")
     monkeypatch.setenv("APP_PUBLIC_URL", dev.SITE)
+    monkeypatch.setenv("BILLING_ENABLED", "true")
+    monkeypatch.setenv("LAGO_API_URL", "https://billing.example.invalid")
+    monkeypatch.setenv("LAGO_API_KEY", "fixture")
     (tmp_path / 'recipients.json').write_text(json.dumps({"email": "demo@example.invalid", "sms": "+27820000000"}))
     return tmp_path
 
@@ -102,6 +105,29 @@ def test_confirmed_failure_alerts_and_missing_data_does_not_clear(site, panel, c
     told, kind, _ = noc_alerts.step(told, waiting, 2)
     assert kind is None and told["open"]
     assert noc_alerts.step(told, noc_status.deployment(base, panel, {component: True}), 3)[1] == "clear"
+
+
+@pytest.mark.parametrize("lago", [False, None])
+def test_planned_billing_pause_excludes_only_lago(site, monkeypatch, lago):
+    now = 1000000
+    path = site / "health.json"
+    doc = dict(_healthy(now), lago=lago)
+    path.write_text(json.dumps(doc))
+    assert not dev.monitor_ok(now)
+    monkeypatch.setenv("BILLING_ENABLED", "false")
+    assert dev.monitor_ok(now)
+    for base in (noc_status.billing({"enabled": False}), noc_status.panel("billing", [])):
+        panel = noc_status.deployment(base, "billing", dev.evidence(now))
+        assert panel["tone"] == base["tone"] and not panel["problems"]
+        assert not panel["unsure"] and noc_alerts.step({}, panel, 1)[1] is None
+    for failure in (dict(market=False), dict(last_failed=True), dict(at=now-181)):
+        path.write_text(json.dumps(doc | failure))
+        assert not dev.monitor_ok(now)
+    monkeypatch.setenv("BILLING_ENABLED", "true")
+    path.write_text(json.dumps(doc))
+    assert not dev.monitor_ok(now)
+    panel = noc_status.deployment(noc_status.panel("billing", []), "billing", dev.evidence(now))
+    assert panel["tone"] == ("red" if lago is False else "amber")
 
 
 def test_live_signal_is_aggregate_and_independent_of_api_liveness(site, monkeypatch):

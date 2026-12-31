@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-AWS development monitors six Cape Town Lago containers and the signed webhook path. The test organisation is separate from the public AVA trial. A container heartbeat alone cannot prove invoice processing. Inspect the existing payer mapping, sync result, daily checks and webhook evidence. A missing live job reading stays unknown. No real payments are enabled. The installed community edition currently rolls its monthly period at 02:00 SAST on the first day.
+While [billing is enabled](../../backend/billing/config.py), AWS development monitors six Cape Town Lago containers and the signed webhook path. During a planned pause, the Billing panel stays off and the uptime check ignores stopped or missing Lago containers. Archive and restore checks still apply. The test organisation is separate from the public AVA trial. A container heartbeat alone cannot prove invoice processing. Inspect the existing payer mapping, sync result, daily checks and webhook evidence. A missing live job reading stays unknown. No real payments are enabled. The installed community edition currently rolls its monthly period at 02:00 SAST on the first day.
 
 [Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-[The five-panel reader](../../backend/core/noc_status.py) attaches Cape Town evidence after each authorised reading. A confirmed stop of the API, gateway, market or notification worker, tunnel or Lago group is red. Missing evidence is amber and cannot clear a previous red incident. Host monitoring uses the separate aggregate uptime signal, so a failed copy can alert even while application email is paused. A failed read remains unknown. The costs panel still requires its configured owner. The desktop cockpit and phone status use the same decisions. Never infer zone firewall health from the retired gateway’s counters.
+[The five-panel reader](../../backend/core/noc_status.py) attaches Cape Town evidence after each authorised reading. A confirmed stop of the API, gateway, market or notification worker, tunnel or active billing service is red. With billing switched off, a stopped or unobserved Lago group contributes no warning or incident. Missing evidence is amber and cannot clear a previous red incident. Host monitoring uses the separate aggregate uptime signal, so a failed copy can alert even while application email is paused. A failed read remains unknown. The costs panel still requires its configured owner. The desktop cockpit and phone status use the same decisions. Never infer zone firewall health from the retired gateway’s counters.
 
 [Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

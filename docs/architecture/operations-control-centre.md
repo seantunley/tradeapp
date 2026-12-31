@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-The Cape Town topology labels the tunnel, API, workers, RDS, Valkey and isolated Lago. Gateway, tunnel, application, worker and billing container checks come from a read-only observer. Validate job heartbeats separately. The independent operations database retains incidents. Old Worker analytics and original provider estimates cannot demonstrate current health. The [outside check](../../.github/workflows/uptime.yml) reads only the aggregate signal. After three failed attempts it opens one issue assigned to the owner. Check the private panels for details. The alert does not rely on the application's paused mail or copied push devices.
+The Cape Town topology labels the tunnel, API, workers, RDS, Valkey and isolated Lago. Gateway, tunnel, application, worker and billing container checks come from a read-only observer. Validate job heartbeats separately. The independent operations database retains incidents. Old Worker analytics and original provider estimates cannot demonstrate current health. The [outside check](../../.github/workflows/uptime.yml) reads only the aggregate signal. After three failed attempts it opens one issue assigned to the owner. It compares the complete list of failures against the last automation report. Changes trigger a comment on the same issue, including a new outage while a drill is overdue. Unchanged results produce no duplicate. Full recovery closes the issue. Check the private panels for details. The alert does not rely on the application's paused mail or copied push devices.
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

@@ -26,6 +26,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | --- | --- | --- | --- | --- |
 | `APP_STAGE` | Review classification | Private | Blank | Database (local runs use embedded Postgres when DATABASE_URL is empty) production (default) or development/test. In production the server refuses to start with test bypasses set, and public forms are refused while Turnstile is not configured. Any other value stops start-up. production (default) or development: development marks the hosted development server, which keeps APP_ENV=production. Only testing features read it (the ChatGPT subscription); remove it for the commercial launch. |
 | `APP_ENV` | Review classification | Private | production | See source and feature-specific reference. |
+| `APP_PUBLIC_URL` | Public origin | Cape Town development | Blank | Use `https://dev.tradeapp.co.za` without credentials, query or path. Development controls also require `APP_STAGE=development` and `TRADEAPP_SCALE_NAMESPACE=aws-cpt-dev`. Keep these separate from production. |
 | `DATABASE_URL` | Yes / protect | Private | Secret / withheld | In production it must end with ?sslmode=verify-full (TLS with the server's certificate checked). |
 | `DB_NAME` | Review classification | Private | tradeapp | See source and feature-specific reference. |
 | `DB_POOL_SIZE` | Review classification | Private | 10 | See source and feature-specific reference. |

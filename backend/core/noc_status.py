@@ -17,6 +17,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
+from billing import config as billing_config
 from core import aws_development as dev, backup_monitor, backup_store, economy, ops_jobs, security_wall
 from core.db import db
 from core.operations_store import store
@@ -269,10 +270,11 @@ READERS = {"operations": _operations, "security": _security, "billing": _billing
 def deployment(result, key, evidence):
     """Add deployment evidence to the same decision read by the alert evaluator and the cockpit."""
     warnings, unsure = [], list(result["unsure"])
+    watch_lago = key == "billing" and result["tone"] != "off" and billing_config.enabled()
     for name, label in {"operations": [("api", "API"), ("gateway", "Gateway"), ("market", "Market worker"),
                                      ("notifications", "Test notification worker")],
                         "security": [("tunnel", "Cloudflare Tunnel")],
-                        "billing": [("lago", "Lago containers")]}.get(key, []):
+                        "billing": [("lago", "Lago containers")] if watch_lago else []}.get(key, []):
         if evidence.get(name) is False:
             warnings.append(problem("cape_" + name, "red", label + " · not running"))
         elif evidence.get(name) is not True:
