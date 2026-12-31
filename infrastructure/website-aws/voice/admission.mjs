@@ -3,8 +3,33 @@ import { isIP } from "node:net";
 import { STARTS, DURATION, validOffer } from "../../ava-demo/guard.mjs";
 
 const ttl = 120000;
+const closeGrace = 16000;
 const fail = status => ({status});
 const mac = (seed, value) => createHmac("sha256", seed).update(value).digest("hex");
+
+// The metric filter in runtime.json matches this fixed marker. Never log a
+// ticket, caller, session ID, credential or provider response.
+const unconfirmed = () => console.warn("AvaPreviewReservationUnconfirmed");
+
+// Continue supervising after the streamed answer. An elapsed deadline tells
+// us to page the operator, never that it is safe to admit another paid call.
+export async function superviseReservation(gate, claim, run) {
+  let closed, timer;
+  const released = new Promise(resolve => { closed = resolve; });
+  const release = async () => {
+    try { closed(await gate.release(claim.nonce)); }
+    catch { closed(null); }
+  };
+  try {
+    await run(release);
+  } finally {
+    const wait = Math.max(0, claim.deadline + closeGrace - Date.now());
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, wait); });
+    const result = await Promise.race([released, timeout]);
+    clearTimeout(timer);
+    if (result?.status !== 200) unconfirmed();
+  }
+}
 
 // A failed cleanup expires after 100 seconds. It must never discard a successful
 // reservation or release the separate call lock before the supervisor is done.
@@ -42,9 +67,16 @@ export function admissions({ read, replace, now = Date.now, allowedHosts }) {
       }
       // A retry after a committed write can return a version conflict. Only this
       // invocation may recover it. A concurrent replay has the same ticket nonce.
-      doc = await read();
+      try { doc = await read(); }
+      catch (error) {
+        if (uncertain) unconfirmed();
+        throw error;
+      }
       if (claimId && doc?.claimId === claimId && doc.active === result.nonce) return result;
-      if (uncertain) return fail(503);
+      if (uncertain) {
+        unconfirmed();
+        return fail(503);
+      }
     }
     return fail(429);
   }
@@ -54,7 +86,13 @@ export function admissions({ read, replace, now = Date.now, allowedHosts }) {
     if (!doc.enabled || !doc.seed || !(at >= doc.notBefore) ||
         !Number.isSafeInteger(doc.quotaDay) || doc.quotaDay > day ||
         !Number.isSafeInteger(doc.used) || doc.used < 0) return fail(503);
-    if (doc.active) return fail(429);
+    if (doc.active) {
+      if (Number.isSafeInteger(doc.reservedAt) && doc.reservedAt <= at &&
+          at - doc.reservedAt < DURATION + closeGrace) return fail(429);
+      // Also catch legacy locks and a supervisor that died before reporting.
+      unconfirmed();
+      return fail(503);
+    }
     if (doc.quotaDay < day) {
       // A ticket can straddle midnight. Keep the prior nonces and unexpired
       // cooldowns, and leave the rolling browser-check window untouched.
@@ -81,6 +119,7 @@ export function admissions({ read, replace, now = Date.now, allowedHosts }) {
     if (doc.seen.includes(nonce) || doc.previousSeen?.includes(nonce)) return fail(409);
     doc.seen.push(nonce);
     doc.active = nonce;
+    doc.reservedAt = at;
     doc.used++;
     doc.recent[visitor] = at;
     return {status:200, visitor, nonce, deadline:at + DURATION};
@@ -109,6 +148,7 @@ export function admissions({ read, replace, now = Date.now, allowedHosts }) {
         if (!nonce || doc.active !== nonce) return fail(409);
         doc.active = null;
         delete doc.claimId;
+        delete doc.reservedAt;
         return {status:200};
       });
     },

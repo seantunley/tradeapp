@@ -213,6 +213,8 @@ Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backen
 
 Changes to `mobile/yarn.lock` also run the website workflow. The AWS packager checks that the locked ws 8.x version matches its pin before building. Run `python3 infrastructure/website-aws/voice/package.py --check-lock` to verify this without installing dependencies.
 
+For the website voice supervisor, supply the monitored `OperatorTopicArn` on stack update. Keep the ledger and its current count. Validate the template, confirm the notification reaches the operator in isolation and rehearse [AWS reservation recovery](../modules/ava-voice-demo.md#aws-reservation-recovery) before opening admissions. Retain monitoring and the current ledger during rollback. Alarm state alone cannot confirm that a session ended.
+
 For the interim AWS site, the workflow builds with `--aws-interim` alone and again with `--ava-demo`. It checks both outputs against the distribution rules and runs the admission and voice tests. A green run does not publish the site. Follow the [website release procedure](../modules/public-website.md) to publish assets before HTML, and the [voice handover](../modules/ava-voice-demo.md#aws-handover-1628) to update the function while preserving consumed starts. When replacing the fixed trial, set the SAST day on the existing counter under a version condition before deploying the daily build. Confirm readiness and the unchanged count, then publish the daily limit message. Do not redeploy the fixed trial template over the daily service.
 
 ### Backup NOC route check (#1185)

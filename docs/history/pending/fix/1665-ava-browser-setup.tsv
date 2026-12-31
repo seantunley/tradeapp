@@ -1,2 +1,4 @@
-docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Document the audio setup signals, local recovery, cancellation and offline checks (#1665). |
-docs/modules/public-website.md	| 2026-12-31 | {version} | Explain the visitor messages, second audio setup attempt and cancellation checks (#1665). |
+docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Document browser recovery, cancellation, unconfirmed call alerts and conditional AWS recovery (#1665). |
+docs/modules/public-website.md	| 2026-12-31 | {version} | Explain audio setup, cancellation, the daily limit and the unavailable message (#1665). |
+docs/architecture/configuration-register.md	| 2026-12-31 | {version} | Register the operator notification topic for the website voice alarm (#1665). |
+docs/architecture/deployment-and-release.md	| 2026-12-31 | {version} | Add alarm verification to the website voice release procedure (#1665). |

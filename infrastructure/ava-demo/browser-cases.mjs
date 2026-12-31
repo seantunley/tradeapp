@@ -58,8 +58,10 @@ async function panel(t, mode) {
     if (mode === "expired check" && requests.length === 2) return { status: 202 };
     if (mode === "busy" && requests.length === 2) return { status: 429, json: async () => ({}) };
     if (mode === "service down" && path === "/ava/start") return { status: 503 };
+    if (mode === "unconfirmed") return { status: 503 };
     if (mode === "challenge") return { status: 202 };
-    if (mode === "limit") return { status: 429, json: async () => ({ dailyLimit: true }) };
+    if (mode === "limit" || (mode === "last start taken" && path === "/ava/start"))
+      return { status: 429, json: async () => ({ dailyLimit: true }) };
     if (path === "/ava/available") return { status: 200, json: async () => ({ ticket: "check" + requests.length }) };
     if (mode === "uncertain") throw Error("private detail");
     return { status: 200, json: async () => ({ sdp: "answer", ms: 58000 }) };
@@ -72,7 +74,8 @@ async function panel(t, mode) {
   close = mountAva(root, "/ava");
   await flush();
   return { requests, peers, close, track, released: () => released, access: () => access,
-    status: () => fields["[role=status]"].textContent, button: fields["#start"], peer: () => peer };
+    status: () => fields["[role=status]"].textContent, tip: () => fields.time.textContent,
+    button: fields["#start"], peer: () => peer };
 }
 
 for (const mode of ["complete", "last candidate", "waiting"]) {
@@ -215,11 +218,25 @@ for (const mode of ["close", "timeout"]) {
   });
 }
 
-for (const mode of ["challenge", "limit"]) {
+for (const [mode, message] of [
+  ["challenge", /browser check/], ["unconfirmed", /isn’t available/],
+]) {
   test(mode + " before permission leaves the microphone alone", async t => {
     const p = await panel(t, mode);
     assert.equal(p.button.disabled, true);
     assert.equal(p.access(), 0);
-    assert.match(p.status(), mode === "challenge" ? /browser check/ : /midnight South African time/);
+    assert.match(p.status(), message);
+  });
+}
+
+for (const mode of ["limit", "last start taken"]) {
+  test("daily limit gives one correct direction to the sample at " + mode, async t => {
+    const p = await panel(t, mode);
+    if (mode === "last start taken") await p.button.onclick();
+    assert.equal(p.access(), mode === "limit" ? 0 : 1);
+    assert.equal(p.released(), p.access());
+    assert.equal(p.button.disabled, true);
+    assert.equal(p.status(), "Today’s live demos are all used. Try again after midnight South African time.");
+    assert.equal(p.tip(), "Close this panel to return to the example.");
   });
 }

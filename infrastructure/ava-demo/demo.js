@@ -50,7 +50,7 @@ export function mountAva(root, base = "") {
   async function refusal(response) {
     if (response.status !== 429) return unavailable;
     if (aws && (await response.json().catch(() => null))?.dailyLimit) {
-      return "Today’s live demos are all used. Try again after midnight South African time, or use the example below.";
+      return "Today’s live demos are all used. Try again after midnight South African time.";
     }
     return limit;
   }

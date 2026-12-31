@@ -3,7 +3,7 @@ import { DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand } fro
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import WebSocket from "ws";
 import { previewKey } from "./credential.mjs";
-import { admissions, withCheckLease } from "./admission.mjs";
+import { admissions, superviseReservation, withCheckLease } from "./admission.mjs";
 import { voice } from "../../ava-demo/voice.mjs";
 import { liveModel, guided } from "./guide.mjs";
 
@@ -90,30 +90,21 @@ export const handler = awslambda.streamifyResponse(async (event, stream) => {
     const claim = await check(event);
     if (claim.dailyLimit) return send(429, {dailyLimit:true});
     if (!claim.nonce) return send(claim.status, claim.ticket ? {ticket:claim.ticket} : {});
-    let key;
-    try { key = await getKey(); } catch { key = ""; }
-    if (!key || Date.now() + 1000 >= claim.deadline) {
-      await gate.release(claim.nonce);
-      return send(503);
-    }
-    let closed;
-    const released = new Promise(resolve => { closed = resolve; });
-    const release = () => gate.release(claim.nonce).then(closed, () => closed(null));
-    const open = voice({key, model:liveModel, instructions:guided,
-      connect:(url,opts) => new WebSocket(url,{...opts,perMessageDeflate:false,maxPayload:262144})});
-    // Lambda must keep executing past response.end() until the supervisor has closed the call.
-    try {
-      const sdp = await open(claim.sdp,claim.visitor,claim.deadline,release);
-      const ms = claim.deadline - Date.now();
-      if (sdp && ms > 1000) send(200,{sdp,ms});
-      else send(503);
-    } catch { send(503); }
-    finally {
-      let timer;
-      const timeout = new Promise(resolve => { timer = setTimeout(resolve, Math.max(0,claim.deadline + 16000 - Date.now())); });
-      await Promise.race([released,timeout]);
-      clearTimeout(timer);
-      // An ambiguous result retains the reservation for operator review.
-    }
+    await superviseReservation(gate, claim, async release => {
+      let key;
+      try { key = await getKey(); } catch { key = ""; }
+      if (!key || Date.now() + 1000 >= claim.deadline) {
+        await release();
+        return send(503);
+      }
+      const open = voice({key, model:liveModel, instructions:guided,
+        connect:(url,opts) => new WebSocket(url,{...opts,perMessageDeflate:false,maxPayload:262144})});
+      try {
+        const sdp = await open(claim.sdp,claim.visitor,claim.deadline,release);
+        const ms = claim.deadline - Date.now();
+        if (sdp && ms > 1000) send(200,{sdp,ms});
+        else send(503);
+      } catch { send(503); }
+    });
   } catch { send(503); }
 });
