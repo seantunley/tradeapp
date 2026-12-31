@@ -8,7 +8,15 @@ The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade
 
 Opening the [voice panel](../../infrastructure/ava-demo/demo.js) checks availability before offering microphone access. A reservation consumes one start, even if the browser disconnects during setup. If the network address has started a call within ten minutes or another call is active, the panel shows a temporary busy message. Exhausting the site allowance shows the midnight reset message. The example on the homepage remains usable.
 
-To verify without spending a start, simulate a 429 response with `{"dailyLimit":true}` from `/ava/available`. Confirm the panel gives the South African reset time without opening a microphone prompt. Repeat with a successful initial check and a refusal after permission. Confirm that the browser releases the audio track and the visitor can close the dialog without leaving the page.
+To verify without spending a start, simulate a 429 response with `{"dailyLimit":true}` from `/ava/available`. Confirm the panel gives the South African reset time without opening a microphone prompt. The next line tells the visitor to close the panel for the example. Repeat with a successful initial check and a refusal after permission. Confirm that the browser releases the audio track and the visitor can close the dialog without leaving the page.
+
+When a prior call passes the closing grace period without confirmation, the site reports that Ava is unavailable. The recorded sample remains accessible. Follow [AWS reservation recovery](ava-voice-demo.md#aws-reservation-recovery) to investigate the alarm and preserve the count. Simulate a 503 at the first check to verify that the page neither blames the visitor’s limit nor asks for microphone access.
+
+## When the browser cannot connect
+
+The [live preview](ava-voice-demo.md#browser-audio-diagnostics) distinguishes the browser check, microphone permission, audio setup and connecting to Ava. If the browser check fails, reload the page. For a microphone problem, check permission and close other calls. For an audio setup problem, try a different browser or network. The recorded example remains available throughout.
+
+If audio setup stalls for eight seconds on the AWS site, the panel tries once more in the browser. This uses the same muted microphone and ticket. Verify that closing the panel during either attempt releases the microphone and that a late completion event cannot start a call. A failed connection after the server reserves a call still counts against the daily allowance. The page never submits another start automatically.
 
 ## What it is
 

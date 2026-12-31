@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { setImmediate as flush } from "node:timers/promises";
+import { voice } from "../../ava-demo/voice.mjs";
 import { previewKey } from "./credential.mjs";
-import { admissions, sastDay, withCheckLease } from "./admission.mjs";
+import { admissions, sastDay, superviseReservation, withCheckLease } from "./admission.mjs";
 
 const sdp = "v=0\r\nm=audio 9\r\nm=application 9\r\n";
 const host = "test.example";
@@ -46,7 +49,8 @@ for (const outcome of ["timeout", "conditional failure"]) {
   });
 }
 
-test("a normal start needs one read and uncertain ownership never starts a call", async () => {
+test("a normal start needs one read and uncertain ownership never starts a call", async t => {
+  const warn = t.mock.method(console, "warn", () => {});
   const f = fixture();
   const req = f.req(await f.ticket());
   const before = f.reads;
@@ -58,6 +62,7 @@ test("a normal start needs one read and uncertain ownership never starts a call"
   });
   assert.deepEqual(await other.handle(other.req(await other.ticket())), {status:503});
   assert.ok(other.state.active);
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments), [ [marker] ]);
 });
 
 test("an expiring lease cleanup failure cannot discard a paid call reservation", async t => {
@@ -96,15 +101,18 @@ test("the last start can only be reserved once even under contention",async()=>{
   await f.release(win.nonce);
   assert.equal((await f.handle(f.req(null,"192.0.2.3"))).status,429);
 });
-test("only the owning reservation can release, a lost connection stays locked",async()=>{
+test("only the owning reservation can release, a lost connection stays locked",async t=>{
+  const warn = t.mock.method(console, "warn", () => {});
   const f=fixture();
   const a=await f.ticket(), b=await f.ticket("192.0.2.2");
   const call=await f.handle(f.req(a));
   assert.equal((await f.release("unrelated")).status,409);
   assert.equal((await f.handle(f.req(b,"192.0.2.2"))).status,429);
   f.advance(610000);
-  assert.equal((await f.handle(f.req())).status,429);
+  assert.equal((await f.handle(f.req())).status,503);
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments), [ [marker] ]);
   assert.equal((await f.release(call.nonce)).status,200);
+  assert.equal(f.state.reservedAt,undefined);
   assert.equal((await f.handle(f.req())).status,200);
 });
 test("short calls retain a ten-minute address cooldown",async()=>{
@@ -141,6 +149,119 @@ test("only 24 tickets are issued per minute, with no fixed trial expiry",async()
 });
 
 const midnight = Date.parse("2027-01-31T22:00:00Z");
+const marker = "AvaPreviewReservationUnconfirmed";
+for (const problem of ["500", "timeout"]) {
+  test("a provider " + problem + " alerts without another visitor and holds the slot across midnight", async t => {
+    const now = midnight - 1000;
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+    const warnings = [];
+    t.mock.method(console, "warn", (...args) => warnings.push(args));
+    const f = fixture({}, undefined, now);
+    const claim = await f.handle(f.req(await f.ticket()));
+    const reserved = structuredClone(f.state);
+    assert.equal(reserved.reservedAt, now);
+    let starts = 0;
+    const open = voice({ key:"test", request:async () => {
+      starts++;
+      if (problem === "timeout") throw new DOMException("private detail", "TimeoutError");
+      return {ok:false, status:500};
+    } });
+    const waiting = superviseReservation(f, claim, async release => {
+      const call = open(sdp, claim.visitor, claim.deadline, release);
+      if (problem === "timeout") await assert.rejects(call, { name:"TimeoutError" });
+      else assert.equal(await call, null);
+    });
+    await flush();
+    f.advance(75999);
+    t.mock.timers.tick(75999);
+    assert.deepEqual(await f.handle(f.req()), {status:429});
+    assert.equal(warnings.some(args => args.includes(marker)), false);
+    f.advance(1);
+    t.mock.timers.tick(1);
+    await waiting;
+    assert.deepEqual(warnings.at(-1), [marker]);
+    assert.deepEqual(await f.handle(f.req()), {status:503});
+    for (const days of [1, 6, 23]) {
+      f.advance(days * 86400000);
+      assert.deepEqual(await f.handle(f.req(null, "192.0.2.2")), {status:503});
+      assert.deepEqual(f.state, reserved);
+    }
+    assert.equal(starts, 1);
+    assert.equal((await f.release(claim.nonce)).status, 200);
+    const next = await f.handle(f.req(await f.ticket()));
+    assert.equal(next.status, 200);
+    assert.equal(f.state.used, 1);
+    assert.equal((await f.release(claim.nonce)).status, 409);
+    assert.equal(f.state.active, next.nonce);
+  });
+}
+
+test("a late confirmed close preserves the count, cooldown and replay records without an alert", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now:1800000000000 });
+  const warn = t.mock.method(console, "warn", () => {});
+  const f = fixture();
+  const claim = await f.handle(f.req(await f.ticket()));
+  let close;
+  const waiting = superviseReservation(f, claim, async release => { close = release; });
+  await flush();
+  t.mock.timers.tick(70000);
+  f.advance(70000);
+  await close();
+  await waiting;
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(f.state.used, 6);
+  assert.deepEqual(f.state.seen, [claim.nonce]);
+  assert.equal(f.state.active, null);
+  assert.equal(f.state.claimId, undefined);
+  assert.equal(f.state.reservedAt, undefined);
+  assert.equal((await f.handle(f.req())).status, 429);
+  assert.ok(await f.ticket("192.0.2.2"));
+});
+
+test("failed release and legacy or invalid reservation times alert without revealing any details", async t => {
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => warnings.push(args));
+  for (const release of [async () => { throw Error("private detail"); }, async () => ({status:409})]) {
+    await superviseReservation({release}, {nonce:"private", deadline:Date.now()+60000}, close => close());
+  }
+  for (const reservedAt of [undefined, null, "invalid", 1800000000001]) {
+    const f = fixture({active:"private", reservedAt});
+    assert.deepEqual(await f.handle(f.req()), {status:503});
+    assert.equal(f.state.active, "private");
+  }
+  assert.deepEqual(warnings, Array(6).fill([marker]));
+});
+
+test("a definite provider rejection releases the slot without a closure alarm or refund", async t => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const f = fixture();
+  const claim = await f.handle(f.req(await f.ticket()));
+  const open = voice({key:"test", request:async () => ({ok:false, status:400})});
+  await superviseReservation(f, claim, release => open(sdp, claim.visitor, claim.deadline, release));
+  assert.equal(f.state.active, null);
+  assert.equal(f.state.used, 6);
+  assert.ok(await f.ticket("192.0.2.2"));
+  assert.ok(!warn.mock.calls.some(c => c.arguments.includes(marker)));
+});
+
+test("the alarm template watches the supervisor marker and runtime failures and requires an operator topic", async () => {
+  const spec = JSON.parse(await readFile(new URL("./runtime.json", import.meta.url), "utf8"));
+  const filter = spec.Resources.UnconfirmedMetric.Properties;
+  assert.equal(filter.FilterPattern, marker);
+  assert.deepEqual(filter.LogGroupName, {Ref:"Logs"});
+  const alarm = spec.Resources.ReservationAlarm.Properties;
+  assert.deepEqual(alarm.AlarmActions, [{Ref:"OperatorTopicArn"}]);
+  assert.equal(spec.Parameters.OperatorTopicArn.Default, undefined);
+  const [count] = filter.MetricTransformations;
+  const [unconfirmed, errors, sum] = alarm.Metrics;
+  assert.deepEqual(unconfirmed.MetricStat.Metric, {Namespace:count.MetricNamespace, MetricName:count.MetricName});
+  assert.deepEqual(errors.MetricStat.Metric, {Namespace:"AWS/Lambda", MetricName:"Errors",
+    Dimensions:[{Name:"FunctionName", Value:{Ref:"Supervisor"}}]});
+  assert.equal(sum.Expression, "SUM([" + unconfirmed.Id + "," + errors.Id + "])");
+  assert.equal(alarm.Threshold, 1);
+  assert.equal(alarm.EvaluationPeriods, 1);
+});
+
 test("twenty starts site-wide reset at midnight SAST, even with concurrent first starts",async()=>{
   const f = fixture({used:19}, undefined, midnight-1);
   const a = await f.ticket("192.0.2.2"), b = await f.ticket("192.0.2.3");

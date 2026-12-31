@@ -91,7 +91,11 @@ sequenceDiagram
     Gate->>Counter: Renew daily count in the conditional write
   end
   Gate-->>Page: Short-lived ticket bound to address and host
-  Page->>Edge: POST /ava/start after permission
+  Page->>Page: Wait for audio and data setup or stop on cancellation
+  opt Still gathering after eight seconds
+    Page->>Page: Replace the local connection once with the same muted microphone
+  end
+  Page->>Edge: POST /ava/start once with a complete offer
   Edge->>Gate: Signed body
   Gate->>Counter: Reserve with the ticket nonce and a unique invocation ID
   opt Lost response or version conflict
@@ -101,13 +105,41 @@ sequenceDiagram
   Gate->>Voice: Start and attach supervisor
   Gate-->>Page: Stream answer and remaining time
   Gate->>Voice: Close on end or deadline
-  Gate->>Counter: Release only on confirmed closure
+  alt Confirmed closure or definitive refusal
+    Gate->>Counter: Release only the matching reservation
+  else Closure unconfirmed after the grace period
+    Gate->>Gate: Signal the operator and keep the slot locked
+  end
 ```
 
 1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency `ws` 8.23.4. Check the package integrity against `mobile/yarn.lock` before bundling. Stage the private bundle in the stack's retained bucket before configuring the function. For an existing trial, add the current SAST day to the ledger under its version condition before updating the bundle and removing the stack expiry. Keep every other field, including the count. Never overwrite a concurrent claim. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
 2. Verify the challenge in a browser, the invalid offer response and the recorded sample. A missing ledger must refuse starts. Confirm the new public site is reachable. Pause old admissions, drain any call and recheck the final total. Keep the old preview paused while AWS admits calls.
 3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the current quotaDay, final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The dialog checks availability after the browser challenge and before enabling Start. Busy or unavailable responses leave the microphone untouched. The client discards the probe ticket and requests a fresh two-minute ticket after permission. Each check counts toward the verification limit. Only a successful reservation counts as a start. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A start writes a fresh invocation ID alongside the active ticket nonce. On a lost acknowledgement or a conditional conflict, a consistent read can recover that invocation's reservation before contacting the provider. A competing replay cannot inherit the reservation. A failed read or uncertain ownership stops startup. An uncertain provider outcome still requires operator review. Confirmed release clears both identifiers.
 4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Keep the legacy trial closed. Before rolling back to a build that requires a deadline, restore its stack parameter with admissions disabled. Never restore a stale allowance.
+
+### AWS reservation recovery
+
+The [supervisor](../../infrastructure/website-aws/voice/handler.mjs) records `reservedAt` in epoch milliseconds with the reservation. A call has 60 seconds from reservation, including setup. The supervisor waits up to another 16 seconds for confirmation. A definitive refusal or a confirmed close releases the matching reservation. A provider timeout or server error can leave a live call without an answer. Elapsed time and midnight alone never unlock it. A missing or invalid timestamp on an existing lock also requires investigation.
+
+The [stack](../../infrastructure/website-aws/voice/runtime.json) needs an existing same-region standard SNS topic in `OperatorTopicArn`. Before enabling admissions, verify the topic permits this account’s CloudWatch alarm to publish, has confirmed on-call subscribers and can deliver a test alert in the isolated environment. The stack adds a log metric, a one-minute alarm and notification traffic. Check the monitoring charges at release. No new polling job or call is needed.
+
+A failed release write or a missed confirmation emits `AvaPreviewReservationUnconfirmed` without waiting for a visitor. The alarm watches this marker and supervisor errors, including Lambda timeouts. A later check of an overdue lock also emits the marker and returns 503. An ordinary active call returns 429. A quiet minute can clear the alarm while the reservation remains locked. Keep the incident open until the record and service are verified.
+
+1. In the website stack’s region, find the DynamoDB table in the `Budget` output. Use a private operator session to read key `id=preview` with `ConsistentRead=true`. Keep the payload, seed, nonce and identifiers out of logs and tickets. Inspect the alarm time, function errors and reservation time in SAST. If no lock exists, investigate the failure without editing the counter.
+2. Record the original enabled state privately. Pause admission by updating the existing JSON string `payload` with only `enabled=false`. For **each** edit use a fresh consistent read and a conditional `UpdateItem` with `SET #p = :new, #v = #v + :one` and condition `#v = :version AND #p = :old`. Bind `#p` to `payload`, `#v` to the numeric top-level `version`, `:one` to numeric 1, and the other values to the exact old version, raw old string and revised string. Stop on a conflict or uncertain write and reread before proceeding.
+3. Confirm with the provider that the specific session ended or was never created. Where a timeout left no session ID, use the dedicated project and reservation time to establish that no session can remain. If there is any doubt, keep the service paused and escalate. A timed-out browser, an alarm returning to OK or a new SAST day is insufficient.
+4. Reread while paused. Only for the same confirmed reservation, match `active`, `claimId` and `reservedAt` against the investigated record, including absent legacy fields. Set `active` to null and remove only `claimId` and `reservedAt` using the conditional edit above. If the supervisor already released it, skip this edit. Never refund a start, recreate a missing item, modify the check leases or reset the day, cooldown, seed, nonce lists or verification window.
+5. Verify an empty slot and unchanged allowance. Run the IAM-only readiness check. Restore the previous enabled state only when safe using the same version condition. Verify availability with the browser check and no call. At capacity, expect the daily limit until midnight SAST. Confirm alarm delivery before closing the incident.
+
+### Browser audio diagnostics
+
+The [voice client](../../infrastructure/ava-demo/demo.js) checks the browser and capacity before microphone access. A second check after permission provides a fresh ticket. At this point a browser can still fail to open the voice connection. Two availability responses alone cannot prove a call started or identify a particular visitor.
+
+The client installs its listeners before setting the local description. It accepts a completed gathering state or a final null candidate. On the AWS site, it rechecks the state after eight seconds in case the event was missed. If gathering has stalled, it closes that connection and builds one new local connection using the same microphone and ticket. The original 24-second deadline after microphone permission still applies. No new verification or call request is needed for this step.
+
+The microphone stays muted until the supervised session starts. A setup timeout, closed panel, ended microphone or malformed offer stops the attempt. The client never posts a partial offer on a timer. After submission a lost response may conceal a reservation, so there is no automatic retry. A closed panel cannot start a delayed call.
+
+Run `node --test infrastructure/ava-demo/demo.test.mjs infrastructure/website-aws/voice/admission.test.mjs`. The [offline cases](../../infrastructure/ava-demo/browser-cases.mjs) replace the microphone, clock, connection and network. For an incident, record the visible step, browser and SAST time. Keep addresses, browser tickets, speech and connection descriptions out of reports.
 
 ## Revision history
 

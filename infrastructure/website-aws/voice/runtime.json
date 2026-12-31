@@ -129,6 +129,60 @@
         "RetentionInDays": 7
       }
     },
+    "UnconfirmedMetric": {
+      "Type": "AWS::Logs::MetricFilter",
+      "Properties": {
+        "LogGroupName": { "Ref": "Logs" },
+        "FilterPattern": "AvaPreviewReservationUnconfirmed",
+        "MetricTransformations": [
+          {
+            "MetricNamespace": "TradeApp/AvaPreview",
+            "MetricName": "UnconfirmedReservation",
+            "MetricValue": "1"
+          }
+        ]
+      }
+    },
+    "ReservationAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "DependsOn": "UnconfirmedMetric",
+      "Properties": {
+        "AlarmDescription": "Ava preview closure unconfirmed or supervisor failed. Follow AWS reservation recovery in docs/modules/ava-voice-demo.md. Confirm closure before clearing a reservation.",
+        "AlarmActions": [{ "Ref": "OperatorTopicArn" }],
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Threshold": 1,
+        "EvaluationPeriods": 1,
+        "TreatMissingData": "notBreaching",
+        "Metrics": [
+          {
+            "Id": "unconfirmed",
+            "ReturnData": false,
+            "MetricStat": {
+              "Metric": {
+                "Namespace": "TradeApp/AvaPreview",
+                "MetricName": "UnconfirmedReservation"
+              },
+              "Period": 60,
+              "Stat": "Sum"
+            }
+          },
+          {
+            "Id": "errors",
+            "ReturnData": false,
+            "MetricStat": {
+              "Metric": {
+                "Namespace": "AWS/Lambda",
+                "MetricName": "Errors",
+                "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "Supervisor" } }]
+              },
+              "Period": 60,
+              "Stat": "Sum"
+            }
+          },
+          { "Id": "failures", "Expression": "SUM([unconfirmed,errors])", "ReturnData": true }
+        ]
+      }
+    },
     "Supervisor": {
       "Type": "AWS::Lambda::Function",
       "Properties": {
@@ -236,6 +290,11 @@
     }
   },
   "Parameters": {
+    "OperatorTopicArn": {
+      "Type": "String",
+      "Description": "Existing same-region SNS topic with confirmed operator subscriptions and CloudWatch publish permission",
+      "AllowedPattern": "arn:aws:sns:[a-z0-9-]+:[0-9]{12}:[a-zA-Z0-9_-]{1,256}"
+    },
     "DistributionId": {
       "Type": "String",
       "AllowedPattern": "[A-Z0-9]+"
