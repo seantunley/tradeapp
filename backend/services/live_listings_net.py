@@ -13,7 +13,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import math
 import os
+import re
 import time
 from collections import Counter, deque
 from contextvars import ContextVar
@@ -194,6 +197,42 @@ def retry_after(value: Optional[str]) -> float:
     return min(MAX_BACKOFF_S, max(1.0, seconds))
 
 
+_log = logging.getLogger(__name__)
+
+
+def enable_worker_diagnostics(redaction: logging.Filter) -> None:
+    """The standalone worker may have only governance's in-memory handler and no console."""
+    if any(isinstance(h, logging.StreamHandler) for h in (*_log.handlers, *logging.getLogger().handlers)):
+        return
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.WARNING)
+    handler.addFilter(redaction)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    _log.addHandler(handler)
+
+
+def _report_http(site: str, r: httpx.Response, delay: Optional[float] = None) -> None:
+    # Never include the request URL, response text, exception text or arbitrary headers.
+    headers = r.headers
+    ray = headers.get("cf-ray", "")
+    if not re.fullmatch(r"[a-fA-F0-9]{16,32}(?:-[A-Z]{3})?", ray):
+        ray = "-"
+    request_id = headers.get("x-request-id", "")
+    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", request_id):
+        request_id = "-"
+    signal = "none"
+    if headers.get("cf-mitigated") == "challenge":
+        signal = "cf_challenge"
+    elif headers.get("x-amzn-waf-action") in ("captcha", "challenge"):
+        signal = "waf_" + headers["x-amzn-waf-action"]
+    reason = {403: "forbidden", 429: "rate_limited", 503: "service_unavailable"}.get(r.status_code, "http_error")
+    _log.warning(
+        "market_http provider=%s status=%d reason=%s signal=%s retry_after_present=%s "
+        "pause_seconds=%d cf_ray=%s request_id=%s",
+        site, r.status_code, reason, signal, "retry-after" in headers, math.ceil(delay or 0), ray, request_id,
+    )
+
+
 async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = None, **kw) -> bytes:
     """One request to an approved host, within the budgets, with the body capped in size. Every hop (redirects too)
     is checked against the site's rest period and charged to the global budget when it is about to be sent.
@@ -211,13 +250,17 @@ async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = Non
                     raise SiteUnavailable("resting after the site asked us to slow down")
                 if not _spend(_global, hourly, 3600):
                     raise Busy("Live listings are busy. Please try again shortly.")
-            async with client().stream(method, url, **kw) as r:
-                if r.status_code in (301, 302, 303, 307, 308):
-                    url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site, "fetch")
-                    if url is None:
-                        raise SiteUnavailable(f"the site answered {r.status_code} to an unapproved address")
-                    continue
-                return await _body(site, r)
+            try:
+                async with client().stream(method, url, **kw) as r:
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site, "fetch")
+                        if url is None:
+                            raise SiteUnavailable(f"the site answered {r.status_code} to an unapproved address")
+                        continue
+                    return await _body(site, r)
+            except httpx.TransportError as exc:
+                _log.warning("market_transport provider=%s error=%s", site, type(exc).__name__)
+                raise
         raise SiteUnavailable("the site answered with too many redirects")
 
 
@@ -225,6 +268,7 @@ async def _body(site: str, r: httpx.Response) -> bytes:
     """The response body, if the site said yes and it is a sensible size. A 403/429/503 rests the site."""
     if r.status_code in (403, 429, 503):
         delay = retry_after(r.headers.get("retry-after"))
+        _report_http(site, r, delay)
         if queued():
             from services import market_queue
             await market_queue.pause(site, delay)
@@ -232,6 +276,7 @@ async def _body(site: str, r: httpx.Response) -> bytes:
             _blocked_until[site] = time.monotonic() + delay
         raise SiteUnavailable(f"the site answered {r.status_code}")
     if r.status_code != 200:
+        _report_http(site, r)
         raise SiteUnavailable(f"the site answered {r.status_code}")
     body = bytearray()
     async for chunk in r.aiter_bytes():
