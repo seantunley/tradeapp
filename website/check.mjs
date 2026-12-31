@@ -27,6 +27,33 @@ const pages = new Map();
 for (const file of files.filter(name => extname(name) === ".html")) pages.set(file.replace(/index\.html$/, ""), await readFile(join(dist, file), "utf8"));
 const ids = new Map([...pages].map(([path, html]) => [path, all(html, /\sid="([^"]+)"/g)]));
 
+// Ava's example has to understand what a dealer would type.
+const [, words] = (await readFile(join(here, "src/site.js"), "utf8")).match(/<words>.*\n([\s\S]*?)\/\/ <\/words>/);
+const understand = new Function("name", `${words}; return understand;`)(panel => panel);
+for (const [said, want] of Object.entries({
+  "2 dents on the bonnet": "bonnet Dents",
+  "10 dents on the roof": "roof Dents",
+  "Two dents on the bonnet, 1 800": "bonnet Dents 1800",
+  "2 dents on the bonnet 1 800": "bonnet Dents 1800",
+  "Rear bumper cracked 4.5k": "rear_bumper Needs replacing 4500",
+  "Voorbuffer gebreek 4,5k": "front_bumper Needs replacing 4500",
+  "Left rear door is dented R1 750": "left_rear_door Dents 1750",
+  "Roof scratched, 2 thousand": "roof Scratches 2000",
+  "Bonnet has no scratches": "bonnet ",
+  "No scratches and dents on the bonnet": "bonnet ",
+  "The bonnet isn’t dented": "bonnet ",
+  "Nothing wrong with the roof": "roof ",
+  "Die enjinkap is nie gekrap nie": "bonnet ",
+  "Bonnet has no scratches but a dent": "bonnet Dents",
+  "Bonnet scratched 900, not broken": "bonnet Scratches 900",
+  "No dents on the bonnet, left front door scratched": "bonnet |left_front_door Scratches",
+  "Ibhampa yangemuva iphukile": "rear_bumper Needs replacing",
+  "Bonnet": "",
+})) {
+  const got = [...understand(said).found].map(([panel, [state, price]]) => `${panel} ${state}${price ? ` ${price}` : ""}`).join("|");
+  if (got !== want) say("Ava", `"${said}" became "${got}", not "${want}"`);
+}
+
 const legal = ["/privacy/", "/terms/", "/trust-report-terms/", "/cookies/", "/access-to-information/"];
 // Dealers and customers never read these words (CLAUDE.md). The privacy policy is the app's own text, so it is left out.
 const banned = /\b(AI|ChatGPT|OpenAI|Gemini|artificial intelligence|language model|Kredo|OutVIN|CarTrust|Bimmervin|mbtools|Vincario|submissions?|buy-in)\b/gi;

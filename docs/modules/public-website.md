@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how TradeApp prevents it, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 30 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. There is no real deployment: tradeapp.co.za still serves the live app, and no build may replace it without the owner's word.
+**Status, 31 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. Nothing is deployed from this branch. tradeapp.co.za no longer opens the app: on 31 December 2026 it serves a later version of this site, the interim build of #1628 (in review), and sends sign-in and access requests to the development app. Whether that switch was meant is still with the owner.
 
 ## What it is
 
@@ -54,7 +54,7 @@ It follows one trade, in the order a dealer lives it: the problem, what it costs
 1. **The home screen.** The slogan, one sentence that says what TradeApp is and who it is for, Request access and See how it works, with a Hilux that has a price written on its windscreen like on a dealer's floor.
 2. **The WhatsApps** (`#why`). "What did your last bad trade-in cost you?" Five chats cover the bakkie: mileage, photos, service history, and the best price buried in a voice note. The strip below shows what the day cost: from 09:12 to 16:20, and R 18 000 down. A phone shows four of the chats and only their main messages.
 3. **All in one place** (`#get-cover`). The same four prices in the app's own screen, with the loss set against the monthly price.
-4. **Ava** (`#ava`). A recorded inspection to hear, a drawing of the car to mark by hand, and a line to tell Ava what is wrong with the car by voice or by typing. The page knows a small list of words in English, Afrikaans and isiZulu; it is a demonstration and isn't connected to the real Ava.
+4. **Ava** (`#ava`). A recorded inspection to hear, a drawing of the car to mark by hand, and a line to tell Ava what is wrong with the car by voice or by typing. The page knows a small list of words in English, Afrikaans and isiZulu; it is a demonstration and isn't connected to the real Ava. It takes the first number of 100 or more as the price ("2 dents, 4.5k" is R 4 500) and understands "no scratches"; the check runs a list of such sentences.
 5. **Give cover** (`#give-cover`). The visitor prices a Swift against TransUnion trade and retail.
 6. **The price** (`#price`). The visitor enters how many cars they pay too much for and what they lose on each. The page compares that with the subscription.
 
@@ -62,7 +62,7 @@ It is an ordinary page that scrolls. Nothing has to be pressed to follow it, and
 
 `MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
 
-**Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains.
+**Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
 ## The other pages
 
@@ -123,7 +123,7 @@ The largest picture is up in about half a second and nothing jumps while the pag
 ## Going live
 
 1. The owner and an attorney approve the draft pages, and the missing company details are filled in.
-2. The app gets its own address, because the website takes over tradeapp.co.za.
+2. The app gets its own address, because the website takes over tradeapp.co.za. Until then the interim build sends dealers to the development app.
 3. `APP_URL=<that address> node website/build.mjs --production`, then `website/dist` is uploaded. The build also writes `_redirects`, so that `/login` and `/register` on the old address go to the app.
 4. On Cloudflare: send `www` and `http` to `https://tradeapp.co.za`. Under Security, make sure crawlers used for search and assistants are allowed, and that the managed robots.txt is off, because it would add its own rules to ours.
 5. The owner approves the change of address. To go back, point the address at the app again.
@@ -131,7 +131,7 @@ The largest picture is up in about half a second and nothing jumps while the pag
 
 ## Known gaps
 
-- No deployment is set up.
+- No deployment is set up from this branch. The interim one belongs to #1628.
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
 - Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
