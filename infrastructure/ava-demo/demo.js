@@ -42,6 +42,13 @@ export function mountAva(root, base = "") {
   }
   const unavailable = "Ava isn’t available right now.";
   const limit = "The demo is busy or your limit has been reached.";
+  async function refusal(response) {
+    if (response.status !== 429) return unavailable;
+    if (aws && (await response.json().catch(() => null))?.dailyLimit) {
+      return "Today’s live demos are all used. Try again after midnight South African time, or use the example below.";
+    }
+    return limit;
+  }
   const done = "Call ended. Thanks for trying Ava.";
   end.onclick = () => finish(done);
   window.addEventListener("pagehide", () => finish(done), { signal: abort.signal });
@@ -70,7 +77,7 @@ export function mountAva(root, base = "") {
       // Start the short ticket lifetime only after the user grants microphone access.
       if (aws) {
         const r = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
-        if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
+        if (!r.ok) return finish(await refusal(r));
         token = (await r.json()).ticket;
         if (!token || stopped) return finish(unavailable);
       }
@@ -120,7 +127,7 @@ export function mountAva(root, base = "") {
         method: "POST", headers, signal: abort.signal,
         credentials: aws ? "same-origin" : "omit", body,
       });
-      if (!response.ok) return finish(response.status === 429 ? limit : unavailable);
+      if (!response.ok) return finish(await refusal(response));
       const { ms, sdp } = await response.json();
       if (stopped) return;
       clearTimeout(timeout);
@@ -161,7 +168,7 @@ export function mountAva(root, base = "") {
       // Check capacity before offering microphone access. Discard this short-lived
       // ticket and get a fresh one after permission, when the visitor is ready.
       const probe = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
-      if (probe.status !== 200) return finish(probe.status === 429 ? limit : unavailable);
+      if (probe.status !== 200) return finish(await refusal(probe));
       if (!(await probe.json()).ticket || stopped) return finish(unavailable);
       clearTimeout(timeout);
       start.disabled = false;
@@ -170,7 +177,7 @@ export function mountAva(root, base = "") {
       return;
     }
     const r = await fetch(base + "/available", { signal: abort.signal, credentials: "omit" });
-    if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
+    if (!r.ok) return finish(await refusal(r));
     const sitekey = check.dataset.key || (await r.json()).sitekey;
     if (stopped) return;
     await loadWidget();

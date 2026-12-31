@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview using the transferred allowance. The legacy voice service expired and the temporary site is owner-only.
+**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview with [20 starts across the site per day](ava-voice-demo.md#aws-handover-1628). At the limit the panel gives the next opening time, midnight South African time. The legacy voice service expired and the temporary site is owner-only.
 
 ## What it is
 

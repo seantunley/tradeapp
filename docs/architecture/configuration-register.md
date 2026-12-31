@@ -12,7 +12,7 @@ The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development f
 
 ## AWS website voice preview (#1628)
 
-The [AWS runtime](../../infrastructure/website-aws/voice/runtime.json) sets `ALLOWANCE` to the dedicated DynamoDB table, `PREVIEW_HOST` to the website distribution host and `AVA_DEMO_UNTIL` to the existing trial deadline in UTC. The owner approved AWS Secrets Manager only for the dedicated website preview key on 31 December 2026. The Lambda role reads its current version. Other credentials remain subject to the repository rules. Store a single plain key. Follow the [secrets register](../../backend/core/secrets_register.py) for rotation. The browser receives neither a permanent key nor a reusable provider token. The [handover procedure](../modules/ava-voice-demo.md#aws-handover-1628) describes activation and rollback.
+The [AWS runtime](../../infrastructure/website-aws/voice/runtime.json) sets `ALLOWANCE` to the dedicated DynamoDB table and `PREVIEW_HOST` to the website distribution host. On AWS the allowance renews at midnight SAST, with 20 starts per calendar day. Only the retired standalone service uses `AVA_DEMO_UNTIL`. The owner approved AWS Secrets Manager only for the dedicated website preview key on 31 December 2026. The Lambda role reads its current version. Other credentials remain subject to the repository rules. Store a single plain key. Follow the [secrets register](../../backend/core/secrets_register.py) for rotation. The browser receives neither a permanent key nor a reusable provider token. The [handover procedure](../modules/ava-voice-demo.md#aws-handover-1628) describes activation and rollback.
 
 ## Recon availability (#1414)
 

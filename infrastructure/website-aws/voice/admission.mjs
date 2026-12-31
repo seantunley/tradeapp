@@ -20,8 +20,10 @@ export async function withCheckLease(admit, cleanup) {
 }
 
 // One short, bounded document. A conditional write is the only way to claim a call.
-// Never initialise or reset the allowance here. A missing record means admissions are paused.
-export function admissions({ read, replace, now = Date.now, until, allowedHosts }) {
+// Never seed a missing record. The first successful check or start in a new
+// South African day commits the rollover in the same conditional write.
+export const sastDay = at => Math.floor((at + 2 * 3600000) / 86400000);
+export function admissions({ read, replace, now = Date.now, allowedHosts }) {
   async function update(change, claimId) {
     let doc = await read();
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -48,9 +50,21 @@ export function admissions({ read, replace, now = Date.now, until, allowedHosts 
   }
   function take(doc, host, ip, presented) {
     const at = now();
-    if (!doc.enabled || !doc.seed || !(at + DURATION < until) || !(at >= doc.notBefore) ||
+    const day = sastDay(at);
+    if (!doc.enabled || !doc.seed || !(at >= doc.notBefore) ||
+        !Number.isSafeInteger(doc.quotaDay) || doc.quotaDay > day ||
         !Number.isSafeInteger(doc.used) || doc.used < 0) return fail(503);
-    if (doc.active || doc.used >= STARTS) return fail(429);
+    if (doc.active) return fail(429);
+    if (doc.quotaDay < day) {
+      // A ticket can straddle midnight. Keep the prior nonces and unexpired
+      // cooldowns, and leave the rolling browser-check window untouched.
+      doc.previousSeen = doc.quotaDay === day - 1 ? doc.seen : [];
+      doc.seen = [];
+      doc.recent = Object.fromEntries(Object.entries(doc.recent).filter(([, when]) => when > at - 600000));
+      doc.quotaDay = day;
+      doc.used = 0;
+    }
+    if (doc.used >= STARTS) return {status:429, dailyLimit:true};
     const visitor = mac(doc.seed, "visitor:" + ip);
     if (doc.recent[visitor] > at - 600000) return fail(429);
     if (!presented) {
@@ -64,7 +78,7 @@ export function admissions({ read, replace, now = Date.now, until, allowedHosts 
     const id = time + "." + nonce;
     const expected = mac(doc.seed, [host, visitor, id].join("/"));
     if (+time > at || +time + ttl < at || !timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) return fail(403);
-    if (doc.seen.includes(nonce)) return fail(409);
+    if (doc.seen.includes(nonce) || doc.previousSeen?.includes(nonce)) return fail(409);
     doc.seen.push(nonce);
     doc.active = nonce;
     doc.used++;
