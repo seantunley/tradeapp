@@ -6,23 +6,60 @@ import { admissions, withCheckLease } from "./admission.mjs";
 const sdp = "v=0\r\nm=audio 9\r\nm=application 9\r\n";
 const host = "test.example";
 const ip = "192.0.2.1";
-function fixture(overrides={}) {
+function fixture(overrides={}, onClaim=()=>true) {
+  let reads = 0;
   let time = 1800000000000;
   let state = {enabled:true,seed:"test",version:1,used:5,notBefore:0,active:null,recent:{},seen:[],checks:0,reset:0,...overrides};
   const f = admissions({now:()=>time,until:time+7200000,allowedHosts:[host],
-    read:async()=>structuredClone(state), replace:async(v,doc)=>{
+    read:async()=>{ reads++; return structuredClone(state); }, replace:async(v,doc)=>{
       if (state.version !== v) return false;
       state = doc;
-      return true;
+      return doc.active ? onClaim(doc) : true;
     }});
   function req(token,address=ip) {
     return {headers:{"x-ava-host":host,"x-ava-source":address,origin:"https://"+host,"content-type":"application/json"},
       requestContext:{http:{method:token?"POST":"GET"}},rawPath:token?"/ava/start":"/ava/available",
       body:token?JSON.stringify({token,sdp}):undefined};
   }
-  return {...f,req,advance:n=>{time+=n;},get state(){return state;},
+  return {...f,req,get reads(){return reads;},advance:n=>{time+=n;},get state(){return state;},
     ticket:async address=>(await f.handle(req(null,address))).ticket};
 }
+
+for (const outcome of ["timeout", "conditional failure"]) {
+  test("recover only the committing invocation after a lost acknowledgement: " + outcome, async () => {
+    const f = fixture({}, () => {
+      if (outcome === "timeout") throw new Error("lost response");
+      return false;
+    });
+    const req = f.req(await f.ticket());
+    const results = await Promise.all([f.handle(req), f.handle(req)]);
+    assert.deepEqual(results.map(r=>r.status).sort(), [200,429]);
+    const [claim] = results.filter(r=>r.nonce);
+    assert.equal(claim.nonce, f.state.active);
+    assert.equal(claim.deadline, 1800000060000);
+    assert.equal(f.state.used, 6);
+    assert.equal(f.state.seen.length, 1);
+    assert.ok(f.state.claimId);
+    assert.equal((await f.handle(req)).status, 429);
+    assert.equal((await f.release(claim.nonce)).status, 200);
+    assert.equal(f.state.claimId, undefined);
+    assert.equal((await f.handle(f.req(null, "192.0.2.2"))).status, 200);
+  });
+}
+
+test("a normal start needs one read and uncertain ownership never starts a call", async () => {
+  const f = fixture();
+  const req = f.req(await f.ticket());
+  const before = f.reads;
+  assert.equal((await f.handle(req)).status, 200);
+  assert.equal(f.reads, before + 1);
+  const other = fixture({}, doc => {
+    doc.claimId = "another invocation";
+    throw new Error("uncertain write");
+  });
+  assert.deepEqual(await other.handle(other.req(await other.ticket())), {status:503});
+  assert.ok(other.state.active);
+});
 
 test("an expiring lease cleanup failure cannot discard a paid call reservation", async t => {
   const f = fixture();

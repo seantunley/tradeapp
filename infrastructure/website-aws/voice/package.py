@@ -4,15 +4,25 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from runpy import run_path
 import hashlib
 import json
+import re
 import sys
 
 root = Path(__file__).resolve().parents[3]
 demo = root / "infrastructure/ava-demo"
 voice = root / "infrastructure/website-aws/voice"
+expected = "8.23.4"
+lock = (root / "mobile/yarn.lock").read_text(encoding="utf-8")
+versions = set(re.findall(r'^"?ws@[^\n]+:\n  version "(8\.[^"]+)"$', lock, re.MULTILINE))
+if versions != {expected}:
+    raise ValueError(f"Expected only ws {expected} on the mobile 8.x track, found {sorted(versions)}")
+if sys.argv[1:] == ["--check-lock"]:
+    print(f"Voice packaging agrees with mobile/yarn.lock on ws {expected}")
+    sys.exit(0)
+
 ws = Path(sys.argv[1]).resolve()
 package = json.loads((ws / "package.json").read_text())
-if package.get("name") != "ws" or package.get("version") != "8.23.4":
-    raise ValueError("Expected ws 8.23.4 from the mobile lockfile")
+if package.get("name") != "ws" or package.get("version") != expected:
+    raise ValueError(f"Expected ws {expected} from the mobile lockfile")
 guide = run_path(str(demo / "bundle.py"))["build"]().splitlines()
 exports = [f"export {line}" for line in guide if line.startswith(("const liveModel =", "const guided ="))]
 assert len(exports) == 2

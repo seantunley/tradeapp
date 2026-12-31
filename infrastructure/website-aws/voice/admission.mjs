@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { STARTS, DURATION, validOffer } from "../../ava-demo/guard.mjs";
 
@@ -22,15 +22,27 @@ export async function withCheckLease(admit, cleanup) {
 // One short, bounded document. A conditional write is the only way to claim a call.
 // Never initialise or reset the allowance here. A missing record means admissions are paused.
 export function admissions({ read, replace, now = Date.now, until, allowedHosts }) {
-  async function update(change) {
+  async function update(change, claimId) {
+    let doc = await read();
     for (let attempt = 0; attempt < 4; attempt++) {
-      const doc = await read();
       if (!doc || !Number.isSafeInteger(doc.version)) return fail(503);
       const next = structuredClone(doc);
       const result = change(next);
       if (result.status !== 200) return result;
       next.version++;
-      if (await replace(doc.version, next)) return result;
+      if (claimId) next.claimId = claimId;
+      let uncertain = false;
+      try {
+        if (await replace(doc.version, next)) return result;
+      } catch (error) {
+        if (!claimId) throw error;
+        uncertain = true;
+      }
+      // A retry after a committed write can return a version conflict. Only this
+      // invocation may recover it. A concurrent replay has the same ticket nonce.
+      doc = await read();
+      if (claimId && doc?.claimId === claimId && doc.active === result.nonce) return result;
+      if (uncertain) return fail(503);
     }
     return fail(429);
   }
@@ -75,13 +87,14 @@ export function admissions({ read, replace, now = Date.now, until, allowedHosts 
       try { data = JSON.parse(raw.toString("utf8")); } catch { return fail(400); }
       if (!validOffer(data?.sdp) || typeof data.token !== "string" ||
           !/^\d{13}\.[0-9a-f]{32}\.[0-9a-f]{64}$/.test(data.token)) return fail(400);
-      const claim = await update(doc => take(doc, host, ip, data.token));
+      const claim = await update(doc => take(doc, host, ip, data.token), randomUUID());
       return claim.status === 200 ? {...claim, sdp:data.sdp} : claim;
     },
     release(nonce) {
       return update(doc => {
         if (!nonce || doc.active !== nonce) return fail(409);
         doc.active = null;
+        delete doc.claimId;
         return {status:200};
       });
     },
