@@ -393,7 +393,9 @@ The development-only publisher is [web-release.yml](../../.github/workflows/web-
 | --- | --- | --- |
 | `EXPO_PUBLIC_BACKEND_URL` | GitHub variable | Defaults to the existing tradeapp-test Worker address. The deploy gate requires the approved address and checks that the bundle includes it. Update the CSP and gate together if the address moves. |
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | GitHub variable | Public site key of the development widget registered for the gateway. Required for retention. Never use the verification secret. |
-| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Match the development client setting. A change requires a fresh export. |
+| `AWS_DEV_TURNSTILE_SITE_KEY` | GitHub variable | Public site identifier for the Cape Town web export. Keep the private verification key at the development API. |
+| `RAILWAY_DR_PUBLICATION_ENABLED` | GitHub variable | Off unless explicitly activated for a manual recovery build and publication. |
+| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Development uses on-demand monitoring. A change requires a fresh export. |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
 | `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
 | `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |

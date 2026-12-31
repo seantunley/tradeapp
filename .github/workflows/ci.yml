@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A cancelled run on main can make Railway skip that commit's API release.
+  # Keep a complete record of each main check for releases and recovery.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -208,6 +208,11 @@ jobs:
     # publish job ships, so that build always comes from a clean GitHub runner.
     runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
+    env:
+      DR_CANDIDATE: >-
+        ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main'
+        && github.event_name == 'workflow_dispatch' && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true'
+        && vars.RAILWAY_DR_PUBLICATION_ENABLED == 'true' }}
     defaults:
       run:
         working-directory: mobile
@@ -259,33 +264,40 @@ jobs:
             | "\($f | ltrimstr($root)):\(.line) \(.ruleId // "-") \(.message)"' "$RUNNER_TEMP/eslint.json"
           echo "ESLint errors: $n (allowed: $max)"
           test "$n" -le "$max"
-      # Verify the same export used for Cloudflare publication and the independent archive.
-      - name: Web export and Cloudflare validation
+      # Validate the Cape Town origin by default. Never retain this export for the old recovery Worker.
+      - name: Build and validate the selected development web export
         if: ${{ needs.changes.outputs.web != 'false' }}
         env:
-          EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
-          EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          EXPO_PUBLIC_BACKEND_URL: https://dev.tradeapp.co.za
+          EXPO_PUBLIC_APP_URL: https://dev.tradeapp.co.za
+          EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.AWS_DEV_TURNSTILE_SITE_KEY }}
+          EXPO_PUBLIC_WEB_SESSION_COOKIE: "true"
           EXPO_PUBLIC_APP_ECONOMY_MODE: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
-          # HttpOnly cookie sign-in on the web (#71): "true" only once the API has WEB_SESSION_COOKIE on.
-          EXPO_PUBLIC_WEB_SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}
+          RECOVERY_API: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
+          RECOVERY_WIDGET: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          RECOVERY_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}
         run: |
+          if [ "$DR_CANDIDATE" = true ]; then
+            test "$RECOVERY_API" = "https://tradeapp-test.infrastructure-040.workers.dev" || { echo '::error::Check the recovery gateway and CSP'; exit 1; }
+            export EXPO_PUBLIC_BACKEND_URL="$RECOVERY_API"
+            export EXPO_PUBLIC_TURNSTILE_SITE_KEY="$RECOVERY_WIDGET"
+            export EXPO_PUBLIC_WEB_SESSION_COOKIE="$RECOVERY_COOKIE"
+            unset EXPO_PUBLIC_APP_URL
+          fi
           yarn build:web
           node scripts/measure-web-build.mjs dist --summary
           node ../infrastructure/cloudflare/web/validate.mjs
+          grep -Fqr -- "$EXPO_PUBLIC_BACKEND_URL" dist/_expo/static/ || { echo '::error::API origin absent from web bundle'; exit 1; }
+          if [ "$GITHUB_REPOSITORY" = seantunley/tradeapp ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            test -n "${EXPO_PUBLIC_TURNSTILE_SITE_KEY//[[:space:]]/}" || { echo '::error::Check the selected Turnstile site key'; exit 1; }
+          fi
+          if [ -n "$EXPO_PUBLIC_TURNSTILE_SITE_KEY" ]; then
+            grep -Fqr -- "$EXPO_PUBLIC_TURNSTILE_SITE_KEY" dist/_expo/static/ || { echo '::error::Site key absent from web bundle'; exit 1; }
+          fi
 
-      # Public Expo assets only. A PR never receives a deployment credential or uploads a release.
-      - name: Validate development configuration before retention
-        if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
-        env:
-          SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
-          API_ORIGIN: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
-        run: |
-          test -n "${SITE_KEY//[[:space:]]/}" || { echo '::error::Set the development Turnstile public site key'; exit 1; }
-          test "$API_ORIGIN" = "https://tradeapp-test.infrastructure-040.workers.dev" || { echo '::error::Check the development gateway and CSP'; exit 1; }
-          grep -Fqr -- "$SITE_KEY" dist/_expo/static/ || { echo '::error::Site key absent from web bundle'; exit 1; }
-          grep -Fqr -- "$API_ORIGIN" dist/_expo/static/ || { echo '::error::API origin absent from web bundle'; exit 1; }
-      - name: Retain development web candidate
-        if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
+      # No PR or normal push can create a legacy recovery candidate.
+      - name: Retain manually requested Railway recovery candidate
+        if: ${{ env.DR_CANDIDATE == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tradeapp-web-${{ github.sha }}

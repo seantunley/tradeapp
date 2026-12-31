@@ -19,6 +19,7 @@ flowchart TD
   Queue --> Workers["Market and notification workers"]
   Web --> Lago["Test Lago stack"]
   R2 --> Seal["Encrypted archive"]
+  Web -->|Public export| Seal
   Data --> Seal
   Lago --> Seal
   Seal --> Vault["S3 in Cape Town"]
@@ -40,6 +41,8 @@ One development host runs the web app, API, background processes and isolated La
 
 ## Disposition of the 51 inherited application settings
 
+The web build has its own settings. `EXPO_PUBLIC_APP_ECONOMY_MODE=true` matches the development API's `APP_ECONOMY_MODE=true`. Use Refresh for manual NOC updates. The independent backup timer and GitHub uptime checks continue even when nobody is viewing a dashboard. Turn both economy switches off for commercial production.
+
 The original API listed 132 names. Sixty-five were already represented, thirteen were provider metadata and three were retired billing settings. The remaining 51 are accounted for below. A replacement control or a pending gap is distinct from a copied value.
 
 | Area | Former names | Cape Town decision |
@@ -57,19 +60,21 @@ The original API listed 132 names. Sixty-five were already represented, thirteen
 | Push | `PUSH_IMAGE_URL`, `WEB_PUSH_CONTACT`, `WEB_PUSH_VAPID_PRIVATE_KEY` | New signing material and contact settings are scoped to this origin. Push delivery stays blocked. Do not reuse the previous browser subscriptions. |
 | Offsite audit proofs | `AUDIT_R2_ACCESS_KEY_ID`, `AUDIT_R2_ACCOUNT_ID`, `AUDIT_R2_BUCKET`, `AUDIT_R2_SECRET_ACCESS_KEY`, `AUDIT_R2_SEED_SHA256` | Database seals verified locally. Separate offsite audit seeding and locked destination verification are pending. Archive readback alone does not verify an audit anchor. |
 | Recovery access | `RECOVERY_ACCESS_KEY_ID`, `RECOVERY_BUCKET`, `RECOVERY_SECRET_ACCESS_KEY` | The host backup job supplies recovery credentials outside the application. Verify independent custody of the decryption material. |
-| Backup NOC | `BACKUP_BILLING_OFFSITE`, `BACKUP_KIT_REPORT`, `BACKUP_LOG_GROUP`, `BACKUP_NEON_DB_BRANCH`, `BACKUP_NEON_DB_PROJECT`, `BACKUP_NEON_DB_TOKEN`, `BACKUP_NEON_OPS_BRANCH`, `BACKUP_NEON_OPS_PROJECT`, `BACKUP_NEON_OPS_TOKEN`, `BACKUP_NOC`, `BACKUP_RAILWAY_BILLING_VOLUME`, `BACKUP_RAILWAY_REDIS_VOLUME`, `BACKUP_RAILWAY_TOKEN`, `BACKUP_S3_FILTER_ID`, `BACKUP_WEB_BUCKET` | The Cape Town reader uses bounded host evidence and its own journal. Former host tokens stay outside the API. Frontend restoration, configuration kit and current Railway recovery evidence remain gaps. |
+| Backup NOC | `BACKUP_BILLING_OFFSITE`, `BACKUP_KIT_REPORT`, `BACKUP_LOG_GROUP`, `BACKUP_NEON_DB_BRANCH`, `BACKUP_NEON_DB_PROJECT`, `BACKUP_NEON_DB_TOKEN`, `BACKUP_NEON_OPS_BRANCH`, `BACKUP_NEON_OPS_PROJECT`, `BACKUP_NEON_OPS_TOKEN`, `BACKUP_NOC`, `BACKUP_RAILWAY_BILLING_VOLUME`, `BACKUP_RAILWAY_REDIS_VOLUME`, `BACKUP_RAILWAY_TOKEN`, `BACKUP_S3_FILTER_ID`, `BACKUP_WEB_BUCKET` | The Cape Town reader uses bounded host evidence and its own journal. Former host tokens stay outside the API. The frontend restore passed. Configuration custody and a current Railway recovery rehearsal remain gaps. |
 
 ## Recovery procedure
 
 1. Record the incident, the current time in SAST and the newest independently verified recovery point. Block writes and stop schedules and all delivery, market and billing jobs on the former writer. Preserve newer unsynchronised records. Never start two writers.
-2. Choose the last matching verified copy. Each daily **03:15 SAST** run copies the four databases, Lago Redis and R2 media into one encrypted archive. Check its checksum in S3 and its readback in Frankfurt. Retrieve recovery keys through the separate controlled process. A missing or untested key is a recovery risk.
+2. Choose the last matching verified copy. Each daily **03:15 SAST** run copies the four databases, Lago Redis, R2 media and the installed dealer web export into one encrypted archive. An invalid public export is excluded and flagged in the backup log so database and media copies can continue. Check its checksum in S3 and its readback in Frankfurt. Retrieve recovery keys through the separate controlled process. A missing or untested key is a recovery risk.
 3. Restore into isolated new targets first. Validate database roles, guards, schema and the signed audit chain. Compare dealer records, stored file references and object hashes. Test the Redis dump. Keep website AVA, live payments and historic delivery jobs isolated. Use the restored media in a separate bucket if the source is unavailable.
 4. The Amsterdam project holds a cold copy. Original development service definitions, variables, deployment history and Neon data remain available. Neither that initial copy nor the old Neon source follows new Cape Town writes. Restore the chosen archive and reconcile newer writes before promoting any recovery target. Validate the exact API and worker release, frontend origin, independent operations database, TLS, queue namespace, allowed recipients and Lago endpoints before bringing up the recovery API and workers. Leave GitHub automatic deployment off on those services.
 5. Check readiness, sign-in, Helpdesk, an authorised read, one disposable write, media retrieval, worker heartbeats and notification isolation. Switch development ingress only after checks pass. Record observed data loss and recovery time. Reverse the same single-writer procedure for failback. Website DNS rollback is independent of dealer recovery.
 
-The changeover drill restored the application, operations, Lago and Lago recovery databases, verified the Lago Redis dump and checked each archived file hash. It did not exercise a public failover, independent key retrieval, a full rebuild from an empty AWS account or a live promotion of the Railway copy.
+The 13:24 SAST drill on 31 December restored the application, operations, Lago and Lago recovery databases, verified the Lago Redis dump and checked 894 media and document objects. All 359 restored dealer web files matched the active release. The [public export helper](../../infrastructure/aws-development/webcopy.py) validates the restored manifest. The [observer](../../infrastructure/aws-development/observe.py) compares its digest to the live asset tree. The receipt expires after seven days and stops matching when the release changes. The drill did not exercise a public failover, independent key retrieval, a full rebuild from an empty AWS account or a live promotion of the Railway copy.
 
 ## Release verification
+
+The normal [CI build](../../.github/workflows/ci.yml) targets the Cape Town URL for both app and API. `AWS_DEV_TURNSTILE_SITE_KEY` is the public site identifier for this hostname. It is distinct from the recovery widget. CI cannot publish the AWS site. For legacy recovery only, first confirm the recovery API and ingress plan, then explicitly enable `CLOUDFLARE_WEB_DEV_ENABLED` and `RAILWAY_DR_PUBLICATION_ENABLED`, run CI manually on main and use [manual web publication](../../.github/workflows/web-release.yml) for that same revision. Disable recovery publication afterwards. Ordinary pushes and PRs do not retain a legacy candidate.
 
 Use the reviewed development revision and a dedicated development environment. Keep production secrets, database accounts, media, signing keys and approval gates independent. Build the web export with both public URLs set to the development origin, its own Turnstile site key and secure web sessions. Verify the asset manifest before promotion. Save the previous release, start the API with its original private bindings, confirm readiness and worker heartbeats, then switch the web files. Roll back the API and web assets together on failure. Never redeploy by switching on the old Railway pipeline during normal development.
 

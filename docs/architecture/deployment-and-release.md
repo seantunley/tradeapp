@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-The reviewed main branch remains the source for development. Deployment of the Cape Town application is an operator-controlled release. The three original Railway app services have GitHub auto-deploy disabled and no active deployment. The former Railway success event does not publish an AWS release. Keep recovery publication manual, validate both Expo public URLs and require separate production approvals. The prior pipeline below documents the previous topology.
+The reviewed main branch remains the source for development. Deployment of the Cape Town application is an operator-controlled release. The three original Railway app services have GitHub auto-deploy disabled and no active deployment. The former Railway success event does not publish an AWS release. The [development build](../../.github/workflows/ci.yml) sets both Expo origins to the Cape Town site and uses `AWS_DEV_TURNSTILE_SITE_KEY`. Development economy mode is separate from the production configuration. The recovery candidate uses the separate legacy widget and origin only on an explicitly enabled manual main build. [Publication](../../.github/workflows/web-release.yml) requires another manual action. Keep production credentials, approvals and infrastructure separate. The prior pipeline below documents the previous topology.
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

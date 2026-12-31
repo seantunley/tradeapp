@@ -22,3 +22,4 @@ docs/modules/noc-status.md	| 2026-12-31 | {version} | [The five-panel reader](..
 docs/modules/running-costs.md	| 2026-12-31 | {version} | The development owner mapping was verified against the copied admin and the encrypted cost book opened. Scope limited to the Cape Town development change (#1653). |
 docs/modules/security-noc.md	| 2026-12-31 | {version} | The current request path is the Cloudflare zone and Tunnel followed by the private Cape Town gateway. Scope limited to the Cape Town development change (#1653). |
 docs/modules/web-recovery.md	| 2026-12-31 | {version} | The active development export is served from Cape Town. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/testing-and-quality.md	| 2026-12-31 | {version} | Added the development web build, manual recovery checks, export validation and isolated drill scope (#1653). |
