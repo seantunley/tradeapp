@@ -66,6 +66,34 @@ export function mountAva(root, base = "") {
   }
   sound.onclick = listen;
 
+  async function gather(mic, allowRebuild) {
+    const peer = new RTCPeerConnection();
+    pc = peer;
+    peer.addTrack(mic, media);
+    channel = peer.createDataChannel("oai-events");
+    const offer = await peer.createOffer();
+    if (stopped) return false;
+    // Arm both signals before setLocalDescription. A slow browser can also
+    // reach "complete" without delivering either event to the page.
+    let timer, cancel;
+    const gathered = new Promise(resolve => {
+      cancel = () => resolve(false);
+      abort.signal.addEventListener("abort", cancel, { once: true });
+      peer.onicecandidate = event => { if (event.candidate === null) resolve(true); };
+      peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === "complete") resolve(true); };
+      if (allowRebuild) timer = setTimeout(() => resolve(peer.iceGatheringState === "complete"), 8000);
+    });
+    try {
+      await peer.setLocalDescription(offer);
+      if (peer.iceGatheringState === "complete") return true;
+      return await gathered;
+    } finally {
+      clearTimeout(timer);
+      abort.signal.removeEventListener("abort", cancel);
+      peer.onicecandidate = peer.onicegatheringstatechange = null;
+    }
+  }
+
   async function call() {
     if ((!aws && !token) || stopped || start.disabled) return;
     start.disabled = start.hidden = check.hidden = true;
@@ -77,6 +105,9 @@ export function mountAva(root, base = "") {
       media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       if (stopped) return media.getTracks().forEach(track => track.stop());
       if (document.hidden) return finish(done);
+      const mic = media.getAudioTracks()[0];
+      if (!mic || mic.readyState === "ended") return finish(micProblem);
+      mic.enabled = false;
       problem = unavailable;
       say("Checking availability…");
       clearTimeout(timeout);
@@ -88,13 +119,20 @@ export function mountAva(root, base = "") {
         token = (await r.json()).ticket;
         if (!token || stopped) return finish(unavailable);
       }
-      const mic = media.getAudioTracks()[0];
-      if (!mic || mic.readyState === "ended") return finish(micProblem);
-      mic.enabled = false;
+      if (mic.readyState === "ended") return finish(micProblem);
       problem = audioSetup;
       say("Setting up audio…");
-      pc = new RTCPeerConnection();
-      pc.addTrack(mic, media);
+      if (!await gather(mic, aws)) {
+        if (stopped) return;
+        if (mic.readyState === "ended") return finish(micProblem);
+        // Nothing has left the browser except the availability checks. Retire
+        // this peer before binding any call handlers. Keep the original deadline.
+        pc.close();
+        say("Trying audio setup again…");
+        if (!await gather(mic, false)) return finish(audioSetup);
+      }
+      if (stopped) return;
+      if (mic.readyState === "ended") return finish(micProblem);
       pc.ontrack = event => {
         if (stopped) return;
         audio.srcObject = event.streams[0] || new MediaStream([event.track]);
@@ -104,7 +142,6 @@ export function mountAva(root, base = "") {
         if (pc.connectionState === "failed") finish(connection);
         else if (["closed", "disconnected"].includes(pc.connectionState)) finish(done);
       };
-      channel = pc.createDataChannel("oai-events");
       channel.onclose = () => finish(done);
       channel.onmessage = event => {
         if (stopped) return;
@@ -119,19 +156,6 @@ export function mountAva(root, base = "") {
         if (type === "session.closed") finish(done);
         if (type === "error") finish(unavailable);
       };
-      const offer = await pc.createOffer();
-      if (stopped) return;
-      // Install both completion signals before gathering can begin. Never send a
-      // partial offer on a timeout, or start after the visitor closes the panel.
-      const gathered = new Promise(resolve => {
-        pc.onicecandidate = event => { if (event.candidate === null) resolve(); };
-        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") resolve(); };
-        abort.signal.addEventListener("abort", resolve, { once: true });
-      });
-      await pc.setLocalDescription(offer);
-      if (pc.iceGatheringState !== "complete") await gathered;
-      if (stopped) return;
-      if (mic.readyState === "ended") return finish(micProblem);
       const local = pc.localDescription?.sdp;
       const mediaLines = local?.split(/\r?\n/).filter(line => line.startsWith("m=")) ?? [];
       if (!local?.startsWith("v=0\r\n") || local.length > 60000 || mediaLines.length !== 2 ||

@@ -14,7 +14,7 @@ To verify without spending a start, simulate a 429 response with `{"dailyLimit":
 
 The [live preview](ava-voice-demo.md#browser-audio-diagnostics) distinguishes the browser check, microphone permission, audio setup and connecting to Ava. If the browser check fails, reload the page. For a microphone problem, check permission and close other calls. For an audio setup problem, try a different browser or network. The recorded example remains available throughout.
 
-Verify that closing the panel during setup releases the microphone and that a late completion event cannot start a call. A failed connection after pressing Start can still count against the daily allowance. The page never submits another start automatically.
+If audio setup stalls for eight seconds on the AWS site, the panel tries once more in the browser. This uses the same muted microphone and ticket. Verify that closing the panel during either attempt releases the microphone and that a late completion event cannot start a call. A failed connection after the server reserves a call still counts against the daily allowance. The page never submits another start automatically.
 
 ## What it is
 

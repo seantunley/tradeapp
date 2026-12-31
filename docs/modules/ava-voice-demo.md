@@ -92,6 +92,9 @@ sequenceDiagram
   end
   Gate-->>Page: Short-lived ticket bound to address and host
   Page->>Page: Wait for audio and data setup or stop on cancellation
+  opt Still gathering after eight seconds
+    Page->>Page: Replace the local connection once with the same muted microphone
+  end
   Page->>Edge: POST /ava/start once with a complete offer
   Edge->>Gate: Signed body
   Gate->>Counter: Reserve with the ticket nonce and a unique invocation ID
@@ -114,7 +117,9 @@ sequenceDiagram
 
 The [voice client](../../infrastructure/ava-demo/demo.js) checks the browser and capacity before microphone access. A second check after permission provides a fresh ticket. At this point a browser can still fail to open the voice connection. Two availability responses alone cannot prove a call started or identify a particular visitor.
 
-The client installs its listeners before setting the local description. It accepts a completed gathering state or a final null candidate. The microphone stays muted until the supervised session starts. A setup timeout, closed panel, ended microphone or malformed offer stops the attempt. The client never posts a partial offer on a timer. After submission a lost response may conceal a reservation, so there is no automatic retry. A closed panel cannot start a delayed call.
+The client installs its listeners before setting the local description. It accepts a completed gathering state or a final null candidate. On the AWS site, it rechecks the state after eight seconds in case the event was missed. If gathering has stalled, it closes that connection and builds one new local connection using the same microphone and ticket. The original 24-second deadline after microphone permission still applies. No new verification or call request is needed for this step.
+
+The microphone stays muted until the supervised session starts. A setup timeout, closed panel, ended microphone or malformed offer stops the attempt. The client never posts a partial offer on a timer. After submission a lost response may conceal a reservation, so there is no automatic retry. A closed panel cannot start a delayed call.
 
 Run `node --test infrastructure/ava-demo/demo.test.mjs infrastructure/website-aws/voice/admission.test.mjs`. The [offline cases](../../infrastructure/ava-demo/browser-cases.mjs) replace the microphone, clock, connection and network. For an incident, record the visible step, browser and SAST time. Keep addresses, browser tickets, speech and connection descriptions out of reports.
 
