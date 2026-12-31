@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { previewKey } from "./credential.mjs";
-import { admissions } from "./admission.mjs";
+import { admissions, withCheckLease } from "./admission.mjs";
 
 const sdp = "v=0\r\nm=audio 9\r\nm=application 9\r\n";
 const host = "test.example";
@@ -23,6 +23,23 @@ function fixture(overrides={}) {
   return {...f,req,advance:n=>{time+=n;},get state(){return state;},
     ticket:async address=>(await f.handle(req(null,address))).ticket};
 }
+
+test("an expiring lease cleanup failure cannot discard a paid call reservation", async t => {
+  const f = fixture();
+  const req = f.req(await f.ticket());
+  const warn = t.mock.method(console, "warn", () => {});
+  const failCleanup = async () => { throw new Error("temporary failure"); };
+  const claim = await withCheckLease(() => f.handle(req), failCleanup);
+  assert.equal(claim.status, 200);
+  assert.ok(claim.nonce);
+  assert.equal(f.state.active, claim.nonce);
+  assert.equal(f.state.used, 6);
+  assert.equal((await f.handle(f.req(null, "192.0.2.2"))).status, 429);
+  assert.equal((await f.release(claim.nonce)).status, 200);
+  assert.equal((await f.handle(f.req(null, "192.0.2.2"))).status, 200);
+  assert.equal(warn.mock.callCount(), 1);
+  await assert.rejects(withCheckLease(async () => { throw new Error("admission failed"); }, failCleanup), /admission failed/);
+});
 
 test("an unseeded or paused deployment cannot start a new trial",async()=>{
   const f=fixture({enabled:false});

@@ -74,7 +74,9 @@ sequenceDiagram
   participant Gate as Lambda
   participant Counter as DynamoDB
   participant Voice as Voice provider
-  Page->>Edge: Browser check and GET /ava/available
+  Page->>Edge: Browser check on opening
+  Page->>Page: Visitor presses Start and grants microphone access
+  Page->>Edge: GET /ava/available
   Edge->>Gate: Signed request
   Gate->>Counter: Check allowance and rate
   Gate-->>Page: Short-lived ticket bound to address and host
@@ -89,7 +91,7 @@ sequenceDiagram
 
 1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency. Stage the private bundle in the stack's retained bucket before configuring the function. Keep the original UTC deadline. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
 2. Verify the challenge in a browser, the invalid offer response and the recorded sample. A missing ledger must refuse starts. Confirm the new public site is reachable. Pause old admissions, drain any call and recheck the final total. Keep the old preview paused while AWS admits calls.
-3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. Three expiring leases bound concurrent checks. A paid reservation persists until confirmed closed.
+3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The two-minute ticket is requested after microphone permission so time spent reading the dialog does not consume it. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A paid reservation persists until confirmed closed.
 4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Reconcile consumed starts and active state before any legacy restart. Never restore a stale allowance.
 
 ## Revision history

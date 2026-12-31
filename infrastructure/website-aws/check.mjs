@@ -31,15 +31,30 @@ for(const name of ["terms","cookies","access-to-information"]) {
 }
 const {Resources} = JSON.parse(readFileSync(new URL("./staging.json",import.meta.url)));
 const handler = runInNewContext(Resources.Router.Properties.FunctionCode+"; handler");
-function run(uri,method="GET",host="tradeapp.co.za") {
-  return handler({viewer:{ip:"192.0.2.33"},request:{uri,method,querystring:{},headers:{host:{value:host},"x-ava-source":{value:"spoof"}}}});
+function run(uri,method="GET",host="tradeapp.co.za",querystring={}) {
+  return handler({viewer:{ip:"192.0.2.33"},request:{uri,method,querystring,headers:{host:{value:host},"x-ava-source":{value:"spoof"}}}});
 }
 assert.equal(run("/").uri,"/index.html");
 assert.equal(run("/features/").uri,"/features/index.html");
 for (const path of ["/login","/login/"]) assert.equal(run(path).headers.location.value,app+"/login");
 assert.doesNotMatch(Resources.Router.Properties.FunctionCode,/\.workers\.dev/);
 for(const path of ["/register","/onboarding/"])assert.equal(run(path).headers.location.value,app+"/onboarding");
-for(const path of ["/terms/","/access-to-information/","/cookies/","/api/session"]) assert.equal(run(path).statusCode,404);
+assert.equal(run("/api/session").statusCode,404);
+for (const path of ["/terms", "/terms/", "/access-to-information/", "/cookies/index.html"]) {
+  assert.equal(run(path).uri, "/__withheld__");
+}
+assert(!files.includes("__withheld__"));
+assert(read("404.html").includes("Go to the home page"));
+for (const status of [403,404]) {
+  const error = Resources.Website.Properties.DistributionConfig.CustomErrorResponses.find(e=>e.ErrorCode===status);
+  assert.equal(error.ResponseCode,404);
+  assert.equal(error.ResponsePagePath,"/404.html");
+}
+const pwa = {source:{value:"pwa"}};
+assert.equal(run("/","GET","www.tradeapp.co.za",pwa).headers.location.value,"https://tradeapp.co.za/?source=pwa");
+assert.equal(run("/","GET","tradeapp.co.za",pwa).headers.location.value,app+"/login");
+assert.equal(run("/","GET","www.tradeapp.co.za",{tag:{multiValue:[{value:"a%20b"},{value:"x%26y"}]}}).headers.location.value,
+  "https://tradeapp.co.za/?tag=a%20b&tag=x%26y");
 assert.equal(run("/login","POST").statusCode,302);
 assert.equal(run("/","GET","www.tradeapp.co.za").headers.location.value,"https://tradeapp.co.za/");
 assert.equal(run("/ava/available").headers["x-ava-source"].value,"192.0.2.33");

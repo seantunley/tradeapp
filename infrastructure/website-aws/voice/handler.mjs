@@ -3,7 +3,7 @@ import { DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand } fro
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import WebSocket from "ws";
 import { previewKey } from "./credential.mjs";
-import { admissions } from "./admission.mjs";
+import { admissions, withCheckLease } from "./admission.mjs";
 import { voice } from "../../ava-demo/voice.mjs";
 import { liveModel, guided } from "./guide.mjs";
 
@@ -50,11 +50,9 @@ async function check(event) {
       if (error.name === "ConditionalCheckFailedException") continue;
       throw error;
     }
-    try { return await gate.handle(event); }
-    finally {
-      await db.send(new UpdateItemCommand({TableName, Key, UpdateExpression:"REMOVE holder, leaseEnd",
-        ConditionExpression:"holder = :who", ExpressionAttributeValues:{":who":who}}));
-    }
+    return withCheckLease(() => gate.handle(event), () =>
+      db.send(new UpdateItemCommand({TableName, Key, UpdateExpression:"REMOVE holder, leaseEnd",
+        ConditionExpression:"holder = :who", ExpressionAttributeValues:{":who":who}})));
   }
   return {status:429};
 }

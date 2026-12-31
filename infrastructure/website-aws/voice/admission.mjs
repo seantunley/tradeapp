@@ -6,6 +6,19 @@ const ttl = 120000;
 const fail = status => ({status});
 const mac = (seed, value) => createHmac("sha256", seed).update(value).digest("hex");
 
+// A failed cleanup expires after 100 seconds. It must never discard a successful
+// reservation or release the separate call lock before the supervisor is done.
+export async function withCheckLease(admit, cleanup) {
+  try {
+    return await admit();
+  } finally {
+    try { await cleanup(); }
+    catch {
+      console.warn("Preview check lease cleanup failed. Waiting for expiry.");
+    }
+  }
+}
+
 // One short, bounded document. A conditional write is the only way to claim a call.
 // Never initialise or reset the allowance here. A missing record means admissions are paused.
 export function admissions({ read, replace, now = Date.now, until, allowedHosts }) {

@@ -1,3 +1,3 @@
-docs/modules/public-website.md	| 2026-12-31 | {version} | Describe the interim AWS deployment, dev.tradeapp.co.za links and redirects, draft exclusions and voice hold (#1628). |
-docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Document the AWS supervisor, single trial handover and rollback (#1628). |
-docs/architecture/configuration-register.md	| 2026-12-31 | {version} | Document the AWS preview credential and activation settings (#1628). |
+docs/modules/public-website.md	| 2026-12-31 | {version} | Record the approved public AWS cutover, costs, redirects, draft exclusions and rollback (#1628). |
+docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Document the AWS supervisor, ticket timing, lease cleanup, single trial handover and rollback (#1628). |
+docs/architecture/configuration-register.md	| 2026-12-31 | {version} | Document the owner-approved AWS preview credential exception and activation settings (#1628). |

@@ -55,7 +55,7 @@ export function mountAva(root, base = "") {
   sound.onclick = listen;
 
   async function call() {
-    if (!token || stopped || start.disabled) return;
+    if ((!aws && !token) || stopped || start.disabled) return;
     start.disabled = start.hidden = check.hidden = true;
     end.hidden = false;
     say("Allow your microphone");
@@ -67,6 +67,13 @@ export function mountAva(root, base = "") {
       say("Connecting to Ava…");
       clearTimeout(timeout);
       timeout = setTimeout(() => finish(unavailable), 24000);
+      // Start the short ticket lifetime only after the user grants microphone access.
+      if (aws) {
+        const r = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
+        if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
+        token = (await r.json()).ticket;
+        if (!token || stopped) return finish(unavailable);
+      }
       pc = new RTCPeerConnection();
       const mic = media.getAudioTracks()[0];
       mic.enabled = false;
@@ -150,19 +157,15 @@ export function mountAva(root, base = "") {
         frame.src = "/ava/check.html";
         check.append(frame);
       });
-    }
-    const r = await fetch(base + "/available", { signal: abort.signal, credentials: aws ? "same-origin" : "omit" });
-    if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
-    if (aws) {
-      const result = await r.json();
-      if (!result.ticket || stopped) return finish(unavailable);
-      token = result.ticket;
+      if (stopped) return;
       clearTimeout(timeout);
       start.disabled = false;
       check.hidden = true;
       say("Ready to try it?");
       return;
     }
+    const r = await fetch(base + "/available", { signal: abort.signal, credentials: "omit" });
+    if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
     const sitekey = check.dataset.key || (await r.json()).sitekey;
     if (stopped) return;
     await loadWidget();

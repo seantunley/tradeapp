@@ -6,7 +6,6 @@ on:
     paths:
       - 'website/**'
       - 'infrastructure/website-aws/**'
-      - 'infrastructure/ava-demo/**'
       - '.github/workflows/website.yml'
       - 'mobile/src/components/brand/Wordmark.tsx'
       - 'mobile/src/features/legal/privacyPolicy.ts'
