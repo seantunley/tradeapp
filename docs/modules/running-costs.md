@@ -1,5 +1,13 @@
 # Private running costs
 
+## Development hosting on 31 December 2026
+
+The development owner mapping was verified against the copied admin and the encrypted cost book opened. AWS is the app host, R2 is live storage and Railway and Neon are recovery providers. Old measurements may predate cutover. Keep a missing reader visible and exclude stale readings from current estimates. Paid Cost Explorer polling stays off until explicitly configured.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Recon usage (#1414)
 
 The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. The estimate endpoint only reads local and cached evidence. An opted-in inspection can automatically initiate paid research for missing repair prices. See [recon estimates](recon-estimates.md).

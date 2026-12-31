@@ -15,6 +15,7 @@ import { attentionFinding } from "./overview";
 import { mapStyles } from "./mapStyles";
 import { Thresholds, Alerts, Confirm, Investigate } from "./Controls";
 import { BackupLogs, type Journal } from "./BackupLogs";
+import { CapeRecovery } from "./CapeRecovery";
 import { styles } from "./styles";
 
 const font = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
@@ -210,7 +211,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
         </button>}
         {!framed && <div className="brandtitle">Backup NOC</div>}
         <nav>
-          {links.map(([p, t, ic]) => (
+          {links.filter(([p]) => !s?.cape || (p !== "points" && p !== "status")).map(([p, t, ic]) => (
             <button
               key={p}
               className={page === p ? "selected" : ""}
@@ -270,7 +271,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
             </div>
           </div>
           <div className="row wrap">
-            {s && page === "overview" && !wall && (
+            {s && !s.cape && page === "overview" && !wall && (
               <button className="bm-switch" aria-pressed={showingDemo} disabled={!canPreview}
                 onClick={() => setPreviewAt(showingDemo ? null : eligibleAt)}>
                 {showingDemo ? "Simulated R2 delay" : "Simulate stale R2 backup"}
@@ -289,7 +290,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
               <Icon name="RefreshCw" />
               Refresh
             </button>
-            {s && page !== "points" && (
+            {s && !s.cape && page !== "points" && (
               <button className="btn primary" aria-label="Test restore" onClick={nav.points}>
                 <Icon name="ShieldCheck" />
                 Test restore
@@ -333,6 +334,8 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
               </p>
             )}
           </div>
+        ) : s.cape && page !== "logs" && page !== "alerts" ? (
+          <CapeRecovery s={s} paused={unavailable || paused} />
         ) : (
           <>
             {page === "overview" && (

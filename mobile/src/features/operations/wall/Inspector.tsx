@@ -1,3 +1,4 @@
+import { capeDev } from "../cape";
 import React, { useEffect, useRef, useState } from "react";
 import { formatBytes, formatClock, formatDateTime, parseTime } from "../model";
 import { tasks } from "../workflowTasks";
@@ -391,6 +392,8 @@ function details(props: DetailProps) {
     );
   }
   if (id === "edge") {
+    if (capeDev) return page("Cloudflare Tunnel", "Cloud", "blue",
+      <Note tone="amber">Inspect the tunnel process in Topology and API traffic in Operations. Zone firewall analytics are not connected.</Note>);
     const r = w.edge.data;
     return page(
       "Cloudflare Worker",

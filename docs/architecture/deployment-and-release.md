@@ -1,5 +1,13 @@
 # Deployment, CI/CD and release management
 
+## Development hosting on 31 December 2026
+
+The reviewed main branch remains the source for development. Deployment of the Cape Town application is an operator-controlled release. The three original Railway app services have GitHub auto-deploy disabled and no active deployment. The former Railway success event does not publish an AWS release. The [development build](../../.github/workflows/ci.yml) sets both Expo origins to the Cape Town site and uses `AWS_DEV_TURNSTILE_SITE_KEY`. Development economy mode is separate from the production configuration. The recovery candidate uses the separate legacy widget and origin only on an explicitly enabled manual main build. [Publication](../../.github/workflows/web-release.yml) requires another manual action. Keep production credentials, approvals and infrastructure separate. The prior pipeline below documents the previous topology.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -395,7 +403,7 @@ stays in use until its own month has passed.
 
 ## Schema changes and the owner job (#1103)
 
-A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+The Cape Town release operator must run `python -m scripts.database_roles check` in every candidate backend image with the restricted development login (`DB_SCHEMA_MODE=runtime`) before replacing a service. The [numbered release commands](../modules/aws-development.md#numbered-commands-for-an-aws-release) specify image, target and role verification. The runtime cannot create tables or indexes. If the check fails, keep the current release and investigate. A green CI database cannot establish the actual grants or schema of development. Keep the Railway pre-deploy check enabled for disaster recovery. It does not run for AWS releases.
 
 **The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
 

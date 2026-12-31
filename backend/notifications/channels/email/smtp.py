@@ -248,6 +248,9 @@ def check_sync(s: SmtpSettings) -> None:
 
 
 def send_sync(s: SmtpSettings, msg: Message) -> Outcome:
+    from core import aws_development
+    if not aws_development.allowed("email", msg.to):
+        raise Refused("recipient_invalid")
     if not _EMAIL.match(msg.to or ""):
         raise Refused("recipient_invalid")
     try:

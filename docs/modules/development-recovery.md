@@ -1,5 +1,13 @@
 # Development recovery and read continuity
 
+## Development hosting on 31 December 2026
+
+AWS is the development writer. Nightly encrypted snapshots in S3 and Frankfurt include business, operations, both billing databases, billing Redis and R2. The three Railway application deployments are offline with automatic deployment disabled. They remain available for manual restoration. Keep existing source snapshots separate from post-cutover writes. Use the current recovery steps before any failback.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 This is the implementation for #1158 and the [deduplicated backup format](backup-deduplication.md) in #1162. Both are merged. Every feature is opt-in. The working application, DNS, recovery reader and AWS schedules require separately checked activation. No template or source inspection proves that a recovery point exists.
 
 ## What survives each failure

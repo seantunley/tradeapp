@@ -132,6 +132,9 @@ def body(s: PostmarkSettings, msg: Message) -> dict:
 
 
 async def send(s: PostmarkSettings, msg: Message) -> Outcome:
+    from core import aws_development
+    if not aws_development.allowed("email", msg.to):
+        raise Refused("recipient_invalid")
     if not _EMAIL.match(msg.to or ""):
         raise Refused("recipient_invalid")  # one address only: never a comma-separated list
     try:

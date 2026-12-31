@@ -1,5 +1,13 @@
 # Capacity and worker operations
 
+## Development hosting on 31 December 2026
+
+One Cape Town API owns schedules. One market worker and one notification worker coordinate through Valkey. With ten connections per process plus eight reserved the plan is 38 against the development budget of 45. Recheck the total and reserve before adding replicas. The recovery copies are offline and never count as active capacity.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 This is the implementation contract for #1304. All new distributed services are opt-in. Run the review build with the ordinary single API first. The PostgreSQL schema and the private document store remain authoritative. A successful queue submission says nothing about completion time.
 
 ## Request flow

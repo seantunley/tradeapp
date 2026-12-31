@@ -62,6 +62,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 ## Dedicated module references
 
 - [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Cape Town development and manual recovery](../modules/aws-development.md) is the current hosting and incident reference for 31 December 2026. It supersedes the earlier Railway primary diagrams for development. Production remains separate.
 - [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
 - [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 

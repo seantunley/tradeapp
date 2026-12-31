@@ -1,5 +1,13 @@
 # HA service objectives, operating runbooks and decision register
 
+## Development hosting on 31 December 2026
+
+The Cape Town application host and private gateway remain a shared failure domain. An operator has to restore the recovery projects. A successful 03:15 SAST daily cycle can still leave nearly a day of work outside the archive. There is no measured public failover time. Treat old standby targets as design history.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 **Added in revision 2** (review of PR #39, issue #40, HA-R8). These are **definitions and targets, not commitments**.
 No figure is promised to anyone until it has been measured in drills under agreed failure assumptions (brief 9).
 

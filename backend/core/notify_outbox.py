@@ -32,6 +32,7 @@ from typing import Awaitable, Callable, Optional
 from pymongo.errors import DuplicateKeyError
 
 import docstore
+from core import aws_development
 from core.db import db
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,8 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     # The key is the row's primary key too: only _id is unique in the store, so that is what refuses a second copy.
     doc = {"_id": key, "id": key, "channel": channel, "to": to, "payload": payload, "status": "pending", "attempts": 0,
            "next_at": _now().isoformat(), "lease_token": None, "lease_until": None, "created_at": _now().isoformat()}
+    if aws_development.active():
+        doc["aws_development_notice"] = True
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
             await db[COLL].insert_one(doc, join_transaction=True)
@@ -233,7 +236,7 @@ async def _send_rows(due: list[dict], stop: Optional[asyncio.Event]) -> int:
             break  # let the current lease finish on shutdown and claim no more
         token = uuid.uuid4().hex
         claim = await db[COLL].update_one(  # the lease runs from this claim, not from when the batch was read
-            {"id": row["id"], "status": "pending", "lease_token": row.get("lease_token")},
+            {**aws_development.queued(), "id": row["id"], "status": "pending", "lease_token": row.get("lease_token")},
             {"$set": {"lease_token": token, "lease_until": (_now() + timedelta(seconds=LEASE_S)).isoformat()},
              "$inc": {"attempts": 1}})
         if claim.modified_count and await _deliver(row, token):
@@ -245,7 +248,7 @@ async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> 
     """Send what is due; returns how many were sent."""
     now = _now().isoformat()
     due = await db[COLL].find(
-        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
+        {**aws_development.queued(), "status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
         {"_id": 0},
     ).sort("next_at", 1).limit(limit).to_list(limit)
     # A slow email must not hold a push in the same batch. Split only the registered
@@ -310,7 +313,7 @@ async def _next_wait() -> float:
     if not economy.enabled():
         return EVERY_S
     wait = economy.until_shared_wake()
-    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
+    first = await db[COLL].find({**aws_development.queued(), "status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
     if first:
         due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
         wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work

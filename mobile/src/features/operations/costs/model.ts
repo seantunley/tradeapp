@@ -1,8 +1,10 @@
+import { capeDev } from "../cape";
+
 export const names = {
-  railway: "Railway",
-  neon: "Neon",
+  railway: capeDev ? "Railway · recovery" : "Railway",
+  neon: capeDev ? "Neon · recovery" : "Neon",
   cloudflare: "Cloudflare",
-  aws: "AWS",
+  aws: capeDev ? "AWS · primary" : "AWS",
   postmark: "Postmark",
 };
 export type Key = keyof typeof names;

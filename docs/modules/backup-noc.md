@@ -1,5 +1,13 @@
 # Backup NOC
 
+## Development hosting on 31 December 2026
+
+The Cape Town deployment reads a one-minute host observation through [the development boundary](../../backend/core/aws_development.py). [The collector](../../backend/core/aws_backup.py) records separate copy and restore times in the independent operations journal. It checks the 03:15 SAST timer, S3 and Neon readbacks, age and drill outcome. No AWS or Neon backup tokens enter the dashboard. During a normal copy, [the observer](../../infrastructure/aws-development/observe.py) can reuse the previous matching receipt for up to 30 minutes per active stage, retaining its actual age. A failed or stalled copy loses that protection. A restored web manifest must match the active export and the receipt must be less than seven days old. An explicit failed restore or a missing or week-old restore is critical. A newer archive alone does not expire a successful drill. The UI distinguishes the current copy, weekly exercise and private kit and Railway attestations. [Receipt rules](aws-development.md#independent-recovery-evidence) require separate, recent proof for each. Stale evidence cannot establish a successful exercise. The former provider diagram below describes the fallback implementation.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeapp/issues/1168) · Development implementation under review. The base is #1164 on top of #1160. The dashboard ships disabled. There is no claim of a deployed schedule, provisioned reader or retained point.
 
 ## Architecture

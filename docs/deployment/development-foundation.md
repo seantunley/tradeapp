@@ -1,5 +1,13 @@
 # TradeApp development foundation
 
+## Development hosting on 31 December 2026
+
+Use the Cape Town release and recovery procedure for the current environment. The service contains migrated development data and requires the same care as the source. The Railway setup below is historical and retained for recovery. Do not start the old workers against stale data.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 Scope: one shared development instance, synthetic data only, no HA claim. Do not deploy from an unreviewed PR. Cloudflare/DNS changes, paid load balancing and extra replicas are deferred.
 
 - Neon: PostgreSQL 18, Frankfurt, `tradeapp-dev`, default branch `development`, direct (not pooler) connection, 0.25–2 CU, suspend after five minutes.

@@ -1,5 +1,13 @@
 # Security NOC and incident replay
 
+## Development hosting on 31 December 2026
+
+The current request path is the Cloudflare zone and Tunnel followed by the private Cape Town gateway. Security events and signed audit checks remain available. The retired Worker’s analytics cannot establish zone coverage. The panel flags missing zone analytics. A visit to an unregistered backup path triggers decoy protection. Use the documented readiness endpoint for automated probes. Only named development users can use the existing MFA exception. Production startup rejects that mode.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
 TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It merged in #1059. Hosted coverage, configuration and provider permissions remain unverified. The existing Security console retains investigation and enforcement.
