@@ -13,12 +13,16 @@ const src = join(here, "src");
 const dist = join(here, "dist");
 const production = process.argv.includes("--production");
 // The voice trial is an opt-in preview. No demo URL or third-party code enters a live build.
-const liveAva = !production && process.argv.includes("--ava-demo");
+const interim = process.argv.includes("--aws-interim");
+if (interim && production) throw new Error("The interim build cannot be a production release.");
+// The existing trial remains the sole budget writer. No separate AWS admission until migration.
+const liveAva = !production && !interim && process.argv.includes("--ava-demo");
 const SITE = "https://tradeapp.co.za";
 const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, at most a year ahead. The check warns a month before.
 const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
 // Where dealers sign in. tradeapp.co.za is still the live app, so previews use the test site.
-const APP = process.env.APP_URL ?? "https://tradeapp-test.infrastructure-040.workers.dev";
+const development = "https://tradeapp-test.infrastructure-040.workers.dev";
+const APP = interim ? development : process.env.APP_URL ?? development;
 if (production && !process.env.APP_URL) throw new Error("Set APP_URL to the address dealers sign in at.");
 
 const read = path => readFile(join(repo, path), "utf8");
@@ -112,7 +116,10 @@ for (const name of files.keys()) if (extname(name) === ".txt") await writeFile(j
 for (const name of ["apple-touch-icon.png", "icon-192.png"]) await cp(join(repo, "mobile/public/icons", name), join(dist, name));
 
 // --- Pages ---------------------------------------------------------------------------------------------------------
-const layout = await readFile(join(src, "layout.html"), "utf8");
+const layoutSource = await readFile(join(src, "layout.html"), "utf8");
+const layout = interim
+  ? layoutSource.replace(/^ *<a href="\/(terms|cookies|access-to-information)\/".*<\/a>\r?\n/gm, "")
+  : layoutSource;
 const fill = (html, values) => html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   if (!(key in values)) throw new Error(`Unknown token {{${key}}}`);
   return values[key];
@@ -144,10 +151,14 @@ for (const file of await readdir(join(src, "pages"))) {
   const name = basename(file, ".html");
   const [, head, body] = (await readFile(join(src, "pages", file), "utf8")).match(/^<!--\r?\n([\s\S]*?)-->\r?\n([\s\S]*)$/);
   const page = Object.fromEntries(head.trim().split(/\r?\n/).map(line => line.split(/: (.*)/s).slice(0, 2)));
-  if (page.draft) drafts.push(name);
+  if (page.draft) {
+    drafts.push(name);
+    if (interim) continue;
+  }
   const path = name === "index" ? "/" : `/${name}/`;
   const notice = page.draft ? `<p class="draft" role="note"><strong>Draft.</strong> ${esc(page.draft)}</p>` : "";
-  const html = link(fill(layout.replace("{{body}}", () => notice + body), {
+  const template = layout.replace("{{body}}", () => notice + body);
+  const html = link(fill(interim ? template.replaceAll("{{app}}/register", "{{app}}/onboarding") : template, {
     ...tokens, title: esc(page.title), description: esc(fill(page.description, tokens)), canonical: SITE + path,
     robots: production && name !== "404" ? "index, follow" : "noindex, nofollow",
     theme: page.theme ?? "day", facts: "{{facts}}",
@@ -169,6 +180,12 @@ await writeFile(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"
 await writeFile(join(dist, "llms.txt"), `# TradeApp\n\n> ${organization.description}\n\n${home[2].description} It costs ${price} a month.\n\n## Pages\n\n${published.map(({ url, title, about }) => `- [${title}](${url}): ${about}`).join("\n")}\n`);
 await mkdir(join(dist, ".well-known"));
 await writeFile(join(dist, ".well-known/security.txt"), `Contact: mailto:${CONTACT.email}\nExpires: ${SECURITY_CONTACT_UNTIL}T00:00:00.000Z\nPreferred-Languages: en, af\nCanonical: ${SITE}/.well-known/security.txt\n`);
+if (interim) {
+  // The same-origin frame solves the AWS WAF challenge before a microphone prompt.
+  await mkdir(join(dist, "ava"), { recursive: true });
+  await writeFile(join(dist, "ava/check.html"), '<!doctype html><meta name="robots" content="noindex,nofollow"><title>Browser check</title><script src="/ava/check.js"></script>');
+  await writeFile(join(dist, "ava/check.js"), 'parent.postMessage("tradeapp-ava-ready",location.origin);');
+}
 await writeFile(join(dist, "_headers"), (await readFile(join(src, "_headers"), "utf8")).replace("/*\n", production ? "/*\n" : "/*\n  X-Robots-Tag: noindex, nofollow\n"));
 // The app moves off this address, so its two front doors keep working.
 if (production) await writeFile(join(dist, "_redirects"), ["login", "register"].map(door => `/${door} ${APP}/${door} 302\n`).join(""));

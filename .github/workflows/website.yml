@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'website/**'
+      - 'infrastructure/website-aws/**'
       - '.github/workflows/website.yml'
       - 'mobile/src/components/brand/Wordmark.tsx'
       - 'mobile/src/features/legal/privacyPolicy.ts'
@@ -28,3 +29,5 @@ jobs:
         with:
           node-version: '22.18'
       - run: node website/check.mjs
+      - run: node website/build.mjs --aws-interim
+      - run: node infrastructure/website-aws/check.mjs

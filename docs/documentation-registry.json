@@ -944,7 +944,8 @@
       "doc": "docs/modules/public-website.md",
       "globs": [
         ".github/workflows/website.yml",
-        "website/**"
+        "website/**",
+        "infrastructure/website-aws/**"
       ]
     },
     {

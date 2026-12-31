@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 30 December 2026:** built and checked on a local server. The original #1621 preview has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. There is no real deployment: tradeapp.co.za still serves the live app, and no build may replace it without the owner's word.
+**Interim build (#1628, in review).** The [AWS staging template](../../infrastructure/website-aws/staging.json) serves the site through CloudFront and AWS WAF from a private S3 bucket. The existing here.now trial and development call remain separate. Changing the public DNS records is a separate step.
 
 ## What it is
 
@@ -14,6 +14,10 @@ flowchart LR
   Pages[website/src] --> Build
   Build --> Dist[website/dist]
   Dist --> Visitor[Visitor's browser]
+  Dist -->|Interim| Bucket[Private versioned S3 bucket]
+  Bucket --> Edge[CloudFront and AWS WAF]
+  Edge -->|No indexing| Visitor
+  Visitor -->|Interim links| Dev[Development login and full onboarding]
   Dist --> Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
   Visitor -->|Opt-in preview only| Voice[Live Ava dialog on homepage]
@@ -148,9 +152,17 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 5. The owner approves the change of address. To go back, point the address at the app again.
 6. After the change: the owner adds tradeapp.co.za to Google Search Console and Bing Webmaster Tools and submits `https://tradeapp.co.za/sitemap.xml`. Test the home page in Google's Rich Results Test, and send the link to somebody on WhatsApp to see the picture.
 
+## AWS interim release (#1628)
+
+Run `node website/check.mjs` first. Build with `node website/build.mjs --aws-interim`, then run `node infrastructure/website-aws/check.mjs`. This mode pins development login and full onboarding, removes draft pages and links, and keeps indexing off. It cannot be combined with production. The ordinary production guard still requires approved legal pages.
+
+The CloudFormation template expects an issued certificate covering the apex and www in us-east-1. Validate with CloudFormation before applying. Use only the dedicated website distribution and bucket. Publish the contents of `website/dist` excluding `_headers`, preserving MIME types. Upload hashed assets first with one year immutable caching. HTML should revalidate in browsers and stay at the edge for at most 60 seconds. Keep browser checks uncached. The response policy adds framing, content, permissions and indexing restrictions. Only the isolated challenge path allows same-origin frames. The WAF screens malicious requests and limits repeated traffic. The public cache key excludes cookies and query strings. No authenticated API belongs in the bucket.
+
+The interim page offers the recorded example. AWS live starts are disabled in both the UI and the CloudFront function. Enabling live voice needs a separate change, a verified browser challenge and a shared atomic allowance with the temporary service. Do not duplicate the preview budget. Before cutover, check login, onboarding, old app links, service workers, both TLS names and rollback. Restore earlier object versions and the previous distribution configuration for a staging rollback. For a failed domain switch, also restore the saved DNS records and proxy states.
+
 ## Known gaps
 
-- No deployment is set up.
+- The interim AWS stack does not take traffic from the public domain until DNS is changed. Confirm existing dealer deep links and installed app behaviour before switching.
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
 - Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.

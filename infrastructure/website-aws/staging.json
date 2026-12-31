@@ -1,0 +1,547 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "TradeApp dev-linked interim website, private S3 with CloudFront and WAF",
+  "Resources": {
+    "Site": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "PreviousReleases",
+              "Status": "Enabled",
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 30
+              }
+            }
+          ]
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "OriginAccess": {
+      "Type": "AWS::CloudFront::OriginAccessControl",
+      "Properties": {
+        "OriginAccessControlConfig": {
+          "Name": "tradeapp-web-s3-1628",
+          "OriginAccessControlOriginType": "s3",
+          "SigningBehavior": "always",
+          "SigningProtocol": "sigv4"
+        }
+      }
+    },
+    "ShieldRules": {
+      "Type": "AWS::WAFv2::WebACL",
+      "Properties": {
+        "Scope": "CLOUDFRONT",
+        "DefaultAction": {
+          "Allow": {}
+        },
+        "Rules": [
+          {
+            "Name": "AmazonIpReputationList",
+            "Statement": {
+              "ManagedRuleGroupStatement": {
+                "VendorName": "AWS",
+                "Name": "AWSManagedRulesAmazonIpReputationList"
+              }
+            },
+            "Priority": 0,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "AmazonIpReputationList",
+              "SampledRequestsEnabled": false
+            },
+            "OverrideAction": {
+              "None": {}
+            }
+          },
+          {
+            "Name": "KnownBadInputsRuleSet",
+            "Statement": {
+              "ManagedRuleGroupStatement": {
+                "VendorName": "AWS",
+                "Name": "AWSManagedRulesKnownBadInputsRuleSet"
+              }
+            },
+            "Priority": 1,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "KnownBadInputsRuleSet",
+              "SampledRequestsEnabled": false
+            },
+            "OverrideAction": {
+              "None": {}
+            }
+          },
+          {
+            "Name": "CommonRuleSet",
+            "Statement": {
+              "ManagedRuleGroupStatement": {
+                "VendorName": "AWS",
+                "Name": "AWSManagedRulesCommonRuleSet",
+                "ScopeDownStatement": {
+                  "NotStatement": {
+                    "Statement": {
+                      "ByteMatchStatement": {
+                        "FieldToMatch": {
+                          "UriPath": {}
+                        },
+                        "PositionalConstraint": "EXACTLY",
+                        "SearchString": "/ava/start",
+                        "TextTransformations": [
+                          {
+                            "Type": "LOWERCASE",
+                            "Priority": 0
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "Priority": 2,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "CommonRuleSet",
+              "SampledRequestsEnabled": false
+            },
+            "OverrideAction": {
+              "None": {}
+            }
+          },
+          {
+            "Name": "RequestLimit",
+            "Statement": {
+              "RateBasedStatement": {
+                "Limit": 600,
+                "AggregateKeyType": "IP",
+                "EvaluationWindowSec": 60
+              }
+            },
+            "Priority": 3,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "RequestLimit",
+              "SampledRequestsEnabled": false
+            },
+            "Action": {
+              "Block": {}
+            }
+          },
+          {
+            "Name": "VoiceRequests",
+            "Statement": {
+              "RateBasedStatement": {
+                "Limit": 24,
+                "AggregateKeyType": "IP",
+                "EvaluationWindowSec": 60,
+                "ScopeDownStatement": {
+                  "ByteMatchStatement": {
+                    "FieldToMatch": {
+                      "UriPath": {}
+                    },
+                    "PositionalConstraint": "STARTS_WITH",
+                    "SearchString": "/ava/",
+                    "TextTransformations": [
+                      {
+                        "Type": "LOWERCASE",
+                        "Priority": 0
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "Priority": 4,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "VoiceRequests",
+              "SampledRequestsEnabled": false
+            },
+            "Action": {
+              "Block": {}
+            }
+          },
+          {
+            "Name": "BrowserCheck",
+            "Statement": {
+              "ByteMatchStatement": {
+                "FieldToMatch": {
+                  "UriPath": {}
+                },
+                "PositionalConstraint": "STARTS_WITH",
+                "SearchString": "/ava/",
+                "TextTransformations": [
+                  {
+                    "Type": "LOWERCASE",
+                    "Priority": 0
+                  }
+                ]
+              }
+            },
+            "Priority": 5,
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "MetricName": "BrowserCheck",
+              "SampledRequestsEnabled": false
+            },
+            "Action": {
+              "Challenge": {}
+            }
+          }
+        ],
+        "VisibilityConfig": {
+          "CloudWatchMetricsEnabled": true,
+          "MetricName": "TradeAppInterimSite",
+          "SampledRequestsEnabled": false
+        }
+      }
+    },
+    "SiteHeaders": {
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Name": "tradeapp-interim-site-1628",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "X-Robots-Tag",
+                "Value": "noindex, nofollow",
+                "Override": true
+              },
+              {
+                "Header": "Cross-Origin-Opener-Policy",
+                "Value": "same-origin",
+                "Override": true
+              },
+              {
+                "Header": "Permissions-Policy",
+                "Value": "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), display-capture=()",
+                "Override": true
+              }
+            ]
+          },
+          "SecurityHeadersConfig": {
+            "ContentSecurityPolicy": {
+              "ContentSecurityPolicy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+              "Override": true
+            },
+            "FrameOptions": {
+              "FrameOption": "DENY",
+              "Override": true
+            },
+            "ContentTypeOptions": {
+              "Override": true
+            },
+            "ReferrerPolicy": {
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+              "Override": true
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": true,
+              "IncludeSubdomains": false
+            }
+          }
+        }
+      }
+    },
+    "FrameHeaders": {
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Name": "tradeapp-interim-check-1628",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "X-Robots-Tag",
+                "Value": "noindex, nofollow",
+                "Override": true
+              },
+              {
+                "Header": "Cross-Origin-Opener-Policy",
+                "Value": "same-origin",
+                "Override": true
+              },
+              {
+                "Header": "Permissions-Policy",
+                "Value": "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), display-capture=()",
+                "Override": true
+              }
+            ]
+          },
+          "SecurityHeadersConfig": {
+            "ContentSecurityPolicy": {
+              "ContentSecurityPolicy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'",
+              "Override": true
+            },
+            "FrameOptions": {
+              "FrameOption": "SAMEORIGIN",
+              "Override": true
+            },
+            "ContentTypeOptions": {
+              "Override": true
+            },
+            "ReferrerPolicy": {
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+              "Override": true
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": true,
+              "IncludeSubdomains": false
+            }
+          }
+        }
+      }
+    },
+    "PublicCache": {
+      "Type": "AWS::CloudFront::CachePolicy",
+      "Properties": {
+        "CachePolicyConfig": {
+          "Name": "tradeapp-static-1628",
+          "DefaultTTL": 60,
+          "MinTTL": 0,
+          "MaxTTL": 31536000,
+          "ParametersInCacheKeyAndForwardedToOrigin": {
+            "EnableAcceptEncodingGzip": true,
+            "EnableAcceptEncodingBrotli": true,
+            "CookiesConfig": {
+              "CookieBehavior": "none"
+            },
+            "HeadersConfig": {
+              "HeaderBehavior": "none"
+            },
+            "QueryStringsConfig": {
+              "QueryStringBehavior": "none"
+            }
+          }
+        }
+      }
+    },
+    "Router": {
+      "Type": "AWS::CloudFront::Function",
+      "Properties": {
+        "Name": "tradeapp-website-interim-1628",
+        "AutoPublish": true,
+        "FunctionConfig": {
+          "Comment": "Allow public routes and direct dealer links only",
+          "Runtime": "cloudfront-js-2.0"
+        },
+        "FunctionCode": "function handler(event) {\n  var r = event.request, u = r.uri, host = r.headers.host.value;\n  function respond(status, target) {\n    var headers = {'cache-control': {value:'no-store'},'x-robots-tag':{value:'noindex, nofollow'},'strict-transport-security':{value:'max-age=31536000'}};\n    if (target) headers.location={value:target};\n    return {statusCode:status, headers:headers};\n  }\n  if(host==='www.tradeapp.co.za') return respond(308,'https://tradeapp.co.za'+u);\n  if(u==='/login'||u==='/login/'||(u==='/'&&r.querystring.source&&r.querystring.source.value==='pwa')) return respond(302,'https://tradeapp-test.infrastructure-040.workers.dev/login');\n  if(/^\\/(register|onboarding)\\/?$/.test(u)) return respond(302,'https://tradeapp-test.infrastructure-040.workers.dev/onboarding');\n  if(/^\\/ava\\/(start|available)$/.test(u)){\n    return respond(503);\n  }\n  if(!/^(GET|HEAD)$/.test(r.method))return respond(405);\n  if(/^\\/(terms|cookies|access-to-information|api)(\\/|$)/.test(u)) return respond(404);\n  if(/^\\/(contact|credits|features|privacy|support|trust-report-terms|what-is-cover)$/.test(u)) return respond(302,u+'/');\n  if (u.endsWith('/')) r.uri+='index.html';\n  return r;\n}"
+      }
+    },
+    "Website": {
+      "Type": "AWS::CloudFront::Distribution",
+      "Properties": {
+        "DistributionConfig": {
+          "Enabled": true,
+          "IPV6Enabled": true,
+          "Comment": "TradeApp interim website #1628",
+          "HttpVersion": "http2and3",
+          "WebACLId": {
+            "Fn::GetAtt": [
+              "ShieldRules",
+              "Arn"
+            ]
+          },
+          "Origins": [
+            {
+              "Id": "PublicFiles",
+              "DomainName": {
+                "Fn::GetAtt": [
+                  "Site",
+                  "RegionalDomainName"
+                ]
+              },
+              "OriginAccessControlId": {
+                "Ref": "OriginAccess"
+              },
+              "S3OriginConfig": {
+                "OriginAccessIdentity": ""
+              }
+            }
+          ],
+          "DefaultCacheBehavior": {
+            "TargetOriginId": "PublicFiles",
+            "ViewerProtocolPolicy": "redirect-to-https",
+            "AllowedMethods": [
+              "GET",
+              "HEAD"
+            ],
+            "Compress": true,
+            "CachePolicyId": {
+              "Ref": "PublicCache"
+            },
+            "ResponseHeadersPolicyId": {
+              "Ref": "SiteHeaders"
+            },
+            "FunctionAssociations": [
+              {
+                "EventType": "viewer-request",
+                "FunctionARN": {
+                  "Fn::GetAtt": [
+                    "Router",
+                    "FunctionARN"
+                  ]
+                }
+              }
+            ]
+          },
+          "CacheBehaviors": [
+            {
+              "TargetOriginId": "PublicFiles",
+              "ViewerProtocolPolicy": "redirect-to-https",
+              "AllowedMethods": [
+                "GET",
+                "HEAD"
+              ],
+              "Compress": true,
+              "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+              "ResponseHeadersPolicyId": {
+                "Ref": "FrameHeaders"
+              },
+              "FunctionAssociations": [
+                {
+                  "EventType": "viewer-request",
+                  "FunctionARN": {
+                    "Fn::GetAtt": [
+                      "Router",
+                      "FunctionARN"
+                    ]
+                  }
+                }
+              ],
+              "PathPattern": "/ava/*"
+            }
+          ],
+          "CustomErrorResponses": [
+            {
+              "ErrorCode": 403,
+              "ResponseCode": 404,
+              "ErrorCachingMinTTL": 0,
+              "ResponsePagePath": "/404.html"
+            },
+            {
+              "ErrorCode": 404,
+              "ResponseCode": 404,
+              "ErrorCachingMinTTL": 0,
+              "ResponsePagePath": "/404.html"
+            }
+          ],
+          "Aliases": [
+            "tradeapp.co.za",
+            "www.tradeapp.co.za"
+          ],
+          "ViewerCertificate": {
+            "AcmCertificateArn": {
+              "Ref": "SiteCertificate"
+            },
+            "MinimumProtocolVersion": "TLSv1.2_2021",
+            "SslSupportMethod": "sni-only"
+          }
+        }
+      }
+    },
+    "SitePolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "Site"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "CloudFrontRead",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudfront.amazonaws.com"
+              },
+              "Action": "s3:GetObject",
+              "Resource": {
+                "Fn::Sub": "arn:aws:s3:::${Site}/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "AWS:SourceArn": {
+                    "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Website}"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "RequireTLS",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "Site",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::${Site}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "Domain": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Website",
+          "DomainName"
+        ]
+      }
+    },
+    "Distribution": {
+      "Value": {
+        "Ref": "Website"
+      }
+    },
+    "Bucket": {
+      "Value": {
+        "Ref": "Site"
+      }
+    }
+  },
+  "Parameters": {
+    "SiteCertificate": {
+      "Type": "String",
+      "Description": "Issued us-east-1 certificate ARN for both public website names"
+    }
+  }
+}
