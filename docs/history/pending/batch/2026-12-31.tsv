@@ -1,0 +1,1 @@
+docs/architecture/testing-and-quality.md	| 2026-12-31 | {version} | Tests wait for background work before their schema is dropped (#1660). Only the new section was checked. |
