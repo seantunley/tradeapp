@@ -1,7 +1,7 @@
 name: Uptime
 
 # External uptime check (#164): runs on GitHub, outside AWS and Cloudflare, so it sees an outage the app itself can't.
-# Every 10 minutes: the API's liveness endpoint (never wakes the database) and the web app, three tries each.
+# Every 10 minutes: liveness, the AWS development observer, the web app and edge config, three tries each.
 # Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
 # Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
 
@@ -37,7 +37,8 @@ jobs:
         run: |
           down=""
           probe_body=$(mktemp)
-          trap 'rm -f "$probe_body"' EXIT
+          probe_headers=$(mktemp)
+          trap 'rm -f "$probe_body" "$probe_headers"' EXIT
           edge_probe=""
           urls=("${API_URL%/}/api/operations/live" "${WEB_URL%/}/")
           if [ -n "$EDGE_API_URL" ]; then
@@ -47,7 +48,11 @@ jobs:
           for url in "${urls[@]}"; do
             code=000
             for attempt in 1 2 3; do
-              code=$(curl -sS -o "$probe_body" -w '%{http_code}' --max-time 20 "$url" || true)
+              code=$(curl -sS -D "$probe_headers" -o "$probe_body" -w '%{http_code}' --max-time 20 "$url") || code=000
+              if [ "$code" = 200 ] && [ "$url" = 'https://dev.tradeapp.co.za/api/operations/live' ]; then
+                # A live API can still have a failed backup or worker. Never put internal details into the issue.
+                grep -Eiq '^x-tradeapp-dev-check:[[:space:]]*ok[[:space:]]*$' "$probe_headers" || code="development-check-failed"
+              fi
               if [ "$code" = 200 ] && [ "$url" = "$edge_probe" ]; then
                 # An old/misrouted Worker may serve the SPA with HTTP 200.
                 jq -e 'type == "object" and (.latest_version | type == "string") and (.min_app_version | type == "string")' \
@@ -73,13 +78,13 @@ jobs:
           now=$(TZ=Africa/Johannesburg date +'%Y-%m-%d %H:%M SAST')
           run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           if [ -n "$DOWN" ] && [ -z "$open" ]; then
-            printf '**Down since %s** (first failed check: %s)\n\n%s\nEach check was tried three times. This issue closes itself when everything answers again.\n' \
+            printf '**First observed at %s** ([failed check](%s))\n\n%s\nEach check failed three times. For a development check failure, inspect the restricted Operations, Security, Billing and Backup panels and the host observer. The website may still be reachable. This issue closes when all checks pass.\n' \
               "$now" "$run" "$DOWN" > body.md
-            gh issue create --title "Outage: TradeAPP is not answering ($now)" --label outage --label reliability \
+            gh issue create --title "TradeAPP service or recovery check failed ($now)" --label outage --label reliability \
               --assignee "$OWNER" --body-file body.md
           elif [ -z "$DOWN" ] && [ -n "$open" ]; then
             since=$(gh issue view "$open" --json createdAt -q .createdAt)
             minutes=$(( ($(date +%s) - $(date -d "$since" +%s)) / 60 ))
-            gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. Everything answered on $run."
+            gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. All checks passed on $run."
             gh issue close "$open"
           fi

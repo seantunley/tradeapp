@@ -365,6 +365,10 @@ jobs:
         run: node --test .github/scripts/pip-audit-gate.test.mjs
       - name: Development release archive and recovery tests
         run: python -m unittest discover -s infrastructure/web-recovery -v
+      - name: Cape Town development redirect, recovery and release checks
+        run: |
+          node --test infrastructure/aws-development/redirect.test.mjs
+          python3 -m unittest discover -s infrastructure/aws-development -p 'test_*.py' -v
       - name: Check the development configuration kit and render the verifier
         run: |
           node --test infrastructure/recovery/kit/test.mjs

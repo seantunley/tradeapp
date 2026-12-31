@@ -268,21 +268,24 @@ READERS = {"operations": _operations, "security": _security, "billing": _billing
 
 def deployment(result, key, evidence):
     """Add deployment evidence to the same decision read by the alert evaluator and the cockpit."""
-    warnings = []
+    warnings, unsure = [], list(result["unsure"])
     for name, label in {"operations": [("api", "API"), ("gateway", "Gateway"), ("market", "Market worker"),
                                      ("notifications", "Test notification worker")],
                         "security": [("tunnel", "Cloudflare Tunnel")],
                         "billing": [("lago", "Lago containers")]}.get(key, []):
-        if evidence.get(name) is not True:
-            reason = "not running" if evidence.get(name) is False else "evidence unavailable"
-            warnings.append(problem("cape_" + name, "amber", label + " · " + reason))
+        if evidence.get(name) is False:
+            warnings.append(problem("cape_" + name, "red", label + " · not running"))
+        elif evidence.get(name) is not True:
+            unsure.append("cape_" + name)
+            warnings.append(problem("cape_" + name, "amber", label + " · evidence unavailable"))
     if key == "security":
         warnings.append(problem("zone_coverage", "amber", "Zone firewall analytics unavailable"))
     note = " ".join(x for x in (result.get("note"), dev.NOTES[key]) if x)
-    panel = {**result, "note": note, "problems": result["problems"] + warnings}
-    if warnings and result["tone"] == "green":
-        panel.update(tone="amber", headline=warnings[0]["title"])
-    return panel
+    problems = sorted(result["problems"] + warnings, key=lambda p: p["tone"] != "red")
+    combined = {**result, "note": note, "problems": problems, "unsure": unsure}
+    if problems and result["tone"] in ("green", "amber"):
+        combined.update(tone=problems[0]["tone"], headline=problems[0]["title"])
+    return combined
 
 
 async def _read(key: str) -> dict:

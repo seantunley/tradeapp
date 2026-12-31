@@ -1,15 +1,20 @@
 """Publish only aggregate dev evidence. Run as a host timer once each minute, outside the API container."""
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import time
 
 import webcopy
 
 ROOT = Path("/opt/ta")
+SAST = timezone(timedelta(hours=2))
+WEEK = 7 * 86400
+ARCHIVE = r"cpt-dev-full-[0-9]{8}T[0-9]{6}-SAST[.]aes"
 DEST = ROOT / "private/dev-rules"
 WATCH = ("ta-api", "ta-dev-tunnel", "ta-dev-market", "ta-dev-notifications", "lago-db",
          "lago-redis", "lago-api", "lago-clock", "lago-worker", "lago-front", "ta-hook-relay",
@@ -27,16 +32,41 @@ def read(p):
     try:
         with p.open() as f:
             return f.read(8192).strip(), int(os.fstat(f.fileno()).st_mtime)
-    except OSError:
+    except (OSError, UnicodeError):
         return "", 0  # silent-ok: an absent receipt cannot establish a successful copy
+
+
+def drill(state, scope, now):
+    """Only the independent operator's private receipt can attest to a kit or cold recovery test."""
+    try:
+        with open(state / (scope + "-drill"), "rb", opener=_open_receipt) as f:
+            info = os.fstat(f.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077
+                    or info.st_size > 1024):
+                return False
+            data = json.loads(f.read(1025))
+        if (type(data) is not dict or data.get("scope") != scope or data.get("verified") is not True
+                or type(data.get("at")) is not int or not 0 <= now - data["at"] < WEEK
+                or not isinstance(data.get("archive"), str) or not re.fullmatch(ARCHIVE, data["archive"])):
+            return False
+        stamp = datetime.strptime(data["archive"], "cpt-dev-full-%Y%m%dT%H%M%S-SAST.aes").replace(tzinfo=SAST)
+        return 0 <= data["at"] - stamp.timestamp() < 26 * 3600
+    except (OSError, ValueError, RecursionError, OverflowError):
+        return False  # silent-ok: a bad receipt proves nothing and must not interrupt other checks
+
+
+def _open_receipt(path, flags):
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise OSError("receipt checks require the Linux observer")
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
 
 def web_drill(state, now):
     """Only a tested export matching this live tree counts. Expire the receipt after seven days."""
     stamp, when = read(state / "web-drill")
     parts = stamp.splitlines()
-    if (len(parts) != 2 or not 0 <= now - when < 7 * 86400
-            or not re.fullmatch(r"cpt-dev-full-[0-9]{8}T[0-9]{6}-SAST[.]aes", parts[0])
+    if (len(parts) != 2 or not 0 <= now - when < WEEK
+            or not re.fullmatch(ARCHIVE, parts[0])
             or not re.fullmatch(r"[0-9a-f]{64}", parts[1])):
         return False
     try:
@@ -73,12 +103,12 @@ def report():
     a, _ = read(state / "nightly-aws")
     b, _ = read(state / "nightly-offsite")
     job, stamp = read(state / "nightly")
-    drill, restored = read(state / "isolated-restore")
+    restore, restored = read(state / "isolated-restore")
     latest, _ = read(ROOT / "logs/nightly")
     # A successful run includes the server-side checksum and byte-for-byte AWS and Neon readbacks.
     doc = dict(version=1, at=int(time.time()), last_failed=job.startswith("failed"),
-               restore_failed=drill.startswith("failed"), matched=False)
-    if (job == "verified" and a == b and re.fullmatch(r"cpt-dev-full-[0-9]{8}T[0-9]{6}-SAST[.]aes", a)
+               restore_failed=restore.startswith("failed"), matched=False)
+    if (job == "verified" and a == b and re.fullmatch(ARCHIVE, a)
             and "AWS readback verified" in latest and "app dump verified" in latest and "ops dump verified" in latest):
         length = re.findall(r"encrypted archive verified (\d+)", latest)
         offsite = re.findall(r"Neon readback correct (\d+)", latest)
@@ -92,7 +122,9 @@ def report():
     except OSError:
         pass  # silent-ok: a cache failure may not suppress fresh observations
     doc["web_verified"] = web_drill(state, doc["at"])
-    if drill == "verified":
+    for scope in ("kit", "railway"):
+        doc[scope + "_verified"] = drill(state, scope, doc["at"])
+    if restore == "verified":
         doc["restore"] = restored
     status = run("docker", "ps", "--format", "{{.Names}}")
     if status is not None:
@@ -102,7 +134,9 @@ def report():
                    notifications="ta-dev-notifications" in up,
                    lago=set(WATCH[4:12]) <= up)
     for field, unit in (("gateway", "ta-gateway.service"), ("timer", "ta-cape-dev-backup.timer")):
-        doc[field] = run("systemctl", "is-active", unit) == "active"
+        status = run("systemctl", "show", "--property=ActiveState", "--value", unit)
+        if status:
+            doc[field] = status == "active"
     return doc
 
 

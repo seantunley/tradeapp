@@ -4,12 +4,14 @@ import { type Summary, bytes, when } from "./model";
 export type CapeReport = {
   at?: number; copy?: number; restore?: number; bytes?: number; media?: number;
   timer?: boolean; matched?: boolean; restore_failed?: boolean; last_failed?: boolean;
+  kit_verified?: boolean; railway_verified?: boolean;
 };
 
 export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
   const c = s.cape ?? {};
   const fresh = !paused && !!c.at && s.now >= c.at && s.now - c.at <= 180;
-  const matched = fresh && c.matched && c.copy && !c.last_failed;
+  const matched = fresh && c.matched && c.copy && c.copy <= s.now && !c.last_failed;
+  const recent = c.restore && s.now >= c.restore && s.now - c.restore < 7 * 86400;
   const time = (v?: number) => v ? when(v) + " SAST" : "Unconfirmed";
   const rows = [
     ["Application and operations", "AWS RDS · Cape Town", "Two PostgreSQL 18 databases · daily archive"],
@@ -17,9 +19,12 @@ export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
     ["Test billing", "Lago · Cape Town", "Active and archived databases, billing Redis"],
     ["Encrypted copy", "S3 · Cape Town", c.bytes ? bytes(c.bytes) + " · " + time(c.copy) : "Awaiting readback"],
     ["Independent copy", "Neon · Frankfurt", matched ? "Both readbacks matched" : "Readback unconfirmed"],
-    ["Isolated restore", time(c.restore), c.restore_failed ? "Drill failed" :
-      matched && c.restore && c.restore >= c.copy! ? "Drill recorded after this copy" : "Latest copy awaits verification"],
-    ["Cold recovery", "Railway · Amsterdam", "Initial migration only · manual activation"],
+    ["Isolated restore", time(c.restore), !fresh ? "Unconfirmed" : c.restore_failed ? "Drill failed" :
+      !recent ? "No verified drill in seven days" : matched && c.copy && c.restore && c.restore >= c.copy ?
+        "Weekly drill current · recorded after this copy" : "Weekly drill current · latest copy unconfirmed"],
+    ["Configuration and keys", "Independent custody", fresh && c.kit_verified ? "Drill verified" : "Drill unconfirmed"],
+    ["Cold recovery", "Railway · Amsterdam", fresh && c.railway_verified ?
+      "Drill verified · manual activation" : "Drill unconfirmed · manual activation"],
   ];
   return <div className="stack" style={{ overflow: "auto", paddingBottom: 16 }}>
     <div className="panel pad stack">

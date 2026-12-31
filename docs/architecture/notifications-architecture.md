@@ -2,7 +2,9 @@
 
 ## Development hosting on 31 December 2026
 
-The development runtime checks the final Postmark and BulkSMS destination against a read-only list. The failure mode for missing or malformed settings is no external delivery. SMTP and direct push are blocked. Only newly marked, supported queue entries are leased on AWS. Never bulk-drain copied jobs when enabling the worker. Production remains separate.
+Email and SMS remain paused in Cape Town. Both SMTP and Postmark check the approved test address at the final send. BulkSMS checks the approved number. Missing or malformed settings deny delivery. Direct push and WhatsApp are blocked, including direct saved-search sends. The lease and wake-up queries select only AWS-marked rows across all channels, so in-app matches and deferred audit entries can complete. Never mark the imported queue for replay.
+
+The owner checks **Accounts → Applications** daily. Keep email paused so **Accept** shows the generated password. Channel readiness alone cannot prove that the recipient is permitted. See the [manual follow-up and reset procedure](../modules/aws-development.md#staff-procedure-while-applicant-messages-are-paused). Production remains separate.
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

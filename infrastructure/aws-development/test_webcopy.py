@@ -52,9 +52,60 @@ class ExportTest(unittest.TestCase):
                 webcopy.manifest(self.live)
             item.unlink()
         (self.live / "api").rmdir()
-        (self.live / "external.js").symlink_to(self.root)
+        link = self.live / "external.js"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError:
+            if os.name != "nt":
+                raise
+            link.touch()
+            with patch.object(Path, "is_symlink", lambda path: path == link), self.assertRaises(ValueError):
+                webcopy.manifest(self.live)
+            return
         with self.assertRaises(ValueError):
             webcopy.manifest(self.live)
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "Linux-only host receipt checks")
+    def test_private_recovery_receipts(self):
+        state = self.root / "state"
+        state.mkdir()
+        archive = "cpt-dev-full-20261231T132040-SAST.aes"
+        now = int(observe.datetime(2026, 12, 31, 13, 24, tzinfo=observe.SAST).timestamp())
+        valid = dict(scope="kit", at=now, archive=archive, verified=True)
+        path = state / "kit-drill"
+        self.assertFalse(observe.drill(state, "kit", now))
+        path.write_text(json.dumps(valid))
+        path.chmod(0o600)
+        original = os.fstat
+
+        def as_root(fd):
+            attrs = list(original(fd))
+            attrs[4] = 0  # GitHub's unprivileged runner simulates the owner of the protected receipt
+            return os.stat_result(attrs)
+
+        with patch.object(os, "fstat", as_root):
+            self.assertTrue(observe.drill(state, "kit", now))
+            self.assertFalse(observe.drill(state, "kit", now - 1))
+            self.assertFalse(observe.drill(state, "kit", now + observe.WEEK))
+            with patch.object(observe, "ROOT", self.root), patch.object(observe, "run", return_value=None), \
+                    patch.object(observe.time, "time", return_value=now):
+                doc = observe.report()
+                self.assertTrue(doc["kit_verified"])
+                self.assertFalse(doc["railway_verified"])
+                self.assertNotIn("gateway", doc)
+            for change in (dict(verified=1), dict(scope="railway"), dict(at=True), dict(archive=""),
+                           dict(archive=archive.replace("1231", "1220")), dict(archive=archive.replace("1320", "1420"))):
+                path.write_text(json.dumps({**valid, **change}))
+                self.assertFalse(observe.drill(state, "kit", now))
+            path.write_text(json.dumps(valid))
+            path.chmod(0o644)
+            self.assertFalse(observe.drill(state, "kit", now))
+            path.chmod(0o600)
+            (state / "railway-drill").symlink_to(path)
+            path.write_text(json.dumps(dict(valid, scope="railway")))
+            self.assertFalse(observe.drill(state, "railway", now))
+            path.replace(state / "railway-drill")
+            self.assertTrue(observe.drill(state, "railway", now))
 
     def test_copy_in_progress(self):
         good = dict(at=300, copy=290, media=8, bytes=3000, matched=True)

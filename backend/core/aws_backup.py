@@ -27,14 +27,14 @@ def issues(values, now):
             "critical" if now - copy >= 3600 * limits[1] else "warning")
     if doc.get("restore_failed"):
         add("restore", "Restore drill failed", "Preserve the archive. Check the isolated restore log.")
-    elif not doc.get("restore") or doc["restore"] < (copy or 0):
-        add("restore", "Latest copy awaits a restore drill", "Test all four databases, files and billing Redis in isolation.", "warning")
+    elif not doc.get("restore") or not 0 <= now - doc["restore"] < dev.DRILL_MAX_AGE:
+        add("restore", "No verified restore in the past seven days", "Test all four databases, files and billing Redis in isolation.")
     if not doc.get("web_verified"):
         add("web", "AWS frontend restore unconfirmed", "Compare the released assets with the independent web copy.", "gap")
     if not doc.get("kit_verified"):
         add("kit", "AWS configuration recovery unconfirmed", "Confirm separate recovery key custody and test the dev configuration kit.", "gap")
     if not doc.get("railway_verified"):
-        add("points", "Railway holds the initial copy only", "Verify a new cold copy and manual recovery before transferring dealers.", "warning")
+        add("points", "Railway recovery unconfirmed", "Verify a recent cold copy and manual recovery before transferring dealers.", "warning")
     return found
 
 

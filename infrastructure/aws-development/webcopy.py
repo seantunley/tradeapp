@@ -24,7 +24,7 @@ def manifest(root):
             continue
         if not p.is_file() or p.suffix.lower() not in SUFFIXES or p.stat().st_size > 25 * 1024**2:
             raise ValueError("unexpected file type or size")
-        entries[str(rel)] = hashlib.sha256(p.read_bytes()).hexdigest()
+        entries[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     if not all(k in entries and (root / k).stat().st_size for k in REQUIRED):
         raise ValueError("missing entry point")
     if not any(k.startswith("_expo/static/") and k.endswith(".js") for k in entries):

@@ -8,6 +8,38 @@ URL = "/api/notifications/preferences"
 
 
 @db_only
+def test_cape_outbox_processes_local_matches_and_owed_audit_only(monkeypatch, tmp_path):
+    from test_api_core import RECENT
+
+    async def scenario(api, tokens, db):
+        import governance
+        from core import alerts, aws_development as dev, business_events, notify_outbox as box
+        monkeypatch.setattr(box, "kick", lambda: None)
+        await box.enqueue("copied", "saved_search_scan", "car", {})
+        monkeypatch.setattr(dev, "ROOT", tmp_path)
+        monkeypatch.setenv("APP_STAGE", "development")
+        monkeypatch.setenv("TRADEAPP_SCALE_NAMESPACE", dev.NAMESPACE)
+        monkeypatch.setenv("APP_PUBLIC_URL", dev.SITE)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.saved_searches.insert_one({"id": "s1", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
+                                            "channels": ["WhatsApp"], "alerts": True})
+        await db.submissions.insert_one({"id": "car", "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
+        await box.enqueue("local", "saved_search_scan", "car", {})
+        entry = governance.event_entry("report.ordered", "Fixture", entity_type="submissions", entity_id="car")
+        await box.enqueue("owed", business_events.OWED_CHANNEL, None, {"entry": entry})
+        await box.drain()
+        await box.drain()
+        assert await db[alerts.COLL].count_documents({"user_id": "ua", "kind": "match"}) == 1
+        assert await db[governance.AUDIT_COLLECTION].count_documents({"id": entry["id"]}) == 1
+        assert await db[box.COLL].count_documents({"id": {"$in": ["local", "owed"]}, "status": "sent"}) == 2
+        copied = await db[box.COLL].find_one({"id": "copied"})
+        assert copied["status"] == "pending" and copied["attempts"] == 0
+        assert await box._send_rows([copied], None) == 0
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
 def test_alerts_keep_every_push_and_only_the_owner_reads_them(monkeypatch):
     pushes = []
 

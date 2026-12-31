@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-The Cape Town API owns the scheduler. Market and notification processes run independently and publish heartbeat evidence through Valkey. The notification worker selects supported rows explicitly marked by the new site. The former Railway application processes are offline. The source configuration archive and public voice trial have separate lifecycles.
+The Cape Town API owns the scheduler. Market and notification processes run independently and publish heartbeat evidence through Valkey. The notification worker checks the AWS marker when selecting, claiming and scheduling outbox work. Local scans, owed audit events, rewards and outside purchases use the same queue. Recipient checks apply at delivery. Never apply the marker to imported jobs. The former Railway application processes are offline. The source configuration archive and public voice trial have separate lifecycles.
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 

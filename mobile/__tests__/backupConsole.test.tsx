@@ -3,6 +3,7 @@
 import React, { act } from "react";
 import { expect, jest, test } from "@jest/globals";
 import { Thresholds } from "@/src/features/backups/Controls";
+import { CapeRecovery, type CapeReport } from "@/src/features/backups/CapeRecovery";
 import { sheetWaits } from "@/src/features/backups/overview";
 import { withChecks, type Summary } from "@/src/features/backups/model";
 
@@ -23,6 +24,29 @@ const sample: Summary = {
   },
   history: [], history_limited: false, feed: [], alerts: [],
 };
+
+test("Cape Town distinguishes a weekly drill, a newer copy and expired or missing evidence", () => {
+  const host = document.body.appendChild(document.createElement("main"));
+  const root = createRoot(host);
+  const show = (overrides: CapeReport) => {
+    const cape = { at: now, copy: now - 10, restore: now - 86400, matched: true, timer: true,
+      kit_verified: true, railway_verified: true, ...overrides };
+    act(() => root.render(<CapeRecovery s={{ ...sample, cape }} paused={false} />));
+    return host.textContent;
+  };
+  try {
+    expect(show({})).toContain("Weekly drill current · latest copy unconfirmed");
+    expect(show({ restore: now })).toContain("recorded after this copy");
+    expect(show({ restore_failed: true })).toContain("Drill failed");
+    expect(show({ restore: now - 7 * 86400 })).toContain("No verified drill in seven days");
+    expect(show({})).toContain("Drill verified · manual activation");
+    expect(show({ railway_verified: false })).toContain("Drill unconfirmed · manual activation");
+    expect(show({ at: now - 181 })).not.toContain("Drill verified");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
 
 test("a check that found nothing new still moves its time; an older or missing time changes nothing", () => {
   const next = withChecks(sample, { db: [now, now], redis: [now - 10, now - 9000], vault: [now, now] });

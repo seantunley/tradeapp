@@ -393,7 +393,7 @@ stays in use until its own month has passed.
 
 ## Schema changes and the owner job (#1103)
 
-A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+The Cape Town release operator must run `python -m scripts.database_roles check` in every candidate backend image with the restricted development login (`DB_SCHEMA_MODE=runtime`) before replacing a service. The [numbered release commands](../modules/aws-development.md#numbered-commands-for-an-aws-release) specify image, target and role verification. The runtime cannot create tables or indexes. If the check fails, keep the current release and investigate. A green CI database cannot establish the actual grants or schema of development. Keep the Railway pre-deploy check enabled for disaster recovery. It does not run for AWS releases.
 
 **The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
 

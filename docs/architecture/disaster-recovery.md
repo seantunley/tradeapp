@@ -2,7 +2,7 @@
 
 ## Development hosting on 31 December 2026
 
-The source of truth for development writes is Cape Town. The daily job keeps encrypted copies in AWS and Neon Frankfurt. A separate restore verifies four databases, Lago Redis and every file hash. Railway Amsterdam retains a cold copy and requires manual recovery. Restore recent data and fence the prior writer before routing dealers. Production failover and recovery time have not been demonstrated.
+The source of truth for development writes is Cape Town. The daily job keeps encrypted copies in AWS and Neon Frankfurt. A separate restore verifies four databases, Lago Redis and every file hash. Railway Amsterdam retains a cold copy and requires manual recovery. Restore recent data and fence the prior writer before routing dealers. Production failover and recovery time have not been demonstrated. Check weekly drill freshness separately from archive age. The [operator receipts](../modules/aws-development.md#independent-recovery-evidence) for key custody and cold recovery expire independently. A clean host rebuild remains open under [#1657](https://github.com/seantunley/tradeapp/issues/1657).
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 
