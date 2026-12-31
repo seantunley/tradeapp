@@ -3,7 +3,7 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import Books from "@/src/redesign/recon/management/Books";
-import { initialForm, input, today, type Rates } from "@/src/redesign/recon/management/contract";
+import { initialForm, input, today, workshops, type Rates } from "@/src/redesign/recon/management/contract";
 
 const mockApi = jest.fn<(path: string, init?: any) => Promise<unknown>>();
 let mockUser: Record<string, unknown>;
@@ -188,6 +188,15 @@ describe("private recon books", () => {
     await press("cost-save");
     expect(mockApi).toHaveBeenLastCalledWith("/api/recon/actuals/c1/2?revision=2&condition_revision=3", expect.objectContaining({ method: "DELETE" }));
     expect(screen.getByText(/record has changed/)).toBeTruthy();
+  });
+
+  it("keeps a deleted workshop on the invoice being corrected, and offers it on no other (#1613)", () => {
+    const actual = { amount: 3900, as_of: today(), operation: "spray", repairer: "independent" as const, revision: 2, invoice: "INV-1",
+      supplier_id: "gone", supplier_name: "Old Workshop" };
+    const edit = { book: invoices, line: { ...line, actual } };
+    expect(input(edit, { ...initialForm(edit), amount: "3800" }).payload).toMatchObject({ amount: 3800, supplier_id: "gone" });
+    expect(workshops(edit)).toEqual([...choices.suppliers, { id: "gone", name: "Old Workshop (deleted)" }]);
+    expect(workshops({ book: invoices, line: { ...line, supplier_id: "gone" } })).toEqual(choices.suppliers);
   });
 
   it("compares only invoiced repairs and switches grouping without a second summary read", async () => {

@@ -4,21 +4,18 @@ import React, { useState } from "react";
 import { Text, View } from "react-native";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Lock from "lucide-react-native/icons/lock";
-import { toast } from "@/src/components/feedback/toast";
-import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
-import { dueOf, payerName, send, useBillingRead, type Overdue, type OverdueRow } from "./api";
+import { dueOf, payerName, useBillingRead, type Overdue, type OverdueRow } from "./api";
+import { HoldDialog, type HoldAsk } from "./HoldDialog";
 import { day, formatCents } from "./money";
 import { ReadFailed } from "./ReadFailed";
-
-type Ask = { payer: string; action: "suspend" | "reinstate" };
 
 export function OverdueTab({ names }: { names: Record<string, string> }) {
   const { c, s } = useAdminUi();
   const read = useBillingRead<Overdue>("/overdue");
   const { data, error, reload } = read;
   const [sort, setSort] = useState<Sort | null>(null);
-  const [ask, setAsk] = useState<Ask | null>(null);
+  const [ask, setAsk] = useState<HoldAsk | null>(null);
   const given = new Map([...(data?.invoices ?? []).map((r) => [r.payer, r.payer_name] as const),
     ...(data?.holds ?? []).map((h) => [h.id, h.payer_name] as const)]);
   const name = (payer: string) => payerName(names, { payer, payer_name: given.get(payer) });
@@ -34,7 +31,7 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
       ? <Badge label="On hold" tone="danger" />
       : <Text style={{ color: c.textSecondary, fontSize: 13 }} numberOfLines={1}>{day(r.hold_on)}</Text> },
     { key: "action", label: "", flex: 1, align: "right", render: (r) => held.has(r.payer) ? null : (
-      <Button testID={`billing-suspend-${r.id}`} size="small" variant="danger" label="Suspend" onPress={() => setAsk({ payer: r.payer, action: "suspend" })} />) },
+      <Button testID={`billing-suspend-${r.id}`} size="small" variant="danger" label="Suspend" onPress={() => setAsk({ payer: r.payer, name: name(r.payer), action: "suspend" })} />) },
   ];
 
   if (!data) {
@@ -59,22 +56,11 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
                 {h.reason === "admin" ? "Put on hold by an admin" : "Unpaid invoice"}, since {day(h.since)}
               </Text>
             </View>
-            <Button testID={`billing-reinstate-${h.id}`} size="small" label="Reinstate" onPress={() => setAsk({ payer: h.id, action: "reinstate" })} />
+            <Button testID={`billing-reinstate-${h.id}`} size="small" label="Reinstate" onPress={() => setAsk({ payer: h.id, name: name(h.id), action: "reinstate" })} />
           </View>
         )) : <EmptyState icon={Lock} title="No account is on hold" />}
       </Card>
-      <ActionDialog visible={!!ask} testPrefix="billing-hold" onClose={() => setAsk(null)}
-        title={ask?.action === "suspend" ? `Put ${name(ask.payer)} on hold?` : `Reinstate ${ask ? name(ask.payer) : ""}?`}
-        confirmLabel={ask?.action === "suspend" ? "Put on hold" : "Reinstate"}
-        message={ask?.action === "suspend"
-          ? "Its dealerships can still sign in and see everything, but can't submit or change cars, order reports, give covers or download PDFs until it is reinstated. The client is told."
-          : "Its dealerships can work as normal again. The client is told."}
-        run={async () => {
-          if (!ask) return;
-          await send(`/payers/${encodeURIComponent(ask.payer)}/${ask.action}`, "POST");
-          toast.success(ask.action === "suspend" ? "Account put on hold" : "Account reinstated", name(ask.payer));
-          await reload();
-        }} />
+      <HoldDialog ask={ask} onClose={() => setAsk(null)} onDone={reload} />
     </View>
   );
 }

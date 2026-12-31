@@ -341,7 +341,7 @@ The admin's Home totals, the outcome counts and the [reward balances](../../back
 
 [Storing](../../backend/core/stored_documents.py) a car's first Trust Report also writes one outbox row. The document and the row commit together or not at all. After a restore to a time before that report, building it again queues the scan again, so a dealer can be told of the car once more.
 
-Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them.
+Restoring a removed dealer from the trash restores the account only. Covers that closed with the account stay closed. A database restored to a time before the removal has them open again: delete the account again to close them. In the same way, a restore to a time before a recon approval was withdrawn brings back the approval and its shared copy, so withdraw it again (#1614).
 
 ## After the UX check of 25 December 2026 (#1536)
 

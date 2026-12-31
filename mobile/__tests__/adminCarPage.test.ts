@@ -3,9 +3,17 @@ import { describe, expect, it } from "@jest/globals";
 import {
   coverEarlier, coverFacts, coverStatus, documentOpen, feedFacts, headerState, mmBadge, offerInfo, outcomeOf, readRecords,
   reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult, lookupWay, tuLookupPatch, tuLookupOutcome, panelRows,
+  warrantyStatus,
 } from "@/src/features/admin-dashboard/sections/car/model";
 
 const market = { trade_price_zar: 800166, retail_price_zar: 874242, new_list_price_zar: 1_000_000, mm_code: "99999999", fetched_at: "2026-12-15T10:20:00Z" };
+
+it("an unanswered factory warranty isn't shown as expired; the older yes/no answer still counts on its own (#1613)", () => {
+  expect(warrantyStatus({ factory_warranty: false, factory_warranty_status: null })).toBeNull();
+  expect(warrantyStatus({ factory_warranty: false, factory_warranty_status: "expired" })).toBe("expired");
+  expect(warrantyStatus({ factory_warranty: false })).toBe("expired");
+  expect(warrantyStatus({ factory_warranty: true })).toBe("active");
+});
 
 describe("TransUnion card", () => {
   it("found by VIN: TransUnion's own fields, with no mark that the M&M code was used", () => {

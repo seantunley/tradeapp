@@ -211,7 +211,7 @@ def test_a_loaded_car_keeps_its_price_and_only_admins_get_the_adjusted_one(monke
         # The two replies that send the car's record back without opening it: a scanned disc and a repeated Submit.
         priced = {k: v for k, v in (await db.submissions.find_one({"id": "g1"})).items() if k.startswith("tu_values")}
         await car(db, "g4", vin="TBC", make_name="", dealer_id="ua", idempotency_key="k9", **priced)
-        dealer.append(await submission_builder.repeated("k9", None, {"id": "ua"}))
+        dealer.append(await submission_builder.repeated("k9", None, {"id": "ua", "role": "dealer", "dealership_id": "DA"}))
         disc = await api.patch("/api/submissions/g4/license-disk", headers=auth(tokens["a"]),
                                json={"license_disk_data": f"%{VIN}%CA123456%"})
         assert disc.status_code == 200, disc.text

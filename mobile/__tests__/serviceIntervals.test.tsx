@@ -72,6 +72,16 @@ test("a car serviced every 15 000 km shows three services at 47 300 km, and the 
   expect(form.serviceRecord.done).toEqual([15000, 30000, 45000]);
 });
 
+test.each([["warranty", "FactoryWarrantyStatus"], ["maintenance", "MaintenancePlanStatus"], ["service-plan", "ServicePlanStatus"]])(
+  "tapping the picked %s answer again clears it (#1613)", async (id, name) => {
+    const set = jest.fn();
+    await render(<Step interval={EVERY_15} start={{ [name[0].toLowerCase() + name.slice(1)]: "active", ["set" + name]: set }} />);
+    await tap(`${id}-Expired`);
+    expect(set).toHaveBeenLastCalledWith("expired");
+    await tap(`${id}-Active`);
+    expect(set).toHaveBeenLastCalledWith(null);
+  });
+
 test("a first service of its own moves the ones after it", async () => {
   await render(<Step interval={{ every: 15000, first: 10000 }} />);
   expect(screen.getByText("This car is usually serviced at 10 000 km, then every 15 000 km.")).toBeTruthy();

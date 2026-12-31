@@ -149,7 +149,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
       body = {
         revision: settings.revision, host: host.trim(), port: security === "tls" ? 465 : 587, security,
         username: username.trim(), password: password || null, from_address: f.address, from_name: f.name || "TradeApp",
-        reply_to: installed ? p.reply_to || null : null, bounce_address: bounce.trim() || null,
+        reply_to: replyTo.trim() || null, bounce_address: bounce.trim() || null,
       };
     } else if (postmark) {
       const f = parseFrom(from);
@@ -255,6 +255,8 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
             hint={keep ? "Kept only while the server, port and username stay the same." : undefined} />
           <Input editable={!outdated} testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
             placeholder="TradeApp <notifications@example.co.za>" />
+          <Input editable={!outdated} testID="notifications-smtp-reply-to" label="Reply-to (optional)" mono value={replyTo}
+            onChangeText={setReplyTo} placeholder="support@example.co.za" />
           <Input editable={!outdated} testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
             placeholder="bounces@example.co.za"
             hint="Must be on the from address domain and allowed by your mail server. Only the test email proves it." />

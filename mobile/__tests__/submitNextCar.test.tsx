@@ -107,6 +107,16 @@ describe("the form after a car is sent, Reset or saved (S1)", () => {
     expect(result.current.submittedModalOpen).toBe(true);
   });
 
+  test("a warranty or plan cleared again is saved and sent as not answered (#1613)", async () => {
+    const { result } = await open();
+    await act(async () => { result.current.applyDraft(FULL); });
+    await act(async () => { result.current.setFactoryWarrantyStatus(null); result.current.setMaintenancePlanStatus(null); result.current.setServicePlanStatus(null); });
+    const none = { factory_warranty_status: null, maintenance_plan_status: null, service_plan_status: null };
+    expect(result.current.collectDraftPayload()).toMatchObject(none);
+    await act(async () => { result.current.handleSubmit(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(JSON.parse(posted("/api/submissions")[0][1].body)).toMatchObject(none);
+  });
+
   test("the next disc brings its own plate, and the empty form saves no draft", async () => {
     const { result } = await open();
     await scanned(disc("AAA111GP", VIN_A));

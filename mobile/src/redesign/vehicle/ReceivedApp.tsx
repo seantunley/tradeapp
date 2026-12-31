@@ -5,6 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { BuyerStatus } from "../ExternalDealers";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
+import { PoliceVin } from "../PoliceVin";
 import { Reveal } from "../Reveal";
 import { useCoverSignal } from "../useCoverSignal";
 import { Figures, Disclosure, phone as p } from "../Phone";
@@ -200,6 +201,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
           ...(mm ? [["M&M code", mm, 1, true] as Fact] : [])]} />
         {services.length ? <FactRow testID="vehicle-services" items={services.map(([label, value]) => [label, value, 1] as const)} /> : null}
         {x.sub?.vin ? <FactRow testID="vehicle-vin" items={[["VIN", String(x.sub.vin), 1, true]]} /> : null}
+        <PoliceVin vin={x.sub?.vin} style={p.card} />
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
         {/* TransUnion trade and retail share this block, just above the covers (owner, 23 Dec 2026; was under the facts, #1339). */}
         <Figures

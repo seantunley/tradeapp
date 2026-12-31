@@ -16,7 +16,7 @@ import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicle
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
-/** CarTrust viewer, admin declining, and the AI tools. A car is valued at its TransUnion trade value (#331). */
+/** CarTrust viewer and the AI tools. A car is valued at its TransUnion trade value (#331). */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
   const owner = useAuth().user?.id;
   const acting = useActingDealership(); // part of the record's scope, as in useVehicleData
@@ -29,10 +29,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setSub,
     setAnalysing,
     setEstimatingTyres,
-    setDeclineModal,
-    declineNote,
-    setDeclineNote,
-    setDeclining,
     cartrust,
     loadSub,
   } = prev;
@@ -214,24 +210,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [sub]);
-  const handleDeclineOffer = async () => {
-    if (!sub) return;
-    setDeclining(true);
-    try {
-      await apiFetch(`/api/admin/submissions/${id}/decline`, {
-        method: "POST",
-        body: JSON.stringify({ admin_note: declineNote.trim() || null }),
-      });
-      const refreshed = await apiFetch(`/api/submissions/${id}`);
-      setSub(refreshed.submission);
-      setDeclineModal(false);
-      setDeclineNote("");
-    } catch (e: any) {
-      toast.error("Couldn't decline the vehicle", e);
-    } finally {
-      setDeclining(false);
-    }
-  };
   const handleMarketAnalysis = async () => {
     if (!sub) return;
     setAnalysing(true);
@@ -355,7 +333,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     openCartrust,
     carouselPhotos,
     averageRating,
-    handleDeclineOffer,
     handleMarketAnalysis,
     handleTyreEstimate,
     loadingInsights,

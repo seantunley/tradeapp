@@ -8,7 +8,7 @@ const NOW = new Date(2026, 11, 3); // 3 December 2026
 const at = (y: number, m: number, d: number) => new Date(y, m, d, 12).toISOString();
 const ROWS = [
   { id: "a", reference: "TA-1", status: "pending", created_at: at(2026, 11, 3), make_name: "Suzuki", model_name: "Swift" },
-  { id: "b", reference: "TA-2", status: "priced", price: 712000, created_at: at(2026, 11, 1), make_name: "BMW", model_name: "X3" },
+  { id: "b", reference: "TA-2", status: "priced", price: 700000, dealer_offer_zar: 712000, created_at: at(2026, 11, 1), make_name: "BMW", model_name: "X3" },
   { id: "c", reference: "TA-3", status: "priced", deal: { done: true }, created_at: at(2026, 10, 20), make_name: "Toyota" },
   { id: "d", reference: "TA-4", status: "declined", created_at: at(2026, 9, 2), make_name: "Kia" },
   { id: "e", reference: "TA-5", status: "priced", deal: { done: false }, created_at: at(2025, 10, 2), make_name: "Ford" },
@@ -43,6 +43,12 @@ describe("history", () => {
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW).shown).split("\n");
     expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},,712000,,No outcome`);
+  });
+  it("exports My offer, not the value at submission (#1609)", () => {
+    const value = (extra: object) => toCsv(view([{ ...ROWS[1], ...extra }], "all", "All", "", NOW).shown).split("\n")[1].split(",")[6];
+    expect(value({})).toBe("712000");
+    expect(value({ deal: { done: true, dealer_offer_zar: 690000 } })).toBe("690000");
+    expect(value({ dealer_offer_zar: null })).toBe("");
   });
   it("reuses the sorted period and the server counts across searches and chip changes", () => {
     const period = historyPeriod(ROWS, "all", NOW, { all: 250, done: 100, nodeal: 10, progress: 140, check: 20 }, true);

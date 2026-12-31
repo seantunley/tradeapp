@@ -23,6 +23,17 @@ from core.db import db
 from core.cover_versions import cover_time, latest_revision
 
 
+# The no-deal reason for a car that should never have been loaded (owner, 30 December 2026, #1616). The car keeps its
+# record and shows as No deal in the lists, but no figure of its dealership counts it.
+LOADED_BY_MISTAKE = "Loaded by mistake"
+COUNTED = {"deal.no_deal_reason": {"$ne": LOADED_BY_MISTAKE}}
+
+
+def counted_sql(deal: str = "deal") -> str:
+    """COUNTED in SQL, for a car's `deal` as jsonb."""
+    return f"({deal}->>'no_deal_reason' IS DISTINCT FROM '{LOADED_BY_MISTAKE}')"
+
+
 def _made(sub: dict) -> Optional[datetime]:
     try:
         made = datetime.fromisoformat(sub.get("created_at") or sub.get("submitted_at"))

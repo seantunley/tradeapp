@@ -18,9 +18,11 @@ mechanic). The catalog is:
 
 Endpoints:
   * GET    /suppliers                 — list this dealership's active suppliers
+                                         (?deleted=true: the deleted ones, managerial only)
   * POST   /suppliers                 — create (managerial only)
   * PUT    /suppliers/{sid}           — update (managerial only)
   * DELETE /suppliers/{sid}           — soft-delete (managerial only)
+  * POST   /suppliers/{sid}/restore   — bring a deleted one back (managerial only)
   * POST   /submissions/{sid}/reconditioning/{index}/supplier
                                        — attach / detach a supplier
                                          to a specific recon line
@@ -35,7 +37,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core.auth import is_manager, is_cover_agent, get_current_user
+from core.auth import ASK_MANAGER, is_manager, get_current_user
 from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -67,10 +69,7 @@ def _require_managerial(current: dict) -> None:
     if current.get("role") == "admin":
         return
     if not is_manager(current):
-        raise HTTPException(
-            403,
-            "Managerial access required. Ask your dealership admin to enable it on your profile.",
-        )
+        raise HTTPException(403, f"Only managers can change suppliers. {ASK_MANAGER}")
 
 
 # ==================== Models ====================
@@ -99,9 +98,9 @@ class SupplierAssignBody(BaseModel):
 # ==================== Suppliers CRUD ====================
 
 @router.get("/suppliers")
-async def list_suppliers(current: dict = Depends(get_current_user)):
+async def list_suppliers(deleted: bool = False, current: dict = Depends(get_current_user)):
     """Return every active (non-soft-deleted) supplier for the caller's
-    dealership. Available to any user on the dealership so that admins
+    dealership, or with `deleted=true` the deleted ones, for a manager to restore. Available to any user on the dealership so that admins
     and pricing-agent users can both READ the list; only managerial
     users can mutate it via POST/PUT/DELETE below.
     """
@@ -116,9 +115,11 @@ async def list_suppliers(current: dict = Depends(get_current_user)):
 
     if not dealership_id:
         return {"suppliers": []}
+    if deleted:
+        _require_managerial(current)
 
     cursor = db.suppliers.find(
-        {"dealership_id": await visible_dealerships(current), "deleted_at": {"$in": [None, False]}},
+        {"dealership_id": await visible_dealerships(current), "deleted_at": {"$nin" if deleted else "$in": [None, False]}},
         {"_id": 0},
     ).sort([("name", 1)])
     docs = await cursor.to_list(500)
@@ -201,6 +202,24 @@ async def delete_supplier(
         {"$set": {"deleted_at": now_utc(), "updated_at": now_utc()}},
     )
     return {"status": "deleted", "id": sid}
+
+
+@router.post("/suppliers/{sid}/restore")
+async def restore_supplier(
+    sid: str,
+    current: dict = Depends(get_current_user),
+):
+    """Undo a delete: the supplier is back in the list and the dropdowns, as it was."""
+    _require_managerial(current)
+    dealership_id = await _get_user_dealership_id(current)
+    existing = await db.suppliers.find_one({"id": sid}, {"_id": 0, "dealership_id": 1})
+    if not existing:
+        raise HTTPException(404, "Supplier not found")
+    if existing.get("dealership_id") != dealership_id and current.get("role") != "admin":
+        raise HTTPException(403, "Not your dealership's supplier")
+
+    await db.suppliers.update_one({"id": sid}, {"$set": {"deleted_at": None, "updated_at": now_utc()}})
+    return {"supplier": await db.suppliers.find_one({"id": sid}, {"_id": 0})}
 
 
 # ==================== Assign to recon line ====================

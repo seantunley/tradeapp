@@ -370,6 +370,32 @@ def test_staff_watermark_read_audit_quota_and_body_limit(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_staff_correct_the_category_but_never_strand_a_linked_issue(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        agent, _ = await team(db)
+        tid = (await submit(api, a, category="general"))["id"]
+        path = ROOT + "/" + tid
+        assert (await api.post(path, headers=a, json={"version": 1, "category": "bug"})).status_code == 403
+        note = {"version": 1, "category": "bug", "internal": True, "message": "A note"}
+        assert (await api.post(path, headers=agent, json=note)).status_code == 422
+        r = await api.post(path, headers=agent, json={"version": 1, "category": "bug"})
+        assert r.status_code == 200 and r.json()["category"] == "bug"
+        last = r.json()["events"][-1]
+        assert last["internal"] and last["action"] == "Category changed from general to bug"
+        assert (await api.post(path, headers=agent, json={"version": 1, "category": "billing"})).status_code == 409
+        seen = (await api.get(path, headers=a)).json()
+        assert seen["category"] == "bug" and seen["version"] == 1 and len(seen["events"]) == 1
+        # Linked, or a request to the issue service not settled yet: it stays something an issue can be linked to.
+        for held in ({"issue_number": 9}, {"issue_number": None, "issue_claim": "c"}):
+            await db.helpdesk_tickets.update_one({"id": tid}, {"$set": held})
+            v = (await api.get(path, headers=agent)).json()["version"]
+            assert (await api.post(path, headers=agent, json={"version": v, "category": "billing"})).status_code == 409
+            other = "feature" if held["issue_number"] else "bug"
+            assert (await api.post(path, headers=agent, json={"version": v, "category": other})).json()["category"] == other
+    with_governance(monkeypatch, scenario)
+
+
 def test_private_assignment_priority_and_combined_reply(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])

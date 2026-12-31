@@ -28,6 +28,12 @@ def vin_unknown(raw) -> bool:
     return typed_vin(raw) in ("", "TBC")
 
 
+def police_vin(raw) -> bool:
+    """The police gave this car a new VIN, starting AAPV: its own was missing or tampered with (#1632). It doesn't say
+    the car was stolen. The app checks the same (mobile/src/utils/vin.ts)."""
+    return typed_vin(raw).startswith("AAPV")
+
+
 # A VIN's first three characters name its maker (the WMI). Brands common in South Africa, with the makes a disc may
 # print for them (letters only, upper case; a printed make matches when it starts with one). Only codes we are sure
 # of: an unknown code gives no verdict. "JT" covers every Toyota-group code from Japan.

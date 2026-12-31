@@ -11,7 +11,7 @@ The client excludes generic Other slots in `pendingRepairs`, and the server retu
 
 ## Recon searches and photo hints (#1414)
 
-A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
+A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. Withdrawing a staff decision (#1614) sends nothing to the supplier: the evidence already paid for goes back for review. See [recon estimates](../modules/recon-estimates.md).
 
 ## Adapter boundaries
 
@@ -43,8 +43,8 @@ For each active integration maintain owner, purpose, request schema, data classi
 | Mercedes | services/mbtools_client | MBTOOLS_API_BASE, MBTOOLS_API_KEY | Provider-specific response validation |
 | Market listings | services/live_listings, market_listings | LIVE_LISTINGS_ENABLED, MARKET_LISTINGS_STORE | Reading and retaining separately authorized; default store off |
 | Email | notifications (Postmark or SMTP), core/util, notify_outbox | The cockpit's sealed provider settings or POSTMARK_SERVER_TOKEN / the SMTP set, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME, SUPPORT_EMAIL | Durable delivery and retries where queued |
-| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured |
-| SMS | scan links | BULKSMS_TOKEN_ID, BULKSMS_TOKEN_SECRET | Scan link shown if unavailable |
+| WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured. The app offers it only when it is set up and the dealer has a usable number (#1613) |
+| SMS | scan links | The BulkSMS token set up in Cockpit > Notifications (#1610) | Scan link shown if unavailable |
 | Push | push_direct, web_push | FCM_SERVICE_ACCOUNT_FILE, APNS_KEY_FILE/KEY_ID/TEAM_ID/BUNDLE_ID/SANDBOX, WEB_PUSH_VAPID_PRIVATE_KEY/CONTACT | Device preferences and scoped payload |
 | AI adapters | services/ai_guard, ai_settings, ai clients | OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY, AI_TOKEN_ENCRYPTION_KEY, AI_LIMIT_USER_HOUR/DEALERSHIP_HOUR/TOTAL_HOUR | Quota, guarded outputs, explicit provider configuration; no commercial personal subscription mode |
 
@@ -110,7 +110,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
 | CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs. `reseal` moves a report file to a new encryption key without asking the supplier again (#1499) |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
-| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459). A failed lookup's log line gives the reason in our own fixed words, or the error's type; for a 429 it says whether the vendor named a quota or too many requests, and the seconds to wait when it gives a plain number. The vendor's own text is never logged (#1575). After a failed or empty answer a dealer's order for the same VIN is not sent again for five minutes; it gets the same answer (#1579). Partners are never answered from that hold, so each of their recorded supplier calls is a real one. The hold is in the server's memory, so a restart ends it |
+| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459). A failed lookup's log line gives the reason in our own fixed words, or the error's type; for a 429 it says whether the vendor named a quota or too many requests, and the seconds to wait when it gives a plain number. The vendor's own text is never logged (#1575). After a failed or empty answer a dealer's order for the same VIN is not sent again for five minutes; it gets the same answer (#1579). Partners are never answered from that hold, so each of their recorded supplier calls is a real one. The hold is in the server's memory, so a restart ends it. The makes it covers are our copy of the supplier's list of active brands, read on 29 December 2026. Volkswagen, Audi, Skoda and Seat were still listed on 16 August 2026 and are gone from it, so no report from this supplier is offered for them (#1601). The supplier hasn't confirmed why |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |
 | Ferrari / Porsche | [ferrari_vin.py](../../backend/services/ferrari_vin.py), [porsche_vin.py](../../backend/services/porsche_vin.py) | Manufacturer VIN-specific data |
 | Mercedes | [mbtools_client.py](../../backend/services/mbtools_client.py) | Manufacturer data |
@@ -275,7 +275,7 @@ waiting for this agent's cover (#1493).
 
 ## Notification providers (#866, stage 1)
 
-The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Emails sent at once (`core/util.send_email`) use the same provider (#1297). Until stage 4 moves it, the SMS row above (the scan link) describes its current sender.
+The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Emails sent at once (`core/util.send_email`) use the same provider (#1297). The scan link's SMS is sent at once through the same BulkSMS settings (#1610).
 
 The Home deal picker reuses the dealer's current summary when switching between the
 last 30 days and this month. The server selects earlier completions from the same scoped
@@ -414,7 +414,7 @@ Cars.co.za was a link only: on 5 December 2026 it refused the development server
 
 Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim words, such a derivative has an engine figure and nothing else, and `same_trim` refused every pair without a real trim word. So an E 220d Cabriolet advert never matched our E 220d CABRIOLET exactly: the app's default view (exact, the car's own year) showed nothing, and the adverts only appeared under All adverts. Now, when neither side has a trim word, a three-digit model number ("220", "320", "250C") that is the same on both sides is an exact trim; a different number ("E 200") or an extra trim word on the advert ("320i M Sport") is not. A bare engine size ("1.5") still never names a trim. Fuel, gearbox and body are still checked as before.
 
-## Each site's own names and wording (#1582, in review)
+## Each site's own names and wording (#1582)
 
 A 2019 Range Rover Sport showed no listings: our catalogue files it under the model "Range Rover", so both sites were asked for that. AutoTrader files no Sports there and WeBuyCars only some. The same fault touched most makes.
 
@@ -559,9 +559,13 @@ The sources are the maker's own South African pages and booklets first, then dea
 
 Some makers also ask for a first check at 5 000 km. Hyundai, BAIC and Changan say the normal services still fall at 15 000, 30 000 and 45 000 km after it, so it isn't listed.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 No supplier is called. The position comes from the device: the browser or operating system may use its own maker's location service to work it out. TradeAPP sends it to no one. An admin who presses "Open map" opens Google Maps in a new page with the position in the address.
+
+## Moving people and correcting applications (#1612)
+
+No supplier or outside service is called when a person is moved, or when an application is corrected or reopened. The welcome email of an accepted application goes to the corrected address through the existing outbox. [The submission builder](../../backend/services/submission_builder.py) answers a repeated submit with the first car only at the dealership it was loaded at.
 
 ## Revision history
 
@@ -604,7 +608,7 @@ No supplier is called. The position comes from the device: the browser or operat
 
 ## Inspection provider admission (#1350)
 
-The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
+The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Personalised sessions include an optional first name or nickname, vehicle year, make and model and speech preferences (#1634). The browser can send the time-of-day salutation as a silent instruction. The voice service receives no separate profile or valuation report request. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 

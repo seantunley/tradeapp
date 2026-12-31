@@ -107,6 +107,12 @@ describe("the car page", () => {
       expect(screen.queryByText(/not on TransUnion|matched the VIN/)).toBeNull();
     });
 
+  test("no car for the VIN: says so, and sends nobody to a lookup the page doesn't have (#1614)", async () => {
+    await render(<CarPage screen={vm({ selected: { ...selected, tu_values_trade: null, tu_values_retail: null, tu_values_found_by: null, tu_values_attempt: { result_code: "MSG039" } } })} />);
+    expect(screen.getAllByText("TransUnion has no car for this VIN.")).toHaveLength(2); // the callout and the TransUnion card
+    expect(screen.getByTestId("admin-tu-lookup-again")).toBeTruthy();
+  });
+
   test("vehicle, covers and reports tabs read from the car and its covers", async () => {
     await render(<CarPage screen={vm()} />);
     await open("vehicle");

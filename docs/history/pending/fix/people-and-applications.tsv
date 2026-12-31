@@ -1,0 +1,17 @@
+docs/modules/dealer-onboarding.md	| 2026-12-30 | {version} | Corrected email and name, existing dealership, already has an account, declined and reopen (#1612). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Moving a person to another dealership, and own records read by dealership (#1612). Only the changed section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Move, reopen, application corrections, `has_account`, cleared province, stale address lines (#1612). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-30 | {version} | Moving a person needs a fresh sign-in check (#1612). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Move on the person page, people without a dealership open, no company fields in Edit details (#1612). Only the changed section was checked. |
+docs/architecture/audit-and-logging.md	| 2026-12-30 | {version} | `user.moved` and `application.reopened` (#1612). Only the changed section was checked. |
+docs/architecture/billing.md	| 2026-12-30 | {version} | Moving a person changes no charge (#1612). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Moving people and correcting applications (#1612). Only the changed section was checked. |
+docs/architecture/data-governance.md	| 2026-12-30 | {version} | Moving a person, and declined applications (#1612). Only the changed section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-30 | {version} | Moving people and correcting applications (#1612). Only the changed section was checked. |
+docs/architecture/database-collection-register.md	| 2026-12-30 | {version} | Collections touched when a person moves (#1612). Only the changed section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | Moving people and correcting applications (#1612). Only the changed section was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-30 | {version} | Whose cars Deal outcomes and VIN reports show (#1612). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Moving a person and reopening an application (#1612). Only the changed section was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-30 | {version} | The move and application checks (#1612). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Drafts stay with the dealership they were made at (#1612). Only the changed section was checked. |
+docs/modules/inspection-recordings.md	| 2026-12-30 | {version} | Restored drafts follow the dealership rule of recorded ones (#1612). Only that sentence was checked. |

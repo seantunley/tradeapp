@@ -117,6 +117,7 @@ describe("Recon suppliers", () => {
     expect(screen.queryByTestId("add-supplier-btn")).toBeNull();
     expect(screen.queryByTestId("supplier-edit-s1")).toBeNull();
     expect(screen.queryByTestId("supplier-delete-s1")).toBeNull();
+    expect(screen.queryByTestId("suppliers-deleted")).toBeNull();
   });
 
   it("adds: the name is needed, then it is posted trimmed and listed", async () => {
@@ -152,6 +153,29 @@ describe("Recon suppliers", () => {
     await act(async () => { fireEvent.press(screen.getByTestId("supplier-delete-s1")); });
     expect(mockApi).toHaveBeenCalledWith("/api/suppliers/s1", { method: "DELETE" });
     expect(screen.queryByTestId("supplier-row-s1")).toBeNull();
+  });
+
+  it.each([["phone", false], ["desktop", true]])("a manager restores a deleted supplier on the %s (#1613)", async (_name, desk) => {
+    mockDesk = desk;
+    const GONE = { ...PANEL, id: "s9", name: "Tyre Town" };
+    let back = false;
+    mockApi.mockImplementation(async (path, init) => {
+      if (path === "/api/suppliers/s9/restore" && init?.method === "POST") { back = true; return { supplier: GONE }; }
+      if (path === "/api/suppliers?deleted=true") return { suppliers: back ? [] : [GONE], categories: [] };
+      return { suppliers: back ? [PANEL, GONE] : [PANEL], categories: [] };
+    });
+    await open();
+    expect(screen.queryByText("Tyre Town")).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByTestId("suppliers-deleted")); });
+    expect(screen.getByText("Tyre Town")).toBeTruthy();
+    expect(screen.queryByText("Panel Pro")).toBeNull();
+    expect(screen.queryByTestId("supplier-edit-s9")).toBeNull();
+    expect(screen.queryByTestId("add-supplier-btn")).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByTestId("supplier-restore-s9")); });
+    expect(screen.queryByText("Tyre Town")).toBeNull();
+    expect(screen.getByText(/No deleted suppliers/)).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("suppliers-deleted")); });
+    expect(screen.getByText("Tyre Town")).toBeTruthy();
   });
 
   // Review of #635: an action belongs to the session and screen it began in.

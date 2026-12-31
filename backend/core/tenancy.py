@@ -193,7 +193,7 @@ async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
     return bool(record.get("dealer_id")) and record.get("dealer_id") == user.get("id")
 
 
-async def _locked_self(user: dict) -> dict:
+async def locked_self(user: dict) -> dict:
     """Inside a transaction: the acting user's row, locked until it commits, if the account and this session are
     still good (live, not security-locked or on hold; the session not ended or issued under another password)."""
     from datetime import datetime, timezone
@@ -217,7 +217,7 @@ async def recheck_admin(user: dict) -> None:
     """Inside an admin's dealership write: the same account and session checks as a dealer's write (write_guard), on
     the locked row, and the role as stored now must be admin. A demoted, locked or signed-out admin's request already
     under way can't suspend a dealership."""
-    if (await _locked_self(user)).get("role") != "admin":
+    if (await locked_self(user)).get("role") != "admin":
         raise HTTPException(403, "Admin access required")
 
 
@@ -250,7 +250,7 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     home = seen.get("dealership_id")
     ids = [] if seen.get("role") == "admin" else sorted({dealership_id, home} - {None})
     rows = {i: (await db.dealerships.find_locked({"id": i}) or [None])[0] for i in ids}
-    me = await _locked_self(user)
+    me = await locked_self(user)
     if (me.get("role"), me.get("dealership_id")) != (seen.get("role"), home):
         raise HTTPException(409, "Your account changed while this was being saved. Try again.")
     if me.get("role") == "admin":  # the role as it is now, not as the session says

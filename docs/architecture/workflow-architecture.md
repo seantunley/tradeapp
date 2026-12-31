@@ -116,7 +116,7 @@ to another account before the old request completes.
 | Record deal | routes/submission_edits.py | Outcome, permissions, audit |
 | Transfer/return stock | routes/stock.py | One stock item per submission |
 | Mark sold | routes/stock.py | Sale amount and inventory history |
-| Admin decline/delete | routes/admin_submissions.py | Authority, trash and audit |
+| Admin delete | routes/admin_submissions.py | Authority, trash and audit. An admin can no longer decline to price a car ("Cannot Offer", #1614); cars declined earlier keep the status and read as Check valuation |
 
 Supplier reports and notification delivery are separate workflows; failure must remain visible. Check duplicate submit, competing covers, expired/retracted records, closed outcomes, group switching, retries and failed supplier responses.
 
@@ -166,7 +166,7 @@ TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Acce
 
 Resubmit (the dealer's Edit, #1117) is allowed on an owned record whose deal is still open (pending or priced, no outcome, not archived), not already retracted, no sold stock, from the dealership that loaded it. Active covers need the dealer's confirmation as in a condition change (#873): under the cover-state lock the record is read again and the covers are bound to a token. The confirmed covers are cancelled (reason "vehicle details changed") in the same transaction that inserts the new version, with one logged event each and one push and email per covering dealer, linking to the new version. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds the next -vN reference and the TransUnion value outside any transaction. Then one transaction, under the cover-state lock again, re-checks the claim, dealership, open outcome, exact confirmed covers and unsold stock. It inserts the new version and its media, cancels the covers, removes the stock item and finalises the original, conditional on its own claim. The stock item is the one the car links at that moment, locked; it is trashed only while unsold and linked to this car, and the stock routes take the same locks, so a sale and an edit never both succeed. An error before that commit releases the claim. The same transaction moves the car's bought reports to the new version while the VIN is unchanged, and queues its saved-search scan (#1499). The claim is refused with 423 while a report for the car is being fetched. While a claim is held, deal and offer writes are refused. A claim with no new version older than 15 minutes (a request that died) is released on the next edit.
 
-Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry after the car's own days from submission (`feed_days`, 14 unless chosen), archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
+Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry after the car's own days from submission (`feed_days`, 14 unless chosen), archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. A closed car's cleared sale leaves its winning cover accepted, so recording the sale again to the same dealer, with another price for instance, changes no cover and sends that dealer nothing more (#1616). No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Loaded by mistake (#1616); Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
 
 ```mermaid
 sequenceDiagram
@@ -371,7 +371,7 @@ sequenceDiagram
  end
 ```
 
-PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar; purchased_at is set when the deal is recorded (#1499: a correction keeps it, and undoing the deal clears it, as with sold_at). Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. The response is {ok, deal} with no profit block, and a car carries no deal_profit (#833). No financial ledger equivalence.
+PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar; purchased_at is set when the deal is recorded (#1499: a correction keeps it, and undoing the deal clears it, as with sold_at). Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Loaded by mistake, Other. A car loaded by mistake closes as any other no deal and stays in the lists, but `COUNTED` and `counted_sql` in core/deals.py leave it out of the deal outcomes figures, the regional report, the weekly summary and the dealer rating (#1616). Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. On an archived car they stay closed, but a sale to one that its outcome closed or accepted can still be recorded, at the price and version the dealer saw; never to a declined or expired cover, or one of a removed account (#1616). The response is {ok, deal} with no profit block, and a car carries no deal_profit (#833). No financial ledger equivalence.
 
 ### Recovering a deleted record (14 December 2026, #364)
 
@@ -401,7 +401,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. No buyer is chosen for the dealer: the covers page also opens with nobody picked, even from a link to one cover, and Accept waits for a pick (#1499). Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
 
-The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows each car's recorded value. Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
+The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows My Offer for each car (#1609, in review). Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
 
 ### Vehicle and price changes
 
@@ -685,7 +685,7 @@ Inside `_car_stock_lock` every stock write first checks the user is still a mana
 
 ## Workflow events commit with their step (#326)
 
-Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
+Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
 
 ## List photo and sign-in tab order (#1275, #1276)
 
@@ -693,7 +693,7 @@ Give cover: a car opened from the feed starts on the photo its card shows (#1275
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-No step or outcome changes. Before its push, a declined valuation ([admin submissions](../../backend/routes/admin_submissions.py)), an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+No step or outcome changes. Before its push, an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
 ## Building the visible cover list (#1302)
 
@@ -856,7 +856,7 @@ flowchart LR
 
 ## After the UX check of 25 December 2026 (#1536)
 
-My Valuations holds the cars still being worked on. Valuation History holds the ones that have left it: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
+My Valuations opens on the cars still being worked on. Its dropdown also shows recent cars with a deal done or no deal, until they are archived (#1606). Valuation History holds every finished car: `finished` on the vehicle page selects them, sorted by when the deal was recorded. A car that closed without an outcome uses the date it was loaded.
 
 On the desktop Give cover page, declining a car opens the next one in the queue. Without a queue it returns to the list. A declined car is left out of Previous and Next. The queue answer carries `saved_ids`, so Save for later works on the page as it does in the list.
 
@@ -866,7 +866,7 @@ Outcomes read "Deal done" and "No deal" in the deal log and on screen. The Tradi
 
 The step shows one block for each service the car should have had by its mileage. How often it is serviced comes from a list by make, model and engine. The dealer can change it, and is asked when the car isn't in the list. Ticking is optional: Skip, no tick, an unseen car or "No Service History" stores nothing. Changing a submitted car's history to "No Service History" clears what was ticked. The ticks don't change the ratings, the weighted condition or the valuation. A car loaded unseen gets the same blocks when its details are added after the deal.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 1. The vehicle step of a new car says that the device's location is saved with it. A saved draft says so on the step it opens at.
 2. The next Continue, or Submit on the last step, asks the device once. The dealer keeps working while it answers.
@@ -875,6 +875,26 @@ The step shows one block for each service the car should have had by its mileage
 5. The car gets the position its draft kept, else the one sent. A car started in one place and finished in another shows the first. This also covers a saved draft opened on its last step and sent at once.
 6. When another car's disc is scanned into the same form, or another car is typed over it, the device is read again at the next press and the last car's position is not used, even if the draft couldn't be saved since. A VIN corrected on the same registration is the same car. The server checks the car too, for a second form left open on the same draft.
 7. The car is saved either way, with the reason when neither has a position. An edit keeps the position of the first version.
+
+## Moving a person and reopening an application (#1612)
+
+An admin moves a person from their page in Cockpit > Accounts: choose the new dealership, confirm, and pass the sign-in check. The person signs in again and starts there with neither Manager nor Give Cover. What stays behind and what is refused is in [tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612). A declined application can be reopened from the Declined filter until its purge date, and the applicant's email and dealership name can be corrected on Accept ([onboarding](../modules/dealer-onboarding.md#putting-an-application-right-1612)).
+
+## Taking an answer or a buyer back (#1613)
+
+- **Outside sale.** A manager can remove the linked buyer while no request waits and none was answered. The deal, its price and its reason stay. A waiting request is withdrawn first. After a reply the way is Change outcome, then recording the sale again.
+- **Warranty and plans.** An edit can clear these answers. The new version stores them as not answered, and the Trust Report prints "Not answered" instead of "Expired / None".
+- **Refusals.** Declining a cover and recording My Offer or an outcome need a manager. The refusal says to ask a manager at the dealership, or TradeApp support for manager access ([cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py)).
+
+## Advertising plan lifecycle (#216)
+
+An admin selects a proposed location and prepares a sponsored card in [Advertising](advertising-architecture.md). A new campaign or a copy starts as a draft. The admin can mark it Planned or Paused. Ended is a display status after the last South African calendar day. No state starts delivery. A conflicting plan for the same dates and placement produces a warning. A second admin may approve a submitted campaign and reserve inventory at a frozen daily price. Pausing holds inventory and releasing frees it. The simulator uses current group membership and province to rotate eligible offers. Only explicit simulator sessions can create test impressions, engagements and clicks. No charge or order is created.
+
+The [ads router](../../backend/routes/ads.py) locks the plan number and checks the revision before saving. A stale edit or removal requires refreshing. Moving a plan to Trash keeps its creative. Restoring requires an empty number. Original bookings keep their own duration rules and can supply an image to a separate draft without being extended. A legacy image correction defaults to zero months. Replacing a running legacy booking with another dealership preserves the old dates and picture in Trash until the slot is free for restoration.
+
+## A car with a police assigned VIN (#1632)
+
+A VIN that starts with AAPV changes no step: the car is submitted, covered, reported on and closed like any other. Its owner and the dealers pricing it see a badge and a note that its reports may miss earlier history, because every report is ordered on the new VIN. Nothing is stored for it and no order is blocked.
 
 ## Revision history
 
@@ -968,3 +988,7 @@ The certificate unlock follows a successful server-side cover placement, not a p
 ### Ordering a report never records its cost (#1500)
 
 The report catalogue (`core/report_catalog.py`) holds each report's name and the makes it supports. It has no prices: what a dealer is charged is set in Billing (`billing/items.py`), and what TradeAPP pays its supplier isn't written on the car's report order.
+
+### A make the supplier no longer covers (#1601)
+
+An order for a make that isn't in the report's list is refused before the supplier is called, and nothing is charged. Factory options left the list for Volkswagen, Audi, Skoda and Seat on 29 December 2026, and VIN Reports no longer offers them Spec Decode or Service History. A report the car already has stays on its page and in its Trust Report. To bring a make back, add it to the three lists: `services/outvin_client.py`, `core/report_catalog.py` and the app's `useVehicleIdentity.ts`.

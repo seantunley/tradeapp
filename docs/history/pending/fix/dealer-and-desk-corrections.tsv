@@ -1,0 +1,18 @@
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Restore a recon supplier, remove an outside buyer, correct a ticket category, WhatsApp availability in saved searches (#1613). Only the changed section was checked. |
+docs/architecture/background-processing.md	| 2026-12-30 | {version} | One check decides whether a WhatsApp alert can be sent and offered (#1613). Only the changed section was checked. |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | WhatsApp is offered only when it is set up, no new setting (#1613). Only the changed section was checked. |
+docs/architecture/database-architecture.md	| 2026-12-30 | {version} | A factory warranty nobody answered is stored as null (#1613). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Correcting saved searches, profile details, recon invoices, outside buyers and plans (#1613). Only the changed section was checked. |
+docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | WhatsApp alerts are offered only when they can be sent (#1613). Only the changed section was checked. |
+docs/architecture/notifications-architecture.md	| 2026-12-30 | {version} | WhatsApp alerts are offered only when they can be sent (#1613). Only the changed section was checked. |
+docs/architecture/pwa-architecture.md	| 2026-12-30 | {version} | Turn off push for one device (#1613). Only the changed section was checked. |
+docs/architecture/security-architecture.md	| 2026-12-30 | {version} | Turn off push for one device, and refusals name who can help (#1613). Only the changed section was checked. |
+docs/architecture/tenancy-architecture.md	| 2026-12-30 | {version} | Who may restore a recon supplier (#1613). Only the changed section was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Removing an outside buyer and clearing a plan answer (#1613). Only the changed section was checked. |
+docs/modules/cover-picks.md	| 2026-12-30 | {version} | Saved search channels shown as they really work (#1613). Only the changed section was checked. |
+docs/modules/helpdesk.md	| 2026-12-30 | {version} | Correcting a ticket's category (#1613). Only the changed section was checked. |
+docs/modules/noc-status.md	| 2026-12-30 | {version} | Turn on offered where push was turned off (#1613). Only the changed section was checked. |
+docs/modules/outside-sales.md	| 2026-12-30 | {version} | Removing a linked buyer (#1613). Only the changed section was checked. |
+docs/modules/recon-estimates.md	| 2026-12-30 | {version} | A deleted workshop stays on the invoice that names it (#1613). Only the changed section was checked. |
+docs/architecture/reporting-architecture.md	| 2026-12-30 | {version} | An unanswered factory warranty never prints as expired (#1613). Only the changed section was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | When a browser can't store that notifications are off (#1613). Only the changed section was checked. |
