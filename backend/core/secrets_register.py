@@ -26,6 +26,7 @@ PLACES = {
     "railway": "Railway variable",
     "billing_job": "Private billing backup job on Railway",
     "kit_job": "Private configuration recovery writer on Railway",
+    "ava_demo": "Standalone Ava preview function on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -265,10 +266,9 @@ ENTRIES: tuple = (
            variables=("TURNSTILE_SECRET",), also=("TURNSTILE_HOSTNAMES",), provider="Cloudflare"),
     _entry("ava-demo-check", "edge", "Ava preview bot check",
            "Only the separate development voice preview uses this challenge. The dealer app has its own widget.",
-           ("railway", "account"),
-           "Rotate the preview widget secret, update the preview function and redeploy it. Retire the widget "
-           "with the preview. Do not change the sign-in widget.",
-           variables=("AVA_DEMO_TURNSTILE",), also=("AVA_DEMO_SITE_KEY", "AVA_DEMO_UNTIL", "AVA_DEMO_RETURN"),
+           ("ava_demo", "account"),
+           "Rotate the preview widget secret, update AVA_DEMO_TURNSTILE on the standalone function and redeploy it. "
+           "Retire the widget with the preview. Do not change the sign-in widget.",
            provider="Cloudflare"),
 
     # ---- Email, SMS and push ---------------------------------------------------------------------------------------
@@ -578,7 +578,6 @@ _PLAIN_ADDRESSES = {
 }
 
 LOOKS_SECRET_BUT_IS_NOT = {
-    "AVA_DEMO_SITE_KEY": "public widget identifier served to each visitor for the separate voice preview",
     **_PLAIN_ADDRESSES,
     # These sit in an entry beside the secret they go with.
     "BILLING_WEBHOOK_URL": "the public address Lago posts invoice notices to",
