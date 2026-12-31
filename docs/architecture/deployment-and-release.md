@@ -191,6 +191,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 `node-forge` is 1.5.0 (#1600, #1599). Only Expo's command line and its code-signing helper use it, so it runs when the app is built and never in the app or on the server. A native build after this update is its real test.
 
+### ws and js-yaml moved in the lockfile (#1650)
+
+The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3. The app that dealers load doesn't change, and there is no setting or release order. A new high-severity advisory fails the package check on every pull request and on `main`, so fix the package before merging anything else.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
